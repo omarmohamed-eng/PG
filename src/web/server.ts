@@ -10,7 +10,7 @@ import { HttpError, type Ctx, type Reply } from './context.js';
 import { layout, TEAMS } from './layout.js';
 import { translator, type Lang } from './i18n.js';
 import { getSettings, getSyncState } from '../services/settings.js';
-import { canEditTeam, inviteUser, login, logout, principalFromToken, redeemInvite, visibleTeams, passwordProblems, canReadTask } from '../services/auth.js';
+import { canEditTeam, ensureBootstrapAdmin, inviteUser, login, logout, principalFromToken, redeemInvite, visibleTeams, passwordProblems, canReadTask } from '../services/auth.js';
 import { sha256 } from '../lib/crypto.js';
 import { exportCsv, personPage, teamPage, todayLocal } from './pages-team.js';
 import { journeysAction, journeysPage, projectsPage, reviewPage, taskDetailPage, tasksPage, weeklyPage } from './pages-data.js';
@@ -310,6 +310,8 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
 export async function startServer(port = config.port) {
   assertProductionConfig();
   await migrate();
+  const bootstrap = await ensureBootstrapAdmin(process.env.BOOTSTRAP_ADMIN_EMAIL);
+  if (bootstrap) console.log(`[web] first admin: open this single-use link within 24h to set the password: ${config.publicUrl}/invite/${bootstrap}`);
   await startListener();
   const server = http.createServer((req, res) => void handle(req, res));
   server.keepAliveTimeout = 65000;

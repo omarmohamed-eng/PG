@@ -118,3 +118,17 @@ export async function upsertUser(email: string, name: string, opts: { isAdmin?: 
 export async function setGrant(userId: number, scopeType: 'team' | 'project', scopeId: string, role: Role) {
   await q(`insert into grants (user_id, scope_type, scope_id, role) values ($1, $2, $3, $4) on conflict (user_id, scope_type, scope_id) do update set role = excluded.role`, [userId, scopeType, scopeId, role]);
 }
+
+/**
+ * First-admin bootstrap for hosts without a shell (e.g. Render free). While no admin has set a
+ * password, each start creates/refreshes a single-use 24 h set-password invite for BOOTSTRAP_ADMIN_EMAIL
+ * and returns its token (the caller logs the link once). Returns null once any admin has a password.
+ */
+export async function ensureBootstrapAdmin(email: string | undefined): Promise<string | null> {
+  const e = (email ?? '').trim().toLowerCase();
+  if (!e || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return null;
+  const ready = await q1('select 1 from users where is_admin and password_hash is not null and active limit 1');
+  if (ready) return null;
+  const id = await upsertUser(e, e.split('@')[0] as string, { isAdmin: true });
+  return createInvite(id, null, 24);
+}

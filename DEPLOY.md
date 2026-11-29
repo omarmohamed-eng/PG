@@ -2,7 +2,16 @@
 
 Requirements: an **always-on web service**, an **always-on background worker**, and **managed PostgreSQL**, all on a platform that gives a stable HTTPS URL. Nothing depends on anyone's computer, browser, Claude Code or OpenClaw being open: the worker syncs on its own and the web service serves dashboards.
 
-## Option A — Render (blueprint included: `render.yaml`)
+## Free option (current `render.yaml`) — Render free web + Supabase free, $0
+1. Supabase project `digitell-ops` (Frankfurt, free) → Database Settings → reset the database password → Connect → **Session pooler** URI (port 5432).
+2. Render → New → Blueprint → `omarmohamed-eng/PG`, branch `digitell-ops`. Enter `DATABASE_URL` (the URI above), `PUBLIC_URL`, `BOOTSTRAP_ADMIN_EMAIL`; Render generates `APP_ENCRYPTION_KEY`. Asana values can wait.
+3. After deploy, open the service **Logs**: the line `first admin: open this single-use link…` gives the set-password link (valid 24 h, regenerated on each restart until a password is set).
+4. Free uptime monitor (e.g. UptimeRobot) on `https://<service>/healthz` every 5 minutes so the free instance never sleeps (750 free instance-hours/month cover one service 24/7).
+5. Custom domain: Render → Settings → Custom Domains → add `ops.<your-domain>` → add the CNAME it shows at your DNS provider (Network Solutions) → set `PUBLIC_URL` to it.
+Limits: 512 MB RAM / shared CPU, no shell, a restart (deploy) drops SSE connections briefly; webhooks and the periodic sync keep data current while the instance is awake.
+
+## Option A — Render paid (separate web + worker + Render Postgres)
+Use the paid blueprint shape from git history (`render.yaml` before the free switch) if the always-on paid setup is approved later.
 > Cost: background workers and persistent Postgres are **paid** plans on Render. Get the owner's approval before applying the blueprint.
 
 1. Push this repository to GitHub (private).
