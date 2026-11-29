@@ -1,0 +1,37 @@
+# Render Blueprint: always-on web service + always-on background worker + managed PostgreSQL.
+# NOTE: background workers and non-expiring Postgres are PAID plans on Render. Do not apply
+# this blueprint until the owner has approved the cost. Secrets are entered in the dashboard (sync: false).
+databases:
+  - name: digitell-db
+    plan: basic-256mb
+    databaseName: digitell
+    postgresMajorVersion: "16"
+services:
+  - type: web
+    name: digitell-web
+    runtime: docker
+    plan: starter
+    healthCheckPath: /healthz
+    envVars: &env
+      - key: DATABASE_URL
+        fromDatabase: { name: digitell-db, property: connectionString }
+      - key: DATABASE_SSL
+        value: "false"
+      - key: NODE_ENV
+        value: production
+      - key: PUBLIC_URL
+        sync: false   # e.g. https://digitell-web.onrender.com
+      - key: APP_ENCRYPTION_KEY
+        sync: false   # openssl rand -base64 32
+      - key: ASANA_CLIENT_ID
+        sync: false
+      - key: ASANA_CLIENT_SECRET
+        sync: false
+      - key: SYNC_INTERVAL_SEC
+        value: "300"
+  - type: worker
+    name: digitell-worker
+    runtime: docker
+    plan: starter
+    dockerCommand: node dist/src/worker.js
+    envVars: *env

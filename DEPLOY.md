@@ -1,0 +1,32 @@
+# Deploying DigiTell Ops
+
+Requirements: an **always-on web service**, an **always-on background worker**, and **managed PostgreSQL**, all on a platform that gives a stable HTTPS URL. Nothing depends on anyone's computer, browser, Claude Code or OpenClaw being open: the worker syncs on its own and the web service serves dashboards.
+
+## Option A — Render (blueprint included: `render.yaml`)
+> Cost: background workers and persistent Postgres are **paid** plans on Render. Get the owner's approval before applying the blueprint.
+
+1. Push this repository to GitHub (private).
+2. Render → New → Blueprint → select the repo. It creates `digitell-web` (web), `digitell-worker` (worker) and `digitell-db` (Postgres) from the same Dockerfile.
+3. Set the `sync: false` variables in the dashboard:
+   - `PUBLIC_URL` = the web service URL, e.g. `https://digitell-web.onrender.com` (no trailing slash)
+   - `APP_ENCRYPTION_KEY` = output of `openssl rand -base64 32` (store it in a password manager; losing it invalidates stored tokens)
+   - `ASANA_CLIENT_ID`, `ASANA_CLIENT_SECRET` (step 5)
+4. After the first deploy, open a shell on `digitell-web` and run `node dist/src/scripts/create-admin.js you@digi-tell.co "Name"`; open the printed single-use link to set your password. Migrations run automatically at start-up (advisory-locked).
+5. **Asana OAuth (read-only):** Asana → My apps → Create app. Redirect URL: **`${PUBLIC_URL}/auth/asana/callback`** (e.g. `https://digitell-web.onrender.com/auth/asana/callback`). Choose the read scopes listed in `.env.example` (`ASANA_OAUTH_SCOPES`); `webhooks:write` is only for registering webhooks. Then Settings → *Connect Asana (read-only)*. The callback verifies the authorising user belongs to workspace `1202318242154269`.
+6. Settings → *Verify project fields* (checks Yammak `1210182543396088` and Data Tasks `1203264719876738` field GIDs), switch **Data mode → Live**, *Sync now*, then *Register webhooks* (Asana performs the X-Hook-Secret handshake against `${PUBLIC_URL}/api/asana/webhook/<id>`).
+
+## Option B — any Docker host with managed Postgres (Railway, Fly.io, DigitalOcean App Platform…)
+Run the image twice: web (`node dist/src/web/server.js`, port `$PORT`, health `/healthz`) and worker (`node dist/src/worker.js`). Provide `DATABASE_URL` (set `DATABASE_SSL=true` if the provider requires TLS without a CA bundle), `PUBLIC_URL`, `APP_ENCRYPTION_KEY`, `ASANA_CLIENT_ID`, `ASANA_CLIENT_SECRET`.
+
+> Hostinger shared/cloud web hosting does not offer an always-on worker process or managed PostgreSQL, so it is not a fit without a VPS (which needs a server login).
+
+## Backups & restore
+- Use the platform's daily Postgres backups (Render: point-in-time recovery on paid plans).
+- Manual: `pg_dump -Fc "$DATABASE_URL" > digitell-$(date +%F).dump`; restore with `createdb new && pg_restore --no-owner -d new digitell-YYYY-MM-DD.dump`.
+- Verified locally with docker compose: dump → restore into a fresh database → identical task/record/minute/people/migration counts.
+- Also back up `APP_ENCRYPTION_KEY` separately; without it, stored Asana tokens and webhook secrets must be re-created (reconnect OAuth, re-register webhooks).
+
+## Operations
+- Dashboard header shows SSE connection, last successful Asana sync and worker heartbeat; Settings shows webhook handshake/heartbeat and delivery-time p50/p95.
+- Webhook events are queued (`webhook_events`), retried with exponential backoff up to 8 attempts; periodic incremental sync + 6-hourly full reconcile repair anything missed.
+- Rate limits: the client honours `Retry-After` on 429 and backs off on 5xx.

@@ -1,0 +1,34 @@
+# Local production-like stack: PostgreSQL + web + always-on worker (demo/fixture mode by default).
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: digitell
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-only-change-me}
+      POSTGRES_DB: digitell
+    volumes: [dbdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U digitell"], interval: 5s, retries: 20 }
+  web:
+    image: digitell-ops:local
+    build: .
+    depends_on: { db: { condition: service_healthy } }
+    environment: &appenv
+      DATABASE_URL: postgres://digitell:${POSTGRES_PASSWORD:-local-only-change-me}@db:5432/digitell
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-}  # required: openssl rand -base64 32 (services refuse to start without it)
+      ASANA_CLIENT_ID: ${ASANA_CLIENT_ID:-}
+      ASANA_CLIENT_SECRET: ${ASANA_CLIENT_SECRET:-}
+      ASANA_FIXTURES_DIR: ${ASANA_FIXTURES_DIR:-/app/fixtures/asana}
+      SYNC_INTERVAL_SEC: ${SYNC_INTERVAL_SEC:-300}
+    ports: ["${WEB_PORT:-3000}:3000"]
+    restart: unless-stopped
+  worker:
+    image: digitell-ops:local
+    build: .
+    command: ["node", "dist/src/worker.js"]
+    healthcheck: { disable: true }  # no HTTP port; health is the heartbeat shown in the dashboard
+    depends_on: { db: { condition: service_healthy } }
+    environment: *appenv
+    restart: unless-stopped
+volumes:
+  dbdata:
