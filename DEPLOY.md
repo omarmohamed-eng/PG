@@ -23,7 +23,7 @@ Run the image twice: web (`node dist/src/web/server.js`, port `$PORT`, health `/
 ## Option C — Hostinger Node.js hosting + Supabase Postgres (single process)
 Hostinger web hosting runs one Node.js app and only offers MySQL, so this mode runs the web server **and** the worker in one process (`npm start` → `dist/src/main.js`) and uses Supabase for PostgreSQL.
 - Build command: `npm ci --include=dev && npm run build` · Start command: `npm start` · Node.js 22.
-- Environment variables (entered in hPanel, never committed): `NODE_ENV=production`, `DATABASE_URL` = Supabase **Session pooler** URI (port 5432; the transaction pooler on 6543 breaks LISTEN/NOTIFY live updates), `DATABASE_SSL=true`, `DB_POOL_MAX=5`, `PUBLIC_URL`, `APP_ENCRYPTION_KEY`, `ASANA_CLIENT_ID`, `ASANA_CLIENT_SECRET`.
+- Environment variables (entered in hPanel, never committed): `NODE_ENV=production`, `DATABASE_URL` = Supabase **Session pooler** URI (port 5432; the transaction pooler on 6543 breaks LISTEN/NOTIFY live updates), `DATABASE_SSL=true`, `DB_POOL_MAX=5`, `DB_SCHEMA=digitell` (keeps tables out of the API-exposed `public` schema), `PUBLIC_URL`, `APP_ENCRYPTION_KEY`, `ASANA_CLIENT_ID`, `ASANA_CLIENT_SECRET`.
 - Caveat: shared hosting may stop an idle Node.js process. The periodic sync then pauses until the next request; a free uptime monitor hitting `/healthz` every 5 minutes keeps it awake. Webhooks still wake it, and the reconcile catches up on start.
 
 ## Backups & restore

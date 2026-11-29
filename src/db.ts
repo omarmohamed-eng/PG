@@ -12,6 +12,11 @@ export function getPool(): pg.Pool {
   if (!pool) {
     pool = new pg.Pool({ connectionString: config.databaseUrl, max: config.dbPoolMax, ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined });
     pool.on('error', (e) => console.error('[db] idle client error', e.message));
+    const schema = config.dbSchema;
+    if (schema) {
+      // Runs before any other query on each new connection (pg queues client queries in order).
+      pool.on('connect', (c) => { c.query(`create schema if not exists ${schema}; set search_path to ${schema}, public`).catch((e: Error) => console.error('[db] schema setup failed', e.message)); });
+    }
   }
   return pool;
 }

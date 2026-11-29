@@ -7,6 +7,12 @@ export const config = {
   get port() { return Number(env('PORT', '3000')); },
   get databaseUrl() { return env('DATABASE_URL', 'postgres://postgres@localhost:5432/digitell'); },
   get databaseSsl() { return env('DATABASE_SSL') === 'true'; },
+  /** Optional dedicated schema (e.g. "digitell" on Supabase, so tables are not in the API-exposed public schema). */
+  get dbSchema() {
+    const v = env('DB_SCHEMA');
+    if (v && !/^[a-z_][a-z0-9_]{0,62}$/.test(v)) throw new Error('DB_SCHEMA must be a lowercase identifier');
+    return v || null;
+  },
   /** Keep small on poolers with low connection limits (e.g. Supabase free tier). */
   get dbPoolMax() { return Math.max(1, Number(env('DB_POOL_MAX', '10')) || 10); },
   get publicUrl() { return env('PUBLIC_URL', `http://localhost:${env('PORT', '3000')}`).replace(/\/$/, ''); },
