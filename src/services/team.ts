@@ -1,0 +1,96 @@
+import { q } from '../db.js';
+import { computePersonDay, type DayRecord, type DaySession, type DayIdle, type PersonDayMetrics } from '../lib/metrics.js';
+import type { Schedule } from '../lib/schedule.js';
+import { addDays, daysBetween, zonedToUtc, localDateOf } from '../lib/time.js';
+import { readableProjects, type Principal } from './auth.js';
+import type { DataSource } from './settings.js';
+
+export interface Person { id: number; display_name: string; team_slug: string | null; asana_user_gid: string | null; email: string | null; active: boolean; shift: Partial<Schedule> | null }
+
+export async function listPeople(team?: string, includeInactive = false): Promise<Person[]> {
+  return q<Person>(`select id, display_name, team_slug, asana_user_gid, email, active, shift from people where ($1::text is null or team_slug = $1) and ($2 or active) order by display_name`, [team ?? null, includeInactive]);
+}
+
+export const scheduleFor = (base: Schedule, p: Person): Schedule => ({ ...base, ...(p.shift ?? {}), timezone: base.timezone });
+
+export interface RecordRow {
+  id: number; record_key: string; kind: 'asana_custom' | 'asana_native'; task_gid: string; task_name: string; parent_gid: string | null; person_gid: string | null; owner_gid: string | null;
+  work_date: string | null; duration_minutes: number | null; raw_total: string | null; raw_start: string | null; raw_end: string | null; start_at: Date | null; end_at: Date | null;
+  interval_minutes: number | null; discrepancy_minutes: number | null; parse_status: string; project_gid: string | null; field_gid: string | null; attribution_source: string | null;
+  date_source: string | null; countable: boolean; reason_code: string; reason_detail: string; details: Record<string, unknown>; effective_projects: string[];
+}
+export interface SessionRow { id: number; timer_id: string | null; person_id: number; task_gid: string | null; task_name: string | null; kind: 'timer' | 'manual'; started_at: Date; ended_at: Date | null; note: string | null; readable: boolean }
+export interface IdleRow { id: number; person_id: number; started_at: Date; ended_at: Date; reason: string; recorded_by_name: string }
+export interface CompletedRow { gid: string; name: string; assignee_gid: string; completed_at: Date }
+
+const RECORD_COLS = `r.id, r.record_key, r.kind, r.task_gid, t.name as task_name, t.parent_gid, r.person_gid, r.owner_gid, r.work_date, r.duration_minutes, r.raw_total, r.raw_start, r.raw_end,
+  r.start_at, r.end_at, r.interval_minutes, r.discrepancy_minutes, r.parse_status, r.project_gid, r.field_gid, r.attribution_source, r.date_source, r.countable, r.reason_code, r.reason_detail, r.details, t.effective_projects`;
+
+export async function loadRange(source: DataSource, people: Person[], from: string, to: string, p: Principal, tz: string) {
+  const gids = people.map((x) => x.asana_user_gid).filter((g): g is string => !!g);
+  const ids = people.map((x) => x.id);
+  const readable = readableProjects(p);
+  const startMs = zonedToUtc(from, 0, tz);
+  const endMs = zonedToUtc(addDays(to, 1), 0, tz);
+  const [records, sessions, idle, completed] = await Promise.all([
+    q<RecordRow>(`select ${RECORD_COLS} from time_records r join asana_tasks t on t.source = r.source and t.gid = r.task_gid
+      where r.source = $1 and r.person_gid = any($2) and r.work_date between $3 and $4 and not t.deleted and ($5::text[] is null or t.effective_projects && $5)`, [source, gids, from, to, readable]),
+    q<SessionRow>(`select s.id, s.timer_id, s.person_id, s.task_gid, s.task_name, s.kind, s.started_at, s.ended_at, s.note,
+        (s.task_gid is null or $5::text[] is null or exists (select 1 from asana_tasks t where t.source = s.source and t.gid = s.task_gid and t.effective_projects && $5)) as readable
+      from work_sessions s where s.source = $1 and s.person_id = any($2) and s.started_at < $4 and coalesce(s.ended_at, now()) > $3 order by s.started_at`,
+    [source, ids, new Date(startMs), new Date(endMs), readable]),
+    q<IdleRow>(`select i.id, i.person_id, i.started_at, i.ended_at, i.reason, u.name as recorded_by_name from idle_records i join users u on u.id = i.recorded_by
+      where i.source = $1 and i.person_id = any($2) and i.started_at < $4 and i.ended_at > $3 order by i.started_at`, [source, ids, new Date(startMs), new Date(endMs)]),
+    q<CompletedRow>(`select gid, name, assignee_gid, completed_at from asana_tasks t where source = $1 and assignee_gid = any($2) and completed_at >= $3 and completed_at < $4 and not deleted
+      and ($5::text[] is null or effective_projects && $5)`, [source, gids, new Date(startMs), new Date(endMs), readable]),
+  ]);
+  return { records, sessions, idle, completed };
+}
+
+export function dayMetricsFor(person: Person, date: string, data: Awaited<ReturnType<typeof loadRange>>, schedule: Schedule, nowMs: number, asOfMs: number | null): PersonDayMetrics {
+  const s = scheduleFor(schedule, person);
+  const records: DayRecord[] = data.records.filter((r) => r.person_gid === person.asana_user_gid && r.work_date === date).map((r) => ({
+    taskGid: r.task_gid, taskName: r.task_name, kind: r.kind, minutes: r.duration_minutes, countable: r.countable,
+    interval: r.start_at && r.end_at ? { start: r.start_at.getTime(), end: r.end_at.getTime() } : null,
+  }));
+  const sessions: DaySession[] = data.sessions.filter((x) => x.person_id === person.id).map((x) => ({
+    taskGid: x.task_gid, taskName: x.readable ? x.task_name : '(restricted task)', kind: x.kind, start: x.started_at.getTime(), end: x.ended_at ? x.ended_at.getTime() : null,
+  }));
+  const idle: DayIdle[] = data.idle.filter((x) => x.person_id === person.id).map((x) => ({ start: x.started_at.getTime(), end: x.ended_at.getTime() }));
+  const completed = data.completed.filter((c) => c.assignee_gid === person.asana_user_gid && localDateOf(c.completed_at.getTime(), s.timezone) === date).map((c) => c.gid);
+  return computePersonDay({ date, schedule: s, nowMs, asOfMs, records, sessions, idle, completedTaskGids: completed });
+}
+
+export async function teamDay(source: DataSource, team: string, date: string, asOfMs: number | null, p: Principal, schedule: Schedule, nowMs = Date.now()) {
+  const people = await listPeople(team);
+  const data = await loadRange(source, people, date, date, p, schedule.timezone);
+  return people.map((person) => ({ person, metrics: dayMetricsFor(person, date, data, schedule, nowMs, asOfMs) }));
+}
+
+export interface TaskDetailRow {
+  gid: string; name: string; notes: string | null; parent_gid: string | null; parent_name: string | null; permalink_url: string | null; completed: boolean; completed_at: Date | null;
+  assignee_gid: string | null; assignee_name: string | null; custom_fields: { gid: string; display_value?: string | null; text_value?: string | null; enum_value?: { name?: string } | null }[]; effective_projects: string[];
+}
+
+export async function personTasks(source: DataSource, person: Person, from: string, to: string, p: Principal, tz: string) {
+  const data = await loadRange(source, [person], from, to, p, tz);
+  const gids = new Set<string>([...data.records.map((r) => r.task_gid), ...data.completed.map((c) => c.gid), ...data.sessions.filter((s) => s.readable && s.task_gid).map((s) => s.task_gid as string)]);
+  const readable = readableProjects(p);
+  const tasks = gids.size ? await q<TaskDetailRow>(`select t.gid, t.name, t.notes, t.parent_gid, pt.name as parent_name, t.permalink_url, t.completed, t.completed_at, t.assignee_gid, t.assignee_name, t.custom_fields, t.effective_projects
+      from asana_tasks t left join asana_tasks pt on pt.source = t.source and pt.gid = t.parent_gid
+      where t.source = $1 and t.gid = any($2) and ($3::text[] is null or t.effective_projects && $3) order by coalesce(pt.name, t.name), t.parent_gid nulls first, t.name`, [source, [...gids], readable]) : [];
+  const allRecords = tasks.length ? await q<RecordRow>(`select ${RECORD_COLS} from time_records r join asana_tasks t on t.source = r.source and t.gid = r.task_gid where r.source = $1 and r.task_gid = any($2) order by r.kind, r.id`, [source, tasks.map((t) => t.gid)]) : [];
+  return { data, tasks, allRecords };
+}
+
+export function rangeDays(from: string, to: string) { return daysBetween(from, to); }
+
+/** Asana user names seen in synced data (for "entered by" / owner labels). */
+export async function asanaUserNames(source: DataSource): Promise<Map<string, string>> {
+  const rows = await q<{ gid: string; name: string | null }>('select gid, name from asana_users where source = $1', [source]);
+  const people = await q<{ asana_user_gid: string; display_name: string }>('select asana_user_gid, display_name from people where asana_user_gid is not null');
+  const m = new Map<string, string>();
+  for (const r of rows) if (r.name) m.set(r.gid, r.name);
+  for (const r of people) m.set(r.asana_user_gid, r.display_name);
+  return m;
+}

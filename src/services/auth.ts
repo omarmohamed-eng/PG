@@ -1,0 +1,120 @@
+import { q, q1 } from '../db.js';
+import { hashPassword, randomToken, sha256, verifyPassword } from '../lib/crypto.js';
+
+export type Role = 'admin' | 'editor' | 'viewer';
+const RANK: Record<Role, number> = { viewer: 1, editor: 2, admin: 3 };
+
+export interface Grant { scope_type: 'team' | 'project'; scope_id: string; role: Role }
+export interface User { id: number; email: string; name: string; is_admin: boolean; person_id: number | null; lang: 'ar' | 'en'; active: boolean }
+
+export interface Principal extends User {
+  grants: Grant[];
+  /** Project GIDs the user may read (null = all, for admins). */
+  projectAccess: Map<string, Role> | null;
+}
+
+const SESSION_DAYS = 14;
+
+export async function login(email: string, password: string): Promise<string | null> {
+  const u = await q1<{ id: number; password_hash: string | null; active: boolean }>('select id, password_hash, active from users where lower(email) = lower($1)', [email.trim()]);
+  const ok = await verifyPassword(password, u?.password_hash ?? 'scrypt$AAAA$AAAA');
+  if (!u || !ok || !u.active) return null;
+  return createSession(u.id);
+}
+
+export async function createSession(userId: number): Promise<string> {
+  const token = randomToken();
+  await q(`insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '${SESSION_DAYS} days')`, [sha256(token), userId]);
+  return token;
+}
+
+export async function logout(token: string) { await q('delete from sessions where token_hash = $1', [sha256(token)]); }
+
+export async function principalFromToken(token: string | undefined): Promise<Principal | null> {
+  if (!token) return null;
+  const u = await q1<User>(`select u.id, u.email, u.name, u.is_admin, u.person_id, u.lang, u.active from sessions s join users u on u.id = s.user_id
+    where s.token_hash = $1 and s.expires_at > now() and u.active`, [sha256(token)]);
+  if (!u) return null;
+  return loadPrincipal(u);
+}
+
+export async function loadPrincipal(u: User): Promise<Principal> {
+  const grants = await q<Grant>('select scope_type, scope_id, role from grants where user_id = $1', [u.id]);
+  let projectAccess: Map<string, Role> | null = null;
+  if (!u.is_admin) {
+    projectAccess = new Map();
+    const projects = await q<{ gid: string; team_slug: string | null }>('select gid, team_slug from projects');
+    for (const p of projects) {
+      let best: Role | null = null;
+      for (const g of grants) {
+        if ((g.scope_type === 'project' && g.scope_id === p.gid) || (g.scope_type === 'team' && g.scope_id === p.team_slug)) {
+          if (!best || RANK[g.role] > RANK[best]) best = g.role;
+        }
+      }
+      if (best) projectAccess.set(p.gid, best);
+    }
+  }
+  return { ...u, grants, projectAccess };
+}
+
+export function teamRole(p: Principal, team: string): Role | null {
+  if (p.is_admin) return 'admin';
+  let best: Role | null = null;
+  for (const g of p.grants) if (g.scope_type === 'team' && g.scope_id === team && (!best || RANK[g.role] > RANK[best])) best = g.role;
+  return best;
+}
+
+export const atLeast = (role: Role | null, min: Role) => role !== null && RANK[role] >= RANK[min];
+export const canViewTeam = (p: Principal, team: string) => atLeast(teamRole(p, team), 'viewer');
+export const canEditTeam = (p: Principal, team: string) => atLeast(teamRole(p, team), 'editor');
+export const canExportTeam = canEditTeam;
+export const visibleTeams = (p: Principal, all: string[]) => all.filter((t) => canViewTeam(p, t));
+
+/** SQL-friendly list of readable project GIDs, or null for "all". */
+export function readableProjects(p: Principal): string[] | null {
+  return p.projectAccess === null ? null : [...p.projectAccess.keys()];
+}
+export function canReadTask(p: Principal, effectiveProjects: string[]): boolean {
+  if (p.projectAccess === null) return true;
+  return effectiveProjects.some((g) => p.projectAccess?.has(g));
+}
+
+// ---- invites: single-use set-password links
+export async function createInvite(userId: number, createdBy: number | null, hours = 72): Promise<string> {
+  const token = randomToken();
+  await q('update invites set used_at = now() where user_id = $1 and used_at is null', [userId]);
+  await q(`insert into invites (token_hash, user_id, expires_at, created_by) values ($1, $2, now() + ($3 || ' hours')::interval, $4)`, [sha256(token), userId, String(hours), createdBy]);
+  return token;
+}
+
+export async function inviteUser(token: string) {
+  return q1<{ user_id: number; email: string; name: string }>(`select i.user_id, u.email, u.name from invites i join users u on u.id = i.user_id
+    where i.token_hash = $1 and i.used_at is null and i.expires_at > now()`, [sha256(token)]);
+}
+
+export function passwordProblems(pw: string): string[] {
+  const p: string[] = [];
+  if (pw.length < 12) p.push('min_length');
+  return p;
+}
+
+export async function redeemInvite(token: string, password: string): Promise<number | null> {
+  if (passwordProblems(password).length) return null;
+  const hash = await hashPassword(password);
+  const r = await q1<{ user_id: number }>(`update invites set used_at = now() where token_hash = $1 and used_at is null and expires_at > now() returning user_id`, [sha256(token)]);
+  if (!r) return null;
+  await q('update users set password_hash = $1 where id = $2', [hash, r.user_id]);
+  await q('delete from sessions where user_id = $1', [r.user_id]);
+  return r.user_id;
+}
+
+export async function upsertUser(email: string, name: string, opts: { isAdmin?: boolean; personId?: number | null; lang?: 'ar' | 'en' } = {}): Promise<number> {
+  const r = await q1<{ id: number }>(`insert into users (email, name, is_admin, person_id, lang) values ($1, $2, $3, $4, $5)
+    on conflict (email) do update set name = excluded.name, is_admin = excluded.is_admin, person_id = coalesce(excluded.person_id, users.person_id) returning id`,
+  [email.trim().toLowerCase(), name, opts.isAdmin ?? false, opts.personId ?? null, opts.lang ?? 'ar']);
+  return (r as { id: number }).id;
+}
+
+export async function setGrant(userId: number, scopeType: 'team' | 'project', scopeId: string, role: Role) {
+  await q(`insert into grants (user_id, scope_type, scope_id, role) values ($1, $2, $3, $4) on conflict (user_id, scope_type, scope_id) do update set role = excluded.role`, [userId, scopeType, scopeId, role]);
+}

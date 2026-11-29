@@ -1,0 +1,108 @@
+import { q } from '../db.js';
+import { loadProjectConfigs } from '../asana/sync.js';
+import { DEFAULT_REQUIREMENTS, type ProjectConfig } from '../asana/normalize.js';
+import type { Schedule } from '../lib/schedule.js';
+import { workdaysInRange } from '../lib/schedule.js';
+import { addDays, zonedToUtc } from '../lib/time.js';
+import { readableProjects, type Principal } from './auth.js';
+import type { DataSource } from './settings.js';
+import { asanaUserNames, dayMetricsFor, listPeople, loadRange, type Person } from './team.js';
+
+export type IssueCode =
+  | 'missing_total' | 'invalid_total' | 'assumed_unit' | 'missing_description' | 'missing_start_end' | 'invalid_start_end'
+  | 'missing_date' | 'unknown_entered_by' | 'completed_without_time' | 'worker_differs' | 'discrepancy' | 'field_conflict' | 'not_counted';
+
+export interface Issue { code: IssueCode; severity: 'error' | 'warning' | 'info'; detail: string }
+export interface ReviewTask {
+  gid: string; name: string; parentName: string | null; url: string | null; completed: boolean; projectName: string | null; teamSlug: string | null;
+  ownerGid: string | null; ownerName: string | null; workerGid: string | null; workerName: string | null;
+  rawTotal: string | null; minutes: number | null; rawStart: string | null; rawEnd: string | null; workDate: string | null; countable: boolean; reason: string | null;
+  issues: Issue[];
+}
+
+interface Row {
+  gid: string; name: string; notes: string | null; parent_name: string | null; permalink_url: string | null; completed: boolean; completed_at: Date | null; assignee_gid: string | null;
+  effective_projects: string[]; record_key: string | null; person_gid: string | null; work_date: string | null; duration_minutes: number | null; raw_total: string | null;
+  raw_start: string | null; raw_end: string | null; interval_minutes: number | null; discrepancy_minutes: number | null; parse_status: string | null; project_gid: string | null;
+  countable: boolean | null; reason_code: string | null; reason_detail: string | null; details: Record<string, unknown> | null; attribution_source: string | null;
+  native_minutes: number | null;
+}
+
+export async function reviewData(source: DataSource, p: Principal, schedule: Schedule, opts: { from: string; to: string; team?: string | null; personId?: number | null; nowMs?: number; warnMinutes?: number }) {
+  const { from, to } = opts;
+  const tz = schedule.timezone;
+  const projects = await loadProjectConfigs();
+  const enabled = [...projects.values()].filter((x) => x.enabled && (!opts.team || x.teamSlug === opts.team));
+  const readable = readableProjects(p);
+  const scope = enabled.map((x) => x.gid).filter((g) => readable === null || readable.includes(g));
+  const people = (await listPeople(opts.team ?? undefined)).filter((x) => !opts.personId || x.id === opts.personId);
+  const personGids = opts.personId ? people.map((x) => x.asana_user_gid).filter(Boolean) : null;
+  const names = await asanaUserNames(source);
+  const startMs = zonedToUtc(from, 0, tz);
+  const endMs = zonedToUtc(addDays(to, 1), 0, tz);
+
+  const rows = scope.length ? await q<Row>(`select t.gid, t.name, t.notes, pt.name as parent_name, t.permalink_url, t.completed, t.completed_at, t.assignee_gid, t.effective_projects,
+        r.record_key, r.person_gid, r.work_date, r.duration_minutes, r.raw_total, r.raw_start, r.raw_end, r.interval_minutes, r.discrepancy_minutes, r.parse_status, r.project_gid,
+        r.countable, r.reason_code, r.reason_detail, r.details, r.attribution_source,
+        (select sum(n.duration_minutes)::int from time_records n where n.source = t.source and n.task_gid = t.gid and n.kind = 'asana_native' and n.countable) as native_minutes
+      from asana_tasks t
+      left join asana_tasks pt on pt.source = t.source and pt.gid = t.parent_gid
+      left join time_records r on r.source = t.source and r.task_gid = t.gid and r.kind = 'asana_custom'
+      where t.source = $1 and not t.deleted and t.effective_projects && $2
+        and ((t.completed_at >= $3 and t.completed_at < $4) or (r.work_date between $5 and $6)
+             or (r.work_date is null and not t.completed and t.modified_at >= $3 and t.modified_at < $4))
+        and ($7::text[] is null or t.assignee_gid = any($7) or r.person_gid = any($7))
+      order by t.completed desc, t.name`, [source, scope, new Date(startMs), new Date(endMs), from, to, personGids]) : [];
+
+  const tasks: ReviewTask[] = rows.map((r) => buildReviewTask(r, projects, names, opts.warnMinutes ?? 15));
+
+  // coverage gaps per person per workday
+  const data = await loadRange(source, people, from, to, p, tz);
+  const now = opts.nowMs ?? Date.now();
+  const coverage: { person: Person; date: string; scheduled: number; verified: number; idle: number; uncovered: number }[] = [];
+  for (const person of people) {
+    for (const d of workdaysInRange(from, to, schedule)) {
+      const m = dayMetricsFor(person, d, data, schedule, now, null);
+      if (m.scheduledMinutes > 0) coverage.push({ person, date: d, scheduled: m.scheduledMinutes, verified: m.verifiedMinutes, idle: m.idleMinutes, uncovered: m.uncoveredMinutes });
+    }
+  }
+
+  const summary = people.map((person) => {
+    const mine = tasks.filter((t) => t.ownerGid === person.asana_user_gid || t.workerGid === person.asana_user_gid);
+    const needsFix = mine.filter((t) => t.issues.some((i) => i.severity === 'error'));
+    const gaps = coverage.filter((c) => c.person.id === person.id && c.uncovered > 0);
+    return { person, tasks: mine.length, complete: mine.length - needsFix.length, needsFix: needsFix.length, uncoveredMinutes: gaps.reduce((s, g) => s + g.uncovered, 0), gapDays: gaps.length };
+  });
+  return { tasks, coverage, summary, people };
+}
+
+function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Map<string, string>, warnMinutes: number): ReviewTask {
+  const project = (r.project_gid && projects.get(r.project_gid)) || r.effective_projects.map((g) => projects.get(g)).find((x) => x?.enabled) || null;
+  const req = { ...DEFAULT_REQUIREMENTS, ...(project?.requirements ?? {}) };
+  const issues: Issue[] = [];
+  const blankTotal = r.parse_status === 'blank' || r.parse_status === null;
+  const hasNative = (r.native_minutes ?? 0) > 0;
+  if (req.total_time && blankTotal && hasNative) issues.push({ code: 'missing_total', severity: 'info', detail: `Total time empty; ${r.native_minutes} min recorded as native Asana time entries` });
+  else if (req.total_time && blankTotal) issues.push({ code: 'missing_total', severity: 'error', detail: 'Total time is empty' });
+  if (r.parse_status === 'invalid') issues.push({ code: 'invalid_total', severity: 'error', detail: `Total time "${r.raw_total}" cannot be read` });
+  const parseNotes = (r.details?.parseNotes as string[] | undefined) ?? [];
+  if (parseNotes.some((n) => n.includes('assumed'))) issues.push({ code: 'assumed_unit', severity: 'warning', detail: `"${r.raw_total}": ${parseNotes.join('; ')}` });
+  if (req.description && !(r.notes ?? '').trim()) issues.push({ code: 'missing_description', severity: 'error', detail: 'Task description is empty' });
+  if (req.start_end) {
+    if (!(r.raw_start ?? '').trim() || !(r.raw_end ?? '').trim()) issues.push({ code: 'missing_start_end', severity: 'error', detail: 'Start or End time is empty' });
+    else if (r.interval_minutes === null) issues.push({ code: 'invalid_start_end', severity: 'error', detail: ((r.details?.intervalNotes as string[] | undefined) ?? []).join('; ') || 'Start/End could not be used' });
+  }
+  if (req.date && !blankTotal && r.parse_status !== 'invalid' && !r.work_date) issues.push({ code: 'missing_date', severity: 'error', detail: 'No work date can be established' });
+  if (!blankTotal && r.parse_status !== 'invalid' && !r.person_gid) issues.push({ code: 'unknown_entered_by', severity: 'error', detail: 'Nobody can be identified as having entered the time' });
+  if (r.completed && !hasNative && (blankTotal || r.parse_status === 'invalid')) issues.push({ code: 'completed_without_time', severity: 'error', detail: 'Completed task has no usable time' });
+  if (r.person_gid && r.assignee_gid && r.person_gid !== r.assignee_gid) issues.push({ code: 'worker_differs', severity: 'info', detail: `Recorded by ${names.get(r.person_gid) ?? r.person_gid}; owner ${names.get(r.assignee_gid) ?? r.assignee_gid}` });
+  if (r.discrepancy_minutes !== null && Math.abs(r.discrepancy_minutes) >= warnMinutes) issues.push({ code: 'discrepancy', severity: 'warning', detail: `Total ${r.duration_minutes} min vs Start→End ${r.interval_minutes} min (${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes})` });
+  if (r.details?.fieldConflict) issues.push({ code: 'field_conflict', severity: 'warning', detail: 'Two projects\' Total time fields hold different values' });
+  if (r.countable === false && !issues.some((i) => i.severity === 'error') && r.reason_detail) issues.push({ code: 'not_counted', severity: 'warning', detail: r.reason_detail });
+  return {
+    gid: r.gid, name: r.name, parentName: r.parent_name, url: r.permalink_url, completed: r.completed, projectName: project?.name ?? null, teamSlug: project?.teamSlug ?? null,
+    ownerGid: r.assignee_gid, ownerName: r.assignee_gid ? names.get(r.assignee_gid) ?? r.assignee_gid : null,
+    workerGid: r.person_gid, workerName: r.person_gid ? names.get(r.person_gid) ?? r.person_gid : null,
+    rawTotal: r.raw_total, minutes: r.duration_minutes, rawStart: r.raw_start, rawEnd: r.raw_end, workDate: r.work_date, countable: !!r.countable, reason: r.reason_detail, issues,
+  };
+}
