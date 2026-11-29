@@ -1,0 +1,213 @@
+import { html } from './html.js';
+import { HttpError, type Ctx, type Reply } from './context.js';
+import { csrfField, dt, layout, selectOpts, TEAMS } from './layout.js';
+import { q, q1, notifyChange } from '../db.js';
+import { setSetting, setSyncState, getSyncState } from '../services/settings.js';
+import { createInvite, setGrant, upsertUser, type Role } from '../services/auth.js';
+import { listPeople } from '../services/team.js';
+import { validateSchedule, type Schedule } from '../lib/schedule.js';
+import { isValidTimezone, parseHHMM } from '../lib/time.js';
+import { oauthConfigured, oauthStatus, disconnectOAuth } from '../asana/oauth.js';
+import { config } from '../config.js';
+import { FIELD_KEYS } from '../asana/normalize.js';
+import { reprocess } from '../asana/sync.js';
+
+export function requireAdmin(ctx: Ctx) {
+  if (!ctx.principal?.is_admin) throw new HttpError(403, 'forbidden');
+}
+
+const DAY_NAMES = { en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], ar: ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'] };
+
+export async function settingsPage(ctx: Ctx, flash: { invite?: string } = {}): Promise<Reply> {
+  requireAdmin(ctx);
+  const { t, settings } = ctx;
+  const s = settings.schedule;
+  const people = await listPeople(undefined, true);
+  const users = await q<{ id: number; email: string; name: string; is_admin: boolean; person_id: number | null; active: boolean; has_password: boolean }>('select id, email, name, is_admin, person_id, active, password_hash is not null as has_password from users order by name');
+  const grants = await q<{ id: number; user_id: number; scope_type: string; scope_id: string; role: string }>('select * from grants order by user_id, scope_type, scope_id');
+  const projects = await q<{ gid: string; name: string }>('select gid, name from projects order by priority');
+  const oauth = await oauthStatus();
+  const webhooks = await q<{ id: number; resource_gid: string; asana_webhook_gid: string | null; has_secret: boolean; last_heartbeat_at: Date | null; last_event_at: Date | null }>(
+    'select id, resource_gid, asana_webhook_gid, secret_enc is not null as has_secret, last_heartbeat_at, last_event_at from webhooks where source = $1 order by id', [ctx.source]);
+  const delivery = await q1<{ n: number; p50: number | null; p95: number | null; pending: number; failed: number }>(`select count(*)::int as n,
+      percentile_cont(0.5) within group (order by delivery_ms) as p50, percentile_cont(0.95) within group (order by delivery_ms) as p95,
+      count(*) filter (where processed_at is null)::int as pending, count(*) filter (where processed_at is null and attempts >= 8)::int as failed
+    from webhook_events where source = $1 and received_at > now() - interval '7 days'`, [ctx.source]);
+  const lastSync = await getSyncState<Record<string, unknown>>(`last_success:${ctx.source}`);
+  const personOpts: [string, string][] = [['', '—'], ...people.map((x) => [String(x.id), x.display_name] as [string, string])];
+  const body = html`<h1>${t('settings')}</h1>
+  ${flash.invite ? html`<div class="card notice" id="invite-link"><b>Single-use set-password link (shown once, expires in 72h):</b><br><code class="copy">${flash.invite}</code></div>` : ''}
+
+  <section class="card" id="settings-mode"><h2>${t('mode')}</h2>
+    <form method="post" action="/settings/mode" class="row">${csrfField(ctx)}
+      <select name="dataMode">${selectOpts([['demo', t('demo')], ['live', t('live')]], settings.dataMode)}</select><button>${t('save')}</button></form>
+    <p class="muted">Demo and Live rows are stored separately (column <code>source</code>) and never mixed.</p></section>
+
+  <section class="card" id="settings-schedule"><h2>${t('schedule')}</h2>
+    <form method="post" action="/settings/schedule" class="grid-form">${csrfField(ctx)}
+      <label>Timezone <input name="timezone" value="${s.timezone}" required></label>
+      <fieldset><legend>Workdays</legend>${DAY_NAMES[ctx.lang].map((d, i) => html`<label><input type="checkbox" name="wd${i}" value="1" ${s.workdays.includes(i) ? 'checked' : ''}> ${d}</label>`)}</fieldset>
+      <label>Shift start <input type="time" name="shiftStart" value="${s.shiftStart}" required></label>
+      <label>Shift end <input type="time" name="shiftEnd" value="${s.shiftEnd}" required></label>
+      <label>Break start <input type="time" name="breakStart" value="${s.breaks[0]?.start ?? ''}"></label>
+      <label>Break minutes <input type="number" name="breakMinutes" min="0" max="240" value="${s.breaks[0]?.minutes ?? 0}"></label>
+      <label>Discrepancy warning (min) <input type="number" name="warn" min="0" value="${settings.discrepancyWarnMinutes}"></label>
+      <button>${t('save')}</button></form></section>
+
+  <section class="card" id="settings-asana"><h2>${t('asana')}</h2>
+    <p>Workspace <code>1202318242154269</code> (digi-tell.co) · OAuth app: ${oauthConfigured() ? html`<span class="ok">configured</span>` : html`<span class="bad">ASANA_CLIENT_ID / ASANA_CLIENT_SECRET not set</span>`}
+      · Callback URL to register in Asana: <code>${config.asanaRedirectUri}</code></p>
+    <p>Live token: ${oauth ? html`<span class="ok">connected as ${oauth.asana_user_name ?? '?'}</span> (updated ${dt(ctx, oauth.updated_at)})` : html`<span class="bad">not connected</span>`}</p>
+    <div class="row">
+      ${oauthConfigured() ? html`<a class="btn" href="/auth/asana/start">Connect Asana (read-only)</a>` : ''}
+      ${oauth ? html`<form method="post" action="/settings/asana/disconnect" class="inline">${csrfField(ctx)}<button>Disconnect</button></form>` : ''}
+      <form method="post" action="/settings/asana/sync" class="inline">${csrfField(ctx)}<button>Sync now (${ctx.source})</button></form>
+      <form method="post" action="/settings/asana/verify" class="inline">${csrfField(ctx)}<button>Verify project fields</button></form>
+      <form method="post" action="/settings/asana/webhooks" class="inline">${csrfField(ctx)}<button>Register webhooks</button></form>
+      <form method="post" action="/settings/reprocess" class="inline">${csrfField(ctx)}<button>Reprocess records</button></form>
+    </div>
+    <p>Last sync: <code>${JSON.stringify(lastSync)}</code></p>
+    <p>Webhook deliveries (7d): ${delivery?.n ?? 0} · p50 ${delivery?.p50 === null || delivery?.p50 === undefined ? '—' : `${Math.round(delivery.p50)} ms`} · p95 ${delivery?.p95 === null || delivery?.p95 === undefined ? '—' : `${Math.round(delivery.p95)} ms`} · pending ${delivery?.pending ?? 0} · failed ${delivery?.failed ?? 0}</p>
+    <table class="grid"><thead><tr><th>Resource</th><th>Asana webhook</th><th>Handshake</th><th>Last heartbeat</th><th>Last event</th></tr></thead><tbody>
+      ${webhooks.map((w) => html`<tr><td>${w.resource_gid}</td><td>${w.asana_webhook_gid ?? '—'}</td><td>${w.has_secret ? '✓' : '✗'}</td><td>${dt(ctx, w.last_heartbeat_at)}</td><td>${dt(ctx, w.last_event_at)}</td></tr>`)}</tbody></table>
+    <p>${t('readOnlyAsana')} ${t('assistantOff')}</p></section>
+
+  <section class="card" id="settings-owners"><h2>Journey owners</h2>
+    <form method="post" action="/settings/owners" class="grid-form">${csrfField(ctx)}
+      ${(['content', 'flow', 'design', 'execute'] as const).map((k) => html`<label>${k} <select name="${k}">${selectOpts(personOpts, settings.journeyOwners[k] ? String(settings.journeyOwners[k]) : '')}</select></label>`)}
+      <button>${t('save')}</button></form></section>
+
+  <section class="card" id="settings-roster"><h2>${t('people')}</h2>
+    <table class="grid"><thead><tr><th>${t('name')}</th><th>${t('team')}</th><th>Asana user GID</th><th>${t('email')}</th><th>Shift override</th><th></th></tr></thead><tbody>
+    ${people.map((x) => html`<tr><td colspan="6"><form method="post" action="/settings/people" class="row">${csrfField(ctx)}<input type="hidden" name="id" value="${x.id}">
+      <input name="display_name" value="${x.display_name}" required><select name="team_slug"><option value="">—</option>${selectOpts(TEAMS.map((tm) => [tm, t(tm)]), x.team_slug)}</select>
+      <input name="asana_user_gid" value="${x.asana_user_gid ?? ''}" pattern="\\d*" placeholder="GID"><input name="email" value="${x.email ?? ''}" placeholder="${t('email')}">
+      <input name="shift_start" type="time" value="${x.shift?.shiftStart ?? ''}" title="start"><input name="shift_end" type="time" value="${x.shift?.shiftEnd ?? ''}" title="end">
+      <label><input type="checkbox" name="active" value="1" ${x.active ? 'checked' : ''}> active</label><button>${t('save')}</button></form></td></tr>`)}
+    <tr><td colspan="6"><form method="post" action="/settings/people" class="row">${csrfField(ctx)}<input name="display_name" placeholder="+ ${t('name')}" required>
+      <select name="team_slug">${selectOpts(TEAMS.map((tm) => [tm, t(tm)]), 'data')}</select><input name="asana_user_gid" pattern="\\d*" placeholder="Asana GID"><input name="email" placeholder="${t('email')}">
+      <input type="hidden" name="active" value="1"><button>${t('save')}</button></form></td></tr></tbody></table></section>
+
+  <section class="card" id="settings-users"><h2>${t('users')}</h2>
+    <table class="grid"><thead><tr><th>${t('name')}</th><th>${t('email')}</th><th>Admin</th><th>${t('person')}</th><th>Grants</th><th></th></tr></thead><tbody>
+    ${users.map((u) => html`<tr><td>${u.name}${u.has_password ? '' : html` <small class="warnc">(invite pending)</small>`}</td><td>${u.email}</td><td>${u.is_admin ? '✓' : ''}</td>
+      <td>${people.find((x) => x.id === u.person_id)?.display_name ?? '—'}</td>
+      <td>${grants.filter((g) => g.user_id === u.id).map((g) => html`<span class="pill">${g.scope_type}:${g.scope_type === 'project' ? projects.find((pr) => pr.gid === g.scope_id)?.name ?? g.scope_id : g.scope_id} = ${g.role}
+        <form method="post" action="/settings/grants/${g.id}/delete" class="inline">${csrfField(ctx)}<button class="link" title="remove">✕</button></form></span> `)}
+        <form method="post" action="/settings/grants" class="row">${csrfField(ctx)}<input type="hidden" name="user_id" value="${u.id}">
+          <select name="scope">${selectOpts([...TEAMS.map((tm) => [`team:${tm}`, `team: ${t(tm)}`] as [string, string]), ...projects.map((pr) => [`project:${pr.gid}`, `project: ${pr.name}`] as [string, string])], '')}</select>
+          <select name="role">${selectOpts([['viewer', 'Viewer'], ['editor', 'Editor'], ['admin', 'Admin']], 'viewer')}</select><button>+</button></form></td>
+      <td><form method="post" action="/settings/invite" class="inline">${csrfField(ctx)}<input type="hidden" name="user_id" value="${u.id}"><button class="link">New set-password link</button></form></td></tr>`)}
+    </tbody></table>
+    <form method="post" action="/settings/users" class="row">${csrfField(ctx)}<input name="name" placeholder="${t('name')}" required><input type="email" name="email" placeholder="${t('email')}" required>
+      <select name="person_id">${selectOpts(personOpts, '')}</select><label><input type="checkbox" name="is_admin" value="1"> Admin</label><button>Invite</button></form></section>`;
+  return { body: layout(ctx, t('settings'), body) };
+}
+
+const back = (to = '/settings'): Reply => ({ status: 303, headers: { Location: to } });
+
+export async function settingsAction(ctx: Ctx, action: string, id?: number): Promise<Reply> {
+  requireAdmin(ctx);
+  const b = ctx.body;
+  const me = (ctx.principal as NonNullable<Ctx['principal']>).id;
+  const audit = (detail: Record<string, unknown>) => q('insert into audit_log (user_id, action, detail) values ($1, $2, $3)', [me, `settings:${action}`, JSON.stringify(detail)]);
+  switch (action) {
+    case 'mode': {
+      const mode = b.dataMode === 'live' ? 'live' : 'demo';
+      await setSetting('dataMode', mode); await audit({ mode }); await notifyChange('settings');
+      return back();
+    }
+    case 'schedule': {
+      const sched: Schedule = {
+        timezone: (b.timezone ?? '').trim(), workdays: [0, 1, 2, 3, 4, 5, 6].filter((i) => b[`wd${i}`] === '1'),
+        shiftStart: b.shiftStart ?? '', shiftEnd: b.shiftEnd ?? '', breaks: b.breakStart && Number(b.breakMinutes) > 0 ? [{ start: b.breakStart, minutes: Number(b.breakMinutes) }] : [],
+      };
+      const errors = validateSchedule(sched);
+      if (!isValidTimezone(sched.timezone)) errors.push('unknown timezone');
+      if (errors.length) throw new HttpError(400, errors.join('; '));
+      await setSetting('schedule', sched);
+      await setSetting('discrepancyWarnMinutes', Math.max(0, Number(b.warn) || 0));
+      await audit({ sched });
+      await reprocess(ctx.source, null); // dates depend on timezone
+      await notifyChange('settings');
+      return back();
+    }
+    case 'owners': {
+      const n = (v?: string) => (v ? Number(v) || null : null);
+      await setSetting('journeyOwners', { content: n(b.content), flow: n(b.flow), design: n(b.design), execute: n(b.execute) });
+      return back();
+    }
+    case 'people': {
+      const shift = parseHHMM(b.shift_start ?? '') !== null && parseHHMM(b.shift_end ?? '') !== null ? { shiftStart: b.shift_start, shiftEnd: b.shift_end } : null;
+      if (shift && validateSchedule({ ...ctx.settings.schedule, ...shift } as Schedule).length) throw new HttpError(400, 'invalid shift override');
+      const team = TEAMS.includes(b.team_slug as (typeof TEAMS)[number]) ? b.team_slug : null;
+      const gid = (b.asana_user_gid ?? '').trim() || null;
+      if (gid && !/^\d+$/.test(gid)) throw new HttpError(400, 'Asana GID must be digits');
+      if (b.id) await q('update people set display_name=$2, team_slug=$3, asana_user_gid=$4, email=$5, active=$6, shift=$7 where id=$1', [Number(b.id), b.display_name, team, gid, b.email || null, b.active === '1', shift ? JSON.stringify(shift) : null]);
+      else await q('insert into people (display_name, team_slug, asana_user_gid, email, active, shift) values ($1,$2,$3,$4,true,$5)', [b.display_name, team, gid, b.email || null, shift ? JSON.stringify(shift) : null]);
+      await audit({ person: b.display_name }); await notifyChange('roster');
+      return back();
+    }
+    case 'users': {
+      const email = (b.email ?? '').trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw new HttpError(400, 'invalid email');
+      const userId = await upsertUser(email, (b.name ?? '').trim() || email, { isAdmin: b.is_admin === '1', personId: b.person_id ? Number(b.person_id) : null });
+      const token = await createInvite(userId, me);
+      await audit({ invited: userId });
+      return settingsPage(ctx, { invite: `${config.publicUrl}/invite/${token}` });
+    }
+    case 'invite': {
+      const token = await createInvite(Number(b.user_id), me);
+      await audit({ reinvited: Number(b.user_id) });
+      return settingsPage(ctx, { invite: `${config.publicUrl}/invite/${token}` });
+    }
+    case 'grants': {
+      const [scopeType, scopeId] = (b.scope ?? '').split(':');
+      const role = (['viewer', 'editor', 'admin'].includes(b.role ?? '') ? b.role : 'viewer') as Role;
+      if ((scopeType !== 'team' && scopeType !== 'project') || !scopeId) throw new HttpError(400, 'invalid scope');
+      await setGrant(Number(b.user_id), scopeType, scopeId, role);
+      await audit({ grant: b.scope, role, user: b.user_id });
+      return back();
+    }
+    case 'grant-delete': {
+      await q('delete from grants where id = $1', [id]); await audit({ grantDeleted: id });
+      return back();
+    }
+    case 'asana-sync': case 'asana-verify': case 'asana-webhooks': {
+      // The worker performs Asana calls; the web process only queues the request.
+      await setSyncState(`request:${ctx.source}`, { action: action.replace('asana-', ''), at: new Date().toISOString(), by: me });
+      await q("select pg_notify('digitell_worker', $1)", [JSON.stringify({ source: ctx.source, action: action.replace('asana-', '') })]);
+      return back();
+    }
+    case 'asana-disconnect': { await disconnectOAuth(); await audit({}); return back(); }
+    case 'reprocess': { await reprocess(ctx.source, null); await notifyChange('reprocess'); return back(); }
+    default: throw new HttpError(404, 'unknown action');
+  }
+}
+
+export async function projectAction(ctx: Ctx, gid: string | null): Promise<Reply> {
+  requireAdmin(ctx);
+  const b = ctx.body;
+  if (gid === null) {
+    if (!/^\d+$/.test(b.gid ?? '')) throw new HttpError(400, 'GID must be digits');
+    await q(`insert into projects (gid, name, enabled, priority, field_map, requirements, options) values ($1, $2, false, 100, '{}', '{}', '{}') on conflict (gid) do nothing`, [b.gid, (b.name ?? '').trim() || b.gid]);
+    return back('/projects');
+  }
+  const fieldMap: Record<string, string> = {};
+  for (const k of FIELD_KEYS) {
+    const v = (b[`field_${k}`] ?? '').trim();
+    if (v && !/^\d+$/.test(v)) throw new HttpError(400, `${k} must be a numeric GID`);
+    if (v) fieldMap[k] = v;
+  }
+  const requirements = Object.fromEntries((['total_time', 'description', 'start_end', 'date'] as const).map((k) => [k, b[`req_${k}`] === '1']));
+  const options = { attributionFallback: b.attributionFallback === 'assignee' ? 'assignee' : 'none', dateFallback: ['completed_at', 'due_on'].includes(b.dateFallback ?? '') ? b.dateFallback : 'none' };
+  const team = TEAMS.includes(b.team_slug as (typeof TEAMS)[number]) ? b.team_slug : null;
+  await q('update projects set enabled=$2, name=$3, team_slug=$4, priority=$5, field_map=$6, requirements=$7, options=$8 where gid=$1',
+    [gid, b.enabled === '1', (b.name ?? '').trim() || gid, team, Number(b.priority) || 100, JSON.stringify(fieldMap), JSON.stringify(requirements), JSON.stringify(options)]);
+  await q('insert into audit_log (user_id, action, detail) values ($1, $2, $3)', [(ctx.principal as NonNullable<Ctx['principal']>).id, 'project:update', JSON.stringify({ gid, fieldMap, requirements, options })]);
+  // Mapping changes are applied by rebuilding records from stored raw data (both sources); keyed upserts prevent double counting.
+  await reprocess('demo', null);
+  await reprocess('live', null);
+  await notifyChange('reprocess');
+  return back('/projects');
+}

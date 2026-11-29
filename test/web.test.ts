@@ -1,0 +1,211 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { closePool, q, q1 } from '../src/db.js';
+import { handle } from '../src/web/server.js';
+import { apiFor, syncProjects } from '../src/asana/sync.js';
+import type { AsanaClient } from '../src/asana/client.js';
+import { createInvite, setGrant, upsertUser } from '../src/services/auth.js';
+import { hashPassword, hmacSha256Hex } from '../src/lib/crypto.js';
+import { generateWeekDrafts } from '../src/services/journeys.js';
+import { DEFAULT_SCHEDULE } from '../src/lib/schedule.js';
+import { csvCell } from '../src/lib/csv.js';
+import { personId, resetDb } from './helpers/db.js';
+
+let base = '';
+let server: http.Server;
+const PW = 'correct horse battery staple';
+const jar: Record<string, string> = {};
+
+async function req(who: string | null, method: string, path: string, body?: Record<string, string>, headers: Record<string, string> = {}) {
+  const h: Record<string, string> = { cookie: `lang=en${who && jar[who] ? `; sid=${jar[who]}` : ''}`, ...headers };
+  let payload: string | undefined;
+  if (body) {
+    h['content-type'] = 'application/x-www-form-urlencoded';
+    if (who && jar[`${who}:csrf`] && !('_csrf' in body)) body = { ...body, _csrf: jar[`${who}:csrf`] as string };
+    payload = new URLSearchParams(body).toString();
+  }
+  const r = await fetch(base + path, { method, headers: h, body: payload, redirect: 'manual' });
+  return { status: r.status, text: await r.text(), headers: r.headers };
+}
+async function loginAs(who: string, email: string) {
+  const r = await fetch(`${base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ email, password: PW }) });
+  expect(r.status).toBe(303);
+  jar[who] = (r.headers.get('set-cookie') ?? '').split(';')[0]?.replace('sid=', '') as string;
+  const page = await req(who, 'GET', '/journeys');
+  jar[`${who}:csrf`] = /name="_csrf" value="([0-9a-f]+)"/.exec(page.text)?.[1] ?? '';
+}
+async function mkUser(email: string, opts: { admin?: boolean; person?: string; grants?: [string, string, string][] } = {}) {
+  const id = await upsertUser(email, email.split('@')[0] as string, { isAdmin: opts.admin, personId: opts.person ? await personId(opts.person) : null, lang: 'en' });
+  await q('update users set password_hash = $1 where id = $2', [await hashPassword(PW), id]);
+  for (const [t, s, r] of opts.grants ?? []) await setGrant(id, t as 'team', s, r as 'viewer');
+  return id;
+}
+
+beforeAll(async () => {
+  await resetDb();
+  await syncProjects((await apiFor('demo')) as AsanaClient, 'demo', 'full');
+  await q("insert into journeys (name, language, priority, completed) values ('Referral AR','ar',1,false),('Payments EN','en',20,false),('Onboarding EN','en',10,false),('Old EN','en',0,true)");
+  await mkUser('admin@t.test', { admin: true });
+  await mkUser('viewer@t.test', { grants: [['team', 'data', 'viewer']] });
+  await mkUser('raha@t.test', { person: 'Raha', grants: [['team', 'data', 'viewer']] });
+  await mkUser('mkt@t.test', { grants: [['team', 'marketing', 'editor']] });
+  await mkUser('yammak@t.test', { grants: [['project', '1210182543396088', 'viewer']] });
+  server = http.createServer((a, b) => void handle(a, b));
+  await new Promise<void>((r) => server.listen(0, r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  for (const [k, e] of [['admin', 'admin@t.test'], ['viewer', 'viewer@t.test'], ['raha', 'raha@t.test'], ['mkt', 'mkt@t.test'], ['yammak', 'yammak@t.test']]) await loginAs(k as string, e as string);
+});
+afterAll(async () => { server.close(); await closePool(); });
+
+describe('authentication', () => {
+  it('redirects anonymous users and rejects bad passwords', async () => {
+    expect((await req(null, 'GET', '/team/data')).status).toBe(303);
+    const r = await fetch(`${base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'email=admin%40t.test&password=wrong' });
+    expect(r.status).toBe(401);
+  });
+  it('single-use invite links set a password once', async () => {
+    const id = await upsertUser('new@t.test', 'New');
+    const token = await createInvite(id, null);
+    expect((await req(null, 'GET', `/invite/${token}`)).status).toBe(200);
+    expect((await req(null, 'POST', `/invite/${token}`, { password: 'short' })).status).toBe(400);
+    expect((await req(null, 'POST', `/invite/${token}`, { password: 'a long enough password' })).status).toBe(303);
+    expect((await req(null, 'GET', `/invite/${token}`)).status).toBe(410);
+    const r = await fetch(`${base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ email: 'new@t.test', password: 'a long enough password' }) });
+    expect(r.status).toBe(303);
+  });
+});
+
+describe('server-side permissions', () => {
+  it('team viewer sees only their team and cannot export, edit or open settings', async () => {
+    expect((await req('viewer', 'GET', '/team/data?date=2026-11-29')).status).toBe(200);
+    expect((await req('viewer', 'GET', '/team/marketing')).status).toBe(403);
+    expect((await req('viewer', 'GET', '/export.csv?team=data&from=2026-11-29&to=2026-11-29')).status).toBe(403);
+    expect((await req('viewer', 'GET', '/settings')).status).toBe(403);
+    expect((await req('viewer', 'POST', '/settings/mode', { dataMode: 'live' })).status).toBe(403);
+    expect((await req('viewer', 'POST', '/api/idle', { person_id: String(await personId('Omar')), date: '2026-11-29', start: '10:00', end: '11:00', reason: 'x' })).status).toBe(403);
+    expect((await req('viewer', 'POST', '/api/timer', { person_id: String(await personId('Omar')), action: 'start' })).status).toBe(403);
+  });
+  it('project-level grant limits tasks to that project', async () => {
+    expect((await req('yammak', 'GET', '/tasks/1220718539442545')).status).toBe(200); // Yammak + Data Tasks
+    expect((await req('yammak', 'GET', '/tasks/1220774158083277')).status).toBe(403); // Data Tasks only
+    const list = await req('yammak', 'GET', '/tasks');
+    expect(list.text).toContain('Content review');
+    expect(list.text).not.toContain('Weekly Report');
+    expect((await req('yammak', 'GET', '/team/data')).status).toBe(403);
+  });
+  it('POST without CSRF token or from another origin is rejected', async () => {
+    expect((await req('admin', 'POST', '/settings/mode', { dataMode: 'demo', _csrf: 'nope' })).status).toBe(403);
+    expect((await req('admin', 'POST', '/settings/mode', { dataMode: 'demo' }, { origin: 'https://evil.example' })).status).toBe(403);
+  });
+  it('team editor can export their team only, and CSV respects project access', async () => {
+    const ok = await req('mkt', 'GET', '/export.csv?team=marketing&from=2026-11-29&to=2026-11-29');
+    expect(ok.status).toBe(200);
+    expect(ok.text).toContain('Content review');
+    expect((await req('mkt', 'GET', '/export.csv?team=data&from=2026-11-29&to=2026-11-29')).status).toBe(403);
+    expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
+  });
+});
+
+describe('acceptance tasks in task detail', () => {
+  it('1220718539442545 shows raw "2h " parsed to 120 min with 3:55 PM–6:02 PM and +7 discrepancy', async () => {
+    const r = await req('admin', 'GET', '/tasks/1220718539442545');
+    expect(r.text).toContain('&quot;2h &quot;');
+    expect(r.text).toContain('120 min = 2h 00m');
+    expect(r.text).toContain('3:55 PM');
+    expect(r.text).toContain('6:02 PM');
+    expect(r.text).toContain('+7 min');
+    expect(r.text).toContain('✓ Counted');
+  });
+  it('1220774158083277 shows raw "1h 30m" parsed to 90 min with 1:27 PM–3:35 PM and +38 discrepancy', async () => {
+    const r = await req('admin', 'GET', '/tasks/1220774158083277');
+    expect(r.text).toContain('&quot;1h 30m&quot;');
+    expect(r.text).toContain('90 min = 1h 30m');
+    expect(r.text).toContain('1:27 PM');
+    expect(r.text).toContain('3:35 PM');
+    expect(r.text).toContain('+38 min');
+  });
+  it('the Data page for 29 Nov now shows Raha’s recorded hours (was zero)', async () => {
+    const r = await req('admin', 'GET', '/team/data?date=2026-11-29');
+    const row = /data-person="\d+">\s*<td data-label="Person"><a[^>]*>Raha<\/a>[\s\S]*?<\/tr>/.exec(r.text)?.[0] ?? '';
+    expect(row).toContain('3h 30m'); // 120 + 90
+    expect(row).toContain('45.8%'); // 220 verified of 480 (break and after-shift minutes excluded)
+  });
+  it('historical dates work', async () => {
+    const r = await req('admin', 'GET', '/team/data?date=2026-11-25');
+    expect(r.text).toContain('3h 30m'); // Raha 3,5 h on 25 Nov
+  });
+});
+
+describe('timers, sessions and idle', () => {
+  it('an employee can run their own persistent timer but not record idle', async () => {
+    const raha = String(await personId('Raha'));
+    expect((await req('raha', 'POST', '/api/timer', { person_id: raha, action: 'start', task_gid: '1220774158083277' })).status).toBe(303);
+    expect((await req('raha', 'POST', '/api/timer', { person_id: raha, action: 'start' })).status).toBe(400);
+    expect((await req('raha', 'POST', '/api/timer', { person_id: raha, action: 'pause' })).status).toBe(303);
+    expect((await req('raha', 'POST', '/api/timer', { person_id: raha, action: 'resume' })).status).toBe(303);
+    expect((await req('raha', 'POST', '/api/timer', { person_id: raha, action: 'stop' })).status).toBe(303);
+    const segs = await q("select * from work_sessions where person_id = $1 and kind = 'timer'", [Number(raha)]);
+    expect(segs).toHaveLength(2);
+    expect((await req('raha', 'POST', '/api/idle', { person_id: raha, date: '2026-11-29', start: '10:00', end: '11:00', reason: 'x' })).status).toBe(403);
+  });
+  it('a team editor records manual sessions and confirmed idle', async () => {
+    const z = String(await personId('Zeinab'));
+    expect((await req('mkt', 'POST', '/api/sessions', { person_id: z, date: '2026-11-26', start: '09:00', end: '10:30', note: 'workshop' })).status).toBe(303);
+    expect((await req('mkt', 'POST', '/api/sessions', { person_id: z, date: '2026-11-26', start: '11:00', end: '10:30' })).status).toBe(400);
+    expect((await req('mkt', 'POST', '/api/idle', { person_id: z, date: '2026-11-26', start: '13:00', end: '15:00', reason: 'Waiting for assets' })).status).toBe(303);
+    const page = await req('mkt', 'GET', '/team/marketing?date=2026-11-26');
+    const row = /Zeinab<\/a>[\s\S]*?<\/tr>/.exec(page.text)?.[0] ?? '';
+    expect(row).toContain('1h 30m'); // recorded
+    expect(row).toContain('18.8%'); // 90 / 480
+    expect(row).toContain('1h 00m'); // idle 14:00–15:00 (13:00–14:00 is the break)
+  });
+});
+
+describe('Asana webhooks', () => {
+  it('handshake, signature, heartbeat and event queueing', async () => {
+    const hook = await q1<{ id: number }>("insert into webhooks (source, resource_gid) values ('demo', '1203264719876738') returning id");
+    const url = `/api/asana/webhook/${hook?.id}`;
+    const secret = 'fixture-secret-0123456789abcdef';
+    const hs = await req(null, 'POST', url, undefined, { 'x-hook-secret': secret });
+    expect(hs.status).toBe(200);
+    expect(hs.headers.get('x-hook-secret')).toBe(secret);
+    expect((await req(null, 'POST', url, undefined, { 'x-hook-secret': 'another-secret-123' })).status).toBe(409);
+    const body = JSON.stringify({ events: [{ action: 'changed', created_at: new Date(Date.now() - 1500).toISOString(), resource: { gid: '1220774158083277', resource_type: 'task' } }] });
+    const send = (b: string, sig: string) => fetch(base + url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hook-signature': sig }, body: b });
+    expect((await send(body, 'deadbeef')).status).toBe(401);
+    expect((await send(body, hmacSha256Hex(secret, body))).status).toBe(200);
+    const ev = await q<{ delivery_ms: number; payload: { events: unknown[] } }>('select delivery_ms, payload from webhook_events');
+    expect(ev).toHaveLength(1);
+    expect(ev[0]?.delivery_ms).toBeGreaterThanOrEqual(1500);
+    const hb = JSON.stringify({ events: [] });
+    expect((await send(hb, hmacSha256Hex(secret, hb))).status).toBe(200);
+    expect((await q1<{ last_heartbeat_at: Date | null }>('select last_heartbeat_at from webhooks where id = $1', [hook?.id]))?.last_heartbeat_at).not.toBeNull();
+  });
+});
+
+describe('journey drafts', () => {
+  it('one journey per workday, English incomplete first, suffix, owners, no duplicates', async () => {
+    await q("insert into people (display_name, team_slug) values ('Designer', 'marketing')");
+    const owners = { content: null, flow: null, design: await personId('Designer'), execute: null };
+    const first = await generateWeekDrafts('2026-11-30', DEFAULT_SCHEDULE, owners);
+    const again = await generateWeekDrafts('2026-11-30', DEFAULT_SCHEDULE, owners);
+    expect(again).toEqual([]);
+    expect(first.map((x) => [x.date, x.journey])).toEqual([['2026-11-29', 'Onboarding EN'], ['2026-11-30', 'Payments EN'], ['2026-12-01', 'Referral AR']]);
+    const d = await q<{ title: string; owner_label: string; minutes: number }>("select title, owner_label, minutes from journey_drafts where work_date = '2026-11-29' order by sort");
+    expect(d).toEqual([
+      { title: 'Onboarding EN – Content (last version)', owner_label: 'Zeinab', minutes: 30 },
+      { title: 'Onboarding EN – Flow Chart (last version)', owner_label: 'Zeinab', minutes: 30 },
+      { title: 'Onboarding EN – Design (last version)', owner_label: 'Designer', minutes: 60 },
+      { title: 'Onboarding EN – Execute (last version)', owner_label: 'Islam', minutes: 60 },
+    ]);
+  });
+});
+
+describe('settings validation', () => {
+  it('rejects an invalid shift and accepts a valid one', async () => {
+    expect((await req('admin', 'POST', '/settings/schedule', { timezone: 'Asia/Riyadh', wd0: '1', shiftStart: '18:00', shiftEnd: '09:00', breakStart: '13:00', breakMinutes: '60' })).status).toBe(400);
+    expect((await req('admin', 'POST', '/settings/schedule', { timezone: 'Mars/Base', wd0: '1', shiftStart: '09:00', shiftEnd: '18:00', breakStart: '13:00', breakMinutes: '60' })).status).toBe(400);
+    expect((await req('admin', 'POST', '/settings/schedule', { timezone: 'Asia/Riyadh', wd0: '1', wd1: '1', wd2: '1', wd3: '1', wd4: '1', shiftStart: '09:00', shiftEnd: '18:00', breakStart: '13:00', breakMinutes: '60', warn: '15' })).status).toBe(303);
+  });
+});
