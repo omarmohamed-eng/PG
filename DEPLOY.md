@@ -6,12 +6,12 @@ Requirements: an **always-on web service**, an **always-on background worker**, 
 > Cost: background workers and persistent Postgres are **paid** plans on Render. Get the owner's approval before applying the blueprint.
 
 1. Push this repository to GitHub (private).
-2. Render → New → Blueprint → select the repo. It creates `digitell-web` (web), `digitell-worker` (worker) and `digitell-db` (Postgres) from the same Dockerfile.
+2. Render → New → Blueprint → select the repo and branch `digitell-ops`. It creates `digitell-web` (web), `digitell-worker` (worker) and `digitell-db` (Postgres) from the same Dockerfile.
 3. Set the `sync: false` variables in the dashboard:
    - `PUBLIC_URL` = the web service URL, e.g. `https://digitell-web.onrender.com` (no trailing slash)
    - `APP_ENCRYPTION_KEY` = output of `openssl rand -base64 32` (store it in a password manager; losing it invalidates stored tokens)
    - `ASANA_CLIENT_ID`, `ASANA_CLIENT_SECRET` (step 5)
-4. After the first deploy, open a shell on `digitell-web` and run `node dist/src/scripts/create-admin.js you@digi-tell.co "Name"`; open the printed single-use link to set your password. Migrations run automatically at start-up (advisory-locked).
+4. After the first deploy, open a shell on `digitell-web` and run `node dist/src/scripts/create-admin.js you@digi-tell.co "Name"`; open the printed single-use link to set your password. Migrations run automatically at start-up (advisory-locked); migration `002_default_projects.sql` configures Yammak and Data Tasks with their field GIDs.
 5. **Asana OAuth (read-only):** Asana → My apps → Create app. Redirect URL: **`${PUBLIC_URL}/auth/asana/callback`** (e.g. `https://digitell-web.onrender.com/auth/asana/callback`). Choose the read scopes listed in `.env.example` (`ASANA_OAUTH_SCOPES`); `webhooks:write` is only for registering webhooks. Then Settings → *Connect Asana (read-only)*. The callback verifies the authorising user belongs to workspace `1202318242154269`.
 6. Settings → *Verify project fields* (checks Yammak `1210182543396088` and Data Tasks `1203264719876738` field GIDs), switch **Data mode → Live**, *Sync now*, then *Register webhooks* (Asana performs the X-Hook-Secret handshake against `${PUBLIC_URL}/api/asana/webhook/<id>`).
 
