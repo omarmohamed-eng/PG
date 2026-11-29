@@ -19,6 +19,7 @@ services:
       ASANA_CLIENT_ID: ${ASANA_CLIENT_ID:-}
       ASANA_CLIENT_SECRET: ${ASANA_CLIENT_SECRET:-}
       ASANA_FIXTURES_DIR: ${ASANA_FIXTURES_DIR:-/app/fixtures/asana}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       SYNC_INTERVAL_SEC: ${SYNC_INTERVAL_SEC:-300}
     ports: ["${WEB_PORT:-3000}:3000"]
     restart: unless-stopped
