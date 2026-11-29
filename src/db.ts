@@ -10,7 +10,7 @@ pg.types.setTypeParser(20, (v) => Number(v)); // bigint -> number (ids/counts fi
 let pool: pg.Pool | null = null;
 export function getPool(): pg.Pool {
   if (!pool) {
-    pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10, ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined });
+    pool = new pg.Pool({ connectionString: config.databaseUrl, max: config.dbPoolMax, ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined });
     pool.on('error', (e) => console.error('[db] idle client error', e.message));
   }
   return pool;

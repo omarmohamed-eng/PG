@@ -7,6 +7,8 @@ export const config = {
   get port() { return Number(env('PORT', '3000')); },
   get databaseUrl() { return env('DATABASE_URL', 'postgres://postgres@localhost:5432/digitell'); },
   get databaseSsl() { return env('DATABASE_SSL') === 'true'; },
+  /** Keep small on poolers with low connection limits (e.g. Supabase free tier). */
+  get dbPoolMax() { return Math.max(1, Number(env('DB_POOL_MAX', '10')) || 10); },
   get publicUrl() { return env('PUBLIC_URL', `http://localhost:${env('PORT', '3000')}`).replace(/\/$/, ''); },
   get encryptionKey() { return env('APP_ENCRYPTION_KEY'); },
   get asanaClientId() { return env('ASANA_CLIENT_ID'); },
