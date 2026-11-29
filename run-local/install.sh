@@ -15,7 +15,8 @@ if [ ! -f .env.local ]; then
   printf "POSTGRES_PASSWORD=%s\nAPP_ENCRYPTION_KEY=%s\nPUBLIC_URL=http://localhost:3000\nBOOTSTRAP_ADMIN_EMAIL=%s\n" "$(openssl rand -hex 24)" "$(openssl rand -base64 32)" "$EMAIL" > .env.local
 fi
 echo "== Building and starting (first time takes a few minutes)"
-docker compose --env-file .env.local up -d ${SKIP_BUILD:+--no-build} ${SKIP_BUILD:---build}
+BUILD_FLAG=--build; [ -n "${SKIP_BUILD:-}" ] && BUILD_FLAG=--no-build
+docker compose --env-file .env.local up -d "$BUILD_FLAG"
 for _ in $(seq 1 90); do curl -fsS http://localhost:3000/healthz >/dev/null 2>&1 && break; sleep 2; done
 curl -fsS http://localhost:3000/healthz >/dev/null || { echo "The app did not answer; run: docker compose logs web"; exit 1; }
 LINK=$(docker compose --env-file .env.local logs web 2>&1 | grep -o 'http://localhost:3000/invite/[A-Za-z0-9_-]*' | tail -1 || true)
