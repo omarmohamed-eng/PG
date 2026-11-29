@@ -1,4 +1,5 @@
 # Local production-like stack: PostgreSQL + web + always-on worker (demo/fixture mode by default).
+name: digitell-local
 services:
   db:
     image: postgres:16

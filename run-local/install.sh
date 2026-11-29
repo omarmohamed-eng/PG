@@ -10,6 +10,9 @@ TMP=$(mktemp -d); curl -fsSL "$ZIP" -o "$TMP/src.zip"; (cd "$TMP" && unzip -q sr
 SRC=$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | head -1); mkdir -p "$DIR"; cp -R "$SRC"/. "$DIR"/; rm -rf "$TMP"
 cd "$DIR"
 if [ ! -f .env.local ]; then
+  if docker volume inspect digitell-local_dbdata >/dev/null 2>&1; then
+    echo "Existing DigiTell data was found but its settings file (.env.local) is missing."; echo "Restore .env.local, or delete the old data on purpose with: docker volume rm digitell-local_dbdata"; exit 1
+  fi
   read -r -p "Your email (first admin): " EMAIL </dev/tty
   umask 077
   printf "POSTGRES_PASSWORD=%s\nAPP_ENCRYPTION_KEY=%s\nPUBLIC_URL=http://localhost:3000\nBOOTSTRAP_ADMIN_EMAIL=%s\n" "$(openssl rand -hex 24)" "$(openssl rand -base64 32)" "$EMAIL" > .env.local

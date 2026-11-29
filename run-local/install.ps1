@@ -27,6 +27,8 @@ Copy-Item -Path (Join-Path $src.FullName '*') -Destination $Dir -Recurse -Force
 
 $envFile = Join-Path $Dir '.env.local'
 if (-not (Test-Path $envFile)) {
+  docker volume inspect digitell-local_dbdata *> $null
+  if ($LASTEXITCODE -eq 0) { Fail 'Existing DigiTell data was found but .env.local is missing. Restore it, or delete the old data on purpose: docker volume rm digitell-local_dbdata' }
   $email = Read-Host 'Your email (first admin)'
   $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
   $k = New-Object byte[] 32; $rng.GetBytes($k); $key = [Convert]::ToBase64String($k)
