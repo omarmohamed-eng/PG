@@ -1,0 +1,29 @@
+/** Runtime configuration. Secrets come only from environment variables, never from the repo. */
+const env = (k: string, d = '') => process.env[k] ?? d;
+
+export const config = {
+  get nodeEnv() { return env('NODE_ENV', 'development'); },
+  get isProd() { return env('NODE_ENV') === 'production'; },
+  get port() { return Number(env('PORT', '3000')); },
+  get databaseUrl() { return env('DATABASE_URL', 'postgres://postgres@localhost:5432/digitell'); },
+  get databaseSsl() { return env('DATABASE_SSL') === 'true'; },
+  get publicUrl() { return env('PUBLIC_URL', `http://localhost:${env('PORT', '3000')}`).replace(/\/$/, ''); },
+  get encryptionKey() { return env('APP_ENCRYPTION_KEY'); },
+  get asanaClientId() { return env('ASANA_CLIENT_ID'); },
+  get asanaClientSecret() { return env('ASANA_CLIENT_SECRET'); },
+  get asanaRedirectUri() { return `${this.publicUrl}/auth/asana/callback`; },
+  /** Read-only scopes. webhooks:write registers webhooks (not a task write). Override if Asana renames scopes. */
+  get asanaScopes() { return env('ASANA_OAUTH_SCOPES', 'tasks:read projects:read users:read workspaces:read stories:read custom_fields:read time_tracking_entries:read webhooks:read webhooks:write'); },
+  get asanaBaseUrl() { return env('ASANA_BASE_URL', 'https://app.asana.com/api/1.0'); },
+  get asanaFixturesDir() { return env('ASANA_FIXTURES_DIR'); },
+  get syncIntervalSec() { return Number(env('SYNC_INTERVAL_SEC', '300')); },
+  get reconcileIntervalSec() { return Number(env('RECONCILE_INTERVAL_SEC', '21600')); },
+};
+
+/** Fail fast on missing production secrets instead of failing later mid-request. */
+export function assertProductionConfig() {
+  if (!config.isProd) return;
+  const missing = ['DATABASE_URL', 'APP_ENCRYPTION_KEY', 'PUBLIC_URL'].filter((k) => !process.env[k]);
+  if (missing.length) { console.error(`[config] missing required environment variables: ${missing.join(', ')}`); process.exit(1); }
+  if (Buffer.from(config.encryptionKey, 'base64').length !== 32) { console.error('[config] APP_ENCRYPTION_KEY must be 32 bytes, base64-encoded'); process.exit(1); }
+}
