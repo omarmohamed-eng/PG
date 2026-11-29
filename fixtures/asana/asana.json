@@ -1,0 +1,1211 @@
+{
+  "_comment": "FIXTURE data shaped like Asana API responses. Not live data.",
+  "workspace": {
+    "gid": "1202318242154269",
+    "name": "digi-tell.co"
+  },
+  "me": {
+    "gid": "1209100000000099",
+    "name": "Fixture Admin",
+    "workspaces": [
+      {
+        "gid": "1202318242154269",
+        "name": "digi-tell.co"
+      }
+    ]
+  },
+  "users": [
+    {
+      "gid": "1209100000000001",
+      "name": "Raha"
+    },
+    {
+      "gid": "1209100000000002",
+      "name": "Omar"
+    },
+    {
+      "gid": "1209100000000003",
+      "name": "Mona"
+    },
+    {
+      "gid": "1209100000000004",
+      "name": "Zeinab"
+    },
+    {
+      "gid": "1209100000000005",
+      "name": "Islam"
+    },
+    {
+      "gid": "1209100000000006",
+      "name": "Nour"
+    },
+    {
+      "gid": "1209100000000007",
+      "name": "Ahmed"
+    }
+  ],
+  "projects": [
+    {
+      "gid": "1210182543396088",
+      "name": "Yammak",
+      "custom_field_settings": [
+        {
+          "gid": "cfs-1220663920902334",
+          "custom_field": {
+            "gid": "1220663920902334",
+            "name": "Total time",
+            "type": "text",
+            "resource_subtype": "text"
+          }
+        },
+        {
+          "gid": "cfs-1208071392530748",
+          "custom_field": {
+            "gid": "1208071392530748",
+            "name": "Estimated time",
+            "type": "text",
+            "resource_subtype": "text"
+          }
+        },
+        {
+          "gid": "cfs-1209261269888418",
+          "custom_field": {
+            "gid": "1209261269888418",
+            "name": "Start Time",
+            "type": "text",
+            "resource_subtype": "text"
+          }
+        },
+        {
+          "gid": "cfs-1220662028593887",
+          "custom_field": {
+            "gid": "1220662028593887",
+            "name": "End time",
+            "type": "text",
+            "resource_subtype": "text"
+          }
+        },
+        {
+          "gid": "cfs-1204601663373271",
+          "custom_field": {
+            "gid": "1204601663373271",
+            "name": "Importance",
+            "type": "enum",
+            "resource_subtype": "enum"
+          }
+        },
+        {
+          "gid": "cfs-1208086853596939",
+          "custom_field": {
+            "gid": "1208086853596939",
+            "name": "Status",
+            "type": "enum",
+            "resource_subtype": "enum"
+          }
+        }
+      ]
+    },
+    {
+      "gid": "1203264719876738",
+      "name": "Data Tasks",
+      "custom_field_settings": [
+        {
+          "gid": "cfs-1220654123082988",
+          "custom_field": {
+            "gid": "1220654123082988",
+            "name": "total time",
+            "type": "text",
+            "resource_subtype": "text"
+          }
+        },
+        {
+          "gid": "cfs-1208071392530748",
+          "custom_field": {
+            "gid": "1208071392530748",
+            "name": "Estimated time",
+            "type": "text",
+            "resource_subtype": "text"
+          }
+        },
+        {
+          "gid": "cfs-1209261269888418",
+          "custom_field": {
+            "gid": "1209261269888418",
+            "name": "Start Time",
+            "type": "text",
+            "resource_subtype": "text"
+          }
+        },
+        {
+          "gid": "cfs-1220662028593887",
+          "custom_field": {
+            "gid": "1220662028593887",
+            "name": "End time",
+            "type": "text",
+            "resource_subtype": "text"
+          }
+        },
+        {
+          "gid": "cfs-1204601663373271",
+          "custom_field": {
+            "gid": "1204601663373271",
+            "name": "Importance",
+            "type": "enum",
+            "resource_subtype": "enum"
+          }
+        },
+        {
+          "gid": "cfs-1208086853596939",
+          "custom_field": {
+            "gid": "1208086853596939",
+            "name": "Status",
+            "type": "enum",
+            "resource_subtype": "enum"
+          }
+        }
+      ]
+    },
+    {
+      "gid": "1209999000000002",
+      "name": "Technical Backlog (fixture)",
+      "custom_field_settings": [
+        {
+          "gid": "cfs-1220654123082988",
+          "custom_field": {
+            "gid": "1220654123082988",
+            "name": "total time",
+            "type": "text",
+            "resource_subtype": "text"
+          }
+        },
+        {
+          "gid": "cfs-1208071392530748",
+          "custom_field": {
+            "gid": "1208071392530748",
+            "name": "Estimated time",
+            "type": "text",
+            "resource_subtype": "text"
+          }
+        },
+        {
+          "gid": "cfs-1209261269888418",
+          "custom_field": {
+            "gid": "1209261269888418",
+            "name": "Start Time",
+            "type": "text",
+            "resource_subtype": "text"
+          }
+        },
+        {
+          "gid": "cfs-1220662028593887",
+          "custom_field": {
+            "gid": "1220662028593887",
+            "name": "End time",
+            "type": "text",
+            "resource_subtype": "text"
+          }
+        },
+        {
+          "gid": "cfs-1204601663373271",
+          "custom_field": {
+            "gid": "1204601663373271",
+            "name": "Importance",
+            "type": "enum",
+            "resource_subtype": "enum"
+          }
+        },
+        {
+          "gid": "cfs-1208086853596939",
+          "custom_field": {
+            "gid": "1208086853596939",
+            "name": "Status",
+            "type": "enum",
+            "resource_subtype": "enum"
+          }
+        }
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "gid": "1220718539442545",
+      "resource_type": "task",
+      "name": "Raha | Update Journey Steps",
+      "notes": "Update the Yammak journey steps document with the new onboarding flow.",
+      "assignee": {
+        "gid": "1209100000000001",
+        "name": "Raha"
+      },
+      "completed": true,
+      "completed_at": "2026-11-29T15:10:00.000Z",
+      "due_on": null,
+      "parent": null,
+      "permalink_url": "https://app.asana.com/0/0/1220718539442545/f",
+      "modified_at": "2026-11-29T15:10:00.000Z",
+      "memberships": [
+        {
+          "project": {
+            "gid": "1210182543396088",
+            "name": "Yammak"
+          }
+        },
+        {
+          "project": {
+            "gid": "1203264719876738",
+            "name": "Data Tasks"
+          }
+        }
+      ],
+      "custom_fields": [
+        {
+          "gid": "1220663920902334",
+          "name": "Total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": null,
+          "display_value": null
+        },
+        {
+          "gid": "1220654123082988",
+          "name": "total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "2h ",
+          "display_value": "2h "
+        },
+        {
+          "gid": "1209261269888418",
+          "name": "Start Time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "3:55 PM",
+          "display_value": "3:55 PM"
+        },
+        {
+          "gid": "1220662028593887",
+          "name": "End time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "6:02 PM",
+          "display_value": "6:02 PM"
+        },
+        {
+          "gid": "1208071392530748",
+          "name": "Estimated time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "2h",
+          "display_value": "2h"
+        },
+        {
+          "gid": "1208086853596939",
+          "name": "Status",
+          "type": "enum",
+          "resource_subtype": "enum",
+          "enum_value": {
+            "gid": "1208086853596939-Done",
+            "name": "Done"
+          },
+          "display_value": "Done"
+        },
+        {
+          "gid": "1204601663373271",
+          "name": "Importance",
+          "type": "enum",
+          "resource_subtype": "enum",
+          "enum_value": {
+            "gid": "1204601663373271-High",
+            "name": "High"
+          },
+          "display_value": "High"
+        }
+      ]
+    },
+    {
+      "gid": "1220774158083277",
+      "resource_type": "task",
+      "name": "Raha | Weekly Report",
+      "notes": "Prepare the weekly data report for management.",
+      "assignee": {
+        "gid": "1209100000000001",
+        "name": "Raha"
+      },
+      "completed": true,
+      "completed_at": "2026-11-29T12:45:00.000Z",
+      "due_on": null,
+      "parent": null,
+      "permalink_url": "https://app.asana.com/0/0/1220774158083277/f",
+      "modified_at": "2026-11-29T15:10:00.000Z",
+      "memberships": [
+        {
+          "project": {
+            "gid": "1203264719876738",
+            "name": "Data Tasks"
+          }
+        }
+      ],
+      "custom_fields": [
+        {
+          "gid": "1220663920902334",
+          "name": "Total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": null,
+          "display_value": null
+        },
+        {
+          "gid": "1220654123082988",
+          "name": "total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "1h 30m",
+          "display_value": "1h 30m"
+        },
+        {
+          "gid": "1209261269888418",
+          "name": "Start Time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "1:27 PM",
+          "display_value": "1:27 PM"
+        },
+        {
+          "gid": "1220662028593887",
+          "name": "End time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "3:35 PM",
+          "display_value": "3:35 PM"
+        },
+        {
+          "gid": "1208071392530748",
+          "name": "Estimated time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "1.5h",
+          "display_value": "1.5h"
+        },
+        {
+          "gid": "1208086853596939",
+          "name": "Status",
+          "type": "enum",
+          "resource_subtype": "enum",
+          "enum_value": {
+            "gid": "1208086853596939-Done",
+            "name": "Done"
+          },
+          "display_value": "Done"
+        },
+        {
+          "gid": "1204601663373271",
+          "name": "Importance",
+          "type": "enum",
+          "resource_subtype": "enum",
+          "enum_value": {
+            "gid": "1204601663373271-Medium",
+            "name": "Medium"
+          },
+          "display_value": "Medium"
+        }
+      ]
+    },
+    {
+      "gid": "1209200000000003",
+      "resource_type": "task",
+      "name": "Omar | Clean CRM export",
+      "notes": "Deduplicate CRM export rows.",
+      "assignee": {
+        "gid": "1209100000000002",
+        "name": "Omar"
+      },
+      "completed": false,
+      "completed_at": null,
+      "due_on": null,
+      "parent": null,
+      "permalink_url": "https://app.asana.com/0/0/1209200000000003/f",
+      "modified_at": "2026-11-29T15:10:00.000Z",
+      "memberships": [
+        {
+          "project": {
+            "gid": "1203264719876738",
+            "name": "Data Tasks"
+          }
+        }
+      ],
+      "custom_fields": [
+        {
+          "gid": "1220654123082988",
+          "name": "total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "ساعة ونص",
+          "display_value": "ساعة ونص"
+        },
+        {
+          "gid": "1209261269888418",
+          "name": "Start Time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "10:00 AM",
+          "display_value": "10:00 AM"
+        },
+        {
+          "gid": "1220662028593887",
+          "name": "End time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "11:30 AM",
+          "display_value": "11:30 AM"
+        },
+        {
+          "gid": "1208086853596939",
+          "name": "Status",
+          "type": "enum",
+          "resource_subtype": "enum",
+          "enum_value": {
+            "gid": "1208086853596939-In progress",
+            "name": "In progress"
+          },
+          "display_value": "In progress"
+        }
+      ]
+    },
+    {
+      "gid": "1209200000000004",
+      "resource_type": "task",
+      "name": "Mona | Dashboard QA",
+      "notes": "",
+      "assignee": {
+        "gid": "1209100000000003",
+        "name": "Mona"
+      },
+      "completed": true,
+      "completed_at": "2026-11-29T10:00:00.000Z",
+      "due_on": null,
+      "parent": null,
+      "permalink_url": "https://app.asana.com/0/0/1209200000000004/f",
+      "modified_at": "2026-11-29T15:10:00.000Z",
+      "memberships": [
+        {
+          "project": {
+            "gid": "1203264719876738",
+            "name": "Data Tasks"
+          }
+        }
+      ],
+      "custom_fields": [
+        {
+          "gid": "1220654123082988",
+          "name": "total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": null,
+          "display_value": null
+        },
+        {
+          "gid": "1208086853596939",
+          "name": "Status",
+          "type": "enum",
+          "resource_subtype": "enum",
+          "enum_value": {
+            "gid": "1208086853596939-Done",
+            "name": "Done"
+          },
+          "display_value": "Done"
+        }
+      ]
+    },
+    {
+      "gid": "1209200000000005",
+      "resource_type": "task",
+      "name": "Mona | Survey coding",
+      "notes": "Code open-ended answers.",
+      "assignee": {
+        "gid": "1209100000000003",
+        "name": "Mona"
+      },
+      "completed": false,
+      "completed_at": null,
+      "due_on": null,
+      "parent": null,
+      "permalink_url": "https://app.asana.com/0/0/1209200000000005/f",
+      "modified_at": "2026-11-29T15:10:00.000Z",
+      "memberships": [
+        {
+          "project": {
+            "gid": "1203264719876738",
+            "name": "Data Tasks"
+          }
+        }
+      ],
+      "custom_fields": [
+        {
+          "gid": "1220654123082988",
+          "name": "total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "تلاتة وربع H",
+          "display_value": "تلاتة وربع H"
+        },
+        {
+          "gid": "1208086853596939",
+          "name": "Status",
+          "type": "enum",
+          "resource_subtype": "enum",
+          "enum_value": {
+            "gid": "1208086853596939-In progress",
+            "name": "In progress"
+          },
+          "display_value": "In progress"
+        }
+      ]
+    },
+    {
+      "gid": "1209200000000006",
+      "resource_type": "task",
+      "name": "Omar | Ad-hoc pull",
+      "notes": "Quick data pull for sales.",
+      "assignee": {
+        "gid": "1209100000000002",
+        "name": "Omar"
+      },
+      "completed": false,
+      "completed_at": null,
+      "due_on": null,
+      "parent": null,
+      "permalink_url": "https://app.asana.com/0/0/1209200000000006/f",
+      "modified_at": "2026-11-29T15:10:00.000Z",
+      "memberships": [
+        {
+          "project": {
+            "gid": "1203264719876738",
+            "name": "Data Tasks"
+          }
+        }
+      ],
+      "custom_fields": [
+        {
+          "gid": "1220654123082988",
+          "name": "total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "a while",
+          "display_value": "a while"
+        },
+        {
+          "gid": "1208086853596939",
+          "name": "Status",
+          "type": "enum",
+          "resource_subtype": "enum",
+          "enum_value": {
+            "gid": "1208086853596939-In progress",
+            "name": "In progress"
+          },
+          "display_value": "In progress"
+        }
+      ]
+    },
+    {
+      "gid": "1209200000000007",
+      "resource_type": "task",
+      "name": "Raha | Data dictionary",
+      "notes": "Document table columns.",
+      "assignee": {
+        "gid": "1209100000000001",
+        "name": "Raha"
+      },
+      "completed": true,
+      "completed_at": "2026-11-26T12:00:00.000Z",
+      "due_on": null,
+      "parent": null,
+      "permalink_url": "https://app.asana.com/0/0/1209200000000007/f",
+      "modified_at": "2026-11-26T12:00:00.000Z",
+      "memberships": [
+        {
+          "project": {
+            "gid": "1203264719876738",
+            "name": "Data Tasks"
+          }
+        }
+      ],
+      "custom_fields": [
+        {
+          "gid": "1220654123082988",
+          "name": "total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "45m",
+          "display_value": "45m"
+        },
+        {
+          "gid": "1208086853596939",
+          "name": "Status",
+          "type": "enum",
+          "resource_subtype": "enum",
+          "enum_value": {
+            "gid": "1208086853596939-Done",
+            "name": "Done"
+          },
+          "display_value": "Done"
+        }
+      ]
+    },
+    {
+      "gid": "1209200000000009",
+      "resource_type": "task",
+      "name": "Raha | Monthly KPIs",
+      "notes": "Monthly KPI pack.",
+      "assignee": {
+        "gid": "1209100000000001",
+        "name": "Raha"
+      },
+      "completed": true,
+      "completed_at": "2026-11-25T11:00:00.000Z",
+      "due_on": null,
+      "parent": null,
+      "permalink_url": "https://app.asana.com/0/0/1209200000000009/f",
+      "modified_at": "2026-11-25T11:00:00.000Z",
+      "memberships": [
+        {
+          "project": {
+            "gid": "1203264719876738",
+            "name": "Data Tasks"
+          }
+        }
+      ],
+      "custom_fields": [
+        {
+          "gid": "1220654123082988",
+          "name": "total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "3,5 h",
+          "display_value": "3,5 h"
+        },
+        {
+          "gid": "1209261269888418",
+          "name": "Start Time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "10:00 AM",
+          "display_value": "10:00 AM"
+        },
+        {
+          "gid": "1220662028593887",
+          "name": "End time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "1:30 PM",
+          "display_value": "1:30 PM"
+        },
+        {
+          "gid": "1208086853596939",
+          "name": "Status",
+          "type": "enum",
+          "resource_subtype": "enum",
+          "enum_value": {
+            "gid": "1208086853596939-Done",
+            "name": "Done"
+          },
+          "display_value": "Done"
+        }
+      ]
+    },
+    {
+      "gid": "1209200000000011",
+      "resource_type": "task",
+      "name": "Journey: Onboarding EN",
+      "notes": "Parent task for the onboarding journey.",
+      "assignee": {
+        "gid": "1209100000000004",
+        "name": "Zeinab"
+      },
+      "completed": false,
+      "completed_at": null,
+      "due_on": null,
+      "parent": null,
+      "permalink_url": "https://app.asana.com/0/0/1209200000000011/f",
+      "modified_at": "2026-11-29T15:10:00.000Z",
+      "memberships": [
+        {
+          "project": {
+            "gid": "1210182543396088",
+            "name": "Yammak"
+          }
+        }
+      ],
+      "custom_fields": [
+        {
+          "gid": "1220663920902334",
+          "name": "Total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": null,
+          "display_value": null
+        },
+        {
+          "gid": "1208086853596939",
+          "name": "Status",
+          "type": "enum",
+          "resource_subtype": "enum",
+          "enum_value": {
+            "gid": "1208086853596939-In progress",
+            "name": "In progress"
+          },
+          "display_value": "In progress"
+        }
+      ]
+    },
+    {
+      "gid": "1209200000000111",
+      "resource_type": "task",
+      "name": "Content",
+      "notes": "Write the journey content.",
+      "assignee": {
+        "gid": "1209100000000004",
+        "name": "Zeinab"
+      },
+      "completed": false,
+      "completed_at": null,
+      "due_on": null,
+      "parent": {
+        "gid": "1209200000000011"
+      },
+      "permalink_url": "https://app.asana.com/0/0/1209200000000111/f",
+      "modified_at": "2026-11-29T15:10:00.000Z",
+      "memberships": [],
+      "custom_fields": [
+        {
+          "gid": "1220663920902334",
+          "name": "Total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "30 دقيقة",
+          "display_value": "30 دقيقة"
+        },
+        {
+          "gid": "1209261269888418",
+          "name": "Start Time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "9:10 AM",
+          "display_value": "9:10 AM"
+        },
+        {
+          "gid": "1220662028593887",
+          "name": "End time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "9:40 AM",
+          "display_value": "9:40 AM"
+        }
+      ]
+    },
+    {
+      "gid": "1209200000001111",
+      "resource_type": "task",
+      "name": "Content review",
+      "notes": "Review content with stakeholders.",
+      "assignee": {
+        "gid": "1209100000000004",
+        "name": "Zeinab"
+      },
+      "completed": true,
+      "completed_at": "2026-11-29T08:05:00.000Z",
+      "due_on": null,
+      "parent": {
+        "gid": "1209200000000111"
+      },
+      "permalink_url": "https://app.asana.com/0/0/1209200000001111/f",
+      "modified_at": "2026-11-29T15:10:00.000Z",
+      "memberships": [],
+      "custom_fields": [
+        {
+          "gid": "1220663920902334",
+          "name": "Total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "ستين دقيقة",
+          "display_value": "ستين دقيقة"
+        },
+        {
+          "gid": "1209261269888418",
+          "name": "Start Time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "10:00",
+          "display_value": "10:00"
+        },
+        {
+          "gid": "1220662028593887",
+          "name": "End time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "11:00",
+          "display_value": "11:00"
+        }
+      ]
+    },
+    {
+      "gid": "1209200000000012",
+      "resource_type": "task",
+      "name": "Yammak | Campaign brief",
+      "notes": "Brief for the December campaign.",
+      "assignee": {
+        "gid": "1209100000000006",
+        "name": "Nour"
+      },
+      "completed": false,
+      "completed_at": null,
+      "due_on": null,
+      "parent": null,
+      "permalink_url": "https://app.asana.com/0/0/1209200000000012/f",
+      "modified_at": "2026-11-29T15:10:00.000Z",
+      "memberships": [
+        {
+          "project": {
+            "gid": "1210182543396088",
+            "name": "Yammak"
+          }
+        },
+        {
+          "project": {
+            "gid": "1203264719876738",
+            "name": "Data Tasks"
+          }
+        }
+      ],
+      "custom_fields": [
+        {
+          "gid": "1220663920902334",
+          "name": "Total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "1h",
+          "display_value": "1h"
+        },
+        {
+          "gid": "1220654123082988",
+          "name": "total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "2h",
+          "display_value": "2h"
+        },
+        {
+          "gid": "1208086853596939",
+          "name": "Status",
+          "type": "enum",
+          "resource_subtype": "enum",
+          "enum_value": {
+            "gid": "1208086853596939-In progress",
+            "name": "In progress"
+          },
+          "display_value": "In progress"
+        }
+      ]
+    },
+    {
+      "gid": "1209200000000021",
+      "resource_type": "task",
+      "name": "API rate limit fix",
+      "notes": "Handle 429 responses.",
+      "assignee": {
+        "gid": "1209100000000007",
+        "name": "Ahmed"
+      },
+      "completed": true,
+      "completed_at": "2026-11-29T09:30:00.000Z",
+      "due_on": null,
+      "parent": null,
+      "permalink_url": "https://app.asana.com/0/0/1209200000000021/f",
+      "modified_at": "2026-11-29T15:10:00.000Z",
+      "memberships": [
+        {
+          "project": {
+            "gid": "1209999000000002",
+            "name": "Technical Backlog (fixture)"
+          }
+        }
+      ],
+      "custom_fields": [
+        {
+          "gid": "1220654123082988",
+          "name": "total time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "3H",
+          "display_value": "3H"
+        },
+        {
+          "gid": "1209261269888418",
+          "name": "Start Time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "9:00 AM",
+          "display_value": "9:00 AM"
+        },
+        {
+          "gid": "1220662028593887",
+          "name": "End time",
+          "type": "text",
+          "resource_subtype": "text",
+          "text_value": "12:00 PM",
+          "display_value": "12:00 PM"
+        },
+        {
+          "gid": "1208086853596939",
+          "name": "Status",
+          "type": "enum",
+          "resource_subtype": "enum",
+          "enum_value": {
+            "gid": "1208086853596939-Done",
+            "name": "Done"
+          },
+          "display_value": "Done"
+        }
+      ]
+    }
+  ],
+  "stories": {
+    "1220718539442545": [
+      {
+        "gid": "s-a1-c",
+        "resource_type": "story",
+        "resource_subtype": "comment_added",
+        "created_at": "2026-11-29T12:00:00.000Z",
+        "created_by": {
+          "gid": "1209100000000001",
+          "name": "Raha"
+        },
+        "text": "Starting after lunch"
+      },
+      {
+        "gid": "s-a1-1",
+        "resource_type": "story",
+        "resource_subtype": "text_custom_field_changed",
+        "created_at": "2026-11-29T15:05:00.000Z",
+        "created_by": {
+          "gid": "1209100000000001",
+          "name": "Raha"
+        },
+        "custom_field": {
+          "gid": "1220654123082988",
+          "name": "total time"
+        },
+        "new_text_value": "2h ",
+        "text": "changed total time to \"2h \""
+      }
+    ],
+    "1220774158083277": [
+      {
+        "gid": "s-a2-1",
+        "resource_type": "story",
+        "resource_subtype": "text_custom_field_changed",
+        "created_at": "2026-11-29T12:40:00.000Z",
+        "created_by": {
+          "gid": "1209100000000001",
+          "name": "Raha"
+        },
+        "custom_field": {
+          "gid": "1220654123082988",
+          "name": "total time"
+        },
+        "new_text_value": "1h 30m",
+        "text": "changed total time to \"1h 30m\""
+      }
+    ],
+    "1209200000000003": [
+      {
+        "gid": "s-t3-1",
+        "resource_type": "story",
+        "resource_subtype": "text_custom_field_changed",
+        "created_at": "2026-11-29T08:35:00.000Z",
+        "created_by": {
+          "gid": "1209100000000002",
+          "name": "Omar"
+        },
+        "custom_field": {
+          "gid": "1220654123082988",
+          "name": "total time"
+        },
+        "new_text_value": "ساعة ونص",
+        "text": "changed total time to \"ساعة ونص\""
+      }
+    ],
+    "1209200000000005": [
+      {
+        "gid": "s-t5-1",
+        "resource_type": "story",
+        "resource_subtype": "text_custom_field_changed",
+        "created_at": "2026-11-29T11:00:00.000Z",
+        "created_by": {
+          "gid": "1209100000000002",
+          "name": "Omar"
+        },
+        "custom_field": {
+          "gid": "1220654123082988",
+          "name": "total time"
+        },
+        "new_text_value": "تلاتة وربع H",
+        "text": "changed total time to \"تلاتة وربع H\""
+      }
+    ],
+    "1209200000000006": [
+      {
+        "gid": "s-t6-1",
+        "resource_type": "story",
+        "resource_subtype": "text_custom_field_changed",
+        "created_at": "2026-11-29T11:30:00.000Z",
+        "created_by": {
+          "gid": "1209100000000002",
+          "name": "Omar"
+        },
+        "custom_field": {
+          "gid": "1220654123082988",
+          "name": "total time"
+        },
+        "new_text_value": "a while",
+        "text": "changed total time to \"a while\""
+      }
+    ],
+    "1209200000000009": [
+      {
+        "gid": "s-t9-1",
+        "resource_type": "story",
+        "resource_subtype": "text_custom_field_changed",
+        "created_at": "2026-11-25T07:00:00.000Z",
+        "created_by": {
+          "gid": "1209100000000001",
+          "name": "Raha"
+        },
+        "custom_field": {
+          "gid": "1220654123082988",
+          "name": "total time"
+        },
+        "new_text_value": "3,5 h",
+        "text": "changed total time to \"3,5 h\""
+      }
+    ],
+    "1209200000000111": [
+      {
+        "gid": "s-y1a-1",
+        "resource_type": "story",
+        "resource_subtype": "text_custom_field_changed",
+        "created_at": "2026-11-29T06:40:00.000Z",
+        "created_by": {
+          "gid": "1209100000000004",
+          "name": "Zeinab"
+        },
+        "custom_field": {
+          "gid": "1220663920902334",
+          "name": "Total time"
+        },
+        "new_text_value": "30 دقيقة",
+        "text": "changed Total time to \"30 دقيقة\""
+      }
+    ],
+    "1209200000001111": [
+      {
+        "gid": "s-y1a1-1",
+        "resource_type": "story",
+        "resource_subtype": "text_custom_field_changed",
+        "created_at": "2026-11-29T07:50:00.000Z",
+        "created_by": {
+          "gid": "1209100000000004",
+          "name": "Zeinab"
+        },
+        "custom_field": {
+          "gid": "1220663920902334",
+          "name": "Total time"
+        },
+        "new_text_value": "ستين دقيقة",
+        "text": "changed Total time to \"ستين دقيقة\""
+      }
+    ],
+    "1209200000000012": [
+      {
+        "gid": "s-y2-1",
+        "resource_type": "story",
+        "resource_subtype": "text_custom_field_changed",
+        "created_at": "2026-11-29T09:00:00.000Z",
+        "created_by": {
+          "gid": "1209100000000006",
+          "name": "Nour"
+        },
+        "custom_field": {
+          "gid": "1220663920902334",
+          "name": "Total time"
+        },
+        "new_text_value": "1h",
+        "text": "changed Total time to \"1h\""
+      },
+      {
+        "gid": "s-y2-2",
+        "resource_type": "story",
+        "resource_subtype": "text_custom_field_changed",
+        "created_at": "2026-11-29T09:01:00.000Z",
+        "created_by": {
+          "gid": "1209100000000006",
+          "name": "Nour"
+        },
+        "custom_field": {
+          "gid": "1220654123082988",
+          "name": "total time"
+        },
+        "new_text_value": "2h",
+        "text": "changed total time to \"2h\""
+      }
+    ],
+    "1209200000000021": [
+      {
+        "gid": "s-t8-1",
+        "resource_type": "story",
+        "resource_subtype": "text_custom_field_changed",
+        "created_at": "2026-11-29T06:00:00.000Z",
+        "created_by": {
+          "gid": "1209100000000007",
+          "name": "Ahmed"
+        },
+        "custom_field": {
+          "gid": "1220654123082988",
+          "name": "total time"
+        },
+        "new_text_value": "3H",
+        "text": "changed total time to \"3H\""
+      }
+    ]
+  },
+  "time_entries": {
+    "1209200000000011": [
+      {
+        "gid": "te-1",
+        "resource_type": "time_tracking_entry",
+        "duration_minutes": 45,
+        "entered_on": "2026-11-29",
+        "created_by": {
+          "gid": "1209100000000004",
+          "name": "Zeinab"
+        },
+        "attributable_to": {
+          "gid": "1209100000000004",
+          "name": "Zeinab"
+        }
+      },
+      {
+        "gid": "te-2",
+        "resource_type": "time_tracking_entry",
+        "duration_minutes": 30,
+        "entered_on": "2026-11-29",
+        "created_by": {
+          "gid": "1209100000000004",
+          "name": "Zeinab"
+        },
+        "attributable_to": {
+          "gid": "1209100000000005",
+          "name": "Islam"
+        }
+      }
+    ]
+  }
+}
