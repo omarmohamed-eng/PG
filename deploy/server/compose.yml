@@ -1,0 +1,47 @@
+# DigiTell Ops on a single server (e.g. Hostinger OpenClaw APP plan with root access).
+# Runs independently of OpenClaw: own project name, own network, app bound to localhost only.
+name: digitell
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: digitell
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing}
+      POSTGRES_DB: digitell
+    volumes: [dbdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U digitell"], interval: 5s, retries: 30 }
+  app:
+    build: { context: ../.. }
+    image: digitell-ops:server
+    restart: unless-stopped
+    command: ["node", "dist/src/main.js"]   # web + always-on worker in one process
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://digitell:${POSTGRES_PASSWORD}@db:5432/digitell
+      PUBLIC_URL: ${PUBLIC_URL:?missing}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?missing}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      ASANA_CLIENT_ID: ${ASANA_CLIENT_ID:-}
+      ASANA_CLIENT_SECRET: ${ASANA_CLIENT_SECRET:-}
+      ASANA_FIXTURES_DIR: /app/fixtures/asana
+      SYNC_INTERVAL_SEC: "300"
+    ports: ["127.0.0.1:3010:3000"]
+  tunnel:   # HTTPS without touching ports 80/443 (temporary trycloudflare.com URL)
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--url", "http://app:3000"]
+    depends_on: [app]
+  caddy:    # HTTPS on your own domain, only when ports 80/443 are free
+    image: caddy:2
+    profiles: [caddy]
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${DOMAIN:-localhost}", "--to", "app:3000"]
+    ports: ["80:80", "443:443"]
+    volumes: [caddydata:/data]
+    depends_on: [app]
+volumes:
+  dbdata:
+  caddydata:
