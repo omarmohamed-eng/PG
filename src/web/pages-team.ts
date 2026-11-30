@@ -33,14 +33,22 @@ function dayNotice(ctx: Ctx, team: string, date: string, m: PersonDayMetrics | u
   return html``;
 }
 
+/** The earliest left edge among several people's day bars (someone may have started before the shift). */
+export const sharedAxis = (list: (PersonDayMetrics | undefined)[]): number | undefined => {
+  const starts = list.map((m) => m?.timeline?.start).filter((v): v is number => typeof v === 'number');
+  return starts.length ? Math.min(...starts) : undefined;
+};
+
 /**
  * The person's day from the start of the shift to midnight. Each span of work is its own segment: pointing at it
  * names the task and its times (see app.js), clicking it opens the task here. Shift time with nothing recorded is
  * "no data"; nothing is assumed to be a break.
  */
-export function timeline(ctx: Ctx, m: PersonDayMetrics | undefined): Safe {
-  const tl = m?.timeline; const tz = ctx.settings.schedule.timezone; const { t } = ctx;
-  if (!m || !tl) return html`<small class="muted">${t('nonWorkday')}</small>`;
+export function timeline(ctx: Ctx, m: PersonDayMetrics | undefined, axisStart?: number): Safe {
+  const tl0 = m?.timeline; const tz = ctx.settings.schedule.timezone; const { t } = ctx;
+  if (!m || !tl0) return html`<small class="muted">${t('nonWorkday')}</small>`;
+  // every bar in one table shares the same left edge, so the same hour sits under the same hour in each row
+  const tl = { ...tl0, start: Math.min(tl0.start, axisStart ?? tl0.start) };
   const span = tl.end - tl.start; const x = (ms: number) => Math.max(0, Math.min(1000, Math.round(((ms - tl.start) / span) * 1000)));
   const hm = (ms: number) => formatLocalTime(ms, tz);
   const box = (cls: string, i: { start: number; end: number }, tip: string | null) => html`<rect class="${cls}" x="${x(i.start)}" width="${Math.max(3, x(i.end) - x(i.start))}" height="16"${tip ? html` data-tip="${tip}"` : ''}/>`;
@@ -103,6 +111,7 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
   if (r.single) {
     const asOfMs = asOfMin === null ? null : zonedToUtc(r.from, asOfMin, tz);
     const rows = await teamDay(ctx.source, team, r.from, asOfMs, p, ctx.settings.schedule, ctx.nowMs);
+    const axis = sharedAxis(rows.map((x) => x.metrics));
     const body = html`${head}
     <section id="team-${team}" data-live-region>
     ${dayNotice(ctx, team, r.from, rows[0]?.metrics)}
@@ -113,7 +122,7 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
         <th>${t('worked')} / ${t('completed')}</th><th>${t('lastWork')}</th></tr></thead>
       <tbody>${rows.map(({ person, metrics: m }) => html`<tr data-person="${person.id}">
         <td data-label="${t('person')}"><a class="pname" href="/team/${team}/person/${person.id}?from=${r.from}&to=${r.to}">${person.display_name}</a> ${timerCell(ctx, m)}</td>
-        <td data-label="${t('dayLine')}" class="tlcell">${timeline(ctx, m)}</td>
+        <td data-label="${t('dayLine')}" class="tlcell">${timeline(ctx, m, axis)}</td>
         <td data-label="${t('workedTime')}" class="rec">${mins(ctx, m.recordedMinutes)}${m.targetMinutes > 0 && m.recordedMinutes > m.fullShiftMinutes + 60 ? html`<br><small class="warnc">⚠ ${t('overShift')}</small>` : ''}${m.loggedRatioApplicable ? html`<br><small>${mins(ctx, m.durationOnlyMinutes)} ${t('noTimes')}</small>` : ''}</td>
         <td data-label="${t('tillNow')}" class="num" data-till-now="${m.expectedSoFarMinutes}">${m.targetMinutes ? share(ctx, m.tillNowPct, m.expectedSoFarMinutes) : '—'}</td>
         <td data-label="${t('ofTarget', { h: targetHours(ctx) })}" class="num" data-remaining="${m.remainingMinutes}">${m.targetMinutes ? html`<b>${pctText(m.ofTargetPct)}</b><br><small>${t('remaining')}: ${mins(ctx, m.remainingMinutes)}</small>` : '—'}${m.idleMinutes ? html`<br><small>${t('idle')}: ${mins(ctx, m.idleMinutes)}</small>` : ''}</td>
@@ -174,6 +183,7 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
     return html`<svg class="meter" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="${t('workedTime')} ${v}%"><rect class="bg" width="100" height="4"/><rect class="v" width="${v}" height="4"/><rect class="e" x="${v}" width="${e}" height="4"/></svg>`;
   };
   const qs = `from=${r.from}&to=${r.to}`;
+  const axis = sharedAxis(data.flatMap((d) => d.rows.map((x) => x.days[0])));
   const attention = data.flatMap((d) => d.rows.map((x) => ({ team: d.team, x, fix: d.fix.get(x.person.id) ?? 0 })))
     .filter((a) => a.fix > 0 || (a.x.tasksCompleted > 0 && a.x.total.recorded === 0)).sort((a, b) => b.fix - a.fix);
   const body = html`<h1>${t('overview')}</h1>
@@ -198,7 +208,7 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
       <div><small>${t('worked')} / ${t('completed')}</small><b>${d.sum.worked} / ${d.sum.completed}</b></div>
       <div><small>${t('needsReview')}</small><b><a href="/review?${qs}&team=${d.team}">${d.needsFix}</a></b></div>
     </div>
-    <table class="grid inner"><tbody>${d.rows.map((x) => html`<tr data-person="${x.person.id}"><td><a class="pname" href="/team/${d.team}/person/${x.person.id}?${qs}">${x.person.display_name}</a>${r.from === r.to ? timeline(ctx, x.days[0]) : meter(x.total)}</td>
+    <table class="grid inner"><tbody>${d.rows.map((x) => html`<tr data-person="${x.person.id}"><td><a class="pname" href="/team/${d.team}/person/${x.person.id}?${qs}">${x.person.display_name}</a>${r.from === r.to ? timeline(ctx, x.days[0], axis) : meter(x.total)}</td>
       <td class="rec nw">${mins(ctx, x.total.recorded)}<br><small>${pctText(x.total.tillNowPct)}</small></td><td class="nw"><small>${x.tasksWorked} / ${x.tasksCompleted}</small></td>
       <td>${(d.fix.get(x.person.id) ?? 0) > 0 ? html`<span class="chip bad">${d.fix.get(x.person.id)}</span>` : ''}</td></tr>`)}</tbody></table>
   </article>`)}</div>

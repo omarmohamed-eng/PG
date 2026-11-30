@@ -351,6 +351,15 @@ describe('the team day view', () => {
     // every span of work is its own block that names its task and opens it
     expect(row).toMatch(/<a href="\/tasks\/\d+" aria-label="[^"]+"><rect class="v[^"]*"[^>]*data-tip="[^"]*\d{1,2}:\d{2} (AM|PM)–\d{1,2}:\d{2} (AM|PM)/);
   });
+  it('all day bars in a table share one left edge, even when one person started before the shift', async () => {
+    const z = await personId('Omar');
+    expect((await req('admin', 'POST', '/api/sessions', { person_id: String(z), date: '2026-11-25', start: '07:30', end: '08:30', note: 'early' })).status).toBe(303);
+    const page = (await req('admin', 'GET', '/team/data?date=2026-11-25')).text;
+    const firstTicks = [...page.matchAll(/<div class="tlticks"><span>([^<]+)<\/span>/g)].map((m) => m[1]);
+    expect(firstTicks.length).toBeGreaterThan(1);
+    expect(new Set(firstTicks)).toEqual(new Set(['7:00 AM']));
+    await q("delete from work_sessions where person_id = $1 and note = 'early'", [z]);
+  });
   it('a task in progress today is drawn in amber for its estimated time from its Start', async () => {
     const gid = '1220990000000888';
     const cf = [{ gid: '1208086853596939', name: 'Status', type: 'enum', enum_value: { name: 'In Progress' }, display_value: 'In Progress' },
