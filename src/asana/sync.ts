@@ -185,7 +185,7 @@ async function processBatch(run: RunCtx, tasks: AsanaTaskWithMeta[], depth = 0):
     // native entries only matter when Asana reports tracked time
     const want = { stories: true, entries: t.actual_time_minutes === undefined || (t.actual_time_minutes ?? 0) > 0 };
     run.progress.detailFetches++;
-    await fetchTaskDetails(api, source, t, want, run.notes);
+    await fetchDetailsOrGone(run, t, want);
     run.fetched?.add(t.gid);
   });
   if (depth < 6) {
@@ -197,20 +197,33 @@ async function processBatch(run: RunCtx, tasks: AsanaTaskWithMeta[], depth = 0):
   return touched;
 }
 
+/**
+ * A task can be deleted in Asana (or moved out of reach) between being listed and having its details read.
+ * That must never stop the sync: the task is marked deleted, its records go on the next reprocess, and the run continues.
+ */
+async function fetchDetailsOrGone(run: RunCtx, t: Pick<AsanaTaskWithMeta, 'gid' | 'modified_at'>, want: { stories: boolean; entries: boolean }, mark = true): Promise<void> {
+  try { await fetchTaskDetails(run.api, run.source, t, want, run.notes, mark); }
+  catch (e) {
+    if (!(e instanceof AsanaError) || ![403, 404].includes(e.status)) throw e;
+    if (e.status === 404) await serialWrite(() => q('update asana_tasks set deleted = true where source = $1 and gid = $2', [run.source, t.gid]));
+    if (run.notes.length < 20) run.notes.push(`task ${t.gid} ${e.status === 404 ? 'no longer exists in Asana: marked deleted' : 'is not readable (403): details skipped'}`);
+  }
+}
+
 const COMMENT_REFRESH_MS = 15 * 60000;
 /**
  * A new comment does not change a task's modified_at, so it is invisible to the "changed since" listing.
  * Tasks worked on since yesterday get their comments re-read here (at most every 15 minutes, 400 tasks).
  */
 async function refreshRecentComments(run: RunCtx, enabled: Set<string>, sinceIso: string, sinceDate: string): Promise<string[]> {
-  const { api, source } = run;
+  const { source } = run;
   const key = `comments_refresh:${source}`;
   const last = await getSyncState<{ at: string }>(key);
   if (last?.at && Date.now() - Date.parse(last.at) < COMMENT_REFRESH_MS) return [];
   const rows = await q<{ gid: string }>(`select t.gid from asana_tasks t where t.source = $1 and not t.deleted and t.effective_projects && $2 and not (t.gid = any($5))
       and (t.modified_at >= $3 or exists (select 1 from time_records r where r.source = t.source and r.task_gid = t.gid and r.work_date >= $4))
     order by t.modified_at desc nulls last limit 400`, [source, [...enabled], sinceIso, sinceDate, [...(run.fetched ?? [])]]);
-  await mapLimit(rows, CONCURRENCY, async (t) => { run.progress.detailFetches++; await fetchTaskDetails(api, source, { gid: t.gid }, { stories: true, entries: false }, run.notes, false); });
+  await mapLimit(rows, CONCURRENCY, async (t) => { run.progress.detailFetches++; await fetchDetailsOrGone(run, { gid: t.gid }, { stories: true, entries: false }, false); });
   await setSyncState(key, { at: new Date().toISOString(), tasks: rows.length });
   return rows.map((r) => r.gid);
 }
@@ -245,7 +258,12 @@ export async function syncProjects(api: AsanaClient, source: DataSource, mode: '
     const coverage = (await getSyncState<SyncCoverage>(`coverage:${source}`)) ?? {};
     const now = new Date();
     const yesterdayStart = new Date(zonedToUtc(addDays(localDateOf(t0, schedule.timezone), -1), 0, schedule.timezone)).toISOString();
-    const recentSince = mode === 'incremental' && last?.at ? new Date(Math.min(Date.parse(last.at) - 10 * 60000, t0)).toISOString() : yesterdayStart;
+    // Full pass: from the start of yesterday, or from the last successful run when that is older (after downtime),
+    // so nothing changed in between is missed; never further back than the backfill window.
+    const sinceLast = last?.at ? Math.min(Date.parse(last.at) - 10 * 60000, t0) : null;
+    const floor = t0 - Math.max(2, config.syncCompletedSinceDays) * 86400000;
+    const recentSince = mode === 'incremental' && sinceLast !== null ? new Date(sinceLast).toISOString()
+      : new Date(Math.max(floor, Math.min(Date.parse(yesterdayStart), sinceLast ?? Infinity))).toISOString();
     const run: RunCtx = { api, source, totals: totalFieldGids(configs), seen: new Set(), notes: [], refreshSubtasks: mode === 'full', fetched: new Set(),
       progress: { state: 'fetching', mode, phase: 'recent', startedAt: now.toISOString(), updatedAt: now.toISOString(), tasksSeen: 0, tasksProcessed: 0, unchangedSkipped: 0, detailFetches: 0, requests: 0 } };
     let buffer: AsanaTaskWithMeta[] = [];

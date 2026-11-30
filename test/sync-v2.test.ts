@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closePool, q } from '../src/db.js';
 import { apiFor, syncProjects } from '../src/asana/sync.js';
-import type { AsanaClient } from '../src/asana/client.js';
+import { AsanaError, type AsanaClient } from '../src/asana/client.js';
 import { getSyncState, setSyncState } from '../src/services/settings.js';
 import { resetDb } from './helpers/db.js';
 
@@ -99,6 +99,23 @@ describe('sync v2', () => {
     await setSyncState('comments_refresh:demo', { at: new Date(Date.now() - 16 * 60000).toISOString() });
     await syncProjects((await apiFor('demo')) as AsanaClient, 'demo', 'incremental');
     expect(await diff()).toBe(0);
+  });
+
+  it('a task deleted in Asana while its comments are being re-read does not stop the sync; it is marked deleted', async () => {
+    const gone = '1220718539442545';
+    const api = (await apiFor('demo')) as AsanaClient;
+    const real = api.stories.bind(api);
+    (api as unknown as { stories: (g: string) => unknown }).stories = (g: string) => { if (g === gone) throw new AsanaError(`not found: /tasks/${g}/stories`, 404); return real(g); };
+    await setSyncState('comments_refresh:demo', { at: new Date(Date.now() - 16 * 60000).toISOString() });
+    const r = await syncProjects(api, 'demo', 'incremental');
+    expect(r.notes.join(' ')).toContain(`${gone} no longer exists`);
+    expect((await getSyncState<{ state: string }>('progress:demo'))?.state).toBe('complete');
+    expect((await q<{ deleted: boolean }>("select deleted from asana_tasks where source='demo' and gid=$1", [gone]))[0]?.deleted).toBe(true);
+    expect(await q("select 1 from time_records where source='demo' and task_gid=$1", [gone])).toEqual([]);
+    // still in Asana after all (the fixture has it): the next full listing brings it back
+    await syncProjects((await apiFor('demo')) as AsanaClient, 'demo', 'full');
+    expect((await q<{ deleted: boolean }>("select deleted from asana_tasks where source='demo' and gid=$1", [gone]))[0]?.deleted).toBe(false);
+    expect(await minutes(gone)).toBe(120);
   });
 
   it('never runs two syncs for the same source at once', async () => {
