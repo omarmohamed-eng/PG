@@ -81,10 +81,13 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
   await Promise.all(workers);
 }
 
-/** GIDs of every "Total time"-type field configured on any enabled project. */
+/** Details fetched per task changed (Start/End history is now used): bump to refresh stored tasks once. */
+const DETAILS_VERSION = 2;
+
+/** GIDs of every time field (Total, Start, End) configured on any enabled project. */
 function totalFieldGids(projects: Map<string, ProjectConfig>): Set<string> {
   const s = new Set<string>();
-  for (const p of projects.values()) if (p.enabled && p.fieldMap.total_time) s.add(p.fieldMap.total_time);
+  for (const p of projects.values()) if (p.enabled) for (const k of ['total_time', 'start_time', 'end_time'] as const) { const g = p.fieldMap[k]; if (g) s.add(g); }
   return s;
 }
 const hasTotalValue = (t: AsanaTaskData, fields: Set<string>) => (t.custom_fields ?? []).some((f) => fields.has(f.gid) && ((f.text_value ?? f.display_value ?? '') as string).trim() !== '');
@@ -124,7 +127,7 @@ async function fetchTaskDetails(api: AsanaClient, source: DataSource, t: AsanaTa
       [source, e.gid, gid, e.minutes, e.on, e.by, e.attr]);
       for (const [g, n] of e.names) if (g) await c.query('insert into asana_users (source, gid, name) values ($1,$2,$3) on conflict (source, gid) do update set name = coalesce(excluded.name, asana_users.name)', [source, g, n ?? null]);
     }
-    await c.query('update asana_tasks set children_synced_for = $3 where source = $1 and gid = $2', [source, gid, t.modified_at ?? null]);
+    await c.query('update asana_tasks set children_synced_for = $3, details_version = $4 where source = $1 and gid = $2', [source, gid, t.modified_at ?? null, DETAILS_VERSION]);
   }));
 }
 
@@ -147,8 +150,8 @@ async function saveProgress(run: RunCtx, patch: Partial<SyncProgress> = {}) {
 async function processBatch(run: RunCtx, tasks: AsanaTaskWithMeta[], depth = 0): Promise<string[]> {
   if (!tasks.length) return [];
   const { api, source } = run;
-  const prior = new Map((await q<{ gid: string; children_synced_for: Date | null; actual_time_minutes: number | null }>(
-    'select gid, children_synced_for, actual_time_minutes from asana_tasks where source = $1 and gid = any($2)', [source, tasks.map((t) => t.gid)])).map((r) => [r.gid, r]));
+  const prior = new Map((await q<{ gid: string; children_synced_for: Date | null; actual_time_minutes: number | null; details_version: number }>(
+    'select gid, children_synced_for, actual_time_minutes, details_version from asana_tasks where source = $1 and gid = any($2)', [source, tasks.map((t) => t.gid)])).map((r) => [r.gid, r]));
   await tx(async (c) => {
     for (const t of tasks) {
       await upsertTask(c, source, t);
@@ -158,7 +161,7 @@ async function processBatch(run: RunCtx, tasks: AsanaTaskWithMeta[], depth = 0):
   const touched = tasks.map((t) => t.gid);
   const changed = tasks.filter((t) => {
     const p = prior.get(t.gid);
-    const same = !!p?.children_synced_for && !!t.modified_at && p.children_synced_for.getTime() === Date.parse(t.modified_at) && (p.actual_time_minutes ?? null) === (t.actual_time_minutes ?? null);
+    const same = !!p?.children_synced_for && p.details_version === DETAILS_VERSION && !!t.modified_at && p.children_synced_for.getTime() === Date.parse(t.modified_at) && (p.actual_time_minutes ?? null) === (t.actual_time_minutes ?? null);
     if (same) run.progress.unchangedSkipped++;
     return !same;
   });

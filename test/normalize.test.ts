@@ -156,6 +156,24 @@ describe('entries from the change history (real case: Modakkir | Budget Media Pl
     const same = [st('a', ST, 'assem', '2026-11-29T13:55:00Z', '3:55 PM'), st('b', EN, 'assem', '2026-11-29T16:03:00Z', '6:02 PM'), st('c', TT, 'assem', '2026-11-29T16:03:40Z', '2h ')];
     expect(buildTimeRecords({ ...task, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], stories: same, native: [], timezone: 'Africa/Cairo' })[0]).toMatchObject({ workDate: '2026-11-29', dateSource: 'field_change_story' });
   });
+  it('auto-corrects a wrong or missing AM/PM on Start/End instead of rejecting the interval', () => {
+    const run = (start: string, end: string, tot: string) => buildTimeRecords({ ...task, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], native: [], timezone: 'Africa/Cairo',
+      stories: [st('a', ST, 'assem', '2026-11-29T15:00:00Z', start), st('b', EN, 'assem', '2026-11-29T15:00:10Z', end), st('c', TT, 'assem', '2026-11-29T15:00:20Z', tot)] })[0];
+    expect(run('3:25 pm', '4:50 am', '85min')).toMatchObject({ intervalMinutes: 85, discrepancyMinutes: 0, countable: true }); // real case from Asana
+    expect(run('3:25 pm', '4:50 am', '85min')?.details.autoFix).toBe('End time read as PM');
+    expect(run('5:00 pm', '6:15', '75')).toMatchObject({ intervalMinutes: 75 }); // no AM/PM on the end
+    expect(run('9:00 am', '10:30 pm', '90')).toMatchObject({ intervalMinutes: 90 }); // 13.5 h span that disagrees with a 90 min total
+    expect(run('9:00 am', '10:30 pm', '90')?.details.autoFix).toBe('End time read as AM');
+    expect(run('9:00 am', '5:00 pm', '8h')).toMatchObject({ intervalMinutes: 480 }); // a real 8 h day is left alone
+    expect(run('9:00 am', '5:00 pm', '8h')?.details.autoFix).toBeUndefined();
+  });
+  it('Total time forgotten but Start and End filled: the span becomes the duration, labelled', () => {
+    const r = buildTimeRecords({ ...task, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], native: [], timezone: 'Africa/Cairo',
+      stories: [st('a', ST, 'assem', '2026-11-29T08:00:00Z', '10:00 am'), st('b', EN, 'assem', '2026-11-29T09:40:00Z', '11:35 am')] });
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ rawTotal: null, durationMinutes: 95, intervalMinutes: 95, workDate: '2026-11-29', personGid: 'assem', countable: true, reasonCode: 'ok' });
+    expect(r[0]?.details.derivedFromInterval).toBe(true);
+  });
   it('with no assignee the time goes to whoever entered it', () => {
     const r = buildTimeRecords({ ...task, assignee: null }, { projects, effectiveProjectGids: [D, M], stories: [st('a', TT, 'omar', '2026-11-29T08:00:00Z', '1h')], native: [], timezone: 'Africa/Cairo' });
     expect(r[0]).toMatchObject({ personGid: 'omar', attributionSource: 'entered_by_no_owner', countable: true });

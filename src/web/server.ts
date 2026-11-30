@@ -265,7 +265,8 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
     const name = url.pathname.slice(8);
     const f = staticFile(name);
     if (!f) return send(res, { status: 404, body: 'not found' });
-    return send(res, { headers: { 'Content-Type': name.endsWith('.css') ? 'text/css' : 'text/javascript', 'Cache-Control': 'public, max-age=300' }, body: f });
+    const font = name.endsWith('.woff2');
+    return send(res, { headers: { 'Content-Type': font ? 'font/woff2' : name.endsWith('.css') ? 'text/css' : 'text/javascript', 'Cache-Control': font ? 'public, max-age=31536000, immutable' : 'public, max-age=300' }, body: f });
   }
   let ctx: Ctx | null = null;
   try {

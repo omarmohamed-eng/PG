@@ -25,6 +25,7 @@ const en = {
   doneMark: 'imported', pendingMark: 'not imported yet', neverSynced: 'No data has been imported from Asana yet.',
   presence: 'Online status', presenceNA: 'not available — Asana does not provide it', verifiedTime: 'Verified time', noDataTime: 'No data',
   rangeNote: 'Totals over the selected days', dueDate: 'Due', upcoming: 'Open tasks',
+  breakTime: 'Break', shiftDay: 'Shift', noTimes: 'without start/end', ofScheduled: 'of scheduled',
   correctedBy: 'later corrected by', overShift: 'more than the shift — may include work logged late for other days',
   notProcessed: 'Not processed yet — the import is still running. This is not a data problem.', pendingShort: 'processing…',
 } as const;
@@ -55,6 +56,7 @@ const ar: Record<Key, string> = {
   doneMark: 'اتسحب', pendingMark: 'لسه ما اتسحبش', neverSynced: 'لسه مفيش بيانات اتسحبت من Asana.',
   presence: 'حالة الاتصال', presenceNA: 'غير متاح — Asana مش بيوفرها', verifiedTime: 'وقت مؤكد', noDataTime: 'بدون بيانات',
   rangeNote: 'الإجمالي على الأيام المختارة', dueDate: 'الاستحقاق', upcoming: 'مهام مفتوحة',
+  breakTime: 'استراحة', shiftDay: 'الوردية', noTimes: 'من غير بداية ونهاية', ofScheduled: 'من المجدول',
   correctedBy: 'اتصحّح بعدين من', overShift: 'أكتر من الوردية — ممكن يكون فيه شغل أيام تانية اتسجل متأخر',
   notProcessed: 'لسه ما اتعالجتش — السحب لسه شغال. دي مش مشكلة في البيانات.', pendingShort: 'جاري المعالجة…',
 };

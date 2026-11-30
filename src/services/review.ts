@@ -112,6 +112,8 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   if (r.details?.enteredByOther) issues.push({ code: 'worker_differs', severity: 'info', detail: `Entered by ${(r.details.enteredByName as string | null) ?? enteredBy}; counted for the owner ${r.assignee_gid ? names.get(r.assignee_gid) ?? r.assignee_gid : ''}` });
   if (r.details?.correctedBy) issues.push({ code: 'worker_differs', severity: 'info', detail: `Value later corrected by ${r.details.correctedBy as string}` });
   if (r.discrepancy_minutes !== null && Math.abs(r.discrepancy_minutes) >= warnMinutes) issues.push({ code: 'discrepancy', severity: 'warning', detail: `Total ${r.duration_minutes} min vs Start→End ${r.interval_minutes} min (${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes})` });
+  if (r.details?.autoFix) issues.push({ code: 'not_counted', severity: 'info', detail: `${r.details.autoFix as string} — corrected automatically` });
+  if (r.details?.derivedFromInterval) issues.push({ code: 'not_counted', severity: 'info', detail: `Total time was empty: ${r.duration_minutes} min taken from Start→End` });
   if (r.details?.dateInferred) issues.push({ code: 'not_counted', severity: 'info', detail: 'Logged the next day (entered before its own start time): counted on the previous working day' });
   if (r.details?.possibleCorrection) issues.push({ code: 'not_counted', severity: 'info', detail: 'The owner entered time on this task on more than one day: each day is counted (check it is new work, not a late correction)' });
   if (r.details?.fieldConflict) issues.push({ code: 'field_conflict', severity: 'warning', detail: 'Two projects\' Total time fields hold different values' });

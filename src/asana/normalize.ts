@@ -199,6 +199,8 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     personGid: string | null; attributionSource: string | null; workDate: string | null; dateSource: string | null; isCurrent: boolean; details: Record<string, unknown>;
     /** When the value was last typed that day; only set when the Start time was also typed that same day. */
     enteredAt?: number;
+    /** Total time is empty but Start and End were filled that day: use their difference. */
+    deriveFromInterval?: boolean;
   }): TimeRecordRow => {
     const parsed = parseDuration(a.rawTotal, a.project.options.bareUnit ?? 'minutes');
     const startParsed = parseTimeOfDay(a.rawStart, tz);
@@ -217,19 +219,43 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       for (let i = 0; i < 7 && !days.includes(weekdayOf(d)); i++) d = addDays(d, -1);
       workDate = d; dateSource = 'previous_workday_inferred'; dateInferred = true;
     }
+    let autoFix: string | undefined;
     if (startParsed.status === 'ok' && endParsed.status === 'ok') {
       if (!workDate) intervalNotes.push('start/end are time-only and no date could be established');
       else {
-        const s = zonedToUtc(startParsed.value.date ?? workDate, startParsed.value.minutes, tz);
-        const e = zonedToUtc(endParsed.value.date ?? workDate, endParsed.value.minutes, tz);
-        if (e <= s) intervalNotes.push('end time is not after start time');
-        else { startAt = s; endAt = e; intervalMinutes = Math.round((e - s) / 60000); }
+        const sd = startParsed.value.date ?? workDate; const ed = endParsed.value.date ?? workDate;
+        const sm = startParsed.value.minutes; const em = endParsed.value.minutes;
+        const mk = (a1: number, b1: number) => ({ s: zonedToUtc(sd, a1, tz), e: zonedToUtc(ed, b1, tz) });
+        const len = (x: { s: number; e: number }) => Math.round((x.e - x.s) / 60000);
+        let iv = mk(sm, em);
+        if (!startParsed.value.date && !endParsed.value.date) {
+          // Recurring slip: AM/PM wrong or missing on one side ("3:25 pm" -> "4:50 am", "5:00 pm" -> "6:15").
+          // Flip one side by 12 hours when that gives a sensible span; prefer the one that agrees with Total time.
+          const flips: [string, { s: number; e: number }][] = [];
+          if (em < 720) flips.push(['End time read as PM', mk(sm, em + 720)]);
+          if (sm >= 720) flips.push(['Start time read as AM', mk(sm - 720, em)]);
+          if (em >= 720) flips.push(['End time read as AM', mk(sm, em - 720)]);
+          if (sm < 720) flips.push(['Start time read as PM', mk(sm + 720, em)]);
+          const ok = flips.filter(([, c]) => c.e > c.s && len(c) <= 16 * 60);
+          const near = (c: { s: number; e: number }) => (parsed.minutes === null ? 0 : Math.abs(len(c) - parsed.minutes));
+          if (iv.e <= iv.s && ok.length) { const best = [...ok].sort((x, y) => near(x[1]) - near(y[1]))[0] as [string, { s: number; e: number }]; iv = best[1]; autoFix = best[0]; }
+          else if (iv.e > iv.s && parsed.minutes !== null && len(iv) - parsed.minutes >= 660) {
+            const best = ok.find(([, c]) => Math.abs(len(c) - (parsed.minutes as number)) <= 30);
+            if (best) { iv = best[1]; autoFix = best[0]; }
+          }
+        }
+        if (iv.e <= iv.s) intervalNotes.push('end time is not after start time');
+        else { startAt = iv.s; endAt = iv.e; intervalMinutes = len(iv); }
       }
     } else {
       if (startParsed.status === 'invalid') intervalNotes.push(`start time "${a.rawStart}" could not be read`);
       if (endParsed.status === 'invalid') intervalNotes.push(`end time "${a.rawEnd}" could not be read`);
       if (startParsed.status === 'blank' || endParsed.status === 'blank') intervalNotes.push('start or end time is blank');
     }
+    if (autoFix) intervalNotes.push(`${autoFix} (auto-corrected)`);
+    // Recurring slip: Start and End filled, Total time forgotten -> the span is the duration.
+    const derived = a.deriveFromInterval && parsed.status === 'blank' && intervalMinutes !== null;
+    if (derived) { parsed.status = intervalMinutes === 0 ? 'zero' : 'ok'; parsed.minutes = intervalMinutes; parsed.notes.push('Total time was empty: taken from Start to End'); }
     const discrepancyMinutes = intervalMinutes !== null && parsed.minutes !== null ? intervalMinutes - parsed.minutes : null;
     let reasonCode: ReasonCode = 'ok';
     let reasonDetail = 'Counted for the task owner on the day it was entered.';
@@ -246,7 +272,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       startAt: countable ? startAt : null, endAt: countable ? endAt : null, intervalMinutes, discrepancyMinutes,
       parseStatus: parsed.status, projectGid: a.project.gid, fieldGid: a.fieldGid,
       attributionSource: a.attributionSource, dateSource, countable, reasonCode, reasonDetail, isCurrent: a.isCurrent,
-      details: { parseNotes: parsed.notes, intervalNotes, dateInferred: dateInferred || undefined, ...a.details },
+      details: { parseNotes: parsed.notes, intervalNotes, dateInferred: dateInferred || undefined, autoFix, derivedFromInterval: derived || undefined, ...a.details },
     };
   };
 
@@ -293,12 +319,29 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     }
   }
 
+  const timeFieldStories = (key: 'start_time' | 'end_time') => {
+    const gids = new Set(applicable.map((p) => p.fieldMap[key]).filter(Boolean));
+    return ctx.stories.filter((x) => x.fieldGid && gids.has(x.fieldGid) && !isBlank(x.newValue)).sort((a, b) => b.createdAt - a.createdAt);
+  };
+  const lastOnDay = (key: 'start_time' | 'end_time', date: string): string | null => timeFieldStories(key).find((x) => localDateOf(x.createdAt, tz) === date)?.newValue ?? null;
+
+  if (!kept.length && isBlank(total.chosen.raw)) {
+    // Total time never filled, but Start and End were typed on the same day: one derived entry per such day
+    const ends = timeFieldStories('end_time');
+    const days = [...new Set(ends.map((x) => localDateOf(x.createdAt, tz)))].filter((d) => lastOnDay('start_time', d) !== null).sort();
+    days.forEach((date, idx) => {
+      const endStory = ends.find((x) => localDateOf(x.createdAt, tz) === date) as FieldStory;
+      rows.push(makeRow({
+        key: `custom:${task.gid}:${date}`, project: total.chosen?.project as ProjectConfig, fieldGid: total.chosen?.fieldGid as string, rawTotal: total.chosen?.raw ?? null,
+        rawStart: lastOnDay('start_time', date), rawEnd: endStory.newValue, personGid: ownerGid ?? endStory.createdByGid, attributionSource: ownerGid ? 'task_owner' : 'entered_by_no_owner',
+        workDate: date, dateSource: 'field_change_story', isCurrent: idx === days.length - 1, enteredAt: endStory.createdAt, deriveFromInterval: true,
+        details: { candidates: candidateDetails, enteredByGid: endStory.createdByGid, enteredByName: endStory.createdByName, enteredByOther: !!ownerGid && endStory.createdByGid !== ownerGid ? true : undefined, storyAt: new Date(endStory.createdAt).toISOString() },
+      }));
+    });
+    if (rows.some((r) => r.kind === 'asana_custom')) return rows;
+  }
+
   if (kept.length) {
-    const lastOnDay = (key: 'start_time' | 'end_time', date: string): string | null => {
-      const gids = new Set(applicable.map((p) => p.fieldMap[key]).filter(Boolean));
-      const s = ctx.stories.filter((x) => x.fieldGid && gids.has(x.fieldGid) && localDateOf(x.createdAt, tz) === date && !isBlank(x.newValue)).sort((a, b) => b.createdAt - a.createdAt)[0];
-      return s?.newValue ?? null;
-    };
     kept.forEach((e, idx) => {
       const isCurrent = idx === kept.length - 1;
       // Start/End as they stood on that day; the newest entry may also use the task's current values

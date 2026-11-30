@@ -1,4 +1,4 @@
-import { intersectIntervals, mergeIntervals, scheduledSoFar, subtractIntervals, totalMinutes, type DayState, type Interval, type Schedule } from './schedule.js';
+import { intersectIntervals, mergeIntervals, netWindows, scheduledSoFar, subtractIntervals, totalMinutes, type DayState, type Interval, type Schedule } from './schedule.js';
 import { zonedToUtc, addDays } from './time.js';
 
 export interface DayRecord {
@@ -43,6 +43,8 @@ export interface PersonDayMetrics {
   lastVerifiedAt: number | null;
   lastTask: string | null;
   running: { since: number; taskName: string | null } | null;
+  /** The shift as drawn: verified and idle spans inside it, breaks, and how far the day has got. */
+  timeline: { start: number; end: number; verified: Interval[]; idle: Interval[]; breaks: Interval[]; cutoff: number } | null;
 }
 
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : null);
@@ -113,6 +115,12 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
     lastVerifiedAt: last?.at ?? null,
     lastTask: last?.task ?? null,
     running,
+    timeline: (() => {
+      const w = netWindows(date, s);
+      const first = w[0]; const lastW = w[w.length - 1];
+      if (!first || !lastW) return null;
+      return { start: first.start, end: lastW.end, verified: verifiedInShift, idle: idleInShift, breaks: subtractIntervals([{ start: first.start, end: lastW.end }], w), cutoff: Math.min(cutoff, lastW.end) };
+    })(),
   };
 }
 

@@ -33,6 +33,19 @@ function dayNotice(ctx: Ctx, team: string, date: string, m: PersonDayMetrics | u
   return html``;
 }
 
+/** Where in the shift the verified work sits. Native <title> tooltips give the exact times on hover. */
+function timeline(ctx: Ctx, m: PersonDayMetrics): Safe {
+  const tl = m.timeline; const tz = ctx.settings.schedule.timezone;
+  if (!tl) return html`<small>${ctx.t('nonWorkday')}</small>`;
+  const span = tl.end - tl.start; const x = (ms: number) => Math.max(0, Math.min(1000, Math.round(((ms - tl.start) / span) * 1000)));
+  const seg = (cls: string, list: { start: number; end: number }[], label: string) => list.map((i) => html`<rect class="${cls}" x="${x(i.start)}" width="${Math.max(2, x(i.end) - x(i.start))}" height="14"><title>${label} ${formatLocalTime(i.start, tz)}–${formatLocalTime(i.end, tz)}</title></rect>`);
+  const future = tl.cutoff < tl.end ? html`<rect class="fut" x="${x(Math.max(tl.cutoff, tl.start))}" width="${1000 - x(Math.max(tl.cutoff, tl.start))}" height="14"/>` : '';
+  const now = ctx.nowMs > tl.start && ctx.nowMs < tl.end ? html`<rect class="now" x="${x(ctx.nowMs)}" width="3" height="14"/>` : '';
+  return html`<svg class="tl" viewBox="0 0 1000 14" preserveAspectRatio="none" role="img" aria-label="${ctx.t('occupancy')} ${m.occupancyPct ?? 0}%">
+    <rect class="bg" width="1000" height="14"/>${seg('i', tl.idle, ctx.t('idle'))}${seg('v', tl.verified, ctx.t('verifiedTime'))}${seg('br', tl.breaks, ctx.t('breakTime'))}${future}${now}</svg>
+    <div class="tlticks"><span>${formatLocalTime(tl.start, tz)}</span>${tl.breaks[0] ? html`<span>${formatLocalTime(tl.breaks[0].start, tz)}</span>` : ''}<span>${formatLocalTime(tl.end, tz)}</span></div>`;
+}
+
 const timerCell = (ctx: Ctx, m: PersonDayMetrics) => m.running
   ? html`<span class="running">● ${ctx.t('running')} <span data-timer-since="${m.running.since}" data-timer-base="0">…</span>${m.running.taskName ? html` · ${m.running.taskName}` : ''}</span>` : '';
 
@@ -77,21 +90,18 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
     <section id="team-${team}" data-live-region>
     ${dayNotice(ctx, team, r.from, rows[0]?.metrics)}
     ${rows.length === 0 ? html`<p>${t('noData')}</p>` : html`
+    <div class="legend2"><span class="lv">${t('verifiedTime')}</span><span class="li">${t('idle')}</span><span class="lb">${t('breakTime')}</span><span class="ln">${t('uncovered')}</span></div>
     <table class="grid team">
-      <thead><tr><th>${t('person')}</th><th>${t('scheduled')}</th><th>${t('recorded')}</th><th>${t('occupancy')}</th><th>${t('loggedRatio')}</th>
-        <th>${t('worked')}</th><th>${t('completed')}</th><th>${t('lastVerified')}</th><th>${t('lastTask')}</th><th>${t('idle')}</th><th>${t('uncovered')}</th></tr></thead>
+      <thead><tr><th>${t('person')}</th><th>${t('shiftDay')} · ${t('scheduled')}</th><th>${t('recorded')}</th><th>${t('occupancy')}</th>
+        <th>${t('worked')} / ${t('completed')}</th><th>${t('lastVerified')}</th><th>${t('uncovered')}</th></tr></thead>
       <tbody>${rows.map(({ person, metrics: m }) => html`<tr data-person="${person.id}">
-        <td data-label="${t('person')}"><a href="/team/${team}/person/${person.id}?from=${r.from}&to=${r.to}">${person.display_name}</a> ${timerCell(ctx, m)}</td>
-        <td data-label="${t('scheduled')}">${mins(ctx, m.scheduledMinutes)}</td>
-        <td data-label="${t('recorded')}" class="rec">${mins(ctx, m.recordedMinutes)}${m.fullShiftMinutes > 0 && m.recordedMinutes > m.fullShiftMinutes + 60 ? html` <span class="warnc" title="${t('overShift')}">⚠</span><br><small class="warnc">${t('overShift')}</small>` : ''}</td>
-        <td data-label="${t('occupancy')}">${pctText(m.occupancyPct)} <small>(${mins(ctx, m.verifiedMinutes)})</small></td>
-        <td data-label="${t('loggedRatio')}">${m.loggedRatioApplicable ? html`${pctText(m.loggedRatioPct)} <small>${mins(ctx, m.durationOnlyMinutes)} duration-only</small>` : html`<small>${t('notApplicable')}</small>`}</td>
-        <td data-label="${t('worked')}">${m.tasksWorkedOn}</td>
-        <td data-label="${t('completed')}">${m.tasksCompleted}</td>
-        <td data-label="${t('lastVerified')}">${m.lastVerifiedAt ? formatLocalTime(m.lastVerifiedAt, tz) : '—'}</td>
-        <td data-label="${t('lastTask')}">${m.lastTask ?? '—'}</td>
-        <td data-label="${t('idle')}">${mins(ctx, m.idleMinutes)}</td>
-        <td data-label="${t('uncovered')}" class="${m.uncoveredMinutes > 0 ? 'warn' : ''}">${mins(ctx, m.uncoveredMinutes)}</td>
+        <td data-label="${t('person')}"><a class="pname" href="/team/${team}/person/${person.id}?from=${r.from}&to=${r.to}">${person.display_name}</a> ${timerCell(ctx, m)}</td>
+        <td data-label="${t('scheduled')}" class="tlcell">${timeline(ctx, m)}<small>${t('scheduled')}: ${mins(ctx, m.scheduledMinutes)}</small></td>
+        <td data-label="${t('recorded')}" class="rec">${mins(ctx, m.recordedMinutes)}${m.fullShiftMinutes > 0 && m.recordedMinutes > m.fullShiftMinutes + 60 ? html`<br><small class="warnc">⚠ ${t('overShift')}</small>` : ''}${m.loggedRatioApplicable ? html`<br><small>${mins(ctx, m.durationOnlyMinutes)} ${t('noTimes')}</small>` : ''}</td>
+        <td data-label="${t('occupancy')}" class="num">${pctText(m.occupancyPct)}<br><small>${mins(ctx, m.verifiedMinutes)}</small></td>
+        <td data-label="${t('worked')} / ${t('completed')}" class="num">${m.tasksWorkedOn} / ${m.tasksCompleted}</td>
+        <td data-label="${t('lastVerified')}">${m.lastVerifiedAt ? formatLocalTime(m.lastVerifiedAt, tz) : '—'}${m.lastTask ? html`<br><small>${m.lastTask}</small>` : ''}</td>
+        <td data-label="${t('uncovered')}" class="num">${mins(ctx, m.uncoveredMinutes)}${m.idleMinutes ? html`<br><small>${t('idle')}: ${mins(ctx, m.idleMinutes)}</small>` : ''}</td>
       </tr>`)}</tbody>
     </table>`}
     </section>`;
@@ -153,24 +163,25 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
   ${coverageBanner(ctx)}
   <section id="overview" data-live-region>
   <div class="kpis">
-    <div><small>${t('recorded')}</small><b>${mins(ctx, all.recorded)}</b></div>
-    <div><small>${t('verifiedTime')}</small><b>${mins(ctx, all.verified)}</b></div>
+    <div class="hero"><small>${t('recorded')}</small><b id="hero-recorded">${mins(ctx, all.recorded)}</b><small>${r.from === r.to ? r.from : `${r.from} → ${r.to}`}</small></div>
+    <div><small>${t('verifiedTime')}</small><b>${mins(ctx, all.verified)}</b><small>${pctText(all.scheduled ? Math.round((all.verified / all.scheduled) * 1000) / 10 : null)} ${t('ofScheduled')}</small></div>
     <div><small>${t('scheduled')}</small><b>${mins(ctx, all.scheduled)}</b></div>
-    <div><small>${t('noDataTime')}</small><b class="${all.uncovered ? 'warn' : ''}">${mins(ctx, all.uncovered)}</b></div>
+    <div><small>${t('noDataTime')}</small><b>${mins(ctx, all.uncovered)}</b></div>
     <div><small>${t('completed')}</small><b>${all.completed}</b></div>
-    <div><small>${t('needsReview')}</small><b class="${all.needsFix ? 'bad' : 'ok'}"><a href="/review?${qs}">${all.needsFix}</a></b></div>
+    <div><small>${t('needsReview')}</small><b><a href="/review?${qs}">${all.needsFix}</a></b>${all.needsFix ? html`<span class="flag bad">✕ ${t('needsFix')}</span>` : html`<span class="flag ok">✓</span>`}</div>
   </div>
-  <div class="legend2"><span class="lv">${t('verifiedTime')}</span><span class="ld">${t('recorded')} (duration-only)</span><span class="li">${t('idle')}</span><span class="ln">${t('noDataTime')}</span></div>
+  <div class="legend2"><span class="lv">${t('verifiedTime')}</span><span class="ld">${t('recorded')} · ${t('noTimes')}</span><span class="li">${t('idle')}</span><span class="ln">${t('noDataTime')}</span></div>
   <div class="teamcards">${data.map((d) => html`<article class="card teamcard" data-team="${d.team}">
-    <h2><a href="/team/${d.team}?${qs}">${t(d.team as 'data')}</a> <small class="muted">${d.rows.length} ${t('people2')}</small></h2>
+    <h2><a href="/team/${d.team}?${qs}">${t(d.team as 'data')}</a> <small>${d.rows.length} ${t('people2')}</small></h2>
     ${meter(d.sum)}
-    <div class="row2"><span>${t('recorded')}</span><b>${mins(ctx, d.sum.recorded)}</b></div>
-    <div class="row2"><span>${t('verifiedTime')}</span><b>${mins(ctx, d.sum.verified)} · ${pctText(d.sum.scheduled ? Math.round((d.sum.verified / d.sum.scheduled) * 1000) / 10 : null)}</b></div>
-    <div class="row2"><span>${t('noDataTime')}</span><b class="${d.sum.uncovered ? 'warn' : ''}">${mins(ctx, d.sum.uncovered)}</b></div>
-    <div class="row2"><span>${t('worked')} / ${t('completed')}</span><b>${d.sum.worked} / ${d.sum.completed}</b></div>
-    <div class="row2"><span>${t('needsReview')}</span><b class="${d.needsFix ? 'bad' : 'ok'}"><a href="/review?${qs}&team=${d.team}">${d.needsFix}</a></b></div>
-    <table class="grid inner"><tbody>${d.rows.map((x) => html`<tr data-person="${x.person.id}"><td><a href="/team/${d.team}/person/${x.person.id}?${qs}">${x.person.display_name}</a>${meter(x.total)}</td>
-      <td class="rec nw">${mins(ctx, x.total.recorded)}</td><td class="nw">${x.tasksWorked} / ${x.tasksCompleted}</td>
+    <div class="figs">
+      <div><small>${t('recorded')}</small><b>${mins(ctx, d.sum.recorded)}</b></div>
+      <div><small>${t('verifiedTime')}</small><b>${mins(ctx, d.sum.verified)}</b></div>
+      <div><small>${t('worked')} / ${t('completed')}</small><b>${d.sum.worked} / ${d.sum.completed}</b></div>
+      <div><small>${t('needsReview')}</small><b><a href="/review?${qs}&team=${d.team}">${d.needsFix}</a></b></div>
+    </div>
+    <table class="grid inner"><tbody>${d.rows.map((x) => html`<tr data-person="${x.person.id}"><td><a class="pname" href="/team/${d.team}/person/${x.person.id}?${qs}">${x.person.display_name}</a>${meter(x.total)}</td>
+      <td class="rec nw">${mins(ctx, x.total.recorded)}</td><td class="nw"><small>${x.tasksWorked} / ${x.tasksCompleted}</small></td>
       <td>${(d.fix.get(x.person.id) ?? 0) > 0 ? html`<span class="chip bad">${d.fix.get(x.person.id)}</span>` : ''}</td></tr>`)}</tbody></table>
   </article>`)}</div>
   ${attention.length ? html`<h2>${t('needsReview')}</h2><table class="grid"><thead><tr><th>${t('person')}</th><th>${t('team')}</th><th>${t('needsFix')}</th><th>${t('completed')}</th><th>${t('recorded')}</th></tr></thead><tbody>
