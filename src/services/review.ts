@@ -106,17 +106,20 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
     else if (r.interval_minutes === null) issues.push({ code: 'invalid_start_end', severity: 'error', detail: ((r.details?.intervalNotes as string[] | undefined) ?? []).join('; ') || 'Start/End could not be used' });
   }
   if (req.date && !blankTotal && r.parse_status !== 'invalid' && !r.work_date) issues.push({ code: 'missing_date', severity: 'error', detail: 'No work date can be established' });
-  if (!blankTotal && r.parse_status !== 'invalid' && !r.person_gid) issues.push({ code: 'unknown_entered_by', severity: 'error', detail: 'No record of anyone entering this time (often a value copied when the task was duplicated)' });
+  if (!blankTotal && r.parse_status !== 'invalid' && !r.person_gid) issues.push({ code: 'unknown_entered_by', severity: 'error', detail: 'The task has no assignee and nobody is recorded entering this time' });
   if (r.completed && !hasNative && (blankTotal || r.parse_status === 'invalid')) issues.push({ code: 'completed_without_time', severity: 'error', detail: 'Completed task has no usable time' });
-  if (r.person_gid && r.assignee_gid && r.person_gid !== r.assignee_gid) issues.push({ code: 'worker_differs', severity: 'info', detail: `Recorded by ${names.get(r.person_gid) ?? r.person_gid}; owner ${names.get(r.assignee_gid) ?? r.assignee_gid}` });
+  const enteredBy = (r.details?.enteredByGid as string | null | undefined) ?? null;
+  if (r.details?.enteredByOther) issues.push({ code: 'worker_differs', severity: 'info', detail: `Entered by ${(r.details.enteredByName as string | null) ?? enteredBy}; counted for the owner ${r.assignee_gid ? names.get(r.assignee_gid) ?? r.assignee_gid : ''}` });
+  if (r.details?.correctedBy) issues.push({ code: 'worker_differs', severity: 'info', detail: `Value later corrected by ${r.details.correctedBy as string}` });
   if (r.discrepancy_minutes !== null && Math.abs(r.discrepancy_minutes) >= warnMinutes) issues.push({ code: 'discrepancy', severity: 'warning', detail: `Total ${r.duration_minutes} min vs Start→End ${r.interval_minutes} min (${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes})` });
-  if (r.details?.possibleCorrection) issues.push({ code: 'not_counted', severity: 'info', detail: 'Someone else replaced an earlier value on this task: check it is new work, not a correction' });
+  if (r.details?.dateInferred) issues.push({ code: 'not_counted', severity: 'info', detail: 'Logged the next day (entered before its own start time): counted on the previous working day' });
+  if (r.details?.possibleCorrection) issues.push({ code: 'not_counted', severity: 'info', detail: 'The owner entered time on this task on more than one day: each day is counted (check it is new work, not a late correction)' });
   if (r.details?.fieldConflict) issues.push({ code: 'field_conflict', severity: 'warning', detail: 'Two projects\' Total time fields hold different values' });
   if (r.countable === false && !issues.some((i) => i.severity === 'error') && r.reason_detail) issues.push({ code: 'not_counted', severity: 'warning', detail: r.reason_detail });
   return {
     gid: r.gid, name: r.name, parentName: r.parent_name, url: r.permalink_url, completed: r.completed, projectName: project?.name ?? null, teamSlug: project?.teamSlug ?? null,
     ownerGid: r.assignee_gid, ownerName: r.assignee_gid ? names.get(r.assignee_gid) ?? r.assignee_gid : null,
-    workerGid: r.person_gid, workerName: r.person_gid ? names.get(r.person_gid) ?? r.person_gid : null,
+    workerGid: enteredBy ?? r.person_gid, workerName: (r.details?.enteredByName as string | null | undefined) ?? (r.person_gid ? names.get(r.person_gid) ?? r.person_gid : null),
     rawTotal: r.raw_total, minutes: r.duration_minutes, rawStart: r.raw_start, rawEnd: r.raw_end, workDate: r.work_date, countable: !!r.countable, reason: r.reason_detail, issues,
   };
 }

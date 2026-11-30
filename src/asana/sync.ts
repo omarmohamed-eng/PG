@@ -370,7 +370,7 @@ export async function reprocess(source: DataSource, gids: string[] | null): Prom
     for (const t of tasks) {
       const task: AsanaTaskData = { gid: t.gid, name: t.name, notes: t.notes, assignee: t.assignee_gid ? { gid: t.assignee_gid } : null, completed: t.completed,
         completed_at: t.completed_at ? t.completed_at.toISOString() : null, due_on: t.due_on, parent: t.parent_gid ? { gid: t.parent_gid } : null, custom_fields: t.custom_fields, memberships: t.memberships };
-      const rows = buildTimeRecords(task, { projects, effectiveProjectGids: t.effective_projects, stories: sBy.get(t.gid) ?? [], native: eBy.get(t.gid) ?? [], timezone: schedule.timezone });
+      const rows = buildTimeRecords(task, { projects, effectiveProjectGids: t.effective_projects, stories: sBy.get(t.gid) ?? [], native: eBy.get(t.gid) ?? [], timezone: schedule.timezone, workdays: schedule.workdays });
       for (const r of rows) {
         keys.push(r.recordKey);
         count++;

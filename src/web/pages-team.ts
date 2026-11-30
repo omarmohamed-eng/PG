@@ -83,7 +83,7 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
       <tbody>${rows.map(({ person, metrics: m }) => html`<tr data-person="${person.id}">
         <td data-label="${t('person')}"><a href="/team/${team}/person/${person.id}?from=${r.from}&to=${r.to}">${person.display_name}</a> ${timerCell(ctx, m)}</td>
         <td data-label="${t('scheduled')}">${mins(ctx, m.scheduledMinutes)}</td>
-        <td data-label="${t('recorded')}" class="rec">${mins(ctx, m.recordedMinutes)}</td>
+        <td data-label="${t('recorded')}" class="rec">${mins(ctx, m.recordedMinutes)}${m.fullShiftMinutes > 0 && m.recordedMinutes > m.fullShiftMinutes + 60 ? html` <span class="warnc" title="${t('overShift')}">⚠</span><br><small class="warnc">${t('overShift')}</small>` : ''}</td>
         <td data-label="${t('occupancy')}">${pctText(m.occupancyPct)} <small>(${mins(ctx, m.verifiedMinutes)})</small></td>
         <td data-label="${t('loggedRatio')}">${m.loggedRatioApplicable ? html`${pctText(m.loggedRatioPct)} <small>${mins(ctx, m.durationOnlyMinutes)} duration-only</small>` : html`<small>${t('notApplicable')}</small>`}</td>
         <td data-label="${t('worked')}">${m.tasksWorkedOn}</td>
@@ -199,9 +199,9 @@ export function recordsTable(ctx: Ctx, records: RecordRow[], names: Map<string, 
       <td data-label="${t('interval')}">${r.interval_minutes === null ? '—' : `${r.interval_minutes} ${t('minutes')}`}</td>
       <td data-label="${t('discrepancy')}" class="${r.discrepancy_minutes ? 'warn' : ''}">${r.discrepancy_minutes === null ? '—' : `${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes} ${t('minutes')}`}</td>
       <td data-label="${t('date')}">${r.work_date ?? '—'} <small>${r.date_source ?? ''}</small></td>
-      <td data-label="${t('enteredBy')}">${r.person_gid ? names.get(r.person_gid) ?? r.person_gid : '—'} <small>${r.attribution_source ?? ''}</small></td>
+      <td data-label="${t('enteredBy')}">${(r.details.enteredByName as string | null | undefined) ?? (r.kind === 'asana_native' && r.person_gid ? names.get(r.person_gid) ?? r.person_gid : '—')}${r.details.correctedBy ? html`<br><small class="warnc">${t('correctedBy')}: ${r.details.correctedBy as string}</small>` : ''}</td>
       <td data-label="${t('owner')}">${r.owner_gid ? names.get(r.owner_gid) ?? r.owner_gid : '—'}</td>
-      <td data-label="${t('counted')}">${r.countable ? html`<span class="ok">✓ ${t('counted')}</span>` : html`<span class="bad">✗ ${t('notCounted')}</span>`}
+      <td data-label="${t('counted')}">${r.countable ? html`<span class="ok">✓ ${t('counted')}${r.person_gid ? ` · ${names.get(r.person_gid) ?? r.person_gid}` : ''}</span>` : html`<span class="bad">✗ ${t('notCounted')}</span>`}
         <br><small class="reason" data-reason="${r.reason_code}">${ctx.lang === 'ar' ? REASON_AR[r.reason_code] ?? r.reason_detail : r.reason_detail}</small></td>
     </tr>`)}</tbody></table>`;
 }

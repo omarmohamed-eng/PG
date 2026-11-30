@@ -1,5 +1,5 @@
 import { parseDuration, type DurationResult } from '../lib/duration.js';
-import { parseTimeOfDay, zonedToUtc, localDateOf } from '../lib/time.js';
+import { parseTimeOfDay, zonedToUtc, localDateOf, addDays, weekdayOf } from '../lib/time.js';
 
 export interface AsanaCustomField {
   gid: string;
@@ -155,6 +155,8 @@ export interface BuildContext {
   stories: FieldStory[];
   native: NativeEntry[];
   timezone: string;
+  /** 0 = Sunday ... 6 = Saturday; used to place late-logged work on the previous working day. */
+  workdays?: number[];
 }
 
 export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRecordRow[] {
@@ -195,6 +197,8 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   const makeRow = (a: {
     key: string; project: ProjectConfig; fieldGid: string; rawTotal: string | null; rawStart: string | null; rawEnd: string | null;
     personGid: string | null; attributionSource: string | null; workDate: string | null; dateSource: string | null; isCurrent: boolean; details: Record<string, unknown>;
+    /** When the value was last typed that day; only set when the Start time was also typed that same day. */
+    enteredAt?: number;
   }): TimeRecordRow => {
     const parsed = parseDuration(a.rawTotal, a.project.options.bareUnit ?? 'minutes');
     const startParsed = parseTimeOfDay(a.rawStart, tz);
@@ -203,6 +207,16 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     if (startParsed.status === 'ok' && startParsed.value.date) { workDate = startParsed.value.date; dateSource = 'start_time_field'; }
     let startAt: number | null = null; let endAt: number | null = null; let intervalMinutes: number | null = null;
     const intervalNotes: string[] = [];
+    let dateInferred = false;
+    // Logged before its own start time (e.g. typed at 10:39 for "3:45 pm - 7:20 pm"): the work was done on an
+    // earlier day and logged late. It is placed on the previous working day and labelled as inferred.
+    if (a.enteredAt && workDate && dateSource === 'field_change_story' && startParsed.status === 'ok' && !startParsed.value.date
+      && zonedToUtc(workDate, startParsed.value.minutes, tz) > a.enteredAt) {
+      const days = ctx.workdays ?? [0, 1, 2, 3, 4];
+      let d = addDays(workDate, -1);
+      for (let i = 0; i < 7 && !days.includes(weekdayOf(d)); i++) d = addDays(d, -1);
+      workDate = d; dateSource = 'previous_workday_inferred'; dateInferred = true;
+    }
     if (startParsed.status === 'ok' && endParsed.status === 'ok') {
       if (!workDate) intervalNotes.push('start/end are time-only and no date could be established');
       else {
@@ -218,11 +232,11 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     }
     const discrepancyMinutes = intervalMinutes !== null && parsed.minutes !== null ? intervalMinutes - parsed.minutes : null;
     let reasonCode: ReasonCode = 'ok';
-    let reasonDetail = 'Counted: duration, date and person are established.';
+    let reasonDetail = 'Counted for the task owner on the day it was entered.';
     if (parsed.status === 'blank') { reasonCode = 'blank_total'; reasonDetail = `Total time (field ${a.fieldGid} in ${a.project.name}) is blank.`; }
     else if (parsed.status === 'invalid') { reasonCode = 'invalid_total'; reasonDetail = `Total time "${a.rawTotal}" could not be parsed (${parsed.notes.join('; ')}).`; }
-    else if (!a.personGid) { reasonCode = 'no_attribution'; reasonDetail = 'Nobody can be identified as having entered this time (no field-change story; assignee fallback is off for this project).'; }
-    else if (!workDate) { reasonCode = 'no_date'; reasonDetail = 'No work date could be established (start/end are time-only, no field-change story; date fallback is off).'; }
+    else if (!a.personGid) { reasonCode = 'no_attribution'; reasonDetail = 'The task has no assignee and nobody is recorded entering this time.'; }
+    else if (!workDate) { reasonCode = 'no_date'; reasonDetail = 'No record of this value being entered (usually copied when the task was duplicated), so no work day can be established.'; }
     else if (nativeCountableFor.has(a.personGid)) { reasonCode = 'superseded_by_native_entries'; reasonDetail = 'Native Asana time entries exist for this person on this task; the custom total is kept for reference and not double-counted.'; }
     else if (parsed.status === 'zero') { reasonCode = 'zero'; reasonDetail = 'Total time is a genuine zero.'; }
     const countable = reasonCode === 'ok' || reasonCode === 'zero';
@@ -232,46 +246,52 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       startAt: countable ? startAt : null, endAt: countable ? endAt : null, intervalMinutes, discrepancyMinutes,
       parseStatus: parsed.status, projectGid: a.project.gid, fieldGid: a.fieldGid,
       attributionSource: a.attributionSource, dateSource, countable, reasonCode, reasonDetail, isCurrent: a.isCurrent,
-      details: { parseNotes: parsed.notes, intervalNotes, ...a.details },
+      details: { parseNotes: parsed.notes, intervalNotes, dateInferred: dateInferred || undefined, ...a.details },
     };
   };
 
-  // ---- entries from the field's change history: each person's value on each day is its own entry.
-  // A task is often reused (cleared and refilled, or two people logging in two fields); counting only the
-  // current value would silently drop the earlier entries from the days they belong to.
+  // ---- entries from the change history of the task's Total time fields.
+  // Rules (decided with the owner, from how the team really uses Asana):
+  //  * time on a task belongs to the task's assignee; whoever typed it is recorded as "entered by"
+  //  * a value is an entry on the day it was first written; later edits that day replace it
+  //  * someone other than the assignee changing it on a later day is a correction of that entry, not new work
+  //  * the assignee writing again on a later day, or anyone writing after the fields were cleared, is a new entry
+  //    (tasks are reused), so earlier days keep their own numbers
   const fieldProject = new Map<string, { project: ProjectConfig; rank: number }>();
   total.candidates.forEach((c, rank) => { if (!fieldProject.has(c.fieldGid)) fieldProject.set(c.fieldGid, { project: c.project, rank }); });
-  interface Entry { fieldGid: string; project: ProjectConfig; rank: number; date: string; at: number; value: string; by: string | null; byName: string | null; authors: number; overwrote: boolean }
-  const entries: Entry[] = [];
-  for (const [fieldGid, fp] of fieldProject) {
-    const hist = ctx.stories.filter((s) => s.fieldGid === fieldGid).sort((a, b) => a.createdAt - b.createdAt);
-    let prev: { value: string | null; by: string | null } = { value: null, by: null };
-    for (let i = 0; i < hist.length;) {
-      const date = localDateOf((hist[i] as FieldStory).createdAt, tz);
-      let j = i;
-      while (j < hist.length && localDateOf((hist[j] as FieldStory).createdAt, tz) === date) j++;
-      const day = hist.slice(i, j);
-      const last = day[day.length - 1] as FieldStory;
-      if (!isBlank(last.newValue)) {
-        const first = day[0] as FieldStory;
-        entries.push({ fieldGid, project: fp.project, rank: fp.rank, date, at: last.createdAt, value: last.newValue as string, by: last.createdByGid, byName: last.createdByName,
-          authors: new Set(day.filter((s) => !isBlank(s.newValue)).map((s) => s.createdByGid)).size,
-          // a filled value replaced directly (not cleared first) by someone else on a later day may be a correction
-          overwrote: !isBlank(prev.value) && !isBlank(first.newValue) && prev.by !== last.createdByGid });
+  interface Entry { fieldGid: string; project: ProjectConfig; rank: number; date: string; at: number; value: string; by: string | null; byName: string | null; correctedBy: string | null; conflict: boolean; reused: boolean }
+  const kept: Entry[] = [];
+  const history = ctx.stories.filter((s) => s.fieldGid && fieldProject.has(s.fieldGid)).sort((a, b) => a.createdAt - b.createdAt);
+  const values = new Map<string, string | null>();
+  const minutesOf = (v: string | null, p: ProjectConfig) => parseDuration(v, p.options.bareUnit ?? 'minutes').minutes;
+  let open: Entry | null = null;
+  for (const s of history) {
+    const fieldGid = s.fieldGid as string;
+    const fp = fieldProject.get(fieldGid) as { project: ProjectConfig; rank: number };
+    values.set(fieldGid, s.newValue);
+    if (isBlank(s.newValue)) {
+      if ([...values.values()].every((v) => isBlank(v))) {
+        // cleared the same day it was written: the entry was withdrawn; cleared on a later day: the task is being reused
+        if (open && open.date === localDateOf(s.createdAt, tz)) kept.splice(kept.indexOf(open), 1);
+        open = null;
       }
-      prev = { value: last.newValue, by: last.createdByGid };
-      i = j;
+      continue;
+    }
+    const date = localDateOf(s.createdAt, tz);
+    const byOwner = !ownerGid || s.createdByGid === ownerGid;
+    const differs = (e: Entry) => [...values.entries()].some(([g, v]) => g !== fieldGid && !isBlank(v) && minutesOf(v, (fieldProject.get(g) as { project: ProjectConfig }).project) !== minutesOf(s.newValue, fp.project)) || e.conflict;
+    if (open && (open.date === date || !byOwner)) {
+      // same-day edit, or a later correction by someone else: the entry keeps its day, the latest value stands
+      const corrected: string | null = open.date !== date ? s.createdByName ?? s.createdByGid : open.correctedBy;
+      Object.assign(open, { fieldGid, project: fp.project, rank: fp.rank, value: s.newValue as string, at: s.createdAt, correctedBy: corrected, conflict: differs(open) });
+      if (open.date === date) { open.by = s.createdByGid; open.byName = s.createdByName; }
+    } else {
+      const next: Entry = { fieldGid, project: fp.project, rank: fp.rank, date, at: s.createdAt, value: s.newValue as string, by: s.createdByGid, byName: s.createdByName, correctedBy: null, conflict: false, reused: !!open };
+      next.conflict = open ? false : differs(next);
+      kept.push(next);
+      open = next;
     }
   }
-  // the same person filling two projects' fields on the same day is one piece of work: keep the priority project's
-  entries.sort((a, b) => a.rank - b.rank || a.at - b.at);
-  const kept: (Entry & { conflict: boolean })[] = [];
-  for (const e of entries) {
-    const dup = kept.find((k) => k.date === e.date && k.by === e.by && k.fieldGid !== e.fieldGid);
-    if (dup) { if (dup.value.trim() !== e.value.trim()) dup.conflict = true; continue; }
-    kept.push({ ...e, conflict: false });
-  }
-  kept.sort((a, b) => a.at - b.at);
 
   if (kept.length) {
     const lastOnDay = (key: 'start_time' | 'end_time', date: string): string | null => {
@@ -282,26 +302,30 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     kept.forEach((e, idx) => {
       const isCurrent = idx === kept.length - 1;
       // Start/End as they stood on that day; the newest entry may also use the task's current values
-      const rawStart = lastOnDay('start_time', e.date) ?? (isCurrent ? startNow?.raw ?? null : null);
+      const startThatDay = lastOnDay('start_time', e.date);
+      const rawStart = startThatDay ?? (isCurrent ? startNow?.raw ?? null : null);
       const rawEnd = lastOnDay('end_time', e.date) ?? (isCurrent ? endNow?.raw ?? null : null);
+      const personGid = ownerGid ?? e.by;
       rows.push(makeRow({
-        key: `custom:${task.gid}:${e.fieldGid}:${e.date}`, project: e.project, fieldGid: e.fieldGid, rawTotal: e.value, rawStart, rawEnd,
-        personGid: e.by, attributionSource: e.by ? 'field_change_story' : null, workDate: e.date, dateSource: 'field_change_story', isCurrent,
+        key: `custom:${task.gid}:${e.date}`, project: e.project, fieldGid: e.fieldGid, rawTotal: e.value, rawStart, rawEnd,
+        personGid, attributionSource: ownerGid ? 'task_owner' : e.by ? 'entered_by_no_owner' : null, workDate: e.date, dateSource: 'field_change_story', isCurrent,
+        // a Start time left over from another day says nothing about when this entry's work happened
+        enteredAt: startThatDay ? e.at : undefined,
         details: {
           fellBackFromProject: e.rank > 0 ? total.candidates[0]?.project.gid : undefined, fieldConflict: e.conflict || (isCurrent && total.conflict),
-          candidates: isCurrent ? candidateDetails : undefined, enteredByName: e.byName, storyAt: new Date(e.at).toISOString(),
-          entriesOnTask: kept.length, possibleCorrection: e.overwrote || undefined, severalAuthorsThatDay: e.authors > 1 || undefined,
+          candidates: isCurrent ? candidateDetails : undefined, enteredByGid: e.by, enteredByName: e.byName, enteredByOther: !!ownerGid && !!e.by && e.by !== ownerGid ? true : undefined,
+          correctedBy: e.correctedBy ?? undefined, storyAt: new Date(e.at).toISOString(), entriesOnTask: kept.length, possibleCorrection: e.reused || undefined,
         },
       }));
     });
     return rows;
   }
 
-  // ---- no change history for the mapped fields: the current value only (blank, or a value with no entry record)
+  // ---- no change history for the mapped fields: the current value only (blank, or a value nobody is recorded entering,
+  // typically copied when the task was duplicated). The assignee is known, but no day can be established.
   const project = total.chosen.project;
-  let personGid: string | null = null;
-  let attributionSource: string | null = null;
-  if (project.options.attributionFallback === 'assignee' && ownerGid) { personGid = ownerGid; attributionSource = 'assignee_fallback'; }
+  const personGid: string | null = ownerGid;
+  const attributionSource: string | null = ownerGid ? 'task_owner' : null;
   let workDate: string | null = null;
   let dateSource: string | null = null;
   if (project.options.dateFallback === 'completed_at' && task.completed_at) { workDate = localDateOf(Date.parse(task.completed_at), tz); dateSource = 'completed_at_fallback'; }

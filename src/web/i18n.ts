@@ -25,6 +25,7 @@ const en = {
   doneMark: 'imported', pendingMark: 'not imported yet', neverSynced: 'No data has been imported from Asana yet.',
   presence: 'Online status', presenceNA: 'not available — Asana does not provide it', verifiedTime: 'Verified time', noDataTime: 'No data',
   rangeNote: 'Totals over the selected days', dueDate: 'Due', upcoming: 'Open tasks',
+  correctedBy: 'later corrected by', overShift: 'more than the shift — may include work logged late for other days',
   notProcessed: 'Not processed yet — the import is still running. This is not a data problem.', pendingShort: 'processing…',
 } as const;
 type Key = keyof typeof en;
@@ -54,6 +55,7 @@ const ar: Record<Key, string> = {
   doneMark: 'اتسحب', pendingMark: 'لسه ما اتسحبش', neverSynced: 'لسه مفيش بيانات اتسحبت من Asana.',
   presence: 'حالة الاتصال', presenceNA: 'غير متاح — Asana مش بيوفرها', verifiedTime: 'وقت مؤكد', noDataTime: 'بدون بيانات',
   rangeNote: 'الإجمالي على الأيام المختارة', dueDate: 'الاستحقاق', upcoming: 'مهام مفتوحة',
+  correctedBy: 'اتصحّح بعدين من', overShift: 'أكتر من الوردية — ممكن يكون فيه شغل أيام تانية اتسجل متأخر',
   notProcessed: 'لسه ما اتعالجتش — السحب لسه شغال. دي مش مشكلة في البيانات.', pendingShort: 'جاري المعالجة…',
 };
 export type T = (k: Key, vars?: Record<string, string>) => string;
@@ -66,9 +68,9 @@ export function translator(lang: Lang): T {
   };
 }
 export const REASON_AR: Record<string, string> = {
-  ok: 'محسوب: المدة والتاريخ والشخص معروفين.', zero: 'Total time صفر فعلاً.', blank_total: 'Total time فاضي.', invalid_total: 'Total time مكتوب بشكل مش مفهوم.',
-  no_attribution: 'مش معروف مين سجّل الوقت (مافيش سجل تغيير للحقل، والإسناد لصاحب المهمة مقفول في المشروع).',
-  no_date: 'مش معروف يوم الشغل (Start/End ساعة بس من غير تاريخ ومافيش سجل تغيير).',
+  ok: 'محسوب لصاحب المهمة في يوم إدخاله.', zero: 'Total time صفر فعلاً.', blank_total: 'Total time فاضي.', invalid_total: 'Total time مكتوب بشكل مش مفهوم.',
+  no_attribution: 'المهمة مالهاش صاحب، ومفيش سجل بمين كتب الوقت.',
+  no_date: 'مفيش سجل بإدخال القيمة دي (غالبًا اتنسخت مع تكرار المهمة)، فمش معروف يوم الشغل.',
   superseded_by_native_entries: 'فيه إدخالات وقت أصلية في Asana لنفس الشخص على المهمة دي، فالـ Total time مش هيتحسب مرتين.',
   native_no_duration: 'إدخال الوقت الأصلي من غير مدة.', native_no_attribution: 'إدخال الوقت الأصلي مش منسوب لحد.', native_no_date: 'إدخال الوقت الأصلي من غير تاريخ.',
 };
