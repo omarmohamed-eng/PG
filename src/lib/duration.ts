@@ -108,7 +108,10 @@ function tokenize(input: string): string[] {
 
 const round = (n: number) => Math.round(n);
 
-export function parseDuration(value: string | null | undefined): DurationResult {
+export type BareUnit = 'auto' | 'minutes' | 'hours';
+
+/** `bare` decides what a number without a unit means ('auto': up to 24 = hours, else minutes). */
+export function parseDuration(value: string | null | undefined, bare: BareUnit = 'auto'): DurationResult {
   const raw = value === undefined ? null : value;
   if (raw === null || raw.trim() === '') return { status: 'blank', minutes: null, raw, notes: [] };
   const notes: string[] = [];
@@ -168,8 +171,8 @@ export function parseDuration(value: string | null | undefined): DurationResult 
 
   if (pending !== null) {
     if (!sawUnit) {
-      if (pending <= 24) { total += pending * 60; notes.push('unit not given: assumed hours'); }
-      else { total += pending; notes.push('unit not given: assumed minutes'); }
+      if (bare === 'minutes' || (bare === 'auto' && pending > 24)) { total += pending; notes.push('unit not given: assumed minutes'); }
+      else { total += pending * 60; notes.push('unit not given: assumed hours'); }
     } else if (lastUnit === 60) {
       total += pending; notes.push('trailing number after hours: assumed minutes');
     } else {

@@ -34,8 +34,9 @@ export type FieldMap = Partial<Record<FieldKey, string>>;
 export interface Requirements { total_time: boolean; description: boolean; start_end: boolean; date: boolean }
 export const DEFAULT_REQUIREMENTS: Requirements = { total_time: true, description: true, start_end: false, date: true };
 
-export interface ProjectOptions { attributionFallback: 'none' | 'assignee'; dateFallback: 'none' | 'completed_at' | 'due_on' }
-export const DEFAULT_OPTIONS: ProjectOptions = { attributionFallback: 'none', dateFallback: 'none' };
+export interface ProjectOptions { attributionFallback: 'none' | 'assignee'; dateFallback: 'none' | 'completed_at' | 'due_on'; bareUnit?: 'auto' | 'minutes' | 'hours' }
+// Real Yammak/Data Tasks entries use bare numbers like "10" or "15" next to "10m": they mean minutes.
+export const DEFAULT_OPTIONS: ProjectOptions = { attributionFallback: 'none', dateFallback: 'none', bareUnit: 'minutes' };
 
 export interface ProjectConfig {
   gid: string;
@@ -185,7 +186,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   const total = resolveMappedField(task, applicable, 'total_time');
   if (!total.chosen) return rows;
   const project = total.chosen.project;
-  const parsed = parseDuration(total.chosen.raw);
+  const parsed = parseDuration(total.chosen.raw, project.options.bareUnit ?? 'minutes');
   const start = resolveMappedField(task, applicable, 'start_time').chosen;
   const end = resolveMappedField(task, applicable, 'end_time').chosen;
   const tz = ctx.timezone;
@@ -262,7 +263,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
 export interface FieldVerification { key: FieldKey; gid: string | undefined; found: boolean; name: string | null; type: string | null; ok: boolean; note: string }
 
 const EXPECTED_TYPES: Record<FieldKey, string[]> = {
-  total_time: ['text'], estimated_time: ['text'], start_time: ['text', 'date'], end_time: ['text', 'date'], importance: ['enum', 'text'], status: ['enum', 'text'],
+  total_time: ['text'], estimated_time: ['text'], start_time: ['text', 'date'], end_time: ['text', 'date'], importance: ['enum', 'multi_enum', 'text'], status: ['enum', 'multi_enum', 'text'],
 };
 
 export function verifyProjectFields(

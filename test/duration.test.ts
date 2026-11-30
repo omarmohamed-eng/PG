@@ -37,6 +37,13 @@ describe('parseDuration', () => {
     expect(parseDuration('90').notes[0]).toMatch(/assumed minutes/);
   });
 
+  it('bare numbers follow the project setting (real data writes "10" for 10 minutes)', () => {
+    expect(parseDuration('10', 'minutes')).toMatchObject({ status: 'ok', minutes: 10 });
+    expect(parseDuration('2', 'hours')).toMatchObject({ status: 'ok', minutes: 120 });
+    expect(parseDuration('10m', 'hours').minutes).toBe(10);
+    expect(parseDuration('10', 'minutes').notes[0]).toMatch(/assumed minutes/);
+  });
+
   it('preserves the raw value exactly, including whitespace', () => {
     expect(parseDuration('2h ').raw).toBe('2h ');
   });
