@@ -45,6 +45,8 @@ export interface ProjectConfig {
   enabled: boolean;
   priority: number;
   teamSlug: string | null;
+  /** `team`: a team's own board (Data Tasks…). `brand`: the client the work is for (AIVI, Yammak…). A task belongs on one of each. */
+  kind?: 'team' | 'brand';
   fieldMap: FieldMap;
   requirements: Requirements;
   options: ProjectOptions;

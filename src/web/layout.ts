@@ -66,6 +66,7 @@ export function layout(ctx: Ctx, title: string, body: Safe): string {
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title} · ${t('app')}</title><link rel="stylesheet" href="/static/app.css"><meta name="robots" content="noindex"></head>
 <body data-lang="${lang}">
+<svg class="defs" width="0" height="0" aria-hidden="true" focusable="false"><defs><pattern id="tl-hatch" width="26" height="16" patternUnits="userSpaceOnUse"><rect class="hb" width="26" height="16"/><rect class="hl" width="11" height="16"/></pattern></defs></svg>
 <header class="top">
   <a class="brand" href="/" aria-label="DigiTell Ops"><span class="wm"><span class="wd">digi</span><span class="wt">tell</span></span> Ops</a>
   <span class="badge ${ctx.source}">${ctx.source === 'demo' ? t('demo') : t('live')}</span>

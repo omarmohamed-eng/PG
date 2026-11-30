@@ -66,7 +66,13 @@ export function timeline(ctx: Ctx, m: PersonDayMetrics | undefined, axisStart?: 
     const r = box(`${sg.loose ? 'v loose' : sg.start >= shiftEnd ? 'v late' : 'v'}${sg.overPct ? ' over' : ''}`, sg, tip);
     return sg.taskGid && sg.taskName !== '(restricted task)' ? html`<a href="/tasks/${sg.taskGid}" aria-label="${tip}">${r}</a>` : r;
   });
-  const planned = tl.planned.map((pl) => { const tip = `${t('inProgress')}: ${pl.taskName}\n${t('estimated')} ${mins(ctx, pl.minutes)} · ${hm(pl.start)}–${hm(pl.end)}`; return html`<a href="/tasks/${pl.taskGid}" aria-label="${tip}">${box('p', pl, tip)}</a>`; });
+  const lacks = (list: string[] | undefined) => (list?.length ? `\n⚠ ${t('missingBeforeStart')}: ${list.map((k) => t(`miss_${k}` as 'miss_estimate')).join('، ')}` : '');
+  const planned = tl.planned.map((pl) => {
+    const tip = `${t('inProgress')}: ${pl.taskName}\n${t('estimated')} ${mins(ctx, pl.minutes)} · ${hm(pl.start)}–${hm(pl.end)}${lacks(pl.missing)}`;
+    // something it should have had before starting is missing: bright striped orange instead of plain amber
+    const r = pl.missing?.length ? html`<rect class="pb" fill="url(#tl-hatch)" x="${x(pl.start)}" width="${Math.max(3, x(pl.end) - x(pl.start))}" height="16" data-tip="${tip}" data-missing="${pl.missing.join(',')}"/>` : box('p', pl, tip);
+    return html`<a href="/tasks/${pl.taskGid}" aria-label="${tip}">${r}</a>`;
+  });
   const unplaced = m.inProgress.filter((pl) => !tl.planned.some((x) => x.taskGid === pl.taskGid));
   const after = html`<rect class="ah" x="${x(shiftEnd)}" width="${1000 - x(shiftEnd)}" height="16"/>`;
   const future = tl.cutoff < shiftEnd ? html`<rect class="fut" x="${x(Math.max(tl.cutoff, tl.start))}" width="${x(shiftEnd) - x(Math.max(tl.cutoff, tl.start))}" height="16"/>` : '';
@@ -75,7 +81,7 @@ export function timeline(ctx: Ctx, m: PersonDayMetrics | undefined, axisStart?: 
   return html`<svg class="tl" viewBox="0 0 1000 16" preserveAspectRatio="none" role="img" aria-label="${t('occupancy')} ${m.occupancyPct ?? 0}%">
     <rect class="bg" width="1000" height="16"/>${after}${future}${tl.gaps.map((g) => box('nd', g, `${t('noDataTime')}\n${when(g)}`))}${tl.idle.map((g) => box('i', g, `${t('idle')}\n${when(g)}`))}${planned}${work}${now}</svg>
     <div class="tlticks"><span>${hm(tl.start)}</span>${mid > 8 && mid < 92 ? html`<span class="mid p${mid}">${hm(shiftEnd)}</span>` : ''}<span>${hm(tl.end)}</span></div>
-    ${unplaced.length ? html`<div class="inprog">${unplaced.map((pl) => html`<a class="chip prog" href="/tasks/${pl.taskGid}" data-tip="${t('inProgress')}: ${pl.taskName}\n${pl.minutes === null ? t('noEstimate') : `${t('estimated')} ${mins(ctx, pl.minutes)}`} · ${t('noStartTime')}">${pl.taskName}</a>`)}</div>` : ''}`;
+    ${unplaced.length ? html`<div class="inprog">${unplaced.map((pl) => html`<a class="chip ${pl.missing?.length ? 'progbad' : 'prog'}" href="/tasks/${pl.taskGid}" data-missing="${(pl.missing ?? []).join(',')}" data-tip="${t('inProgress')}: ${pl.taskName}\n${pl.minutes === null ? t('noEstimate') : `${t('estimated')} ${mins(ctx, pl.minutes)}`}${lacks(pl.missing)}">${pl.taskName}</a>`)}</div>` : ''}`;
 }
 
 const timerCell = (ctx: Ctx, m: PersonDayMetrics) => m.running
@@ -119,11 +125,13 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
     const asOfMs = asOfMin === null ? null : zonedToUtc(r.from, asOfMin, tz);
     const rows = await teamDay(ctx.source, team, r.from, asOfMs, p, ctx.settings.schedule, ctx.nowMs);
     const axis = sharedAxis(rows.map((x) => x.metrics));
+    const ts = await teamSummary(ctx, team, r);
     const body = html`${head}
     <section id="team-${team}" data-live-region>
+    ${kpiTiles(ctx, { ...ts.sum, needsFix: ts.needsFix, needsApproval: ts.needsApproval, awaiting: ts.awaiting, awaitingMinutes: ts.awaitingMinutes }, r, `from=${r.from}&to=${r.to}&team=${team}`)}
     ${dayNotice(ctx, team, r.from, rows[0]?.metrics)}
     ${rows.length === 0 ? html`<p>${t('noData')}</p>` : html`
-    <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="lo">${t('overEstimate')}</span><span class="lw">${t('looseSpan')}</span><span class="li">${t('idle')}</span><span class="ln">${t('noDataTime')}</span><span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lh">${t('tlHint')}</span></div>
+    <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="lo">${t('overEstimate')}</span><span class="lw">${t('looseSpan')}</span><span class="li">${t('idle')}</span><span class="ln">${t('noDataTime')}</span><span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lf">${t('inProgressFlag')}</span><span class="lh">${t('tlHint')}</span></div>
     <table class="grid team">
       <thead><tr><th>${t('person')}</th><th>${t('dayLine')}</th><th>${t('workedTime')}</th><th>${t('tillNow')}</th><th>${t('ofTarget', { h: targetHours(ctx) })}</th>
         <th>${t('worked')} / ${t('completed')}</th><th>${t('overEstimate')}</th><th>${t('lastWork')}</th></tr></thead>
@@ -135,15 +143,17 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
         <td data-label="${t('ofTarget', { h: targetHours(ctx) })}" class="num" data-remaining="${m.remainingMinutes}">${m.targetMinutes ? html`<b>${pctText(m.ofTargetPct)}</b><br><small>${t('remaining')}: ${mins(ctx, m.remainingMinutes)}</small>` : '—'}${m.idleMinutes ? html`<br><small>${t('idle')}: ${mins(ctx, m.idleMinutes)}</small>` : ''}</td>
         <td data-label="${t('worked')} / ${t('completed')}" class="num">${m.tasksWorkedOn} / ${m.tasksCompleted}</td>
         <td data-label="${t('overEstimate')}" data-over="${m.overEstimate.length}">${m.overEstimate.length ? html`<a class="chip over" href="/review?from=${r.from}&to=${r.to}&team=${team}&person=${person.id}&only=approval#issues" data-tip="${m.overEstimate.map((o) => `${o.taskName}: ${mins(ctx, o.minutes)} / ${mins(ctx, o.estimate)} (+${o.pct}%)`).join('\n')}">${m.overEstimate.length}</a>` : html`<span class="ok">✓</span>`}</td>
-        <td data-label="${t('lastWork')}">${m.lastVerifiedAt ? html`<b>${formatLocalTime(m.lastVerifiedAt, tz)}</b>` : '—'}${m.lastTask ? html`<br><small>${m.lastTask}</small>` : ''}</td>
+        <td data-label="${t('lastWork')}">${m.lastVerifiedAt ? html`<b><bdi dir="ltr">${formatLocalTime(m.lastVerifiedAt, tz)}</bdi></b>` : '—'}${m.lastTask ? html`<br><small>${m.lastTask}</small>` : ''}</td>
       </tr>`)}</tbody>
     </table>`}
     </section>`;
     return { body: layout(ctx, t(team as 'data'), body) };
   }
-  const rows = await teamRange(ctx.source, team, r.from, r.to, p, ctx.settings.schedule, ctx.nowMs);
+  const rs = await teamSummary(ctx, team, r);
+  const rows = rs.rows;
   const body = html`${head}
   <section id="team-${team}" data-live-region>
+  ${kpiTiles(ctx, { ...rs.sum, needsFix: rs.needsFix, needsApproval: rs.needsApproval, awaiting: rs.awaiting, awaitingMinutes: rs.awaitingMinutes }, r, `from=${r.from}&to=${r.to}&team=${team}`)}
   <p class="muted">${t('rangeNote')}: ${r.from} → ${r.to}</p>
   ${rows.length === 0 ? html`<p>${t('noData')}</p>` : html`
   <table class="grid team">
@@ -166,23 +176,42 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
 }
 
 /** Overview: one card per team, people who need attention, and a like-for-like team comparison. */
-export async function overviewPage(ctx: Ctx): Promise<Reply> {
+/** One team's figures for a period: per person, the team's totals, and what needs fixing, approval or a decision. */
+async function teamSummary(ctx: Ctx, team: string, r: { from: string; to: string }) {
   const p = ctx.principal as NonNullable<Ctx['principal']>;
+  const rows = await teamRange(ctx.source, team, r.from, r.to, p, ctx.settings.schedule, ctx.nowMs);
+  const review = await reviewData(ctx.source, p, ctx.settings.schedule, { from: r.from, to: r.to, team, nowMs: ctx.nowMs, warnMinutes: ctx.settings.discrepancyWarnMinutes });
+  const sum = rows.reduce((a, x) => ({ scheduled: a.scheduled + x.total.scheduled, recorded: a.recorded + x.total.recorded, verified: a.verified + x.total.verified, idle: a.idle + x.total.idle, uncovered: a.uncovered + x.total.uncovered,
+    completed: a.completed + x.tasksCompleted, worked: a.worked + x.tasksWorked, durationOnly: a.durationOnly + x.total.durationOnly, target: a.target + x.total.target, expected: a.expected + x.total.expected, remaining: a.remaining + x.total.remaining }),
+  { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, completed: 0, worked: 0, durationOnly: 0, target: 0, expected: 0, remaining: 0 });
+  const fix = new Map(review.summary.map((s) => [s.person.id, s.needsFix]));
+  const over = new Map(review.summary.map((s) => [s.person.id, s.needsApproval]));
+  return { team, rows, sum, fix, over, needsFix: review.summary.reduce((a, s) => a + s.needsFix, 0), needsApproval: review.summary.reduce((a, s) => a + s.needsApproval, 0),
+    awaiting: review.summary.reduce((a, s) => a + s.awaiting, 0), awaitingMinutes: review.summary.reduce((a, s) => a + s.awaitingMinutes, 0) };
+}
+
+/** The headline figures, for the whole company on the overview and for one team on its own page. */
+function kpiTiles(ctx: Ctx, a: { recorded: number; target: number; expected: number; remaining: number; completed: number; needsFix: number; needsApproval: number; awaiting: number; awaitingMinutes: number }, r: { from: string; to: string }, qs: string): Safe {
+  const { t } = ctx;
+  const p1 = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : null);
+  return html`<div class="kpis">
+    <div class="hero"><small>${t('recorded')}</small><b id="hero-recorded">${mins(ctx, a.recorded)}</b><small>${r.from === r.to ? r.from : `${r.from} → ${r.to}`}</small></div>
+    <div id="kpi-till-now"><small>${t('tillNow')}</small><b>${pctText(p1(a.recorded, a.expected))}</b><small>${t('outOf')} ${mins(ctx, a.expected)}</small></div>
+    <div id="kpi-of-target"><small>${t('ofTarget', { h: targetHours(ctx) })}</small><b>${pctText(p1(a.recorded, a.target))}</b><small>${t('outOf')} ${mins(ctx, a.target)}</small></div>
+    <div id="kpi-remaining"><small>${t('remaining')}</small><b>${mins(ctx, a.remaining)}</b></div>
+    <div id="kpi-over"><small>${t('overEstimate')}</small><b><a href="/review?${qs}&only=approval#issues">${a.needsApproval}</a></b>${a.needsApproval ? html`<span class="flag bad">⏱ ${t('needsApproval')}</span>` : html`<span class="flag ok">✓</span>`}</div>
+    <div id="kpi-awaiting"><small>${t('awaitingDecision')}</small><b><a href="/review?${qs}&only=pending#issues">${a.awaiting}</a></b><small>${mins(ctx, a.awaitingMinutes)}</small></div>
+    <div><small>${t('completed')}</small><b>${a.completed}</b></div>
+    <div><small>${t('needsReview')}</small><b><a href="/review?${qs}">${a.needsFix}</a></b>${a.needsFix ? html`<span class="flag bad">✕ ${t('needsFix')}</span>` : html`<span class="flag ok">✓</span>`}</div>
+  </div>`;
+}
+
+export async function overviewPage(ctx: Ctx): Promise<Reply> {
   const teams = TEAMS.filter((x) => ctx.visibleTeams.includes(x));
   if (!teams.length) throw new HttpError(403, 'forbidden');
   const r = rangeParams(ctx);
   const { t } = ctx;
-  const data = await Promise.all(teams.map(async (team) => {
-    const rows = await teamRange(ctx.source, team, r.from, r.to, p, ctx.settings.schedule, ctx.nowMs);
-    const review = await reviewData(ctx.source, p, ctx.settings.schedule, { from: r.from, to: r.to, team, nowMs: ctx.nowMs, warnMinutes: ctx.settings.discrepancyWarnMinutes });
-    const sum = rows.reduce((a, x) => ({ scheduled: a.scheduled + x.total.scheduled, recorded: a.recorded + x.total.recorded, verified: a.verified + x.total.verified, idle: a.idle + x.total.idle, uncovered: a.uncovered + x.total.uncovered,
-      completed: a.completed + x.tasksCompleted, worked: a.worked + x.tasksWorked, durationOnly: a.durationOnly + x.total.durationOnly, target: a.target + x.total.target, expected: a.expected + x.total.expected, remaining: a.remaining + x.total.remaining }),
-    { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, completed: 0, worked: 0, durationOnly: 0, target: 0, expected: 0, remaining: 0 });
-    const fix = new Map(review.summary.map((s) => [s.person.id, s.needsFix]));
-    const over = new Map(review.summary.map((s) => [s.person.id, s.needsApproval]));
-    return { team, rows, sum, fix, over, needsFix: review.summary.reduce((a, s) => a + s.needsFix, 0), needsApproval: review.summary.reduce((a, s) => a + s.needsApproval, 0),
-      awaiting: review.summary.reduce((a, s) => a + s.awaiting, 0), awaitingMinutes: review.summary.reduce((a, s) => a + s.awaitingMinutes, 0) };
-  }));
+  const data = await Promise.all(teams.map((team) => teamSummary(ctx, team, r)));
   const all = data.reduce((a, d) => ({ recorded: a.recorded + d.sum.recorded, target: a.target + d.sum.target, expected: a.expected + d.sum.expected, remaining: a.remaining + d.sum.remaining, completed: a.completed + d.sum.completed, needsFix: a.needsFix + d.needsFix, needsApproval: a.needsApproval + d.needsApproval, awaiting: a.awaiting + d.awaiting, awaitingMinutes: a.awaitingMinutes + d.awaitingMinutes }),
     { recorded: 0, target: 0, expected: 0, remaining: 0, completed: 0, needsFix: 0, needsApproval: 0, awaiting: 0, awaitingMinutes: 0 });
   const p1 = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : null);
@@ -201,17 +230,8 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
   ${rangeFilter(ctx, '/overview', r)}
   ${coverageBanner(ctx)}
   <section id="overview" data-live-region>
-  <div class="kpis">
-    <div class="hero"><small>${t('recorded')}</small><b id="hero-recorded">${mins(ctx, all.recorded)}</b><small>${r.from === r.to ? r.from : `${r.from} → ${r.to}`}</small></div>
-    <div id="kpi-till-now"><small>${t('tillNow')}</small><b>${pctText(p1(all.recorded, all.expected))}</b><small>${t('outOf')} ${mins(ctx, all.expected)}</small></div>
-    <div id="kpi-of-target"><small>${t('ofTarget', { h: targetHours(ctx) })}</small><b>${pctText(p1(all.recorded, all.target))}</b><small>${t('outOf')} ${mins(ctx, all.target)}</small></div>
-    <div id="kpi-remaining"><small>${t('remaining')}</small><b>${mins(ctx, all.remaining)}</b></div>
-    <div id="kpi-over"><small>${t('overEstimate')}</small><b><a href="/review?${qs}&only=approval#issues">${all.needsApproval}</a></b>${all.needsApproval ? html`<span class="flag bad">⏱ ${t('needsApproval')}</span>` : html`<span class="flag ok">✓</span>`}</div>
-    <div id="kpi-awaiting"><small>${t('awaitingDecision')}</small><b><a href="/review?${qs}&only=pending#issues">${all.awaiting}</a></b><small>${mins(ctx, all.awaitingMinutes)}</small></div>
-    <div><small>${t('completed')}</small><b>${all.completed}</b></div>
-    <div><small>${t('needsReview')}</small><b><a href="/review?${qs}">${all.needsFix}</a></b>${all.needsFix ? html`<span class="flag bad">✕ ${t('needsFix')}</span>` : html`<span class="flag ok">✓</span>`}</div>
-  </div>
-  <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="ld">${t('noTimes')}</span><span class="li">${t('idle')}</span><span class="ln">${t('noDataTime')}</span>${r.from === r.to ? html`<span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lh">${t('tlHint')}</span>` : ''}</div>
+  ${kpiTiles(ctx, all, r, qs)}
+  <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="ld">${t('noTimes')}</span><span class="li">${t('idle')}</span><span class="ln">${t('noDataTime')}</span>${r.from === r.to ? html`<span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lf">${t('inProgressFlag')}</span><span class="lh">${t('tlHint')}</span>` : ''}</div>
   <div class="legend2 chipkey"><span><b class="chip over">n</b> ${t('overKey', { pct: String(ctx.settings.schedule.estimateTolerancePct ?? 25) })}</span><span><b class="chip fix">n</b> ${t('fixKey')}</span></div>
   <div class="teamcards">${data.map((d) => html`<article class="card teamcard" data-team="${d.team}">
     <h2><a href="/team/${d.team}?${qs}">${t(d.team as 'data')}</a> <small>${d.rows.length} ${t('people2')}</small></h2>
@@ -410,7 +430,7 @@ export async function personPage(ctx: Ctx, team: string, personId: number): Prom
   <tbody>${days.map((m) => html`<tr><td data-label="${t('date')}">${m.date}</td><td data-label="${t('dayLine')}" class="tlcell">${timeline(ctx, m)}</td><td data-label="${t('workedTime')}" class="rec">${mins(ctx, m.recordedMinutes)}</td>
     <td data-label="${t('tillNow')}" class="num">${m.targetMinutes && m.dayState !== 'future' ? share(ctx, m.tillNowPct, m.expectedSoFarMinutes) : '—'}</td><td data-label="${t('ofTarget', { h: targetHours(ctx) })}" class="num">${m.targetMinutes ? pctText(m.ofTargetPct) : '—'}</td>
     <td data-label="${t('remaining')}" class="num">${m.targetMinutes ? mins(ctx, m.remainingMinutes) : '—'}${m.idleMinutes ? html`<br><small>${t('idle')}: ${mins(ctx, m.idleMinutes)}</small>` : ''}</td>
-    <td data-label="${t('lastWork')}">${m.lastVerifiedAt ? html`<b>${formatLocalTime(m.lastVerifiedAt, tz)}</b>` : '—'}${m.lastTask ? html`<br><small>${m.lastTask}</small>` : ''}</td></tr>`)}</tbody></table>
+    <td data-label="${t('lastWork')}">${m.lastVerifiedAt ? html`<b><bdi dir="ltr">${formatLocalTime(m.lastVerifiedAt, tz)}</bdi></b>` : '—'}${m.lastTask ? html`<br><small>${m.lastTask}</small>` : ''}</td></tr>`)}</tbody></table>
   <p class="counts"><span class="pill">${t('completed')}: <b id="count-completed">${completedCount}</b></span> <span class="pill">${t('recordedWork')}: <b id="count-worked">${workedGids.size}</b></span></p>
   ${tasks.length === 0 ? html`<p>${t('noData')}</p>` : tasks.map((task) => {
     const recs = allRecords.filter((r) => r.task_gid === task.gid);

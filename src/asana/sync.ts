@@ -11,10 +11,10 @@ import { addDays, localDateOf, zonedToUtc } from '../lib/time.js';
 import { applicable, latestDecisions } from '../services/approvals.js';
 
 export async function loadProjectConfigs(): Promise<Map<string, ProjectConfig>> {
-  const rows = await q<{ gid: string; name: string; enabled: boolean; priority: number; team_slug: string | null; field_map: ProjectConfig['fieldMap']; requirements: Partial<ProjectConfig['requirements']>; options: Partial<ProjectConfig['options']> }>(
-    'select gid, name, enabled, priority, team_slug, field_map, requirements, options from projects');
+  const rows = await q<{ gid: string; name: string; enabled: boolean; priority: number; team_slug: string | null; kind: 'team' | 'brand'; field_map: ProjectConfig['fieldMap']; requirements: Partial<ProjectConfig['requirements']>; options: Partial<ProjectConfig['options']> }>(
+    'select gid, name, enabled, priority, team_slug, kind, field_map, requirements, options from projects');
   return new Map(rows.map((r) => [r.gid, {
-    gid: r.gid, name: r.name, enabled: r.enabled, priority: r.priority, teamSlug: r.team_slug, fieldMap: r.field_map,
+    gid: r.gid, name: r.name, enabled: r.enabled, priority: r.priority, teamSlug: r.team_slug, kind: r.kind, fieldMap: r.field_map,
     requirements: { ...DEFAULT_REQUIREMENTS, ...r.requirements }, options: { ...DEFAULT_OPTIONS, ...r.options },
   }]));
 }

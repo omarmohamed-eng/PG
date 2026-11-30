@@ -639,7 +639,7 @@ describe('the team day view', () => {
     expect(row).toContain('data-till-now="480"'); // a past day: the whole 8 hours were expected
     expect(row).toContain('43.8%'); // 210 worked of 480
     expect(row).toContain('data-remaining="270"');
-    expect(row).toMatch(/<b>\d{1,2}:\d{2} (AM|PM)<\/b>/); // last work, never 24-hour
+    expect(row).toMatch(/<b><bdi dir="ltr">\d{1,2}:\d{2} (AM|PM)<\/bdi><\/b>/); // last work, never 24-hour, and not reordered in Arabic
     expect(row).not.toMatch(/>\s*1[3-9]:\d{2}\s*</);
     // every span of work is its own block that names its task and opens it
     expect(row).toMatch(/<a href="\/tasks\/\d+" aria-label="[^"]+"><rect class="v[^"]*"[^>]*data-tip="[^"]*\d{1,2}:\d{2} (AM|PM)–\d{1,2}:\d{2} (AM|PM)/);
@@ -653,12 +653,46 @@ describe('the team day view', () => {
     expect(new Set(firstTicks)).toEqual(new Set(['7:00 AM']));
     await q("delete from work_sessions where person_id = $1 and note = 'early'", [z]);
   });
+  it('a task in progress that lacks what it should have had before starting is flagged in bright orange, saying what is missing', async () => {
+    const mk = async (gid: string, cf: unknown[], notes: string, projects: string[]) => q(`insert into asana_tasks (source, gid, name, notes, assignee_gid, assignee_name, completed, modified_at, custom_fields, memberships, effective_projects)
+      values ('demo', $1, $2, $3, '1209100000000001', 'Raha', false, now(), $4, $5, $6)`, [gid, `Flag ${gid}`, notes, JSON.stringify(cf), JSON.stringify(projects.map((g) => ({ project: { gid: g } }))), projects]);
+    const status = { gid: '1208086853596939', name: 'Status', type: 'enum', enum_value: { name: 'In Progress' }, display_value: 'In Progress' };
+    const start = { gid: '1209261269888418', name: 'Start Time', type: 'text', text_value: '10:15 AM' }; const est = { gid: '1208071392530748', name: 'Estimated time', type: 'text', text_value: '45 M' };
+    const imp = { gid: '1204601663373271', name: 'Importance', type: 'multi_enum', display_value: 'Important' };
+    const good = '1220990000000801'; const noBrand = '1220990000000802'; const bare = '1220990000000803';
+    await mk(good, [status, start, est, imp], 'what to do', ['1203264719876738', '1210182543396088']); // team board + brand, everything filled
+    await mk(noBrand, [status, start, est, { ...imp, display_value: null }], '', ['1203264719876738']); // on the team board only, no description, no importance
+    await mk(bare, [status], 'desc', ['1203264719876738', '1210182543396088']); // no estimate, no Start: cannot even be placed on the bar
+    const page = (await req('admin', 'GET', '/team/data')).text;
+    const row = /data-person="\d+">\s*<td data-label="Person"><a[^>]*>Raha<\/a>[\s\S]*?<\/tr>/.exec(page)?.[0] ?? '';
+    await q("delete from asana_tasks where source = 'demo' and gid = any($1)", [[good, noBrand, bare]]);
+    if (!row.includes('<svg')) return; // not a working day today
+    expect(new RegExp(`<a href="/tasks/${good}"[^>]*><rect class="p"`).test(row)).toBe(true); // plain amber
+    const flagged = new RegExp(`<a href="/tasks/${noBrand}"[^>]*><rect class="pb"[^>]*data-missing="([^"]*)"`).exec(row);
+    expect(flagged?.[1]).toBe('brand,description,importance');
+    expect(row).toContain('Missing: the brand project');
+    expect(new RegExp(`class="chip progbad" href="/tasks/${bare}" data-missing="estimate,importance,start"`).test(row)).toBe(true);
+  });
+  it('each team page opens with the same headline figures as the overview, for that team alone', async () => {
+    const team = (await req('admin', 'GET', '/team/data?date=2026-11-29')).text;
+    for (const id of ['hero-recorded', 'kpi-till-now', 'kpi-of-target', 'kpi-remaining', 'kpi-over', 'kpi-awaiting']) expect(team).toContain(`id="${id}"`);
+    const figure = (html: string) => /id="hero-recorded">([^<]+)</.exec(html)?.[1];
+    const all = (await req('admin', 'GET', '/overview?from=2026-11-29&to=2026-11-29')).text;
+    const asMinutes = (v: string | undefined) => { const m = /(\d+)h (\d+)m/.exec(v ?? ''); return m ? Number(m[1]) * 60 + Number(m[2]) : -1; };
+    const teamTotal = (await q<{ m: number }>("select coalesce(sum(r.duration_minutes), 0)::int m from time_records r join people p on p.asana_user_gid = r.person_gid where r.source = 'demo' and r.countable and p.team_slug = 'data' and p.active and r.work_date = '2026-11-29'"))[0]?.m;
+    expect(asMinutes(figure(team))).toBe(teamTotal); // the team's own total, not the company's
+    expect(asMinutes(figure(all))).toBeGreaterThan(asMinutes(figure(team))); // the overview adds the other teams
+    expect(team).toContain('/review?from=2026-11-29&amp;to=2026-11-29&amp;team=data&only=approval');
+    expect((await req('admin', 'GET', '/team/data?from=2026-11-25&to=2026-11-29')).text).toContain('id="kpi-of-target"');
+  });
   it('a task in progress today is drawn in amber for its estimated time from its Start', async () => {
     const gid = '1220990000000888';
     const cf = [{ gid: '1208086853596939', name: 'Status', type: 'enum', enum_value: { name: 'In Progress' }, display_value: 'In Progress' },
-      { gid: '1209261269888418', name: 'Start Time', type: 'text', text_value: '10:15 AM', display_value: '10:15 AM' }, { gid: '1208071392530748', name: 'Estimated time', type: 'text', text_value: '45 M', display_value: '45 M' }];
+      { gid: '1209261269888418', name: 'Start Time', type: 'text', text_value: '10:15 AM', display_value: '10:15 AM' }, { gid: '1208071392530748', name: 'Estimated time', type: 'text', text_value: '45 M', display_value: '45 M' },
+      { gid: '1204601663373271', name: 'Importance', type: 'multi_enum', display_value: 'Important' }];
+    // everything it needs: on the team board and on a brand, description, importance, estimate and Start
     await q(`insert into asana_tasks (source, gid, name, notes, assignee_gid, assignee_name, completed, modified_at, custom_fields, memberships, effective_projects)
-      values ('demo', $1, 'Report in progress', 'desc', '1209100000000001', 'Raha', false, now(), $2, $3, $4)`, [gid, JSON.stringify(cf), JSON.stringify([{ project: { gid: '1203264719876738', name: 'Data Tasks' } }]), ['1203264719876738']]);
+      values ('demo', $1, 'Report in progress', 'desc', '1209100000000001', 'Raha', false, now(), $2, $3, $4)`, [gid, JSON.stringify(cf), JSON.stringify([{ project: { gid: '1203264719876738', name: 'Data Tasks' } }, { project: { gid: '1210182543396088', name: 'Yammak' } }]), ['1203264719876738', '1210182543396088']]);
     const today = (await req('admin', 'GET', '/team/data')).text;
     const row = /data-person="\d+">\s*<td data-label="Person"><a[^>]*>Raha<\/a>[\s\S]*?<\/tr>/.exec(today)?.[0] ?? '';
     await q("delete from asana_tasks where source = 'demo' and gid = $1", [gid]);

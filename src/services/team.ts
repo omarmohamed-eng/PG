@@ -2,7 +2,7 @@ import { q } from '../db.js';
 import { computePersonDay, type DayRecord, type DaySession, type DayIdle, type PersonDayMetrics } from '../lib/metrics.js';
 import type { Schedule } from '../lib/schedule.js';
 import { addDays, daysBetween, zonedToUtc, localDateOf } from '../lib/time.js';
-import { parseDuration, estimateVerdict } from '../lib/duration.js';
+import { parseEstimate, estimateVerdict } from '../lib/duration.js';
 import { parseFieldClock, rawFieldValue, type AsanaCustomField } from '../asana/normalize.js';
 import { canViewTeam, readableProjects, type Principal } from './auth.js';
 import { sumMetrics } from '../lib/metrics.js';
@@ -28,7 +28,9 @@ export interface RecordRow {
 export interface SessionRow { id: number; timer_id: string | null; person_id: number; task_gid: string | null; task_name: string | null; kind: 'timer' | 'manual'; started_at: Date; ended_at: Date | null; note: string | null; readable: boolean }
 export interface IdleRow { id: number; person_id: number; started_at: Date; ended_at: Date; reason: string; recorded_by_name: string }
 export interface CompletedRow { gid: string; name: string; assignee_gid: string; completed_at: Date }
-export interface InProgressRow { gid: string; name: string; assignee_gid: string; raw_start: string | null; raw_estimate: string | null }
+/** What a task must have before work on it starts; anything missing lights the task up while it is in progress. */
+export type MissingBeforeStart = 'estimate' | 'team_board' | 'brand' | 'description' | 'importance' | 'start';
+export interface InProgressRow { gid: string; name: string; assignee_gid: string; raw_start: string | null; raw_estimate: string | null; missing: MissingBeforeStart[] }
 
 const RECORD_COLS = `r.id, r.record_key, r.kind, r.task_gid, t.name as task_name, t.parent_gid, r.person_gid, r.owner_gid, r.work_date, r.duration_minutes, r.raw_total, r.raw_start, r.raw_end,
   r.start_at, r.end_at, r.interval_minutes, r.discrepancy_minutes, r.parse_status, r.project_gid, r.field_gid, r.attribution_source, r.date_source, r.countable, r.reason_code, r.reason_detail, r.details, t.effective_projects`;
@@ -62,7 +64,10 @@ export async function loadRange(source: DataSource, people: Person[], from: stri
     q<CompletedRow>(`select gid, name, assignee_gid, completed_at from asana_tasks t where source = $1 and assignee_gid = any($2) and completed_at >= $3 and completed_at < $4 and not deleted
       and ($5::text[] is null or effective_projects && $5)`, [source, gids, new Date(startMs), new Date(endMs), readable]),
     // open tasks whose Status field (matched by the GID each project maps) says "In Progress"
-    q<{ gid: string; name: string; assignee_gid: string; custom_fields: AsanaCustomField[]; status_gids: string[]; start_gids: string[]; estimate_gids: string[] }>(`select t.gid, t.name, t.assignee_gid, t.custom_fields,
+    q<{ gid: string; name: string; assignee_gid: string; notes: string | null; custom_fields: AsanaCustomField[]; status_gids: string[]; start_gids: string[]; estimate_gids: string[]; dropdown_gids: string[]; importance_gids: string[]; kinds: string[] }>(`select t.gid, t.name, t.assignee_gid, t.notes, t.custom_fields,
+        array(select p.field_map->>'estimated_dropdown' from projects p where p.enabled and p.gid = any(t.effective_projects) and p.field_map ? 'estimated_dropdown') as dropdown_gids,
+        array(select p.field_map->>'importance' from projects p where p.enabled and p.gid = any(t.effective_projects) and p.field_map ? 'importance') as importance_gids,
+        array(select p.kind from projects p where p.gid = any(t.effective_projects)) as kinds,
         array(select p.field_map->>'status' from projects p where p.enabled and p.gid = any(t.effective_projects) and p.field_map ? 'status') as status_gids,
         array(select p.field_map->>'start_time' from projects p where p.enabled and p.gid = any(t.effective_projects) and p.field_map ? 'start_time') as start_gids,
         array(select p.field_map->>'estimated_time' from projects p where p.enabled and p.gid = any(t.effective_projects) and p.field_map ? 'estimated_time') as estimate_gids
@@ -71,7 +76,18 @@ export async function loadRange(source: DataSource, people: Person[], from: stri
   ]);
   const value = (cf: AsanaCustomField[], ids: string[]) => ids.map((g) => rawFieldValue(cf.find((f) => f.gid === g))).find((v) => v !== null && v.trim() !== '') ?? null;
   const inProgress: InProgressRow[] = open.filter((t) => /^in[ -]?progress$/i.test((value(t.custom_fields, t.status_gids) ?? '').trim()))
-    .map((t) => ({ gid: t.gid, name: t.name, assignee_gid: t.assignee_gid, raw_start: value(t.custom_fields, t.start_gids), raw_estimate: value(t.custom_fields, t.estimate_gids) }));
+    .map((t) => {
+      const rawStart = value(t.custom_fields, t.start_gids);
+      const rawEstimate = value(t.custom_fields, t.estimate_gids) ?? value(t.custom_fields, t.dropdown_gids);
+      const missing: MissingBeforeStart[] = [];
+      if (!['ok'].includes(parseEstimate(rawEstimate, 'minutes').status)) missing.push('estimate');
+      if (!t.kinds.includes('team')) missing.push('team_board');
+      if (!t.kinds.includes('brand')) missing.push('brand');
+      if (!(t.notes ?? '').trim()) missing.push('description');
+      if (value(t.custom_fields, t.importance_gids) === null) missing.push('importance');
+      if (parseFieldClock(rawStart, tz).status !== 'ok') missing.push('start');
+      return { gid: t.gid, name: t.name, assignee_gid: t.assignee_gid, raw_start: rawStart, raw_estimate: rawEstimate, missing };
+    });
   return { records, sessions, idle, completed, inProgress };
 }
 
@@ -97,8 +113,8 @@ export function dayMetricsFor(person: Person, date: string, data: Awaited<Return
   // Tasks in progress describe the present, so they are only drawn on today's timeline: a block of the estimated
   // time starting at the Start time typed on the task.
   const planned = date !== localDateOf(nowMs, s.timezone) ? [] : data.inProgress.filter((t) => t.assignee_gid === person.asana_user_gid).map((t) => {
-    const st = parseFieldClock(t.raw_start, s.timezone); const est = parseDuration(t.raw_estimate, 'auto');
-    return { taskGid: t.gid, taskName: t.name, start: st.status === 'ok' ? zonedToUtc(st.value.date ?? date, st.value.minutes, st.value.zone ?? s.timezone) : null, minutes: est.status === 'ok' ? est.minutes : null };
+    const st = parseFieldClock(t.raw_start, s.timezone); const est = parseEstimate(t.raw_estimate, 'minutes');
+    return { taskGid: t.gid, taskName: t.name, start: st.status === 'ok' ? zonedToUtc(st.value.date ?? date, st.value.minutes, st.value.zone ?? s.timezone) : null, minutes: est.status === 'ok' ? est.minutes : null, missing: t.missing };
   });
   return computePersonDay({ date, schedule: s, nowMs, asOfMs, records, sessions, idle, completedTaskGids: completed, planned });
 }

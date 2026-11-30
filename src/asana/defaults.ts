@@ -19,14 +19,14 @@ const shared: FieldMap = {
 
 /** Projects verified first. Admins can enable more in Settings. */
 export const DEFAULT_PROJECTS: ProjectConfig[] = [
-  { gid: '1210182543396088', name: 'Yammak', enabled: true, priority: 10, teamSlug: 'marketing',
+  { gid: '1210182543396088', name: 'Yammak', enabled: true, priority: 10, teamSlug: 'marketing', kind: 'brand',
     fieldMap: { ...shared, total_time: FIELD_GIDS.yammakTotalTime }, requirements: { ...DEFAULT_REQUIREMENTS }, options: { ...DEFAULT_OPTIONS } },
-  { gid: '1203264719876738', name: 'Data Tasks', enabled: true, priority: 20, teamSlug: 'data',
+  { gid: '1203264719876738', name: 'Data Tasks', enabled: true, priority: 20, teamSlug: 'data', kind: 'team',
     fieldMap: { ...shared, total_time: FIELD_GIDS.dataTotalTime }, requirements: { ...DEFAULT_REQUIREMENTS, start_end: true }, options: { ...DEFAULT_OPTIONS } },
 ];
 
 /** Fixture-only project used by demo data for the Technical team. */
 export const FIXTURE_TECH_PROJECT: ProjectConfig = {
-  gid: '1209999000000002', name: 'Technical Backlog (fixture)', enabled: true, priority: 30, teamSlug: 'technical',
+  gid: '1209999000000002', name: 'Technical Backlog (fixture)', enabled: true, priority: 30, teamSlug: 'technical', kind: 'team',
   fieldMap: { ...shared, total_time: FIELD_GIDS.dataTotalTime }, requirements: { ...DEFAULT_REQUIREMENTS }, options: { ...DEFAULT_OPTIONS },
 };

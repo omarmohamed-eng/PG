@@ -14,6 +14,12 @@ export async function seedRoster(file = path.join(PROJECT_ROOT, 'deploy/roster.j
       n++;
     }
   }
+  // project manager / team leads who log no task time: on the roster (for their account) but in no team
+  for (const [name, gid] of (doc.managers as [string, string][] | undefined) ?? []) {
+    await q(`insert into people (display_name, team_slug, asana_user_gid, active) values ($1, null, $2, true)
+      on conflict (asana_user_gid) do update set display_name = excluded.display_name, team_slug = null, active = true`, [name, gid]);
+    n++;
+  }
   return n;
 }
 

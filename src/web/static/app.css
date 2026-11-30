@@ -232,4 +232,11 @@ details.edit > summary { cursor: pointer; font-weight: 600; color: var(--accent-
 .editform { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .5rem .8rem; align-items: end; margin-top: .5rem; }
 .editform label { display: grid; gap: .2rem; font-size: .8rem; color: var(--ink2); } .editform small { grid-column: 1 / -1; }
 .notice.ok { border-color: color-mix(in srgb, var(--good) 50%, var(--hair)); }
+/* a task in progress that started without something it needs: a bright striped orange, unlike plain amber or red */
+:root { --flag: #ff7a00; --flag-deep: #c24a00; }
+svg.defs { position: absolute; } .hb { fill: var(--flag); } .hl { fill: var(--flag-deep); }
+.tl .pb { stroke: var(--flag-deep); stroke-width: 1.5; vector-effect: non-scaling-stroke; } .tl a:hover .pb, .tl a:focus .pb { stroke: var(--ink); stroke-width: 2.5; }
+.chip.progbad { border-color: var(--flag); background: var(--flag); color: #2b1b16; font-weight: 700; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+.chip.progbad::before { content: "⚠"; }
+.legend2 .lf::before { background: repeating-linear-gradient(90deg, var(--flag) 0 4px, var(--flag-deep) 4px 7px); }
 

@@ -12,8 +12,8 @@ export async function resetDb(): Promise<string> {
   await getPool().query('drop schema public cascade; create schema public;');
   await migrate(false);
   for (const p of [...DEFAULT_PROJECTS, FIXTURE_TECH_PROJECT]) {
-    await q('insert into projects (gid, name, enabled, team_slug, priority, field_map, requirements, options) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (gid) do nothing',
-      [p.gid, p.name, p.enabled, p.teamSlug, p.priority, JSON.stringify(p.fieldMap), JSON.stringify(p.requirements), JSON.stringify(p.options)]);
+    await q('insert into projects (gid, name, enabled, team_slug, priority, field_map, requirements, options, kind) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (gid) do update set kind = excluded.kind',
+      [p.gid, p.name, p.enabled, p.teamSlug, p.priority, JSON.stringify(p.fieldMap), JSON.stringify(p.requirements), JSON.stringify(p.options), p.kind ?? 'brand']);
   }
   const roster: [string, string, string][] = [['Raha', 'data', '1209100000000001'], ['Omar', 'data', '1209100000000002'], ['Mona', 'data', '1209100000000003'],
     ['Zeinab', 'marketing', '1209100000000004'], ['Nour', 'marketing', '1209100000000006'], ['Islam', 'technical', '1209100000000005'], ['Ahmed', 'technical', '1209100000000007']];
