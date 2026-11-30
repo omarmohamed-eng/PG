@@ -89,6 +89,56 @@ describe('record rules', () => {
   });
 });
 
+describe('entries from the change history (real case: Modakkir | Budget Media Plan)', () => {
+  const D = '1203264719876738'; const M = '1203188819652269';
+  const TT = FIELD_GIDS.dataTotalTime; const TY = FIELD_GIDS.yammakTotalTime; const ST = FIELD_GIDS.startTime; const EN = FIELD_GIDS.endTime;
+  const projects = projectsMap();
+  projects.set(M, { ...(projects.get('1210182543396088') as NonNullable<ReturnType<typeof projects.get>>), gid: M, name: 'Moddakir', priority: 50, teamSlug: null });
+  const task: AsanaTaskData = { gid: '1220874034735560', name: 'Modakkir | Budget Media Plan', assignee: { gid: 'assem' }, completed: false,
+    memberships: [{ project: { gid: D } }, { project: { gid: M } }],
+    custom_fields: [{ gid: ST, type: 'text', text_value: '12:00 PM' }, { gid: EN, type: 'text', text_value: '12:54 PM' }, { gid: TY, type: 'text', text_value: '75' }, { gid: TT, type: 'text', text_value: '54  mins' }] };
+  const st = (gid: string, field: string, by: string, at: string, v: string | null) => ({ gid, fieldGid: field, createdByGid: by, createdByName: by, createdAt: Date.parse(at), newValue: v });
+  const stories = [
+    st('1', EN, 'assem', '2026-11-24T16:16:15Z', '6:15'), st('2', TT, 'assem', '2026-11-24T16:16:19Z', '1h 15m'),
+    st('3', ST, 'samaa', '2026-11-29T08:10:37Z', '5:00 pm'), st('4', TY, 'omar', '2026-11-29T08:11:11Z', '75'), st('5', EN, 'omar', '2026-11-29T08:11:21Z', '6:15 pm'),
+    st('6', TT, 'assem', '2026-11-30T09:47:35Z', null), st('7', EN, 'assem', '2026-11-30T09:47:36Z', null), st('8', ST, 'assem', '2026-11-30T09:48:15Z', null),
+    st('9', ST, 'assem', '2026-11-30T10:02:45Z', '12:02 Pm'), st('10', ST, 'assem', '2026-11-30T10:23:31Z', '12:00 PM'), st('11', EN, 'assem', '2026-11-30T10:54:49Z', '12:54 PM'), st('12', TT, 'assem', '2026-11-30T10:55:06Z', '54  mins'),
+  ];
+  const rows = buildTimeRecords(task, { projects, effectiveProjectGids: [D, M], stories, native: [], timezone: 'Africa/Cairo' }).sort((a, b) => (a.workDate ?? '').localeCompare(b.workDate ?? ''));
+
+  it('keeps each person’s entry on its own day instead of only the current value', () => {
+    expect(rows.map((r) => [r.workDate, r.personGid, r.rawTotal, r.durationMinutes, r.countable, r.isCurrent])).toEqual([
+      ['2026-11-24', 'assem', '1h 15m', 75, true, false],
+      ['2026-11-29', 'omar', '75', 75, true, false],
+      ['2026-11-30', 'assem', '54  mins', 54, true, true],
+    ]);
+    expect(new Set(rows.map((r) => r.recordKey)).size).toBe(3);
+  });
+  it('uses the Start/End values as they stood on that day', () => {
+    expect(rows[1]).toMatchObject({ rawStart: '5:00 pm', rawEnd: '6:15 pm', intervalMinutes: 75, discrepancyMinutes: 0 });
+    expect(rows[2]).toMatchObject({ rawStart: '12:00 PM', rawEnd: '12:54 PM', intervalMinutes: 54 });
+    expect(rows[0]).toMatchObject({ rawStart: null, intervalMinutes: null }); // only an End was set that day
+  });
+  it('several edits by one person on one day count once, with the last value', () => {
+    const more = [...stories, st('13', TT, 'assem', '2026-11-30T11:30:00Z', '1h')];
+    const r = buildTimeRecords(task, { projects, effectiveProjectGids: [D, M], stories: more, native: [], timezone: 'Africa/Cairo' }).filter((x) => x.workDate === '2026-11-30');
+    expect(r).toHaveLength(1);
+    expect(r[0]?.durationMinutes).toBe(60);
+  });
+  it('the same person filling both projects’ fields on one day is counted once', () => {
+    const both = [st('a', TT, 'omar', '2026-11-29T08:00:00Z', '1h'), st('b', TY, 'omar', '2026-11-29T08:01:00Z', '2h')];
+    const r = buildTimeRecords(task, { projects, effectiveProjectGids: [D, M], stories: both, native: [], timezone: 'Africa/Cairo' });
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ fieldGid: TT, durationMinutes: 60 });
+    expect(r[0]?.details.fieldConflict).toBe(true);
+  });
+  it('a value cleared by the end of the day leaves no entry for that day', () => {
+    const cleared = [st('a', TT, 'omar', '2026-11-29T08:00:00Z', '1h'), st('b', TT, 'omar', '2026-11-29T09:00:00Z', null)];
+    const t2 = { ...task, custom_fields: [] };
+    expect(buildTimeRecords(t2, { projects, effectiveProjectGids: [D, M], stories: cleared, native: [], timezone: 'Africa/Cairo' }).filter((x) => x.countable)).toEqual([]);
+  });
+});
+
 describe('field verification per project', () => {
   it('verifies configured GIDs against project custom field settings', () => {
     const projects = projectsMap();

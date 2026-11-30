@@ -8,13 +8,13 @@ import { getSyncState } from '../src/services/settings.js';
 import { resetDb } from './helpers/db.js';
 
 let dir = '';
-const edit = (fn: (doc: { tasks: { gid: string; modified_at?: string; completed?: boolean; completed_at?: string | null; custom_fields: { gid: string; text_value?: string | null; display_value?: string | null }[] }[] }) => void) => {
+const edit = (fn: (doc: { stories: Record<string, unknown[]>; tasks: { gid: string; modified_at?: string; completed?: boolean; completed_at?: string | null; custom_fields: { gid: string; text_value?: string | null; display_value?: string | null }[] }[] }) => void) => {
   const file = path.join(dir, 'asana.json');
   const doc = JSON.parse(readFileSync(file, 'utf8'));
   fn(doc);
   writeFileSync(file, JSON.stringify(doc));
 };
-const minutes = async (gid: string) => (await q<{ duration_minutes: number | null }>("select duration_minutes from time_records where source='demo' and record_key=$1", [`custom:${gid}`]))[0]?.duration_minutes;
+const minutes = async (gid: string) => (await q<{ duration_minutes: number | null }>("select duration_minutes from time_records where source='demo' and task_gid=$1 and kind='asana_custom' and is_current", [gid]))[0]?.duration_minutes;
 
 beforeAll(async () => { dir = await resetDb(); });
 afterAll(async () => { await closePool(); });
@@ -56,6 +56,8 @@ describe('sync v2', () => {
       const sub = doc.tasks.find((t) => t.gid === '1209200000001111');
       const f = sub?.custom_fields.find((x) => x.gid === '1220663920902334');
       if (sub && f) { f.text_value = '75 min'; f.display_value = '75 min'; sub.modified_at = new Date(Date.now() + 60000).toISOString(); }
+      doc.stories['1209200000001111']?.push({ gid: 's-y1a1-2', resource_type: 'story', resource_subtype: 'text_custom_field_changed', created_at: '2026-11-29T08:30:00.000Z',
+        created_by: { gid: '1209100000000004', name: 'Zeinab' }, custom_field: { gid: '1220663920902334', name: 'Total time' }, new_text_value: '75 min' });
     });
     const log: string[] = [];
     await syncProjects((await apiFor('demo', { log })) as AsanaClient, 'demo', 'incremental');

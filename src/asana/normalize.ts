@@ -85,6 +85,8 @@ export interface TimeRecordRow {
   attributionSource: string | null;
   dateSource: string | null;
   countable: boolean;
+  /** The task's newest entry (or its only record). Lists that show one line per task use this one. */
+  isCurrent: boolean;
   reasonCode: ReasonCode;
   reasonDetail: string;
   details: Record<string, unknown>;
@@ -178,85 +180,137 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       rawStart: null, rawEnd: null, startAt: null, endAt: null, intervalMinutes: null, discrepancyMinutes: null,
       parseStatus: 'native', projectGid: applicable[0]?.gid ?? null, fieldGid: null,
       attributionSource: e.attributableToGid ? 'native_attributable_to' : e.createdByGid ? 'native_created_by' : null,
-      dateSource: e.enteredOn ? 'native_entered_on' : null, countable, reasonCode, reasonDetail, details: { entryGid: e.gid },
+      dateSource: e.enteredOn ? 'native_entered_on' : null, countable, isCurrent: false, reasonCode, reasonDetail, details: { entryGid: e.gid },
     });
   }
 
-  // ---- custom "Total time" field, resolved per applicable project membership
+  // ---- custom "Total time" fields, resolved per applicable project membership
   const total = resolveMappedField(task, applicable, 'total_time');
   if (!total.chosen) return rows;
-  const project = total.chosen.project;
-  const parsed = parseDuration(total.chosen.raw, project.options.bareUnit ?? 'minutes');
-  const start = resolveMappedField(task, applicable, 'start_time').chosen;
-  const end = resolveMappedField(task, applicable, 'end_time').chosen;
   const tz = ctx.timezone;
+  const startNow = resolveMappedField(task, applicable, 'start_time').chosen;
+  const endNow = resolveMappedField(task, applicable, 'end_time').chosen;
+  const candidateDetails = total.candidates.map((c) => ({ project: c.project.gid, projectName: c.project.name, fieldGid: c.fieldGid, raw: c.raw, present: c.present }));
 
-  // Attribution + date: the latest Asana story that changed this exact field ("entered by").
-  const fieldStories = ctx.stories
-    .filter((s) => s.fieldGid === total.chosen?.fieldGid)
-    .sort((a, b) => b.createdAt - a.createdAt);
-  const story = fieldStories[0];
+  const makeRow = (a: {
+    key: string; project: ProjectConfig; fieldGid: string; rawTotal: string | null; rawStart: string | null; rawEnd: string | null;
+    personGid: string | null; attributionSource: string | null; workDate: string | null; dateSource: string | null; isCurrent: boolean; details: Record<string, unknown>;
+  }): TimeRecordRow => {
+    const parsed = parseDuration(a.rawTotal, a.project.options.bareUnit ?? 'minutes');
+    const startParsed = parseTimeOfDay(a.rawStart, tz);
+    const endParsed = parseTimeOfDay(a.rawEnd, tz);
+    let workDate = a.workDate; let dateSource = a.dateSource;
+    if (startParsed.status === 'ok' && startParsed.value.date) { workDate = startParsed.value.date; dateSource = 'start_time_field'; }
+    let startAt: number | null = null; let endAt: number | null = null; let intervalMinutes: number | null = null;
+    const intervalNotes: string[] = [];
+    if (startParsed.status === 'ok' && endParsed.status === 'ok') {
+      if (!workDate) intervalNotes.push('start/end are time-only and no date could be established');
+      else {
+        const s = zonedToUtc(startParsed.value.date ?? workDate, startParsed.value.minutes, tz);
+        const e = zonedToUtc(endParsed.value.date ?? workDate, endParsed.value.minutes, tz);
+        if (e <= s) intervalNotes.push('end time is not after start time');
+        else { startAt = s; endAt = e; intervalMinutes = Math.round((e - s) / 60000); }
+      }
+    } else {
+      if (startParsed.status === 'invalid') intervalNotes.push(`start time "${a.rawStart}" could not be read`);
+      if (endParsed.status === 'invalid') intervalNotes.push(`end time "${a.rawEnd}" could not be read`);
+      if (startParsed.status === 'blank' || endParsed.status === 'blank') intervalNotes.push('start or end time is blank');
+    }
+    const discrepancyMinutes = intervalMinutes !== null && parsed.minutes !== null ? intervalMinutes - parsed.minutes : null;
+    let reasonCode: ReasonCode = 'ok';
+    let reasonDetail = 'Counted: duration, date and person are established.';
+    if (parsed.status === 'blank') { reasonCode = 'blank_total'; reasonDetail = `Total time (field ${a.fieldGid} in ${a.project.name}) is blank.`; }
+    else if (parsed.status === 'invalid') { reasonCode = 'invalid_total'; reasonDetail = `Total time "${a.rawTotal}" could not be parsed (${parsed.notes.join('; ')}).`; }
+    else if (!a.personGid) { reasonCode = 'no_attribution'; reasonDetail = 'Nobody can be identified as having entered this time (no field-change story; assignee fallback is off for this project).'; }
+    else if (!workDate) { reasonCode = 'no_date'; reasonDetail = 'No work date could be established (start/end are time-only, no field-change story; date fallback is off).'; }
+    else if (nativeCountableFor.has(a.personGid)) { reasonCode = 'superseded_by_native_entries'; reasonDetail = 'Native Asana time entries exist for this person on this task; the custom total is kept for reference and not double-counted.'; }
+    else if (parsed.status === 'zero') { reasonCode = 'zero'; reasonDetail = 'Total time is a genuine zero.'; }
+    const countable = reasonCode === 'ok' || reasonCode === 'zero';
+    return {
+      recordKey: a.key, kind: 'asana_custom', taskGid: task.gid, personGid: a.personGid, ownerGid, workDate,
+      durationMinutes: parsed.minutes, rawTotal: a.rawTotal, rawStart: a.rawStart, rawEnd: a.rawEnd,
+      startAt: countable ? startAt : null, endAt: countable ? endAt : null, intervalMinutes, discrepancyMinutes,
+      parseStatus: parsed.status, projectGid: a.project.gid, fieldGid: a.fieldGid,
+      attributionSource: a.attributionSource, dateSource, countable, reasonCode, reasonDetail, isCurrent: a.isCurrent,
+      details: { parseNotes: parsed.notes, intervalNotes, ...a.details },
+    };
+  };
 
-  let personGid: string | null = story?.createdByGid ?? null;
-  let attributionSource: string | null = personGid ? 'field_change_story' : null;
-  if (!personGid && project.options.attributionFallback === 'assignee' && ownerGid) {
-    personGid = ownerGid; attributionSource = 'assignee_fallback';
+  // ---- entries from the field's change history: each person's value on each day is its own entry.
+  // A task is often reused (cleared and refilled, or two people logging in two fields); counting only the
+  // current value would silently drop the earlier entries from the days they belong to.
+  const fieldProject = new Map<string, { project: ProjectConfig; rank: number }>();
+  total.candidates.forEach((c, rank) => { if (!fieldProject.has(c.fieldGid)) fieldProject.set(c.fieldGid, { project: c.project, rank }); });
+  interface Entry { fieldGid: string; project: ProjectConfig; rank: number; date: string; at: number; value: string; by: string | null; byName: string | null; authors: number; overwrote: boolean }
+  const entries: Entry[] = [];
+  for (const [fieldGid, fp] of fieldProject) {
+    const hist = ctx.stories.filter((s) => s.fieldGid === fieldGid).sort((a, b) => a.createdAt - b.createdAt);
+    let prev: { value: string | null; by: string | null } = { value: null, by: null };
+    for (let i = 0; i < hist.length;) {
+      const date = localDateOf((hist[i] as FieldStory).createdAt, tz);
+      let j = i;
+      while (j < hist.length && localDateOf((hist[j] as FieldStory).createdAt, tz) === date) j++;
+      const day = hist.slice(i, j);
+      const last = day[day.length - 1] as FieldStory;
+      if (!isBlank(last.newValue)) {
+        const first = day[0] as FieldStory;
+        entries.push({ fieldGid, project: fp.project, rank: fp.rank, date, at: last.createdAt, value: last.newValue as string, by: last.createdByGid, byName: last.createdByName,
+          authors: new Set(day.filter((s) => !isBlank(s.newValue)).map((s) => s.createdByGid)).size,
+          // a filled value replaced directly (not cleared first) by someone else on a later day may be a correction
+          overwrote: !isBlank(prev.value) && !isBlank(first.newValue) && prev.by !== last.createdByGid });
+      }
+      prev = { value: last.newValue, by: last.createdByGid };
+      i = j;
+    }
+  }
+  // the same person filling two projects' fields on the same day is one piece of work: keep the priority project's
+  entries.sort((a, b) => a.rank - b.rank || a.at - b.at);
+  const kept: (Entry & { conflict: boolean })[] = [];
+  for (const e of entries) {
+    const dup = kept.find((k) => k.date === e.date && k.by === e.by && k.fieldGid !== e.fieldGid);
+    if (dup) { if (dup.value.trim() !== e.value.trim()) dup.conflict = true; continue; }
+    kept.push({ ...e, conflict: false });
+  }
+  kept.sort((a, b) => a.at - b.at);
+
+  if (kept.length) {
+    const lastOnDay = (key: 'start_time' | 'end_time', date: string): string | null => {
+      const gids = new Set(applicable.map((p) => p.fieldMap[key]).filter(Boolean));
+      const s = ctx.stories.filter((x) => x.fieldGid && gids.has(x.fieldGid) && localDateOf(x.createdAt, tz) === date && !isBlank(x.newValue)).sort((a, b) => b.createdAt - a.createdAt)[0];
+      return s?.newValue ?? null;
+    };
+    kept.forEach((e, idx) => {
+      const isCurrent = idx === kept.length - 1;
+      // Start/End as they stood on that day; the newest entry may also use the task's current values
+      const rawStart = lastOnDay('start_time', e.date) ?? (isCurrent ? startNow?.raw ?? null : null);
+      const rawEnd = lastOnDay('end_time', e.date) ?? (isCurrent ? endNow?.raw ?? null : null);
+      rows.push(makeRow({
+        key: `custom:${task.gid}:${e.fieldGid}:${e.date}`, project: e.project, fieldGid: e.fieldGid, rawTotal: e.value, rawStart, rawEnd,
+        personGid: e.by, attributionSource: e.by ? 'field_change_story' : null, workDate: e.date, dateSource: 'field_change_story', isCurrent,
+        details: {
+          fellBackFromProject: e.rank > 0 ? total.candidates[0]?.project.gid : undefined, fieldConflict: e.conflict || (isCurrent && total.conflict),
+          candidates: isCurrent ? candidateDetails : undefined, enteredByName: e.byName, storyAt: new Date(e.at).toISOString(),
+          entriesOnTask: kept.length, possibleCorrection: e.overwrote || undefined, severalAuthorsThatDay: e.authors > 1 || undefined,
+        },
+      }));
+    });
+    return rows;
   }
 
-  const startParsed = parseTimeOfDay(start?.raw, tz);
-  const endParsed = parseTimeOfDay(end?.raw, tz);
+  // ---- no change history for the mapped fields: the current value only (blank, or a value with no entry record)
+  const project = total.chosen.project;
+  let personGid: string | null = null;
+  let attributionSource: string | null = null;
+  if (project.options.attributionFallback === 'assignee' && ownerGid) { personGid = ownerGid; attributionSource = 'assignee_fallback'; }
   let workDate: string | null = null;
   let dateSource: string | null = null;
-  if (startParsed.status === 'ok' && startParsed.value.date) { workDate = startParsed.value.date; dateSource = 'start_time_field'; }
-  else if (story) { workDate = localDateOf(story.createdAt, tz); dateSource = 'field_change_story'; }
-  else if (project.options.dateFallback === 'completed_at' && task.completed_at) { workDate = localDateOf(Date.parse(task.completed_at), tz); dateSource = 'completed_at_fallback'; }
+  if (project.options.dateFallback === 'completed_at' && task.completed_at) { workDate = localDateOf(Date.parse(task.completed_at), tz); dateSource = 'completed_at_fallback'; }
   else if (project.options.dateFallback === 'due_on' && task.due_on) { workDate = task.due_on; dateSource = 'due_on_fallback'; }
-
-  let startAt: number | null = null;
-  let endAt: number | null = null;
-  let intervalMinutes: number | null = null;
-  const intervalNotes: string[] = [];
-  if (startParsed.status === 'ok' && endParsed.status === 'ok') {
-    if (!workDate) intervalNotes.push('start/end are time-only and no date could be established');
-    else {
-      const s = zonedToUtc(startParsed.value.date ?? workDate, startParsed.value.minutes, tz);
-      const e = zonedToUtc(endParsed.value.date ?? workDate, endParsed.value.minutes, tz);
-      if (e <= s) intervalNotes.push('end time is not after start time');
-      else { startAt = s; endAt = e; intervalMinutes = Math.round((e - s) / 60000); }
-    }
-  } else {
-    if (startParsed.status === 'invalid') intervalNotes.push(`start time "${start?.raw}" could not be read`);
-    if (endParsed.status === 'invalid') intervalNotes.push(`end time "${end?.raw}" could not be read`);
-    if (startParsed.status === 'blank' || endParsed.status === 'blank') intervalNotes.push('start or end time is blank');
-  }
-  const discrepancyMinutes = intervalMinutes !== null && parsed.minutes !== null ? intervalMinutes - parsed.minutes : null;
-
-  let reasonCode: ReasonCode = 'ok';
-  let reasonDetail = 'Counted: duration, date and person are established.';
-  if (parsed.status === 'blank') { reasonCode = 'blank_total'; reasonDetail = `Total time (field ${total.chosen.fieldGid} in ${project.name}) is blank.`; }
-  else if (parsed.status === 'invalid') { reasonCode = 'invalid_total'; reasonDetail = `Total time "${total.chosen.raw}" could not be parsed (${parsed.notes.join('; ')}).`; }
-  else if (!personGid) { reasonCode = 'no_attribution'; reasonDetail = 'Nobody can be identified as having entered this time (no field-change story; assignee fallback is off for this project).'; }
-  else if (!workDate) { reasonCode = 'no_date'; reasonDetail = 'No work date could be established (start/end are time-only, no field-change story; date fallback is off).'; }
-  else if (nativeCountableFor.has(personGid)) { reasonCode = 'superseded_by_native_entries'; reasonDetail = 'Native Asana time entries exist for this person on this task; the custom total is kept for reference and not double-counted.'; }
-  else if (parsed.status === 'zero') { reasonCode = 'zero'; reasonDetail = 'Total time is a genuine zero.'; }
-
-  const countable = reasonCode === 'ok' || reasonCode === 'zero';
-  rows.push({
-    recordKey: `custom:${task.gid}`, kind: 'asana_custom', taskGid: task.gid, personGid, ownerGid, workDate,
-    durationMinutes: parsed.minutes, rawTotal: total.chosen.raw, rawStart: start?.raw ?? null, rawEnd: end?.raw ?? null,
-    startAt: countable ? startAt : null, endAt: countable ? endAt : null, intervalMinutes, discrepancyMinutes,
-    parseStatus: parsed.status, projectGid: project.gid, fieldGid: total.chosen.fieldGid,
-    attributionSource, dateSource, countable, reasonCode, reasonDetail,
-    details: {
-      parseNotes: parsed.notes,
-      intervalNotes,
-      fellBackFromProject: total.fellBack ? total.candidates[0]?.project.gid : undefined,
-      fieldConflict: total.conflict,
-      candidates: total.candidates.map((c) => ({ project: c.project.gid, projectName: c.project.name, fieldGid: c.fieldGid, raw: c.raw, present: c.present })),
-      enteredByName: story?.createdByName ?? null,
-      storyAt: story ? new Date(story.createdAt).toISOString() : null,
-    },
-  });
+  rows.push(makeRow({
+    key: `custom:${task.gid}`, project, fieldGid: total.chosen.fieldGid, rawTotal: total.chosen.raw, rawStart: startNow?.raw ?? null, rawEnd: endNow?.raw ?? null,
+    personGid, attributionSource, workDate, dateSource, isCurrent: true,
+    details: { fellBackFromProject: total.fellBack ? total.candidates[0]?.project.gid : undefined, fieldConflict: total.conflict, candidates: candidateDetails, enteredByName: null, storyAt: null },
+  }));
   return rows;
 }
 

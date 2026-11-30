@@ -51,7 +51,7 @@ export async function reviewData(source: DataSource, p: Principal, schedule: Sch
         (select sum(n.duration_minutes)::int from time_records n where n.source = t.source and n.task_gid = t.gid and n.kind = 'asana_native' and n.countable) as native_minutes
       from asana_tasks t
       left join asana_tasks pt on pt.source = t.source and pt.gid = t.parent_gid
-      left join time_records r on r.source = t.source and r.task_gid = t.gid and r.kind = 'asana_custom'
+      left join time_records r on r.source = t.source and r.task_gid = t.gid and r.kind = 'asana_custom' and (r.is_current or r.work_date between $5 and $6)
       where t.source = $1 and not t.deleted and t.effective_projects && $2
         and ((t.completed_at >= $3 and t.completed_at < $4) or (r.work_date between $5 and $6)
              or (r.work_date is null and not t.completed and btrim(coalesce(r.raw_total, '')) <> '' and t.modified_at >= $3 and t.modified_at < $4))
@@ -110,6 +110,7 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   if (r.completed && !hasNative && (blankTotal || r.parse_status === 'invalid')) issues.push({ code: 'completed_without_time', severity: 'error', detail: 'Completed task has no usable time' });
   if (r.person_gid && r.assignee_gid && r.person_gid !== r.assignee_gid) issues.push({ code: 'worker_differs', severity: 'info', detail: `Recorded by ${names.get(r.person_gid) ?? r.person_gid}; owner ${names.get(r.assignee_gid) ?? r.assignee_gid}` });
   if (r.discrepancy_minutes !== null && Math.abs(r.discrepancy_minutes) >= warnMinutes) issues.push({ code: 'discrepancy', severity: 'warning', detail: `Total ${r.duration_minutes} min vs Start→End ${r.interval_minutes} min (${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes})` });
+  if (r.details?.possibleCorrection) issues.push({ code: 'not_counted', severity: 'info', detail: 'Someone else replaced an earlier value on this task: check it is new work, not a correction' });
   if (r.details?.fieldConflict) issues.push({ code: 'field_conflict', severity: 'warning', detail: 'Two projects\' Total time fields hold different values' });
   if (r.countable === false && !issues.some((i) => i.severity === 'error') && r.reason_detail) issues.push({ code: 'not_counted', severity: 'warning', detail: r.reason_detail });
   return {

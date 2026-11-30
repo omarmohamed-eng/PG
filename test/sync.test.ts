@@ -58,6 +58,9 @@ describe('fixture sync through the real Asana client', () => {
     const t = doc.tasks.find((x: { gid: string }) => x.gid === '1220774158083277');
     t.custom_fields.find((f: { gid: string }) => f.gid === '1220654123082988').text_value = '2h 15m';
     t.modified_at = '2099-01-01T00:00:00.000Z';
+    // Asana records every field change as a story; same person, same day -> the day's last value counts
+    doc.stories['1220774158083277'].push({ gid: 's-a2-2', resource_type: 'story', resource_subtype: 'text_custom_field_changed', created_at: '2026-11-29T12:50:00.000Z',
+      created_by: { gid: '1209100000000001', name: 'Raha' }, custom_field: { gid: '1220654123082988', name: 'total time' }, new_text_value: '2h 15m' });
     writeFileSync(file, JSON.stringify(doc));
     const log: string[] = [];
     const api = (await apiFor('demo', { log })) as AsanaClient;

@@ -71,7 +71,7 @@ export async function tasksPage(ctx: Ctx): Promise<Reply> {
   const search = (ctx.query.get('q') ?? '').trim().slice(0, 100);
   const rows = await q<{ gid: string; name: string; assignee_name: string | null; completed: boolean; raw_total: string | null; duration_minutes: number | null; countable: boolean | null; reason_code: string | null; work_date: string | null }>(
     `select t.gid, t.name, t.assignee_name, t.completed, r.raw_total, r.duration_minutes, r.countable, r.reason_code, r.work_date from asana_tasks t
-     left join time_records r on r.source = t.source and r.task_gid = t.gid and r.kind = 'asana_custom'
+     left join time_records r on r.source = t.source and r.task_gid = t.gid and r.kind = 'asana_custom' and r.is_current
      where t.source = $1 and not t.deleted and ($2::text[] is null or t.effective_projects && $2) and ($3 = '' or t.name ilike '%' || $3 || '%' or t.gid = $3)
      order by t.modified_at desc nulls last limit 200`, [ctx.source, readableProjects(p), search]);
   const body = html`<h1>${t('tasks')}</h1>

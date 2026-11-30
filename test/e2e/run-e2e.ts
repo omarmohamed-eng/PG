@@ -128,7 +128,7 @@ async function main() {
   };
   edit('1220774158083277', '1h 45m');
   const bg = await waitFor(async () => {
-    const r = await db.query<{ duration_minutes: number }>("select duration_minutes from time_records where source='demo' and record_key='custom:1220774158083277'");
+    const r = await db.query<{ duration_minutes: number }>("select duration_minutes from time_records where source='demo' and task_gid='1220774158083277' and is_current");
     return r.rows[0]?.duration_minutes === 105 ? 105 : null;
   }, 15000, 'background sync');
   results.backgroundSync = { newMinutes: bg.value, msAfterEdit: bg.ms, viaPeriodicFallbackEverySec: 3 };
@@ -142,7 +142,7 @@ async function main() {
   const tPost = Date.now();
   const res = await fetch(`${BASE}/api/asana/webhook/${hook}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hook-signature': hmacSha256Hex(secret, body) }, body });
   const wh = await waitFor(async () => {
-    const r = await db.query<{ duration_minutes: number }>("select duration_minutes from time_records where source='demo' and record_key='custom:1220718539442545'");
+    const r = await db.query<{ duration_minutes: number }>("select duration_minutes from time_records where source='demo' and task_gid='1220718539442545' and is_current");
     return r.rows[0]?.duration_minutes === 150 ? 150 : null;
   }, 10000, 'webhook processing');
   const ev = (await db.query<{ delivery_ms: number; processed_at: Date; received_at: Date }>('select delivery_ms, processed_at, received_at from webhook_events order by id desc limit 1')).rows[0];

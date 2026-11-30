@@ -162,9 +162,11 @@ async function processBatch(run: RunCtx, tasks: AsanaTaskWithMeta[], depth = 0):
     if (same) run.progress.unchangedSkipped++;
     return !same;
   });
+  const hadStories = new Set((await q<{ task_gid: string }>('select distinct task_gid from field_stories where source = $1 and task_gid = any($2)', [source, changed.map((t) => t.gid)])).map((r) => r.task_gid));
   await mapLimit(changed, CONCURRENCY, async (t) => {
     // stories only matter when a Total time value exists; native entries only when Asana reports tracked time
-    const want = { stories: hasTotalValue(t, run.totals), entries: t.actual_time_minutes === undefined || (t.actual_time_minutes ?? 0) > 0 };
+    // history matters when the task carries a time value now, or carried one before (cleared and reused tasks)
+    const want = { stories: hasTotalValue(t, run.totals) || hadStories.has(t.gid), entries: t.actual_time_minutes === undefined || (t.actual_time_minutes ?? 0) > 0 };
     if (want.stories || want.entries) run.progress.detailFetches++;
     await fetchTaskDetails(api, source, t, want, run.notes);
   });
@@ -373,16 +375,16 @@ export async function reprocess(source: DataSource, gids: string[] | null): Prom
         keys.push(r.recordKey);
         count++;
         await c.query(`insert into time_records (source, record_key, kind, task_gid, person_gid, owner_gid, work_date, duration_minutes, raw_total, raw_start, raw_end, start_at, end_at,
-            interval_minutes, discrepancy_minutes, parse_status, project_gid, field_gid, attribution_source, date_source, countable, reason_code, reason_detail, details, computed_at)
-          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24, now())
+            interval_minutes, discrepancy_minutes, parse_status, project_gid, field_gid, attribution_source, date_source, countable, reason_code, reason_detail, details, is_current, computed_at)
+          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25, now())
           on conflict (source, record_key) do update set kind=excluded.kind, task_gid=excluded.task_gid, person_gid=excluded.person_gid, owner_gid=excluded.owner_gid, work_date=excluded.work_date,
             duration_minutes=excluded.duration_minutes, raw_total=excluded.raw_total, raw_start=excluded.raw_start, raw_end=excluded.raw_end, start_at=excluded.start_at, end_at=excluded.end_at,
             interval_minutes=excluded.interval_minutes, discrepancy_minutes=excluded.discrepancy_minutes, parse_status=excluded.parse_status, project_gid=excluded.project_gid, field_gid=excluded.field_gid,
             attribution_source=excluded.attribution_source, date_source=excluded.date_source, countable=excluded.countable, reason_code=excluded.reason_code, reason_detail=excluded.reason_detail,
-            details=excluded.details, computed_at=now()`,
+            details=excluded.details, is_current=excluded.is_current, computed_at=now()`,
         [source, r.recordKey, r.kind, r.taskGid, r.personGid, r.ownerGid, r.workDate, r.durationMinutes, r.rawTotal, r.rawStart, r.rawEnd,
           r.startAt === null ? null : new Date(r.startAt), r.endAt === null ? null : new Date(r.endAt), r.intervalMinutes, r.discrepancyMinutes, r.parseStatus,
-          r.projectGid, r.fieldGid, r.attributionSource, r.dateSource, r.countable, r.reasonCode, r.reasonDetail, JSON.stringify(r.details)]);
+          r.projectGid, r.fieldGid, r.attributionSource, r.dateSource, r.countable, r.reasonCode, r.reasonDetail, JSON.stringify(r.details), r.isCurrent]);
       }
     }
     // remove records that no longer apply (e.g. project disabled, entry deleted) for the processed tasks
