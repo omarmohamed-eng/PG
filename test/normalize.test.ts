@@ -174,9 +174,14 @@ describe('entries from the change history (real case: Modakkir | Budget Media Pl
     expect(r[0]).toMatchObject({ rawTotal: null, durationMinutes: 95, intervalMinutes: 95, workDate: '2026-11-29', personGid: 'assem', countable: true, reasonCode: 'ok' });
     expect(r[0]?.details.derivedFromInterval).toBe(true);
   });
-  it('with no assignee the time goes to whoever entered it', () => {
-    const r = buildTimeRecords({ ...task, assignee: null }, { projects, effectiveProjectGids: [D, M], stories: [st('a', TT, 'omar', '2026-11-29T08:00:00Z', '1h')], native: [], timezone: 'Africa/Cairo' });
-    expect(r[0]).toMatchObject({ personGid: 'omar', attributionSource: 'entered_by_no_owner', countable: true });
+  it('time belongs to the task owner only: with no assignee it is not counted for whoever typed it (a reviewer often does)', () => {
+    const r = buildTimeRecords({ ...task, assignee: null }, { projects, effectiveProjectGids: [D, M], stories: [st('a', TT, 'samaa', '2026-11-29T08:00:00Z', '1h')], native: [], timezone: 'Africa/Cairo' });
+    expect(r[0]).toMatchObject({ personGid: null, attributionSource: null, countable: false, reasonCode: 'no_attribution', durationMinutes: 60, workDate: '2026-11-29' });
+    expect(r[0]?.details).toMatchObject({ enteredByGid: 'samaa' });
+    // a comment log on an unassigned task creates nothing either
+    const c = buildTimeRecords({ ...task, assignee: null, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], stories: [], native: [], timezone: 'Africa/Cairo',
+      comments: [{ gid: 'k', createdByGid: 'samaa', createdByName: 'samaa', createdAt: Date.parse('2026-11-29T10:00:00Z'), text: '10:00 - 11:00' }] });
+    expect(c.filter((x) => x.countable)).toEqual([]);
   });
 });
 

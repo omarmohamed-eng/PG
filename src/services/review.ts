@@ -72,7 +72,8 @@ export async function reviewData(source: DataSource, p: Principal, schedule: Sch
   }
 
   const summary = people.map((person) => {
-    const mine = tasks.filter((t) => t.ownerGid === person.asana_user_gid || t.workerGid === person.asana_user_gid);
+    // a task belongs to its owner; whoever typed the time (often a reviewer) is not the one whose data needs fixing
+    const mine = tasks.filter((t) => t.ownerGid === person.asana_user_gid);
     const needsFix = mine.filter((t) => t.issues.some((i) => i.severity === 'error'));
     const gaps = coverage.filter((c) => c.person.id === person.id && c.uncovered > 0);
     return { person, tasks: mine.length, complete: mine.length - needsFix.length, needsFix: needsFix.length, uncoveredMinutes: gaps.reduce((s, g) => s + g.uncovered, 0), gapDays: gaps.length };
@@ -106,10 +107,10 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
     else if (r.interval_minutes === null) issues.push({ code: 'invalid_start_end', severity: 'error', detail: ((r.details?.intervalNotes as string[] | undefined) ?? []).join('; ') || 'Start/End could not be used' });
   }
   if (req.date && !blankTotal && r.parse_status !== 'invalid' && !r.work_date) issues.push({ code: 'missing_date', severity: 'error', detail: 'No work date can be established' });
-  if (!blankTotal && r.parse_status !== 'invalid' && !r.person_gid) issues.push({ code: 'unknown_entered_by', severity: 'error', detail: 'The task has no assignee and nobody is recorded entering this time' });
+  if (!blankTotal && r.parse_status !== 'invalid' && !r.person_gid) issues.push({ code: 'unknown_entered_by', severity: 'error', detail: 'The task has no assignee: time is counted for the task owner only, so assign it in Asana', detailAr: 'التاسك مالهاش صاحب (assignee): الوقت بيتحسب لصاحب التاسك بس، فلازم تتعمل assign في Asana' });
   if (r.completed && !hasNative && (blankTotal || r.parse_status === 'invalid')) issues.push({ code: 'completed_without_time', severity: 'error', detail: 'Completed task has no usable time' });
   const enteredBy = (r.details?.enteredByGid as string | null | undefined) ?? null;
-  if (r.details?.enteredByOther) issues.push({ code: 'worker_differs', severity: 'info', detail: `Entered by ${(r.details.enteredByName as string | null) ?? enteredBy}; counted for the owner ${r.assignee_gid ? names.get(r.assignee_gid) ?? r.assignee_gid : ''}` });
+  // who typed the value is shown in its own column; it is not an issue (a reviewer enters most of the team's times)
   if (r.details?.correctedBy) issues.push({ code: 'worker_differs', severity: 'info', detail: `Value later corrected by ${r.details.correctedBy as string}` });
   // From–to ranges the owner wrote in comments, summed. When they agree with the Total, a longer Start→End span is
   // explained by the gaps between the ranges and is not reported.

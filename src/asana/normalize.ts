@@ -210,7 +210,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   };
   interface RangedComment extends TaskComment { log: WorkLog; date: string }
   // Comments that say something about time on the task: from–to spans of work, pauses, "stopped at"/"back at" notes.
-  // Only the assignee's own comments are used (with no assignee: the person who entered the time).
+  // Only the assignee's own comments are used.
   const ranged: RangedComment[] = (ctx.comments ?? []).map((c) => ({ ...c, log: parseWorkLog(c.text), date: localDateOf(c.createdAt, tz) }))
     .filter((c) => c.log.work.length + c.log.pauses.length + c.log.maybe.length + c.log.events.length > 0).sort((x, y) => x.createdAt - y.createdAt);
   const firstTime = (c: RangedComment) => Math.min(...[...c.log.work, ...c.log.pauses, ...c.log.maybe].map((x) => x.start), ...c.log.events.map((x) => x.at));
@@ -368,7 +368,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     let reasonDetail = 'Counted for the task owner on the day it was entered.';
     if (parsed.status === 'blank') { reasonCode = 'blank_total'; reasonDetail = `Total time (field ${a.fieldGid} in ${a.project.name}) is blank.`; }
     else if (parsed.status === 'invalid') { reasonCode = 'invalid_total'; reasonDetail = `Total time "${a.rawTotal}" could not be parsed (${parsed.notes.join('; ')}).`; }
-    else if (!a.personGid) { reasonCode = 'no_attribution'; reasonDetail = 'The task has no assignee and nobody is recorded entering this time.'; }
+    else if (!a.personGid) { reasonCode = 'no_attribution'; reasonDetail = 'The task has no assignee. Time is counted for the task owner only: assign the task in Asana and it will be counted.'; }
     else if (!workDate) { reasonCode = 'no_date'; reasonDetail = 'No record of this value being entered (usually copied when the task was duplicated), so no work day can be established.'; }
     else if (nativeCountableFor.has(a.personGid)) { reasonCode = 'superseded_by_native_entries'; reasonDetail = 'Native Asana time entries exist for this person on this task; the custom total is kept for reference and not double-counted.'; }
     else if (parsed.status === 'zero') { reasonCode = 'zero'; reasonDetail = 'Total time is a genuine zero.'; }
@@ -386,7 +386,8 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
 
   // ---- entries from the change history of the task's Total time fields.
   // Rules (decided with the owner, from how the team really uses Asana):
-  //  * time on a task belongs to the task's assignee; whoever typed it is recorded as "entered by"
+  //  * time on a task belongs to the task's assignee and to nobody else; whoever typed it (often a reviewer) is only
+  //    recorded as "entered by". A task with no assignee is not counted until it is assigned.
   //  * a value is an entry on the day it was first written; later edits that day replace it
   //  * someone other than the assignee changing it on a later day is a correction of that entry, not new work
   //  * the assignee writing again on a later day, or anyone writing after the fields were cleared, is a new entry
@@ -438,8 +439,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     const ends = timeFieldStories('end_time');
     const fieldDays = new Set([...new Set(ends.map((x) => localDateOf(x.createdAt, tz)))].filter((d) => lastOnDay('start_time', d) !== null));
     // ... or the assignee logged from–to ranges in a comment that day
-    const commentAuthor = ownerGid ?? ranged[0]?.createdByGid ?? null;
-    const logs = ranged.filter((c) => !!commentAuthor && c.createdByGid === commentAuthor);
+    const logs = ranged.filter((c) => !!ownerGid && c.createdByGid === ownerGid);
     // a day is created by Start+End, or by listed spans of work; pauses and stop/back notes alone never create time
     const days = [...new Set([...fieldDays, ...logs.filter((c) => c.log.work.length > 0).map((c) => c.date)])].sort();
     days.forEach((date, idx) => {
@@ -448,7 +448,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       const by = endStory ? { gid: endStory.createdByGid, name: endStory.createdByName, at: endStory.createdAt } : { gid: (dayLogs[0] as RangedComment).createdByGid, name: (dayLogs[0] as RangedComment).createdByName, at: (dayLogs[dayLogs.length - 1] as RangedComment).createdAt };
       rows.push(makeRow({
         key: `custom:${task.gid}:${date}`, project: total.chosen?.project as ProjectConfig, fieldGid: total.chosen?.fieldGid as string, rawTotal: total.chosen?.raw ?? null,
-        rawStart: endStory ? lastOnDay('start_time', date) : null, rawEnd: endStory?.newValue ?? null, personGid: ownerGid ?? by.gid, attributionSource: ownerGid ? 'task_owner' : 'entered_by_no_owner',
+        rawStart: endStory ? lastOnDay('start_time', date) : null, rawEnd: endStory?.newValue ?? null, personGid: ownerGid, attributionSource: ownerGid ? 'task_owner' : null,
         workDate: date, dateSource: 'field_change_story', isCurrent: idx === days.length - 1, enteredAt: endStory?.createdAt, deriveFromInterval: !!endStory,
         comments: dayLogs, deriveFromComments: true,
         details: { candidates: candidateDetails, enteredByGid: by.gid, enteredByName: by.name, enteredByOther: !!ownerGid && by.gid !== ownerGid ? true : undefined, storyAt: new Date(by.at).toISOString() },
@@ -460,8 +460,8 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   if (kept.length) {
     // Comments belong to the entry of the day they were written. An entry with none of its own takes the comments
     // written since the previous entry (within 4 days): the Total was typed late and they say when the work was done.
-    const mine = (e: Entry) => ranged.filter((c) => (ownerGid ? c.createdByGid === ownerGid : !!e.by && c.createdByGid === e.by));
-    const sameDay = kept.map((e) => mine(e).filter((c) => c.date === e.date));
+    const mine = ranged.filter((c) => !!ownerGid && c.createdByGid === ownerGid);
+    const sameDay = kept.map((e) => mine.filter((c) => c.date === e.date));
     const entryDates = new Set(kept.map((e) => e.date));
     kept.forEach((e, idx) => {
       const isCurrent = idx === kept.length - 1;
@@ -469,17 +469,17 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       let commentDate: string | undefined;
       if (!comments.length) {
         const prev = kept[idx - 1]?.date ?? '';
-        const earlier = mine(e).filter((c) => c.log.work.length > 0 && c.date < e.date && c.date > prev && c.date >= addDays(e.date, -4) && !entryDates.has(c.date));
+        const earlier = mine.filter((c) => c.log.work.length > 0 && c.date < e.date && c.date > prev && c.date >= addDays(e.date, -4) && !entryDates.has(c.date));
         if (new Set(earlier.map((c) => c.date)).size === 1) { comments = earlier; commentDate = (earlier[0] as RangedComment).date; }
       }
       // Start/End as they stood on that day; the newest entry may also use the task's current values
       const startThatDay = lastOnDay('start_time', e.date);
       const rawStart = startThatDay ?? (isCurrent ? startNow?.raw ?? null : null);
       const rawEnd = lastOnDay('end_time', e.date) ?? (isCurrent ? endNow?.raw ?? null : null);
-      const personGid = ownerGid ?? e.by;
+      const personGid = ownerGid;
       rows.push(makeRow({
         key: `custom:${task.gid}:${e.date}`, project: e.project, fieldGid: e.fieldGid, rawTotal: e.value, rawStart, rawEnd,
-        personGid, attributionSource: ownerGid ? 'task_owner' : e.by ? 'entered_by_no_owner' : null, workDate: e.date, dateSource: 'field_change_story', isCurrent,
+        personGid, attributionSource: ownerGid ? 'task_owner' : null, workDate: e.date, dateSource: 'field_change_story', isCurrent,
         // a Start time left over from another day says nothing about when this entry's work happened
         enteredAt: startThatDay ? e.at : undefined, comments, commentDate,
         details: {

@@ -71,7 +71,7 @@ export function translator(lang: Lang): T {
 }
 export const REASON_AR: Record<string, string> = {
   ok: 'محسوب لصاحب المهمة في يوم إدخاله.', zero: 'Total time صفر فعلاً.', blank_total: 'Total time فاضي.', invalid_total: 'Total time مكتوب بشكل مش مفهوم.',
-  no_attribution: 'المهمة مالهاش صاحب، ومفيش سجل بمين كتب الوقت.',
+  no_attribution: 'المهمة مالهاش صاحب (assignee): الوقت بيتحسب لصاحب المهمة بس — اعملها assign في Asana.',
   no_date: 'مفيش سجل بإدخال القيمة دي (غالبًا اتنسخت مع تكرار المهمة)، فمش معروف يوم الشغل.',
   superseded_by_native_entries: 'فيه إدخالات وقت أصلية في Asana لنفس الشخص على المهمة دي، فالـ Total time مش هيتحسب مرتين.',
   native_no_duration: 'إدخال الوقت الأصلي من غير مدة.', native_no_attribution: 'إدخال الوقت الأصلي مش منسوب لحد.', native_no_date: 'إدخال الوقت الأصلي من غير تاريخ.',
