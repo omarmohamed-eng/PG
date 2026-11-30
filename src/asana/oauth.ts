@@ -51,7 +51,8 @@ async function saveTokens(t: TokenResponse, gid?: string, name?: string) {
 
 export async function getAccessToken(): Promise<string | null> {
   const row = await q1<{ access_enc: string; refresh_enc: string | null; expires_at: Date | null }>('select access_enc, refresh_enc, expires_at from oauth_tokens where id = 1');
-  if (!row) return null;
+  // Without an OAuth connection, a read-only service token set on the server (never in the repo) is used.
+  if (!row) return process.env.ASANA_ACCESS_TOKEN || null;
   if (row.expires_at && row.expires_at.getTime() > Date.now()) return decrypt(row.access_enc);
   if (!row.refresh_enc || !oauthConfigured()) return null;
   const t = await tokenRequest({ grant_type: 'refresh_token', refresh_token: decrypt(row.refresh_enc) });

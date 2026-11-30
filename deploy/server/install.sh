@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # DigiTell Ops installer for a root server. Usage:
 #   curl -fsSL https://raw.githubusercontent.com/omarmohamed-eng/pg/digitell-ops/deploy/server/install.sh | bash -s -- ADMIN_EMAIL [DOMAIN]
+# With DOMAIN (e.g. ops.example.com) it uses a Cloudflare named tunnel and asks for the tunnel token on this server.
+# It also asks (hidden) for a read-only Asana token. Tokens are stored only in /opt/digitell-ops.env (mode 600).
 # Safe to re-run (updates code, keeps data and secrets). Secrets are generated here and stay on this server.
 set -euo pipefail
 ADMIN_EMAIL="${1:-}"; DOMAIN="${2:-}"
@@ -30,18 +32,29 @@ set_kv() { grep -v "^$1=" "$ENVF" > "$ENVF.tmp" || true; echo "$1=$2" >> "$ENVF.
 cd "$DIR/deploy/server"
 C="docker compose --env-file $ENVF -f compose.yml"
 busy() { ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$1\$"; }
+ask_secret() { # $1 key, $2 prompt — read hidden from the terminal, never from arguments or chat
+  if ! grep -q "^$1=." "$ENVF"; then
+    if [ -r /dev/tty ]; then printf '%s' "$2" > /dev/tty; read -r -s v < /dev/tty || v=""; echo > /dev/tty; [ -n "$v" ] && set_kv "$1" "$v"; fi
+  fi
+}
 MODE=tunnel
 if [ -n "$DOMAIN" ]; then
-  if busy 80 || busy 443; then echo "Ports 80/443 are used by another service (probably OpenClaw); using a Cloudflare tunnel instead."
+  ask_secret CF_TUNNEL_TOKEN "Cloudflare tunnel token (Zero Trust > Networks > Tunnels; hidden, Enter to skip): "
+  if grep -q '^CF_TUNNEL_TOKEN=.' "$ENVF"; then MODE=cftunnel; set_kv DOMAIN "$DOMAIN"; set_kv PUBLIC_URL "https://$DOMAIN"
+  elif busy 80 || busy 443; then echo "No tunnel token and ports 80/443 are in use (probably OpenClaw): using a temporary Cloudflare URL instead."
   else MODE=caddy; set_kv DOMAIN "$DOMAIN"; set_kv PUBLIC_URL "https://$DOMAIN"; fi
 fi
+ask_secret ASANA_ACCESS_TOKEN "Asana read-only token for live sync (hidden, Enter to skip): "
 
 say "Building and starting (first build takes a few minutes)"
 $C build app
 $C up -d db app
 
 URL=""
-if [ "$MODE" = tunnel ]; then
+if [ "$MODE" = cftunnel ]; then
+  $C --profile cftunnel up -d cftunnel
+  URL="https://$DOMAIN"
+elif [ "$MODE" = tunnel ]; then
   $C --profile tunnel up -d tunnel
   for _ in $(seq 1 60); do URL=$($C logs tunnel 2>&1 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1 || true); [ -n "$URL" ] && break; sleep 2; done
   [ -n "$URL" ] || { echo "Tunnel did not start; check: $C logs tunnel"; exit 1; }
@@ -55,6 +68,9 @@ fi
 say "Waiting for the app"
 for _ in $(seq 1 90); do curl -fsS http://127.0.0.1:3010/healthz >/dev/null 2>&1 && break; sleep 2; done
 curl -fsS http://127.0.0.1:3010/healthz >/dev/null || { echo "App is not healthy; check: $C logs app"; exit 1; }
+
+say "Team roster (15 people) and data mode"
+if grep -q '^ASANA_ACCESS_TOKEN=.' "$ENVF"; then $C exec -T app node dist/src/scripts/seed-roster.js --live; else $C exec -T app node dist/src/scripts/seed-roster.js; fi
 
 say "Daily database backup at 02:15 (keeps 14 days in $DIR-backups)"
 cat > /etc/cron.d/digitell-backup <<CRON

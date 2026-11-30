@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- one-off pull script over loosely typed Asana JSON */
 // Usage: NODE_USE_ENV_PROXY=1 OUT_DIR=./out npx tsx artifact/asana-pull.mts 2026-10-15T00:00:00Z
 // Auth: Authorization header is injected by the session proxy (never put a token in this file).
 // Read-only pull of recent Yammak + Data Tasks tasks into the artifact's row format.

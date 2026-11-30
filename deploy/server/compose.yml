@@ -25,6 +25,7 @@ services:
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       ASANA_CLIENT_ID: ${ASANA_CLIENT_ID:-}
       ASANA_CLIENT_SECRET: ${ASANA_CLIENT_SECRET:-}
+      ASANA_ACCESS_TOKEN: ${ASANA_ACCESS_TOKEN:-}   # read-only service token, kept only in the server env file
       ASANA_FIXTURES_DIR: /app/fixtures/asana
       SYNC_INTERVAL_SEC: "300"
     ports: ["127.0.0.1:3010:3000"]
@@ -33,6 +34,12 @@ services:
     profiles: [tunnel]
     restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "--url", "http://app:3000"]
+    depends_on: [app]
+  cftunnel: # stable HTTPS on your own domain through a Cloudflare named tunnel (no open ports)
+    image: cloudflare/cloudflared:latest
+    profiles: [cftunnel]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run", "--token", "${CF_TUNNEL_TOKEN:-missing}"]
     depends_on: [app]
   caddy:    # HTTPS on your own domain, only when ports 80/443 are free
     image: caddy:2
