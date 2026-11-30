@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDuration } from '../src/lib/duration.js';
+import { parseDuration, parseEstimate, estimateVerdict } from '../src/lib/duration.js';
 
 const cases: [string, number][] = [
   ['3H', 180], ['3.25H', 195], ['3,25H', 195], ['تلاتة وربع H', 195], ['ساعة ونص', 90], ['ستين دقيقة', 60], ['تسعين دقيقة', 90],
@@ -51,6 +51,30 @@ describe('parseDuration', () => {
     expect(parseDuration('2:23 Hours')).toMatchObject({ status: 'ok', minutes: 143 });
     expect(parseDuration('1:05 h')).toMatchObject({ status: 'ok', minutes: 65 });
     expect(parseDuration('3 days ').status).toBe('invalid'); // a working day has no agreed length: left for a person to fix
+  });
+  it('reads estimates the way people write them: a range uses its upper end, parts are added', () => {
+    expect(parseEstimate('1 h')).toMatchObject({ status: 'ok', minutes: 60 });
+    expect(parseEstimate('30 to 60 minutes')).toMatchObject({ status: 'ok', minutes: 60 });
+    expect(parseEstimate('15 - 40 Mins')).toMatchObject({ status: 'ok', minutes: 40 });
+    expect(parseEstimate('30-35 mins')).toMatchObject({ status: 'ok', minutes: 35 });
+    expect(parseEstimate('15 mins + 5 mins testing + 3 mins approval wait')).toMatchObject({ status: 'ok', minutes: 23 });
+    expect(parseEstimate('1 hour, 30 minutes')).toMatchObject({ status: 'ok', minutes: 90 });
+    expect(parseEstimate('').status).toBe('blank');
+    expect(parseEstimate('soon').status).toBe('invalid');
+  });
+  it('compares actual time with the estimate: up to a quarter over is fine, more needs approval', () => {
+    expect(estimateVerdict(60, 60, 25)).toMatchObject({ state: 'within', overPct: 0 });
+    expect(estimateVerdict(75, 60, 25)).toMatchObject({ state: 'slightly_over', overPct: 25 }); // 1 h done in 1 h 15: fine
+    expect(estimateVerdict(76, 60, 25)).toMatchObject({ state: 'over', overPct: 27 });
+    expect(estimateVerdict(25, 5, 25)).toMatchObject({ state: 'over', overPct: 400 });
+    // a couple of minutes on a short task is noise, whatever the percentage: it must also be more than 5 minutes over
+    expect(estimateVerdict(12, 10, 25)).toMatchObject({ state: 'slightly_over' });
+    expect(estimateVerdict(8, 5, 25)).toMatchObject({ state: 'slightly_over', overPct: 60 });
+    expect(estimateVerdict(15, 10, 25)).toMatchObject({ state: 'slightly_over' }); // exactly 5 minutes over
+    expect(estimateVerdict(16, 10, 25)).toMatchObject({ state: 'over' });
+    expect(estimateVerdict(8, 5, 25, 0)).toMatchObject({ state: 'over' }); // the grace is a setting
+    expect(estimateVerdict(30, null, 25).state).toBe('no_estimate');
+    expect(estimateVerdict(null, 60, 25).state).toBe('no_time');
   });
   it('preserves the raw value exactly, including whitespace', () => {
     expect(parseDuration('2h ').raw).toBe('2h ');

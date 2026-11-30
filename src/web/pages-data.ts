@@ -43,11 +43,13 @@ export async function reviewPage(ctx: Ctx): Promise<Reply> {
   const r = await reviewData(ctx.source, p, ctx.settings.schedule, { from, to, team, personId, nowMs: ctx.nowMs, warnMinutes: ctx.settings.discrepancyWarnMinutes });
   const summary = r.summary.filter((s) => p.is_admin || (s.person.team_slug !== null && ctx.visibleTeams.includes(s.person.team_slug)));
   const coverage = r.coverage.filter((c) => p.is_admin || (c.person.team_slug !== null && ctx.visibleTeams.includes(c.person.team_slug)));
-  const sev = (s: string) => (s === 'error' ? 'bad' : s === 'warning' ? 'warnc' : 'info');
+  const sev = (s: string) => (s === 'error' ? 'bad' : s === 'approval' ? 'over' : s === 'warning' ? 'warnc' : 'info');
   // "?only=fix" (the red count on the overview links here): just the tasks that need fixing, the person's own first
   const onlyFix = ctx.query.get('only') === 'fix';
+  const onlyApproval = ctx.query.get('only') === 'approval';
   const ownerGid = personId ? allPeople.find((x) => x.id === personId)?.asana_user_gid ?? null : null;
-  const shown = onlyFix ? r.tasks.filter((x) => x.issues.some((i) => i.severity === 'error') && (!ownerGid || x.ownerGid === ownerGid)) : r.tasks;
+  const shown = onlyFix ? r.tasks.filter((x) => x.issues.some((i) => i.severity === 'error') && (!ownerGid || x.ownerGid === ownerGid))
+    : onlyApproval ? r.tasks.filter((x) => x.issues.some((i) => i.severity === 'approval') && (!ownerGid || x.ownerGid === ownerGid)) : r.tasks;
   const body = html`<h1>${t('review')}</h1>
   <form class="filters" method="get">
     <label>${t('from')} <input type="date" name="from" value="${from}"></label><label>${t('to')} <input type="date" name="to" value="${to}"></label>
@@ -57,14 +59,15 @@ export async function reviewPage(ctx: Ctx): Promise<Reply> {
   ${coverageBanner(ctx)}
   <section id="review" data-live-region>
   <h2>${t('person')}</h2>
-  <table class="grid"><thead><tr><th>${t('person')}</th><th>${t('tasks')}</th><th>${t('complete')}</th><th>${t('needsFix')}</th><th>${t('uncovered')}</th></tr></thead><tbody>
+  <table class="grid"><thead><tr><th>${t('person')}</th><th>${t('tasks')}</th><th>${t('complete')}</th><th>${t('needsFix')}</th><th>${t('overEstimate')}</th><th>${t('uncovered')}</th></tr></thead><tbody>
   ${summary.map((s) => html`<tr class="${s.needsFix || s.uncoveredMinutes ? 'warnrow' : 'okrow'}"><td data-label="${t('person')}">${s.person.display_name}</td><td data-label="${t('tasks')}">${s.tasks}</td>
-    <td data-label="${t('complete')}">${s.complete}</td><td data-label="${t('needsFix')}" class="${s.needsFix ? 'bad' : 'ok'}">${s.needsFix}</td><td data-label="${t('uncovered')}">${mins(ctx, s.uncoveredMinutes)} <small>(${s.gapDays}d)</small></td></tr>`)}
+    <td data-label="${t('complete')}">${s.complete}</td><td data-label="${t('needsFix')}" class="${s.needsFix ? 'bad' : 'ok'}">${s.needsFix}</td><td data-label="${t('overEstimate')}" class="${s.needsApproval ? 'bad' : 'ok'}">${s.needsApproval}</td><td data-label="${t('uncovered')}">${mins(ctx, s.uncoveredMinutes)} <small>(${s.gapDays}d)</small></td></tr>`)}
   </tbody></table>
   <h2 id="issues">${t('issues')}</h2>
+  ${onlyApproval ? html`<p class="notice">${t('onlyApproval', { pct: String(ctx.settings.schedule.estimateTolerancePct ?? 25) })} · <a href="/review?from=${from}&to=${to}${team ? `&team=${team}` : ''}${personId ? `&person=${personId}` : ''}">${t('showAll')}</a></p>` : ''}
   ${onlyFix ? html`<p class="notice">${t('onlyFix')} · <a href="/review?from=${from}&to=${to}${team ? `&team=${team}` : ''}${personId ? `&person=${personId}` : ''}">${t('showAll')}</a></p>` : ''}
   ${shown.length === 0 ? html`<p>${t('noData')}</p>` : html`<table class="grid review"><thead><tr><th>${t('task')}</th><th>${t('owner')}</th><th>${t('enteredBy')}</th><th>${t('rawTotal')}</th><th>${t('parsed')}</th><th>${t('rawStart')}/${t('rawEnd')}</th><th>${t('issues')}</th></tr></thead><tbody>
-  ${shown.map((x) => { const url = safeUrl(x.url); return html`<tr data-task="${x.gid}" class="${x.issues.some((i) => i.severity === 'error') ? 'warnrow' : 'okrow'}">
+  ${shown.map((x) => { const url = safeUrl(x.url); return html`<tr data-task="${x.gid}" class="${x.issues.some((i) => i.severity === 'error') ? 'warnrow' : 'okrow'}${x.issues.some((i) => i.severity === 'approval') ? ' overrow' : ''}">
     <td data-label="${t('task')}">${x.parentName ? html`<small>${x.parentName} ›</small> ` : ''}<a href="/tasks/${x.gid}">${x.name}</a>${x.completed ? ' ✓' : ''} ${url ? html`<a href="${url}" target="_blank" rel="noopener noreferrer">↗</a>` : ''}<br><small>${x.projectName ?? ''}</small></td>
     <td data-label="${t('owner')}">${x.ownerName ?? '—'}</td>
     <td data-label="${t('enteredBy')}">${x.workerName ?? (x.pending ? html`<span class="muted">…</span>` : html`<span class="bad">?</span>`)}</td>
@@ -150,7 +153,7 @@ export async function projectsPage(ctx: Ctx): Promise<Reply> {
       <label>Priority <input type="number" name="priority" value="${pr.priority}"></label>
       ${FIELD_KEYS.map((k) => html`<label>${k} GID <input name="field_${k}" value="${pr.fieldMap[k] ?? ''}" pattern="\\d*" inputmode="numeric"></label>`)}
       <fieldset><legend>Required in Data Review</legend>
-        ${(['total_time', 'description', 'start_end', 'date'] as const).map((k) => html`<label><input type="checkbox" name="req_${k}" value="1" ${pr.requirements[k] ? 'checked' : ''}> ${k}</label>`)}</fieldset>
+        ${(['total_time', 'description', 'start_end', 'date', 'estimate'] as const).map((k) => html`<label><input type="checkbox" name="req_${k}" value="1" ${pr.requirements[k] ? 'checked' : ''}> ${k}</label>`)}</fieldset>
       <label>Attribution fallback <select name="attributionFallback">${selectOpts([['none', 'none (verified only)'], ['assignee', 'assignee (labelled)']], pr.options.attributionFallback)}</select></label>
       <label>Date fallback <select name="dateFallback">${selectOpts([['none', 'none (verified only)'], ['completed_at', 'completed date (labelled)'], ['due_on', 'due date (labelled)']], pr.options.dateFallback)}</select></label>
       <button>${t('save')}</button></form>` : html`<p>${FIELD_KEYS.map((k) => html`<span class="pill">${k}: <code>${pr.fieldMap[k] ?? '—'}</code></span> `)}</p>`}

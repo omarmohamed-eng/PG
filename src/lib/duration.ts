@@ -203,3 +203,35 @@ export function formatMinutes(min: number | null | undefined, lang: 'en' | 'ar' 
   if (lang === 'ar') return `${sign}${h}س ${String(m).padStart(2, '0')}د`;
   return `${sign}${h}h ${String(m).padStart(2, '0')}m`;
 }
+
+/**
+ * An estimate as people write it. Beyond plain durations: a range ("30 to 60 minutes", "15 - 40 Mins") is read as its
+ * upper end, since that is the allowance; parts joined with "+" are added ("15 mins + 5 mins testing + 3 mins wait").
+ */
+export function parseEstimate(value: string | null | undefined, bare: BareUnit = 'minutes'): DurationResult {
+  const direct = parseDuration(value, bare);
+  if (direct.status !== 'invalid' || value === null || value === undefined) return direct;
+  const raw = value; const s = normalizeDigits(raw).trim();
+  const done = (minutes: number, note: string): DurationResult => ({ status: minutes === 0 ? 'zero' : 'ok', minutes, raw, notes: [note] });
+  const range = /^(\d+(?:\.\d+)?)\s*(?:-|–|—|to|الي|إلى|ل)\s*(\d+(?:\.\d+)?)\s*(.*)$/i.exec(s);
+  if (range) { const hi = parseDuration(`${range[2]} ${range[3]}`, bare); const lo = parseDuration(`${range[1]} ${range[3]}`, bare); if (hi.status === 'ok' && hi.minutes !== null && lo.minutes !== null && hi.minutes >= lo.minutes) return done(hi.minutes, 'a range: its upper end is the estimate'); }
+  if (s.includes('+')) {
+    const parts = s.split('+').map((part) => { const m = /^\s*(\d+(?:\.\d+)?\s*[^\d\s]*)/.exec(part); return m ? parseDuration(m[1], bare) : null; });
+    if (parts.every((x) => x !== null && (x.status === 'ok' || x.status === 'zero'))) return done(parts.reduce((n, x) => n + ((x as DurationResult).minutes ?? 0), 0), 'parts added together');
+  }
+  return direct;
+}
+
+export type EstimateState = 'within' | 'slightly_over' | 'over' | 'no_estimate' | 'no_time';
+/**
+ * Actual time against the estimate. Up to `tolerancePct` over (a quarter by default: 1 h done in 1 h 15) is fine, and so
+ * is anything within `graceMinutes` of the estimate (a 10 minute task done in 12 is not worth a conversation); beyond
+ * both, the task needs the manager's approval.
+ */
+export function estimateVerdict(actual: number | null | undefined, estimate: number | null | undefined, tolerancePct: number, graceMinutes = 5): { state: EstimateState; overPct: number | null } {
+  if (estimate === null || estimate === undefined || estimate <= 0) return { state: 'no_estimate', overPct: null };
+  if (actual === null || actual === undefined) return { state: 'no_time', overPct: null };
+  const overPct = Math.max(0, Math.round((actual / estimate - 1) * 100));
+  const over = actual > estimate * (1 + tolerancePct / 100) && actual - estimate > graceMinutes;
+  return { state: actual <= estimate ? 'within' : over ? 'over' : 'slightly_over', overPct };
+}

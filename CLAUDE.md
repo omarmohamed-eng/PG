@@ -13,7 +13,8 @@
 10. **Confirmed idle only from a trustworthy source** (team editor/admin record). There is no fixed break: time with nothing recorded is "no data", never assumed to be a break or idle; a break is shown only when one is really recorded. Days are measured against the daily target (8 h): worked, expected "till now", and what is left. Times are shown on the 12-hour clock with AM/PM.
 11. **Optional AI assistant stays off** unless the owner enables it; weekly summaries are rule-based.
 12. **Time belongs to the task's assignee only.** Whoever typed the value (a reviewer enters most of the team's times) is recorded as "entered by" and never credited; a task with no assignee is not counted until it is assigned.
-13. **Comments are read with fixed rules, never AI** (`src/lib/time-ranges.ts`). Only the assignee's comments count; the Total time stays the counted value; pauses and stop/back notes never create time on their own; comment text is stored raw.
+13. **The Estimated time is what work is judged against.** It must be present (text field; the dropdown is read only when the text is empty and is never shown). Actual time may run over it by the allowance (25 %, and never flagged under 5 minutes over); beyond that the task "needs approval" — a separate count from "needs fixing". A Start→End longer than the Total is normal and not reported. A Total of 0 means the task was not done that day: nothing to count, nothing to fix.
+14. **Comments are read with fixed rules, never AI** (`src/lib/time-ranges.ts`). Only the assignee's comments count; the Total time stays the counted value; pauses and stop/back notes never create time on their own; comment text is stored raw.
 
 ## Workflow
 - `npm install --include=dev`, `npm run db:local` (Postgres 16 via docker compose) or any local Postgres 16; set `DATABASE_URL` / `TEST_DATABASE_URL`.

@@ -13,8 +13,10 @@ export interface DayRecord {
   intervals?: Interval[];
   /** Start→End is far longer than the Total: the work happened somewhere inside it. Drawn faintly, never verified. */
   window?: Interval;
+  /** Set when the time ran over the task's estimate by more than the allowance: percent over, and the estimate. */
+  over?: { pct: number; estimate: number };
 }
-export interface TimelineSegment { start: number; end: number; taskGid: string | null; taskName: string | null; kind: DayRecord['kind'] | DaySession['kind']; /** minutes of work inside a longer Start→End window */ loose?: number }
+export interface TimelineSegment { start: number; end: number; taskGid: string | null; taskName: string | null; kind: DayRecord['kind'] | DaySession['kind']; /** minutes of work inside a longer Start→End window */ loose?: number; /** percent over the estimate, when beyond the allowance */ overPct?: number }
 export interface DaySession { taskGid: string | null; taskName: string | null; kind: 'timer' | 'manual'; start: number; end: number | null }
 export interface DayIdle { start: number; end: number }
 
@@ -68,6 +70,8 @@ export interface PersonDayMetrics {
   timeline: { start: number; end: number; shiftEnd: number; segments: TimelineSegment[]; planned: (Interval & { taskGid: string; taskName: string; minutes: number })[]; verified: Interval[]; idle: Interval[]; gaps: Interval[]; cutoff: number } | null;
   /** Tasks in progress now, whether or not they could be placed on the timeline. */
   inProgress: PlannedTask[];
+  /** Entries of the day that ran over their estimate by more than the allowance: they need approval. */
+  overEstimate: { taskGid: string; taskName: string; minutes: number; estimate: number; pct: number }[];
 }
 
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : null);
@@ -93,12 +97,12 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
     for (const iv of spans) {
       if (iv.start >= cutoff) continue;
       verified.push({ start: iv.start, end: Math.min(iv.end, cutoff) });
-      segments.push({ start: iv.start, end: Math.min(iv.end, cutoff), taskGid: r.taskGid, taskName: r.taskName, kind: r.kind });
+      segments.push({ start: iv.start, end: Math.min(iv.end, cutoff), taskGid: r.taskGid, taskName: r.taskName, kind: r.kind, ...(r.over ? { overPct: r.over.pct } : {}) });
       lastCandidates.push({ at: Math.min(iv.end, cutoff), task: r.taskName });
     }
     if (!spans.length) durationOnly += r.minutes;
     if (!spans.length && r.window && r.minutes > 0) lastCandidates.push({ at: Math.min(r.window.end, cutoff), task: r.taskName });
-    if (!spans.length && r.window && r.minutes > 0) segments.push({ start: r.window.start, end: r.window.end, taskGid: r.taskGid, taskName: r.taskName, kind: r.kind, loose: r.minutes });
+    if (!spans.length && r.window && r.minutes > 0) segments.push({ start: r.window.start, end: r.window.end, taskGid: r.taskGid, taskName: r.taskName, kind: r.kind, loose: r.minutes, ...(r.over ? { overPct: r.over.pct } : {}) });
   }
 
   let running: PersonDayMetrics['running'] = null;
@@ -152,6 +156,7 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
     lastTask: last?.task ?? null,
     running,
     inProgress: input.planned ?? [],
+    overEstimate: input.records.filter((r) => r.countable && r.minutes !== null && r.over).map((r) => ({ taskGid: r.taskGid, taskName: r.taskName, minutes: r.minutes as number, estimate: (r.over as { estimate: number }).estimate, pct: (r.over as { pct: number }).pct })),
     timeline: (() => {
       const w = netWindows(date, s);
       const first = w[0]; const lastW = w[w.length - 1];
@@ -168,11 +173,11 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
 }
 
 export function sumMetrics(days: PersonDayMetrics[]) {
-  const t = { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, completed: 0, worked: 0, durationOnly: 0, target: 0, expected: 0, remaining: 0 };
+  const t = { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, completed: 0, worked: 0, durationOnly: 0, target: 0, expected: 0, remaining: 0, over: 0 };
   for (const d of days) {
     t.scheduled += d.scheduledMinutes; t.recorded += d.recordedMinutes; t.verified += d.verifiedMinutes;
     t.idle += d.idleMinutes; t.uncovered += d.uncoveredMinutes; t.completed += d.tasksCompleted; t.worked += d.tasksWorkedOn;
-    t.durationOnly += d.durationOnlyMinutes;
+    t.durationOnly += d.durationOnlyMinutes; t.over += d.overEstimate.length;
     // days still ahead are not part of the target yet
     if (d.dayState !== 'future') { t.target += d.targetMinutes; t.expected += d.expectedSoFarMinutes; t.remaining += d.remainingMinutes; }
   }

@@ -145,7 +145,7 @@ table.inner td + td { padding-inline-start: .8rem; }
 /* day timeline: every span of work is its own block, from the start of the shift to midnight */
 .tl { display: block; width: 100%; height: 16px; border-radius: 4px; direction: ltr; overflow: hidden; }
 .tl .bg { fill: var(--track); } .tl .ah { fill: var(--surface); opacity: .55; } .tl .fut { fill: var(--surface); opacity: .55; } .tl .nd { fill: transparent; }
-.tl .v { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; vector-effect: non-scaling-stroke; } .tl .v.late { fill: var(--accent-ink); } .tl .v.loose { fill: var(--aqua); opacity: .4; }
+.tl .v { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; vector-effect: non-scaling-stroke; } .tl .v.late { fill: var(--accent-ink); } .tl .v.loose { fill: var(--accent); opacity: .38; } .tl .v.over { fill: var(--critical); opacity: 1; } .tl .v.over.loose { opacity: .55; }
 .tl .i { fill: var(--idle); } .tl .now { fill: var(--ink); }
 /* a task in progress: its estimated time from its Start, in amber and hatched so it never reads as done work */
 .tl .p { fill: var(--warning); stroke: var(--surface); stroke-width: 1.5; vector-effect: non-scaling-stroke; opacity: .9; } .tl a:hover .p, .tl a:focus .p { opacity: 1; fill: var(--warning-ink); }
@@ -196,3 +196,12 @@ table.team td:first-child { white-space: nowrap; }
 .comments li > small:first-child { color: var(--ink2); margin-bottom: 4px; }
 .cranges { display: inline-block; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .cranges bdi, .comments bdi { white-space: nowrap; }
+/* over the estimate (needs approval) is the alarm: filled red with a clock. "Needs fixing in Asana" is an outlined amber ✕. */
+.chip.over { border-color: var(--critical); background: var(--critical); color: #fff; font-weight: 700; text-decoration: none; }
+.chip.over::before { content: "⏱"; font-size: .85em; }
+.chip.fix { border-color: color-mix(in srgb, var(--warning) 70%, var(--hair)); color: var(--warning-ink); background: transparent; text-decoration: none; }
+.chip.fix::before { content: "✕"; font-size: .7em; }
+td.chips { white-space: nowrap; } tr.overrow td:first-child { box-shadow: inset 3px 0 0 var(--critical); } [dir=rtl] tr.overrow td:first-child { box-shadow: inset -3px 0 0 var(--critical); }
+.legend2 .lo::before { background: var(--critical); } .legend2 .lw::before { background: var(--accent); opacity: .38; }
+.legend2.chipkey span::before { display: none; } .legend2.chipkey .chip { font-size: .68rem; padding: 0 .4rem; margin: 0 .2rem 0 0; }
+

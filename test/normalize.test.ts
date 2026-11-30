@@ -211,6 +211,26 @@ describe('Start/End typed without AM/PM', () => {
   });
 });
 
+describe('the Estimated time travels with every entry', () => {
+  const D = '1203264719876738';
+  const TT = FIELD_GIDS.dataTotalTime; const ES = FIELD_GIDS.estimatedTime; const DD = FIELD_GIDS.estimatedDropdown;
+  const projects = projectsMap();
+  const run = (cf: AsanaTaskData['custom_fields']) => buildTimeRecords({ gid: 'es1', name: 'Est', assignee: { gid: 'assem' }, completed: false, memberships: [{ project: { gid: D } }], custom_fields: cf },
+    { projects, effectiveProjectGids: [D], native: [], timezone: 'Africa/Cairo', stories: [{ gid: 's', fieldGid: TT, createdByGid: 'assem', createdByName: 'assem', createdAt: Date.parse('2026-11-29T10:00:00Z'), newValue: '88 min' }] })[0];
+  it('from the text field, exactly as typed', () => {
+    expect(run([{ gid: ES, type: 'text', text_value: '1h ' }])?.details).toMatchObject({ estimateRaw: '1h ', estimateMinutes: 60, estimateSource: 'text' });
+    expect(run([{ gid: ES, type: 'text', text_value: '30 to 60 minutes' }])?.details).toMatchObject({ estimateMinutes: 60 });
+  });
+  it('from the dropdown when the text field is empty; nothing when both are', () => {
+    expect(run([{ gid: ES, type: 'text', text_value: null }, { gid: DD, type: 'multi_enum', display_value: '1 hour' }])?.details).toMatchObject({ estimateRaw: '1 hour', estimateMinutes: 60, estimateSource: 'dropdown' });
+    expect(run([{ gid: ES, type: 'text', text_value: '45 m' }, { gid: DD, type: 'multi_enum', display_value: '1 hour' }])?.details).toMatchObject({ estimateMinutes: 45, estimateSource: 'text' });
+    const none = run([{ gid: ES, type: 'text', text_value: ' ' }]);
+    expect(none?.details.estimateMinutes).toBeNull();
+    expect(none?.details.estimateSource).toBeUndefined();
+    expect(none).toMatchObject({ durationMinutes: 88, countable: true }); // the time itself is still counted
+  });
+});
+
 describe('more recurring slips in Start/End (real values)', () => {
   const D = '1203264719876738';
   const TT = FIELD_GIDS.dataTotalTime; const ST = FIELD_GIDS.startTime; const EN = FIELD_GIDS.endTime;

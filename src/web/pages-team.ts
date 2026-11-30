@@ -7,7 +7,7 @@ import { reviewData } from '../services/review.js';
 import { activeTimer } from '../services/sessions.js';
 import { previousWorkday } from '../lib/schedule.js';
 import { addDays, isDateString, localDateOf, parseHHMM, zonedToUtc, daysBetween, formatLocalTime, formatClock } from '../lib/time.js';
-import { parseDuration } from '../lib/duration.js';
+import { parseDuration, estimateVerdict } from '../lib/duration.js';
 import { FIELD_GIDS } from '../asana/defaults.js';
 import type { PersonDayMetrics } from '../lib/metrics.js';
 import { REASON_AR } from './i18n.js';
@@ -56,8 +56,9 @@ export function timeline(ctx: Ctx, m: PersonDayMetrics | undefined, axisStart?: 
   const when = (i: { start: number; end: number }) => `${hm(i.start)}–${hm(i.end)} · ${mins(ctx, Math.round((i.end - i.start) / 60000))}`;
   const shiftEnd = Math.min(tl.shiftEnd, tl.end);
   const work = tl.segments.map((sg) => {
-    const tip = sg.loose ? `${sg.taskName ?? ''}\n${mins(ctx, sg.loose)} ${t('within')} ${hm(sg.start)}–${hm(sg.end)}` : `${sg.taskName ?? t('verifiedTime')}\n${when(sg)}`;
-    const r = box(sg.loose ? 'v loose' : sg.start >= shiftEnd ? 'v late' : 'v', sg, tip);
+    const base = sg.loose ? `${sg.taskName ?? ''}\n${mins(ctx, sg.loose)} ${t('within')} ${hm(sg.start)}–${hm(sg.end)}` : `${sg.taskName ?? t('verifiedTime')}\n${when(sg)}`;
+    const tip = sg.overPct ? `${base}\n⏱ ${t('overEstimate')} +${sg.overPct}% — ${t('needsApproval')}` : base;
+    const r = box(`${sg.loose ? 'v loose' : sg.start >= shiftEnd ? 'v late' : 'v'}${sg.overPct ? ' over' : ''}`, sg, tip);
     return sg.taskGid && sg.taskName !== '(restricted task)' ? html`<a href="/tasks/${sg.taskGid}" aria-label="${tip}">${r}</a>` : r;
   });
   const planned = tl.planned.map((pl) => { const tip = `${t('inProgress')}: ${pl.taskName}\n${t('estimated')} ${mins(ctx, pl.minutes)} · ${hm(pl.start)}–${hm(pl.end)}`; return html`<a href="/tasks/${pl.taskGid}" aria-label="${tip}">${box('p', pl, tip)}</a>`; });
@@ -117,10 +118,10 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
     <section id="team-${team}" data-live-region>
     ${dayNotice(ctx, team, r.from, rows[0]?.metrics)}
     ${rows.length === 0 ? html`<p>${t('noData')}</p>` : html`
-    <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="ld">${t('looseSpan')}</span><span class="li">${t('idle')}</span><span class="ln">${t('noDataTime')}</span><span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lh">${t('tlHint')}</span></div>
+    <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="lo">${t('overEstimate')}</span><span class="lw">${t('looseSpan')}</span><span class="li">${t('idle')}</span><span class="ln">${t('noDataTime')}</span><span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lh">${t('tlHint')}</span></div>
     <table class="grid team">
       <thead><tr><th>${t('person')}</th><th>${t('dayLine')}</th><th>${t('workedTime')}</th><th>${t('tillNow')}</th><th>${t('ofTarget', { h: targetHours(ctx) })}</th>
-        <th>${t('worked')} / ${t('completed')}</th><th>${t('lastWork')}</th></tr></thead>
+        <th>${t('worked')} / ${t('completed')}</th><th>${t('overEstimate')}</th><th>${t('lastWork')}</th></tr></thead>
       <tbody>${rows.map(({ person, metrics: m }) => html`<tr data-person="${person.id}">
         <td data-label="${t('person')}"><a class="pname" href="/team/${team}/person/${person.id}?from=${r.from}&to=${r.to}">${person.display_name}</a> ${timerCell(ctx, m)}</td>
         <td data-label="${t('dayLine')}" class="tlcell">${timeline(ctx, m, axis)}</td>
@@ -128,6 +129,7 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
         <td data-label="${t('tillNow')}" class="num" data-till-now="${m.expectedSoFarMinutes}">${m.targetMinutes ? share(ctx, m.tillNowPct, m.expectedSoFarMinutes) : '—'}</td>
         <td data-label="${t('ofTarget', { h: targetHours(ctx) })}" class="num" data-remaining="${m.remainingMinutes}">${m.targetMinutes ? html`<b>${pctText(m.ofTargetPct)}</b><br><small>${t('remaining')}: ${mins(ctx, m.remainingMinutes)}</small>` : '—'}${m.idleMinutes ? html`<br><small>${t('idle')}: ${mins(ctx, m.idleMinutes)}</small>` : ''}</td>
         <td data-label="${t('worked')} / ${t('completed')}" class="num">${m.tasksWorkedOn} / ${m.tasksCompleted}</td>
+        <td data-label="${t('overEstimate')}" data-over="${m.overEstimate.length}">${m.overEstimate.length ? html`<a class="chip over" href="/review?from=${r.from}&to=${r.to}&team=${team}&person=${person.id}&only=approval#issues" data-tip="${m.overEstimate.map((o) => `${o.taskName}: ${mins(ctx, o.minutes)} / ${mins(ctx, o.estimate)} (+${o.pct}%)`).join('\n')}">${m.overEstimate.length}</a>` : html`<span class="ok">✓</span>`}</td>
         <td data-label="${t('lastWork')}">${m.lastVerifiedAt ? html`<b>${formatLocalTime(m.lastVerifiedAt, tz)}</b>` : '—'}${m.lastTask ? html`<br><small>${m.lastTask}</small>` : ''}</td>
       </tr>`)}</tbody>
     </table>`}
@@ -141,7 +143,7 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
   ${rows.length === 0 ? html`<p>${t('noData')}</p>` : html`
   <table class="grid team">
     <thead><tr><th>${t('person')}</th><th>${t('workedTime')}</th><th>${t('tillNow')}</th><th>${t('ofTarget', { h: targetHours(ctx) })}</th>
-      <th>${t('worked')}</th><th>${t('completed')}</th><th>${t('lastWork')}</th><th>${t('lastTask')}</th></tr></thead>
+      <th>${t('worked')}</th><th>${t('completed')}</th><th>${t('overEstimate')}</th><th>${t('lastWork')}</th><th>${t('lastTask')}</th></tr></thead>
     <tbody>${rows.map((x) => html`<tr data-person="${x.person.id}">
       <td data-label="${t('person')}"><a href="/team/${team}/person/${x.person.id}?from=${r.from}&to=${r.to}">${x.person.display_name}</a></td>
       <td data-label="${t('workedTime')}" class="rec">${mins(ctx, x.total.recorded)}</td>
@@ -149,6 +151,7 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
       <td data-label="${t('ofTarget', { h: targetHours(ctx) })}" class="num">${x.total.target ? html`<b>${pctText(x.total.ofTargetPct)}</b><br><small>${t('outOf')} ${mins(ctx, x.total.target)} · ${t('remaining')}: ${mins(ctx, x.total.remaining)}</small>` : '—'}</td>
       <td data-label="${t('worked')}">${x.tasksWorked}</td>
       <td data-label="${t('completed')}">${x.tasksCompleted}</td>
+      <td data-label="${t('overEstimate')}">${x.total.over ? html`<a class="chip over" href="/review?from=${r.from}&to=${r.to}&team=${team}&person=${x.person.id}&only=approval#issues">${x.total.over}</a>` : html`<span class="ok">✓</span>`}</td>
       <td data-label="${t('lastWork')}">${x.lastVerifiedAt ? dt(ctx, x.lastVerifiedAt) : '—'}</td>
       <td data-label="${t('lastTask')}">${x.lastTask ?? '—'}</td>
     </tr>`)}</tbody>
@@ -171,10 +174,11 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
       completed: a.completed + x.tasksCompleted, worked: a.worked + x.tasksWorked, durationOnly: a.durationOnly + x.total.durationOnly, target: a.target + x.total.target, expected: a.expected + x.total.expected, remaining: a.remaining + x.total.remaining }),
     { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, completed: 0, worked: 0, durationOnly: 0, target: 0, expected: 0, remaining: 0 });
     const fix = new Map(review.summary.map((s) => [s.person.id, s.needsFix]));
-    return { team, rows, sum, fix, needsFix: review.summary.reduce((a, s) => a + s.needsFix, 0) };
+    const over = new Map(review.summary.map((s) => [s.person.id, s.needsApproval]));
+    return { team, rows, sum, fix, over, needsFix: review.summary.reduce((a, s) => a + s.needsFix, 0), needsApproval: review.summary.reduce((a, s) => a + s.needsApproval, 0) };
   }));
-  const all = data.reduce((a, d) => ({ recorded: a.recorded + d.sum.recorded, target: a.target + d.sum.target, expected: a.expected + d.sum.expected, remaining: a.remaining + d.sum.remaining, completed: a.completed + d.sum.completed, needsFix: a.needsFix + d.needsFix }),
-    { recorded: 0, target: 0, expected: 0, remaining: 0, completed: 0, needsFix: 0 });
+  const all = data.reduce((a, d) => ({ recorded: a.recorded + d.sum.recorded, target: a.target + d.sum.target, expected: a.expected + d.sum.expected, remaining: a.remaining + d.sum.remaining, completed: a.completed + d.sum.completed, needsFix: a.needsFix + d.needsFix, needsApproval: a.needsApproval + d.needsApproval }),
+    { recorded: 0, target: 0, expected: 0, remaining: 0, completed: 0, needsFix: 0, needsApproval: 0 });
   const p1 = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : null);
   const w = (n: number, d: number) => (d > 0 ? Math.min(100, Math.round((n / d) * 100)) : 0);
   // SVG attributes instead of inline styles: the page's CSP forbids style="".
@@ -196,10 +200,12 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
     <div id="kpi-till-now"><small>${t('tillNow')}</small><b>${pctText(p1(all.recorded, all.expected))}</b><small>${t('outOf')} ${mins(ctx, all.expected)}</small></div>
     <div id="kpi-of-target"><small>${t('ofTarget', { h: targetHours(ctx) })}</small><b>${pctText(p1(all.recorded, all.target))}</b><small>${t('outOf')} ${mins(ctx, all.target)}</small></div>
     <div id="kpi-remaining"><small>${t('remaining')}</small><b>${mins(ctx, all.remaining)}</b></div>
+    <div id="kpi-over"><small>${t('overEstimate')}</small><b><a href="/review?${qs}&only=approval#issues">${all.needsApproval}</a></b>${all.needsApproval ? html`<span class="flag bad">⏱ ${t('needsApproval')}</span>` : html`<span class="flag ok">✓</span>`}</div>
     <div><small>${t('completed')}</small><b>${all.completed}</b></div>
     <div><small>${t('needsReview')}</small><b><a href="/review?${qs}">${all.needsFix}</a></b>${all.needsFix ? html`<span class="flag bad">✕ ${t('needsFix')}</span>` : html`<span class="flag ok">✓</span>`}</div>
   </div>
   <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="ld">${t('noTimes')}</span><span class="li">${t('idle')}</span><span class="ln">${t('noDataTime')}</span>${r.from === r.to ? html`<span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lh">${t('tlHint')}</span>` : ''}</div>
+  <div class="legend2 chipkey"><span><b class="chip over">n</b> ${t('overKey', { pct: String(ctx.settings.schedule.estimateTolerancePct ?? 25) })}</span><span><b class="chip fix">n</b> ${t('fixKey')}</span></div>
   <div class="teamcards">${data.map((d) => html`<article class="card teamcard" data-team="${d.team}">
     <h2><a href="/team/${d.team}?${qs}">${t(d.team as 'data')}</a> <small>${d.rows.length} ${t('people2')}</small></h2>
     ${meter(d.sum)}
@@ -211,7 +217,7 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
     </div>
     <table class="grid inner"><tbody>${d.rows.map((x) => html`<tr data-person="${x.person.id}"><td><a class="pname" href="/team/${d.team}/person/${x.person.id}?${qs}">${x.person.display_name}</a>${r.from === r.to ? timeline(ctx, x.days[0], axis) : meter(x.total)}</td>
       <td class="rec nw">${mins(ctx, x.total.recorded)}<br><small>${pctText(x.total.tillNowPct)}</small></td><td class="nw"><small>${x.tasksWorked} / ${x.tasksCompleted}</small></td>
-      <td>${(d.fix.get(x.person.id) ?? 0) > 0 ? html`<a class="chip bad" href="/review?${qs}&team=${d.team}&person=${x.person.id}&only=fix#issues" data-tip="${t('fixTip', { n: String(d.fix.get(x.person.id)) })}">${d.fix.get(x.person.id)}</a>` : ''}</td></tr>`)}</tbody></table>
+      <td class="chips">${(d.over.get(x.person.id) ?? 0) > 0 ? html`<a class="chip over" href="/review?${qs}&team=${d.team}&person=${x.person.id}&only=approval#issues" data-tip="${t('overTip', { n: String(d.over.get(x.person.id)), pct: String(ctx.settings.schedule.estimateTolerancePct ?? 25) })}">${d.over.get(x.person.id)}</a>` : ''}${(d.fix.get(x.person.id) ?? 0) > 0 ? html`<a class="chip fix" href="/review?${qs}&team=${d.team}&person=${x.person.id}&only=fix#issues" data-tip="${t('fixTip', { n: String(d.fix.get(x.person.id)) })}">${d.fix.get(x.person.id)}</a>` : ''}</td></tr>`)}</tbody></table>
   </article>`)}</div>
   ${attention.length ? html`<h2>${t('needsReview')}</h2><table class="grid"><thead><tr><th>${t('person')}</th><th>${t('team')}</th><th>${t('needsFix')}</th><th>${t('completed')}</th><th>${t('recorded')}</th></tr></thead><tbody>
     ${attention.map((a) => html`<tr><td data-label="${t('person')}"><a href="/review?${qs}&team=${a.team}&person=${a.x.person.id}">${a.x.person.display_name}</a></td><td data-label="${t('team')}">${t(a.team as 'data')}</td>
@@ -264,15 +270,31 @@ export function commentsList(ctx: Ctx, comments: CommentRow[], names: Map<string
     ${log.events.length ? html`<small class="warnc">${log.events.map((e, i) => html`${i ? '، ' : ''}${e.type === 'stop' ? t('readAsStop') : t('readAsBack')} <bdi dir="ltr">${clock(e.at)}</bdi>`)}</small>` : ''}</li>`; })}</ul>`;
 }
 
+/** The task's estimate as typed and how the time taken compares with it. */
+function estimateCell(ctx: Ctx, r: RecordRow): { state: string; view: Safe } {
+  const { t } = ctx;
+  if (r.kind !== 'asana_custom') return { state: 'na', view: html`—` };
+  const raw = (r.details.estimateRaw as string | null | undefined) ?? null;
+  const est = typeof r.details.estimateMinutes === 'number' ? r.details.estimateMinutes : null;
+  const v = estimateVerdict(r.countable ? r.duration_minutes : null, est, ctx.settings.schedule.estimateTolerancePct ?? 25, ctx.settings.schedule.estimateGraceMinutes ?? 5);
+  const shown = html`<code>${raw === null ? '∅' : raw}</code>${est !== null ? html` <small>= ${mins(ctx, est)}</small>` : ''}`;
+  const verdict = v.state === 'no_estimate' ? html`<span class="bad">✕ ${raw && raw.trim() ? t('estimateUnreadable') : t('estimateMissing')}</span>`
+    : v.state === 'over' ? html`<span class="bad"><b>⏱ +${v.overPct}%</b> — ${t('needsApproval')}</span>`
+      : v.state === 'slightly_over' ? html`<span class="ok">✓ +${v.overPct}% ${t('withinAllowance')}</span>`
+        : v.state === 'within' ? html`<span class="ok">✓ ${t('withinEstimate')}</span>` : '';
+  return { state: v.state, view: html`${shown}${verdict ? html`<br><small>${verdict}</small>` : ''}` };
+}
+
 export function recordsTable(ctx: Ctx, records: RecordRow[], names: Map<string, string>): Safe {
   const { t } = ctx;
   if (!records.length) return html`<p class="muted">${t('noData')}</p>`;
-  return html`<table class="grid records"><thead><tr><th>${t('source')}</th><th>${t('rawTotal')}</th><th>${t('parsed')}</th><th>${t('rawStart')}</th><th>${t('rawEnd')}</th>
+  return html`<table class="grid records"><thead><tr><th>${t('source')}</th><th>${t('rawTotal')}</th><th>${t('parsed')}</th><th>${t('f_estimated_time')}</th><th>${t('rawStart')}</th><th>${t('rawEnd')}</th>
     <th>${t('interval')}</th><th>${t('discrepancy')}</th><th>${t('date')}</th><th>${t('enteredBy')}</th><th>${t('owner')}</th><th>${t('counted')}</th></tr></thead><tbody>
     ${records.map((r) => html`<tr class="${r.countable ? '' : 'nc'}" data-record="${r.record_key}">
       <td data-label="${t('source')}">${r.kind === 'asana_native' ? 'Asana time entry' : 'Total time'}${r.field_gid ? html`<br><small>field ${r.field_gid}</small>` : ''}</td>
       <td data-label="${t('rawTotal')}"><code class="raw">${r.raw_total === null ? '∅ (blank)' : JSON.stringify(r.raw_total)}</code></td>
       <td data-label="${t('parsed')}" class="parsed">${r.duration_minutes === null ? `— (${r.parse_status})` : `${r.duration_minutes} ${t('minutes')} = ${mins(ctx, r.duration_minutes)}`}</td>
+      <td data-label="${t('f_estimated_time')}" data-estimate="${estimateCell(ctx, r).state}">${estimateCell(ctx, r).view}</td>
       <td data-label="${t('rawStart')}"><code>${r.raw_start ?? '∅'}</code></td>
       <td data-label="${t('rawEnd')}"><code>${r.raw_end ?? '∅'}</code></td>
       <td data-label="${t('interval')}">${r.interval_minutes === null ? '—' : `${r.interval_minutes} ${t('minutes')}`}${commentLine(ctx, r)}</td>

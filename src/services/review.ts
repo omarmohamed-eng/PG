@@ -1,6 +1,7 @@
 import { q } from '../db.js';
 import { loadProjectConfigs } from '../asana/sync.js';
 import { DEFAULT_REQUIREMENTS, type ProjectConfig } from '../asana/normalize.js';
+import { estimateVerdict, formatMinutes } from '../lib/duration.js';
 import type { Schedule } from '../lib/schedule.js';
 import { workdaysInRange } from '../lib/schedule.js';
 import { addDays, zonedToUtc } from '../lib/time.js';
@@ -10,9 +11,10 @@ import { asanaUserNames, dayMetricsFor, listPeople, loadRange, readableFor, type
 
 export type IssueCode =
   | 'missing_total' | 'invalid_total' | 'assumed_unit' | 'missing_description' | 'missing_start_end' | 'invalid_start_end'
-  | 'missing_date' | 'unknown_entered_by' | 'completed_without_time' | 'worker_differs' | 'discrepancy' | 'field_conflict' | 'not_counted' | 'not_processed' | 'comment_mismatch';
+  | 'missing_date' | 'unknown_entered_by' | 'completed_without_time' | 'worker_differs' | 'discrepancy' | 'field_conflict' | 'not_counted' | 'not_processed' | 'comment_mismatch' | 'missing_estimate' | 'over_estimate' | 'not_done';
 
-export interface Issue { code: IssueCode; severity: 'error' | 'warning' | 'info'; detail: string; detailAr?: string }
+/** `error`: the data must be fixed in Asana. `approval`: the data is fine but the time ran over the estimate and the manager has to approve it. */
+export interface Issue { code: IssueCode; severity: 'error' | 'approval' | 'warning' | 'info'; detail: string; detailAr?: string }
 export interface ReviewTask {
   gid: string; name: string; parentName: string | null; url: string | null; completed: boolean; projectName: string | null; teamSlug: string | null;
   ownerGid: string | null; ownerName: string | null; workerGid: string | null; workerName: string | null;
@@ -58,7 +60,7 @@ export async function reviewData(source: DataSource, p: Principal, schedule: Sch
         and ($7::text[] is null or t.assignee_gid = any($7) or r.person_gid = any($7))
       order by t.completed desc, t.name`, [source, scope, new Date(startMs), new Date(endMs), from, to, personGids]) : [];
 
-  const tasks: ReviewTask[] = rows.map((r) => buildReviewTask(r, projects, names, opts.warnMinutes ?? 15));
+  const tasks: ReviewTask[] = rows.map((r) => buildReviewTask(r, projects, names, opts.warnMinutes ?? 15, schedule.estimateTolerancePct ?? 25, schedule.estimateGraceMinutes ?? 5));
 
   // coverage gaps per person per workday
   const data = await loadRange(source, people, from, to, p, tz);
@@ -76,13 +78,14 @@ export async function reviewData(source: DataSource, p: Principal, schedule: Sch
     // a task belongs to its owner; whoever typed the time (often a reviewer) is not the one whose data needs fixing
     const mine = tasks.filter((t) => t.ownerGid === person.asana_user_gid);
     const needsFix = mine.filter((t) => t.issues.some((i) => i.severity === 'error'));
+    const needsApproval = mine.filter((t) => t.issues.some((i) => i.severity === 'approval')).length;
     const gaps = coverage.filter((c) => c.person.id === person.id && c.uncovered > 0);
-    return { person, tasks: mine.length, complete: mine.length - needsFix.length, needsFix: needsFix.length, uncoveredMinutes: gaps.reduce((s, g) => s + g.uncovered, 0), gapDays: gaps.length };
+    return { person, tasks: mine.length, complete: mine.length - needsFix.length, needsFix: needsFix.length, needsApproval, uncoveredMinutes: gaps.reduce((s, g) => s + g.uncovered, 0), gapDays: gaps.length };
   });
   return { tasks, coverage, summary, people };
 }
 
-function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Map<string, string>, warnMinutes: number): ReviewTask {
+function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Map<string, string>, warnMinutes: number, tolerancePct: number, graceMinutes: number): ReviewTask {
   const project = (r.project_gid && projects.get(r.project_gid)) || r.effective_projects.map((g) => projects.get(g)).find((x) => x?.enabled) || null;
   const req = { ...DEFAULT_REQUIREMENTS, ...(project?.requirements ?? {}) };
   const issues: Issue[] = [];
@@ -95,6 +98,16 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
       issues: [{ code: 'not_processed', severity: 'warning', detail: 'Not processed yet — the import is still running; this is not a data problem' }],
     };
   }
+  // A Total of 0 is how the team marks a recurring task that was not done that day. There is nothing to count and
+  // nothing wrong with it: no description, estimate or times are expected of work that did not happen.
+  if (r.parse_status === 'zero') {
+    return {
+      gid: r.gid, name: r.name, parentName: r.parent_name, url: r.permalink_url, completed: r.completed, projectName: project?.name ?? null, teamSlug: project?.teamSlug ?? null,
+      ownerGid: r.assignee_gid, ownerName: r.assignee_gid ? names.get(r.assignee_gid) ?? r.assignee_gid : null, workerGid: r.person_gid, workerName: (r.details?.enteredByName as string | null | undefined) ?? null,
+      rawTotal: r.raw_total, minutes: 0, rawStart: r.raw_start, rawEnd: r.raw_end, workDate: r.work_date, countable: !!r.countable, reason: r.reason_detail,
+      issues: [{ code: 'not_done', severity: 'info', detail: 'Total time is 0: not done that day — nothing to count and nothing to fix', detailAr: 'الـ Total time صفر: ماتعملتش في اليوم ده — مفيش حاجة تتحسب ولا حاجة تتصلح' }],
+    };
+  }
   const blankTotal = r.parse_status === 'blank' || r.parse_status === null;
   const hasNative = (r.native_minutes ?? 0) > 0;
   if (req.total_time && blankTotal && hasNative) issues.push({ code: 'missing_total', severity: 'info', detail: `Total time empty; ${r.native_minutes} min recorded as native Asana time entries` });
@@ -104,6 +117,15 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   // a bare number ("25") is minutes by the project's own setting: that is a rule, not a guess worth flagging
   const bareByRule = (project?.options.bareUnit ?? 'minutes') !== 'auto' && parseNotes.every((n) => !n.includes('assumed') || n.startsWith('unit not given'));
   if (!bareByRule && parseNotes.some((n) => n.includes('assumed'))) issues.push({ code: 'assumed_unit', severity: 'warning', detail: `"${r.raw_total}": ${parseNotes.join('; ')}` });
+  // Estimated time: it has to be there, and the time taken may run over it by the allowance at most.
+  const estimate = typeof r.details?.estimateMinutes === 'number' ? r.details.estimateMinutes : null;
+  const estRaw = (r.details?.estimateRaw as string | null | undefined) ?? null;
+  if (req.estimate && estimate === null && (!blankTotal || r.completed)) issues.push(estRaw && estRaw.trim() ? { code: 'missing_estimate', severity: 'error', detail: `Estimated time "${estRaw}" cannot be read`, detailAr: `الـ Estimated time "${estRaw}" مش مقروء` }
+    : { code: 'missing_estimate', severity: 'error', detail: 'Estimated time is empty', detailAr: 'الـ Estimated time فاضي' });
+  const verdict = estimateVerdict(r.countable ? r.duration_minutes : null, estimate, tolerancePct, graceMinutes);
+  if (verdict.state === 'over') issues.push({ code: 'over_estimate', severity: 'approval',
+    detail: `Took ${formatMinutes(r.duration_minutes as number)} against an estimate of ${formatMinutes(estimate as number)} (+${verdict.overPct}%): needs approval`,
+    detailAr: `خدت ${r.duration_minutes} دقيقة والمتوقع ${estimate} دقيقة (+${verdict.overPct}%): محتاجة موافقة` });
   if (req.description && !(r.notes ?? '').trim()) issues.push({ code: 'missing_description', severity: 'error', detail: 'Task description is empty', detailAr: 'وصف التاسك (description) فاضي' });
   if (req.start_end) {
     if (!(r.raw_start ?? '').trim() || !(r.raw_end ?? '').trim()) issues.push({ code: 'missing_start_end', severity: 'error', detail: 'Start or End time is empty' });

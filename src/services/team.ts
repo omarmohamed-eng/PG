@@ -2,7 +2,7 @@ import { q } from '../db.js';
 import { computePersonDay, type DayRecord, type DaySession, type DayIdle, type PersonDayMetrics } from '../lib/metrics.js';
 import type { Schedule } from '../lib/schedule.js';
 import { addDays, daysBetween, zonedToUtc, localDateOf } from '../lib/time.js';
-import { parseDuration } from '../lib/duration.js';
+import { parseDuration, estimateVerdict } from '../lib/duration.js';
 import { parseFieldClock, rawFieldValue, type AsanaCustomField } from '../asana/normalize.js';
 import { canViewTeam, readableProjects, type Principal } from './auth.js';
 import { sumMetrics } from '../lib/metrics.js';
@@ -82,7 +82,10 @@ export function dayMetricsFor(person: Person, date: string, data: Awaited<Return
     // recorded time, but only the Total is known, so it is not verified occupancy.
     const span = interval ? Math.round((interval.end - interval.start) / 60000) : 0;
     const loose = !!interval && !intervals?.length && r.duration_minutes !== null && span - r.duration_minutes > Math.max(LOOSE_SPAN_MINUTES, r.duration_minutes * 0.5);
-    return { taskGid: r.task_gid, taskName: r.task_name, kind: r.kind, minutes: r.duration_minutes, countable: r.countable, interval: loose ? null : interval, intervals, window: loose ? (interval as { start: number; end: number }) : undefined };
+    const est = typeof r.details?.estimateMinutes === 'number' ? r.details.estimateMinutes : null;
+    const v = estimateVerdict(r.countable ? r.duration_minutes : null, est, s.estimateTolerancePct ?? 25, s.estimateGraceMinutes ?? 5);
+    return { taskGid: r.task_gid, taskName: r.task_name, kind: r.kind, minutes: r.duration_minutes, countable: r.countable, interval: loose ? null : interval, intervals, window: loose ? (interval as { start: number; end: number }) : undefined,
+      over: v.state === 'over' ? { pct: v.overPct as number, estimate: est as number } : undefined };
   });
   const sessions: DaySession[] = data.sessions.filter((x) => x.person_id === person.id).map((x) => ({
     taskGid: x.task_gid, taskName: x.readable ? x.task_name : '(restricted task)', kind: x.kind, start: x.started_at.getTime(), end: x.ended_at ? x.ended_at.getTime() : null,

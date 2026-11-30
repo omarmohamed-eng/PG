@@ -10,6 +10,10 @@ export interface Schedule {
   breaks: BreakConfig[];
   /** Hours of work expected in a full working day, in minutes (8 h unless set). */
   targetMinutes?: number;
+  /** How far over its estimate a task may run before it needs approval, in percent (25 unless set). */
+  estimateTolerancePct?: number;
+  /** ...and by at least this many minutes (5 unless set), so a couple of minutes on a short task is never flagged. */
+  estimateGraceMinutes?: number;
 }
 
 export const DEFAULT_SCHEDULE: Schedule = {

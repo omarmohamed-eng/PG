@@ -1,4 +1,4 @@
-import { parseDuration, type DurationResult } from '../lib/duration.js';
+import { parseDuration, parseEstimate, type DurationResult } from '../lib/duration.js';
 import { parseTimeOfDay as parseClock, zonedToUtc, localDateOf, localMinutesOf, addDays, weekdayOf } from '../lib/time.js';
 import { parseWorkLog, parseTimeRanges, pausesFromEvents, mergeRanges, type WorkLog } from '../lib/time-ranges.js';
 
@@ -28,12 +28,12 @@ export interface AsanaTaskData {
   custom_fields?: AsanaCustomField[];
 }
 
-export type FieldKey = 'total_time' | 'estimated_time' | 'start_time' | 'end_time' | 'importance' | 'status';
-export const FIELD_KEYS: FieldKey[] = ['total_time', 'estimated_time', 'start_time', 'end_time', 'importance', 'status'];
+export type FieldKey = 'total_time' | 'estimated_time' | 'estimated_dropdown' | 'start_time' | 'end_time' | 'importance' | 'status';
+export const FIELD_KEYS: FieldKey[] = ['total_time', 'estimated_time', 'estimated_dropdown', 'start_time', 'end_time', 'importance', 'status'];
 export type FieldMap = Partial<Record<FieldKey, string>>;
 
-export interface Requirements { total_time: boolean; description: boolean; start_end: boolean; date: boolean }
-export const DEFAULT_REQUIREMENTS: Requirements = { total_time: true, description: true, start_end: false, date: true };
+export interface Requirements { total_time: boolean; description: boolean; start_end: boolean; date: boolean; estimate: boolean }
+export const DEFAULT_REQUIREMENTS: Requirements = { total_time: true, description: true, start_end: false, date: true, estimate: true };
 
 export interface ProjectOptions { attributionFallback: 'none' | 'assignee'; dateFallback: 'none' | 'completed_at' | 'due_on'; bareUnit?: 'auto' | 'minutes' | 'hours' }
 // Real Yammak/Data Tasks entries use bare numbers like "10" or "15" next to "10m": they mean minutes.
@@ -213,6 +213,15 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   const tz = ctx.timezone;
   const startNow = resolveMappedField(task, applicable, 'start_time').chosen;
   const endNow = resolveMappedField(task, applicable, 'end_time').chosen;
+  // The estimate the work is measured against: the text field as typed, or the dropdown when the text field is empty.
+  const estText = resolveMappedField(task, applicable, 'estimated_time').chosen?.raw ?? null;
+  const estDrop = isBlank(estText) ? resolveMappedField(task, applicable, 'estimated_dropdown').chosen?.raw ?? null : null;
+  const estRaw = !isBlank(estText) ? estText : !isBlank(estDrop) ? estDrop : null;
+  const estBare = applicable[0]?.options.bareUnit ?? 'minutes';
+  // a dropdown with several choices ticked ("1 hour, 2 hours"): the larger one is the allowance
+  const dropChoices = isBlank(estText) && estRaw ? estRaw.split(/\s*,\s*/).map((x) => parseEstimate(x, estBare)).filter((x) => x.status === 'ok') : [];
+  const estParsed = dropChoices.length > 1 ? { status: 'ok' as const, minutes: Math.max(...dropChoices.map((x) => x.minutes ?? 0)) } : parseEstimate(estRaw, estBare);
+  const estimate = { estimateRaw: estRaw, estimateMinutes: estParsed.status === 'ok' ? estParsed.minutes : null, estimateSource: estRaw === null ? undefined : !isBlank(estText) ? 'text' : 'dropdown' };
   const candidateDetails = total.candidates.map((c) => ({ project: c.project.gid, projectName: c.project.name, fieldGid: c.fieldGid, raw: c.raw, present: c.present }));
 
   const previousWorkday = (date: string) => {
@@ -438,7 +447,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       parseStatus: parsed.status, projectGid: a.project.gid, fieldGid: a.fieldGid,
       attributionSource: a.attributionSource, dateSource, countable, reasonCode, reasonDetail, isCurrent: a.isCurrent,
       details: { parseNotes: parsed.notes, intervalNotes, dateInferred: dateInferred || undefined, autoFix, dateFromCompletion: completion ? true : undefined, completionDay: completion, swappedEndTotal: swapped || undefined, suspectSwap: suspectSwap || undefined, derivedFromInterval: derived || undefined,
-        intervals: countable ? intervals : undefined, ...commentDetails, ...a.details },
+        intervals: countable ? intervals : undefined, ...commentDetails, ...estimate, ...a.details },
     };
   };
 
@@ -574,7 +583,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
 export interface FieldVerification { key: FieldKey; gid: string | undefined; found: boolean; name: string | null; type: string | null; ok: boolean; note: string }
 
 const EXPECTED_TYPES: Record<FieldKey, string[]> = {
-  total_time: ['text'], estimated_time: ['text'], start_time: ['text', 'date'], end_time: ['text', 'date'], importance: ['enum', 'multi_enum', 'text'], status: ['enum', 'multi_enum', 'text'],
+  total_time: ['text'], estimated_time: ['text'], estimated_dropdown: ['enum', 'multi_enum'], start_time: ['text', 'date'], end_time: ['text', 'date'], importance: ['enum', 'multi_enum', 'text'], status: ['enum', 'multi_enum', 'text'],
 };
 
 export function verifyProjectFields(
@@ -584,6 +593,8 @@ export function verifyProjectFields(
   return FIELD_KEYS.map((key) => {
     const gid = fieldMap[key];
     const cf = settings.find((s) => s.custom_field?.gid === gid)?.custom_field;
+    // the estimate dropdown is only a fallback for an empty text estimate: a project without it is fine
+    if (key === 'estimated_dropdown' && (!gid || !cf)) return { key, gid, found: false, name: null, type: null, ok: true, note: 'optional: not used by this project' };
     if (!gid) return { key, gid, found: false, name: null, type: null, ok: false, note: 'not mapped' };
     if (!cf) return { key, gid, found: false, name: null, type: null, ok: false, note: 'field is not attached to this project' };
     const type = cf.resource_subtype ?? cf.type ?? null;

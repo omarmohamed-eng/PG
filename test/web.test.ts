@@ -364,14 +364,15 @@ describe('the "needs fixing" count', () => {
   it('links to the list of exactly those tasks, each with its reason; an open task waiting for completion is not a mistake', async () => {
     const gid = '1220990000000555';
     const cf = [{ gid: '1220654123082988', name: 'total time', type: 'text', text_value: '8', display_value: '8' },
-      { gid: '1209261269888418', name: 'Start Time', type: 'text', text_value: '10:00 AM' }, { gid: '1220662028593887', name: 'End time', type: 'text', text_value: '10:08 AM' }];
+      { gid: '1209261269888418', name: 'Start Time', type: 'text', text_value: '10:00 AM' }, { gid: '1220662028593887', name: 'End time', type: 'text', text_value: '10:08 AM' },
+      { gid: '1208071392530748', name: 'Estimated time (Text)', type: 'text', text_value: '10 min' }];
     await q(`insert into asana_tasks (source, gid, name, notes, assignee_gid, assignee_name, completed, modified_at, custom_fields, memberships, effective_projects)
       values ('demo', $1, 'Open with copied time', 'desc', '1209100000000001', 'Raha', false, '2026-11-29T09:10:00Z', $2, $3, $4)`, [gid, JSON.stringify(cf), JSON.stringify([{ project: { gid: '1203264719876738', name: 'Data Tasks' } }]), ['1203264719876738']]);
     const { reprocess } = await import('../src/asana/sync.js');
     await reprocess('demo', [gid]);
     const raha = await personId('Raha');
     const overview = (await req('admin', 'GET', '/overview?from=2026-11-29&to=2026-11-29')).text;
-    const links = [...overview.matchAll(/class="chip bad" href="(\/review\?[^"]*only=fix)#issues"[^>]*>(\d+)</g)];
+    const links = [...overview.matchAll(/class="chip fix" href="(\/review\?[^"]*only=fix)#issues"[^>]*>(\d+)</g)];
     expect(links.length).toBeGreaterThan(0);
     for (const link of links) {
       const page = (await req('admin', 'GET', (link[1] ?? '').replace(/&amp;/g, '&'))).text;
@@ -387,6 +388,49 @@ describe('the "needs fixing" count', () => {
     expect(row).not.toContain('assumed_unit'); // a bare number is minutes by the project's rule, not a guess
     await q("delete from time_records where source = 'demo' and task_gid = $1", [gid]);
     await q("delete from asana_tasks where source = 'demo' and gid = $1", [gid]);
+  });
+});
+
+describe('actual time against the Estimated time', () => {
+  const mk = async (gid: string, total: string, est: string | null, notes = 'desc') => {
+    const cf = [{ gid: '1220654123082988', name: 'total time', type: 'text', text_value: total }, { gid: '1208071392530748', name: 'Estimated time (Text)', type: 'text', text_value: est },
+      { gid: '1209261269888418', name: 'Start Time', type: 'text', text_value: '10:00 AM' }, { gid: '1220662028593887', name: 'End time', type: 'text', text_value: '11:30 AM' }];
+    await q(`insert into asana_tasks (source, gid, name, notes, assignee_gid, assignee_name, completed, completed_at, modified_at, custom_fields, memberships, effective_projects)
+      values ('demo', $1, $2, $3, '1209100000000002', 'Omar', true, '2026-11-24T10:00:00Z', '2026-11-24T10:00:00Z', $4, $5, $6)`, [gid, `Est ${gid}`, notes, JSON.stringify(cf), JSON.stringify([{ project: { gid: '1203264719876738', name: 'Data Tasks' } }]), ['1203264719876738']]);
+  };
+  const gids = ['1220990000000601', '1220990000000602', '1220990000000603', '1220990000000604', '1220990000000605'];
+  it('over by more than a quarter (and more than 5 minutes) needs approval; less is fine; no estimate must be fixed; a zero is simply not done', async () => {
+    await mk(gids[0] as string, '88 min', '1h'); // +47%: needs approval
+    await mk(gids[1] as string, '70 min', '1h'); // +17%: fine
+    await mk(gids[2] as string, '8', '5 min'); // +60% but 3 minutes: fine
+    await mk(gids[3] as string, '30', null); // no estimate
+    await mk(gids[4] as string, '0', null, ''); // recurring task not done today: nothing to report at all
+    const { reprocess } = await import('../src/asana/sync.js');
+    await reprocess('demo', gids);
+    const omar = await personId('Omar');
+    const review = (await req('admin', 'GET', `/review?from=2026-11-24&to=2026-11-24&team=data&person=${omar}`)).text;
+    const row = (g: string) => new RegExp(`<tr data-task="${g}"[\\s\\S]*?</tr>`).exec(review)?.[0] ?? '';
+    expect(row(gids[0] as string)).toContain('data-issue="over_estimate"');
+    expect(row(gids[0] as string)).toContain('+47%');
+    expect(row(gids[0] as string)).toContain('overrow');
+    for (const g of [gids[1], gids[2]] as string[]) { expect(row(g)).not.toContain('over_estimate'); expect(row(g)).toContain('class="okrow"'); }
+    expect(row(gids[3] as string)).toContain('data-issue="missing_estimate"');
+    expect(row(gids[4] as string)).toContain('class="okrow"');
+    expect(row(gids[4] as string)).toContain('data-issue="not_done"');
+    for (const code of ['missing_estimate', 'missing_description', 'missing_start_end', 'completed_without_time', 'over_estimate']) expect(row(gids[4] as string)).not.toContain(code);
+    // the team page: one red count for Omar that opens exactly that task; the day bar marks the block
+    const day = (await req('admin', 'GET', '/team/data?date=2026-11-24')).text;
+    const omarRow = /data-person="\d+">\s*<td data-label="Person"><a[^>]*>Omar<\/a>[\s\S]*?<\/tr>/.exec(day)?.[0] ?? '';
+    expect(omarRow).toContain('data-over="1"');
+    expect(omarRow).toMatch(/<rect class="v[^"]* over"/);
+    const only = (await req('admin', 'GET', `/review?from=2026-11-24&to=2026-11-24&team=data&person=${omar}&only=approval`)).text;
+    expect([...only.matchAll(/<tr data-task="(\d+)"/g)].map((m) => m[1])).toEqual([gids[0]]);
+    // the task rows say it in words
+    const person = (await req('admin', 'GET', `/team/data/person/${omar}?from=2026-11-24&to=2026-11-24`)).text;
+    expect(new RegExp(`id="task-${gids[0]}"[\\s\\S]*?</article>`).exec(person)?.[0]).toContain('data-estimate="over"');
+    expect(new RegExp(`id="task-${gids[1]}"[\\s\\S]*?</article>`).exec(person)?.[0]).toContain('data-estimate="slightly_over"');
+    await q("delete from time_records where source = 'demo' and task_gid = any($1)", [gids]);
+    await q("delete from asana_tasks where source = 'demo' and gid = any($1)", [gids]);
   });
 });
 

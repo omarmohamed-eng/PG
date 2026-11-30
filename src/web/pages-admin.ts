@@ -50,6 +50,8 @@ export async function settingsPage(ctx: Ctx, flash: { invite?: string } = {}): P
       <label>Shift start <input type="time" name="shiftStart" value="${s.shiftStart}" required></label>
       <label>Shift end <input type="time" name="shiftEnd" value="${s.shiftEnd}" required></label>
       <label>Daily target (hours) <input type="number" name="targetHours" min="1" max="16" step="0.5" value="${(s.targetMinutes ?? 480) / 60}"></label>
+      <label>Allowed over the estimate (%) <input type="number" name="estimateTolerance" min="0" max="200" value="${s.estimateTolerancePct ?? 25}"></label>
+      <label>…and never flag under (minutes over) <input type="number" name="estimateGrace" min="0" max="120" value="${s.estimateGraceMinutes ?? 5}"></label>
       <label>Discrepancy warning (min) <input type="number" name="warn" min="0" value="${settings.discrepancyWarnMinutes}"></label>
       <button>${t('save')}</button></form></section>
 
@@ -122,6 +124,8 @@ export async function settingsAction(ctx: Ctx, action: string, id?: number): Pro
         timezone: (b.timezone ?? '').trim(), workdays: [0, 1, 2, 3, 4, 5, 6].filter((i) => b[`wd${i}`] === '1'),
         shiftStart: b.shiftStart ?? '', shiftEnd: b.shiftEnd ?? '', breaks: [], // no fixed break: unrecorded time is "no data"
         targetMinutes: Math.min(960, Math.max(60, Math.round((Number(b.targetHours) || 8) * 60))),
+        estimateGraceMinutes: Math.min(120, Math.max(0, Math.round(b.estimateGrace === undefined || b.estimateGrace === '' ? 5 : Number(b.estimateGrace) || 0))),
+        estimateTolerancePct: Math.min(200, Math.max(0, Math.round(b.estimateTolerance === undefined || b.estimateTolerance === '' ? 25 : Number(b.estimateTolerance) || 0))),
       };
       const errors = validateSchedule(sched);
       if (!isValidTimezone(sched.timezone)) errors.push('unknown timezone');
