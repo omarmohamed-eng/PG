@@ -211,7 +211,7 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
     </div>
     <table class="grid inner"><tbody>${d.rows.map((x) => html`<tr data-person="${x.person.id}"><td><a class="pname" href="/team/${d.team}/person/${x.person.id}?${qs}">${x.person.display_name}</a>${r.from === r.to ? timeline(ctx, x.days[0], axis) : meter(x.total)}</td>
       <td class="rec nw">${mins(ctx, x.total.recorded)}<br><small>${pctText(x.total.tillNowPct)}</small></td><td class="nw"><small>${x.tasksWorked} / ${x.tasksCompleted}</small></td>
-      <td>${(d.fix.get(x.person.id) ?? 0) > 0 ? html`<span class="chip bad">${d.fix.get(x.person.id)}</span>` : ''}</td></tr>`)}</tbody></table>
+      <td>${(d.fix.get(x.person.id) ?? 0) > 0 ? html`<a class="chip bad" href="/review?${qs}&team=${d.team}&person=${x.person.id}&only=fix#issues" data-tip="${t('fixTip', { n: String(d.fix.get(x.person.id)) })}">${d.fix.get(x.person.id)}</a>` : ''}</td></tr>`)}</tbody></table>
   </article>`)}</div>
   ${attention.length ? html`<h2>${t('needsReview')}</h2><table class="grid"><thead><tr><th>${t('person')}</th><th>${t('team')}</th><th>${t('needsFix')}</th><th>${t('completed')}</th><th>${t('recorded')}</th></tr></thead><tbody>
     ${attention.map((a) => html`<tr><td data-label="${t('person')}"><a href="/review?${qs}&team=${a.team}&person=${a.x.person.id}">${a.x.person.display_name}</a></td><td data-label="${t('team')}">${t(a.team as 'data')}</td>
@@ -276,7 +276,7 @@ export function recordsTable(ctx: Ctx, records: RecordRow[], names: Map<string, 
       <td data-label="${t('rawStart')}"><code>${r.raw_start ?? '∅'}</code></td>
       <td data-label="${t('rawEnd')}"><code>${r.raw_end ?? '∅'}</code></td>
       <td data-label="${t('interval')}">${r.interval_minutes === null ? '—' : `${r.interval_minutes} ${t('minutes')}`}${commentLine(ctx, r)}</td>
-      <td data-label="${t('discrepancy')}" class="${r.discrepancy_minutes !== null && Math.abs(r.discrepancy_minutes) >= Math.max(1, ctx.settings.discrepancyWarnMinutes) && !(typeof r.details.commentDiff === 'number' && Math.abs(r.details.commentDiff) < Math.max(1, ctx.settings.discrepancyWarnMinutes)) ? 'warn' : 'muted'}">${r.discrepancy_minutes === null ? '—' : `${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes} ${t('minutes')}`}</td>
+      <td data-label="${t('discrepancy')}" class="${r.discrepancy_minutes !== null && r.discrepancy_minutes <= -Math.max(1, ctx.settings.discrepancyWarnMinutes) && !(typeof r.details.commentDiff === 'number' && Math.abs(r.details.commentDiff) < Math.max(1, ctx.settings.discrepancyWarnMinutes)) ? 'warn' : 'muted'}">${r.discrepancy_minutes === null ? '—' : `${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes} ${t('minutes')}`}</td>
       <td data-label="${t('date')}">${r.work_date ?? '—'} <small>${r.date_source ?? ''}</small></td>
       <td data-label="${t('enteredBy')}">${(r.details.enteredByName as string | null | undefined) ?? (r.kind === 'asana_native' && r.person_gid ? names.get(r.person_gid) ?? r.person_gid : '—')}${r.details.correctedBy ? html`<br><small class="warnc">${t('correctedBy')}: ${r.details.correctedBy as string}</small>` : ''}</td>
       <td data-label="${t('owner')}">${r.owner_gid ? names.get(r.owner_gid) ?? r.owner_gid : '—'}</td>

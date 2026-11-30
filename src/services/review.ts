@@ -98,18 +98,24 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   const blankTotal = r.parse_status === 'blank' || r.parse_status === null;
   const hasNative = (r.native_minutes ?? 0) > 0;
   if (req.total_time && blankTotal && hasNative) issues.push({ code: 'missing_total', severity: 'info', detail: `Total time empty; ${r.native_minutes} min recorded as native Asana time entries` });
-  else if (req.total_time && blankTotal) issues.push({ code: 'missing_total', severity: 'error', detail: 'Total time is empty' });
-  if (r.parse_status === 'invalid') issues.push({ code: 'invalid_total', severity: 'error', detail: `Total time "${r.raw_total}" cannot be read` });
+  else if (req.total_time && blankTotal) issues.push({ code: 'missing_total', severity: 'error', detail: 'Total time is empty', detailAr: 'الـ Total time فاضي' });
+  if (r.parse_status === 'invalid') issues.push({ code: 'invalid_total', severity: 'error', detail: `Total time "${r.raw_total}" cannot be read`, detailAr: `الـ Total time "${r.raw_total}" مش مقروء` });
   const parseNotes = (r.details?.parseNotes as string[] | undefined) ?? [];
-  if (parseNotes.some((n) => n.includes('assumed'))) issues.push({ code: 'assumed_unit', severity: 'warning', detail: `"${r.raw_total}": ${parseNotes.join('; ')}` });
-  if (req.description && !(r.notes ?? '').trim()) issues.push({ code: 'missing_description', severity: 'error', detail: 'Task description is empty' });
+  // a bare number ("25") is minutes by the project's own setting: that is a rule, not a guess worth flagging
+  const bareByRule = (project?.options.bareUnit ?? 'minutes') !== 'auto' && parseNotes.every((n) => !n.includes('assumed') || n.startsWith('unit not given'));
+  if (!bareByRule && parseNotes.some((n) => n.includes('assumed'))) issues.push({ code: 'assumed_unit', severity: 'warning', detail: `"${r.raw_total}": ${parseNotes.join('; ')}` });
+  if (req.description && !(r.notes ?? '').trim()) issues.push({ code: 'missing_description', severity: 'error', detail: 'Task description is empty', detailAr: 'وصف التاسك (description) فاضي' });
   if (req.start_end) {
     if (!(r.raw_start ?? '').trim() || !(r.raw_end ?? '').trim()) issues.push({ code: 'missing_start_end', severity: 'error', detail: 'Start or End time is empty' });
-    else if (r.interval_minutes === null) issues.push({ code: 'invalid_start_end', severity: 'error', detail: ((r.details?.intervalNotes as string[] | undefined) ?? []).join('; ') || 'Start/End could not be used' });
+    // with no day established yet (an open task waiting for completion) the times cannot be placed: not a fault of theirs
+    else if (r.interval_minutes === null && r.work_date) issues.push({ code: 'invalid_start_end', severity: 'error', detail: ((r.details?.intervalNotes as string[] | undefined) ?? []).join('; ') || 'Start/End could not be used' });
   }
-  if (req.date && !blankTotal && r.parse_status !== 'invalid' && !r.work_date) issues.push({ code: 'missing_date', severity: 'error', detail: 'No work date can be established' });
+  // an open task whose time Asana kept no change record for is not a mistake: it is counted when the task is completed
+  if (req.date && !blankTotal && r.parse_status !== 'invalid' && !r.work_date && !r.completed && r.reason_code === 'no_date') issues.push({ code: 'missing_date', severity: 'info',
+    detail: 'The task is still open: its time will be counted on the day it is completed', detailAr: 'التاسك لسه مفتوحة: وقتها هيتحسب يوم ما تتقفل' });
+  else if (req.date && !blankTotal && r.parse_status !== 'invalid' && !r.work_date) issues.push({ code: 'missing_date', severity: 'error', detail: 'No work date can be established', detailAr: 'مش معروف يوم الشغل' });
   if (!blankTotal && r.parse_status !== 'invalid' && !r.person_gid) issues.push({ code: 'unknown_entered_by', severity: 'error', detail: 'The task has no assignee: time is counted for the task owner only, so assign it in Asana', detailAr: 'التاسك مالهاش صاحب (assignee): الوقت بيتحسب لصاحب التاسك بس، فلازم تتعمل assign في Asana' });
-  if (r.completed && !hasNative && (blankTotal || r.parse_status === 'invalid')) issues.push({ code: 'completed_without_time', severity: 'error', detail: 'Completed task has no usable time' });
+  if (r.completed && !hasNative && (blankTotal || r.parse_status === 'invalid')) issues.push({ code: 'completed_without_time', severity: 'error', detail: 'Completed task has no usable time', detailAr: 'التاسك اتقفلت من غير وقت مقروء' });
   const enteredBy = (r.details?.enteredByGid as string | null | undefined) ?? null;
   // who typed the value is shown in its own column; it is not an issue (a reviewer enters most of the team's times)
   if (r.details?.correctedBy) issues.push({ code: 'worker_differs', severity: 'info', detail: `Value later corrected by ${r.details.correctedBy as string}` });
@@ -119,7 +125,9 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   const commentDiff = typeof r.details?.commentDiff === 'number' ? r.details.commentDiff : null;
   const commentAgrees = commentDiff !== null && Math.abs(commentDiff) < Math.max(1, warnMinutes);
   const signed = commentDiff === null ? '' : `${commentDiff > 0 ? '+' : ''}${commentDiff}`;
-  if (commentDiff !== null && !commentAgrees && r.details?.commentMode === 'pauses') issues.push({ code: 'comment_mismatch', severity: 'warning',
+  // Start→End less the noted pauses still longer than the Total: normal, other things happened in between
+  if (commentDiff !== null && !commentAgrees && r.details?.commentMode === 'pauses' && commentDiff > 0) { /* nothing to report */ }
+  else if (commentDiff !== null && !commentAgrees && r.details?.commentMode === 'pauses') issues.push({ code: 'comment_mismatch', severity: 'warning',
     detail: `Start→End less the pauses noted in the comments is ${commentMinutes} min, Total time says ${r.duration_minutes} min (${signed}); the Total is what is counted`,
     detailAr: `من البداية للنهاية ناقص التوقفات المكتوبة في الكومنتات = ${commentMinutes} دقيقة، والـ Total time مكتوب ${r.duration_minutes} دقيقة (${signed})؛ المحسوب هو الـ Total` });
   // listed spans shorter than the Total: usually a log that was not kept to the end — worth knowing, not a mistake
@@ -133,7 +141,11 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
     detailAr: `الـ Total time فاضي: اتحسب ${r.duration_minutes} دقيقة من الفترات المكتوبة في الكومنت` });
   if (r.details?.dateFromComment) issues.push({ code: 'not_counted', severity: 'info', detail: 'Total typed on a later day: counted on the day the time ranges were commented',
     detailAr: 'الـ Total اتكتب في يوم بعده: اتحسب على اليوم اللي اتكتبت فيه الفترات في الكومنت' });
-  if (r.discrepancy_minutes !== null && Math.abs(r.discrepancy_minutes) >= warnMinutes && !commentAgrees) issues.push({ code: 'discrepancy', severity: 'warning', detail: `Total ${r.duration_minutes} min vs Start→End ${r.interval_minutes} min (${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes})` });
+  // A Start→End longer than the Total is normal (other tasks, meetings and breaks fall in between) and is not reported.
+  // Only a Total longer than its own Start→End cannot be right as typed.
+  if (r.discrepancy_minutes !== null && r.interval_minutes !== null && r.discrepancy_minutes <= -Math.max(1, warnMinutes) && !commentAgrees) issues.push({ code: 'discrepancy', severity: 'warning',
+    detail: `Total ${r.duration_minutes} min is longer than its Start→End of ${r.interval_minutes} min (${r.discrepancy_minutes})`,
+    detailAr: `الـ Total (${r.duration_minutes} دقيقة) أطول من الـ Start→End نفسه (${r.interval_minutes} دقيقة)` });
   if (r.details?.completionDay === 'earlier_day') issues.push({ code: 'not_counted', severity: 'info', detail: 'Asana kept no record of when the time was typed, and Start→End is later than the completion time: counted on the working day before the task was completed',
     detailAr: 'Asana مسجّلش إمتى الوقت اتكتب، والـ Start→End بعد وقت قفل التاسك: اتحسب على يوم الشغل اللي قبل يوم القفل' });
   else if (r.details?.dateFromCompletion) issues.push({ code: 'not_counted', severity: 'info', detail: 'Asana kept no record of when the time was typed: counted on the day the task was completed',
@@ -147,7 +159,7 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   if (r.details?.dateInferred) issues.push({ code: 'not_counted', severity: 'info', detail: 'Logged the next day (entered before its own start time): counted on the previous working day' });
   if (r.details?.possibleCorrection) issues.push({ code: 'not_counted', severity: 'info', detail: 'The owner entered time on this task on more than one day: each day is counted (check it is new work, not a late correction)' });
   if (r.details?.fieldConflict) issues.push({ code: 'field_conflict', severity: 'warning', detail: 'Two projects\' Total time fields hold different values' });
-  if (r.countable === false && !issues.some((i) => i.severity === 'error') && r.reason_detail) issues.push({ code: 'not_counted', severity: 'warning', detail: r.reason_detail });
+  if (r.countable === false && !issues.some((i) => i.severity === 'error' || i.code === 'missing_date') && r.reason_detail) issues.push({ code: 'not_counted', severity: 'warning', detail: r.reason_detail });
   return {
     gid: r.gid, name: r.name, parentName: r.parent_name, url: r.permalink_url, completed: r.completed, projectName: project?.name ?? null, teamSlug: project?.teamSlug ?? null,
     ownerGid: r.assignee_gid, ownerName: r.assignee_gid ? names.get(r.assignee_gid) ?? r.assignee_gid : null,

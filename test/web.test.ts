@@ -342,15 +342,51 @@ describe('task fields', () => {
   });
 });
 
-describe('small Start→End differences', () => {
-  it('a difference under the warning threshold is shown plainly, not as a warning', async () => {
-    // fixture task 1220718539442545: Total 120, Start→End 127 (+7); 1220774158083277: Total 90, Start→End 128 (+38)
-    const page = (await req('admin', 'GET', `/team/data/person/${await personId('Raha')}?from=2026-11-29&to=2026-11-29`)).text;
-    const cell = (g: string) => /<td data-label="Discrepancy"[^>]*>[\s\S]*?<\/td>/.exec(new RegExp(`id="task-${g}"[\\s\\S]*?</article>`).exec(page)?.[0] ?? '')?.[0] ?? '';
-    expect(cell('1220718539442545')).toContain('+7 min');
-    expect(cell('1220718539442545')).not.toContain('class="warn"');
-    expect(cell('1220774158083277')).toContain('+38 min');
-    expect(cell('1220774158083277')).toContain('class="warn"');
+describe('Start→End against the Total', () => {
+  it('a Start→End longer than the Total is normal and never a warning; only a Total longer than its Start→End is', async () => {
+    // fixture: 1220718539442545 Total 120, Start→End 127 (+7); 1220774158083277 Total 90, Start→End 128 (+38)
+    const person = `/team/data/person/${await personId('Raha')}?from=2026-11-29&to=2026-11-29`;
+    const cell = (page: string, g: string) => /<td data-label="Discrepancy"[^>]*>[\s\S]*?<\/td>/.exec(new RegExp(`id="task-${g}"[\\s\\S]*?</article>`).exec(page)?.[0] ?? '')?.[0] ?? '';
+    const page = (await req('admin', 'GET', person)).text;
+    for (const [g, text] of [['1220718539442545', '+7 min'], ['1220774158083277', '+38 min']] as const) { expect(cell(page, g)).toContain(text); expect(cell(page, g)).not.toContain('class="warn"'); }
+    const review = (await req('admin', 'GET', '/review?from=2026-11-29&to=2026-11-29&team=data')).text;
+    expect(new RegExp('data-task="1220774158083277"[\\s\\S]*?</tr>').exec(review)?.[0]).not.toContain('data-issue="discrepancy"');
+    // a Total of 3 hours inside a 128 minute Start→End cannot be right
+    await q("update time_records set duration_minutes = 180, discrepancy_minutes = -52 where source = 'demo' and task_gid = '1220774158083277' and is_current");
+    expect(cell((await req('admin', 'GET', person)).text, '1220774158083277')).toContain('class="warn"');
+    expect(new RegExp('data-task="1220774158083277"[\\s\\S]*?</tr>').exec((await req('admin', 'GET', '/review?from=2026-11-29&to=2026-11-29&team=data')).text)?.[0]).toContain('data-issue="discrepancy"');
+    const { reprocess } = await import('../src/asana/sync.js');
+    await reprocess('demo', ['1220774158083277']);
+  });
+});
+
+describe('the "needs fixing" count', () => {
+  it('links to the list of exactly those tasks, each with its reason; an open task waiting for completion is not a mistake', async () => {
+    const gid = '1220990000000555';
+    const cf = [{ gid: '1220654123082988', name: 'total time', type: 'text', text_value: '8', display_value: '8' },
+      { gid: '1209261269888418', name: 'Start Time', type: 'text', text_value: '10:00 AM' }, { gid: '1220662028593887', name: 'End time', type: 'text', text_value: '10:08 AM' }];
+    await q(`insert into asana_tasks (source, gid, name, notes, assignee_gid, assignee_name, completed, modified_at, custom_fields, memberships, effective_projects)
+      values ('demo', $1, 'Open with copied time', 'desc', '1209100000000001', 'Raha', false, '2026-11-29T09:10:00Z', $2, $3, $4)`, [gid, JSON.stringify(cf), JSON.stringify([{ project: { gid: '1203264719876738', name: 'Data Tasks' } }]), ['1203264719876738']]);
+    const { reprocess } = await import('../src/asana/sync.js');
+    await reprocess('demo', [gid]);
+    const raha = await personId('Raha');
+    const overview = (await req('admin', 'GET', '/overview?from=2026-11-29&to=2026-11-29')).text;
+    const links = [...overview.matchAll(/class="chip bad" href="(\/review\?[^"]*only=fix)#issues"[^>]*>(\d+)</g)];
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) {
+      const page = (await req('admin', 'GET', (link[1] ?? '').replace(/&amp;/g, '&'))).text;
+      expect(page).toContain('Showing only the tasks that need fixing');
+      expect([...page.matchAll(/<tr data-task="(\d+)" class="warnrow">/g)].length).toBe(Number(link[2])); // the list is exactly what the number counted
+    }
+    // the open task waits for completion: information, never a mistake, and no chip for it on the overview
+    expect(links.some((l) => (l[1] ?? '').includes(`person=${raha}&`))).toBe(false);
+    const all = (await req('admin', 'GET', `/review?from=2026-11-29&to=2026-11-29&team=data&person=${raha}`)).text;
+    const row = new RegExp(`data-task="${gid}"[\\s\\S]*?</tr>`).exec(all)?.[0] ?? '';
+    expect(row).toContain('class="okrow"');
+    expect(row).toContain('will be counted on the day it is completed');
+    expect(row).not.toContain('assumed_unit'); // a bare number is minutes by the project's rule, not a guess
+    await q("delete from time_records where source = 'demo' and task_gid = $1", [gid]);
+    await q("delete from asana_tasks where source = 'demo' and gid = $1", [gid]);
   });
 });
 

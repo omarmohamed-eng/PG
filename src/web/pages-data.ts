@@ -44,6 +44,10 @@ export async function reviewPage(ctx: Ctx): Promise<Reply> {
   const summary = r.summary.filter((s) => p.is_admin || (s.person.team_slug !== null && ctx.visibleTeams.includes(s.person.team_slug)));
   const coverage = r.coverage.filter((c) => p.is_admin || (c.person.team_slug !== null && ctx.visibleTeams.includes(c.person.team_slug)));
   const sev = (s: string) => (s === 'error' ? 'bad' : s === 'warning' ? 'warnc' : 'info');
+  // "?only=fix" (the red count on the overview links here): just the tasks that need fixing, the person's own first
+  const onlyFix = ctx.query.get('only') === 'fix';
+  const ownerGid = personId ? allPeople.find((x) => x.id === personId)?.asana_user_gid ?? null : null;
+  const shown = onlyFix ? r.tasks.filter((x) => x.issues.some((i) => i.severity === 'error') && (!ownerGid || x.ownerGid === ownerGid)) : r.tasks;
   const body = html`<h1>${t('review')}</h1>
   <form class="filters" method="get">
     <label>${t('from')} <input type="date" name="from" value="${from}"></label><label>${t('to')} <input type="date" name="to" value="${to}"></label>
@@ -57,9 +61,10 @@ export async function reviewPage(ctx: Ctx): Promise<Reply> {
   ${summary.map((s) => html`<tr class="${s.needsFix || s.uncoveredMinutes ? 'warnrow' : 'okrow'}"><td data-label="${t('person')}">${s.person.display_name}</td><td data-label="${t('tasks')}">${s.tasks}</td>
     <td data-label="${t('complete')}">${s.complete}</td><td data-label="${t('needsFix')}" class="${s.needsFix ? 'bad' : 'ok'}">${s.needsFix}</td><td data-label="${t('uncovered')}">${mins(ctx, s.uncoveredMinutes)} <small>(${s.gapDays}d)</small></td></tr>`)}
   </tbody></table>
-  <h2>${t('issues')}</h2>
-  ${r.tasks.length === 0 ? html`<p>${t('noData')}</p>` : html`<table class="grid review"><thead><tr><th>${t('task')}</th><th>${t('owner')}</th><th>${t('enteredBy')}</th><th>${t('rawTotal')}</th><th>${t('parsed')}</th><th>${t('rawStart')}/${t('rawEnd')}</th><th>${t('issues')}</th></tr></thead><tbody>
-  ${r.tasks.map((x) => { const url = safeUrl(x.url); return html`<tr data-task="${x.gid}" class="${x.issues.some((i) => i.severity === 'error') ? 'warnrow' : 'okrow'}">
+  <h2 id="issues">${t('issues')}</h2>
+  ${onlyFix ? html`<p class="notice">${t('onlyFix')} · <a href="/review?from=${from}&to=${to}${team ? `&team=${team}` : ''}${personId ? `&person=${personId}` : ''}">${t('showAll')}</a></p>` : ''}
+  ${shown.length === 0 ? html`<p>${t('noData')}</p>` : html`<table class="grid review"><thead><tr><th>${t('task')}</th><th>${t('owner')}</th><th>${t('enteredBy')}</th><th>${t('rawTotal')}</th><th>${t('parsed')}</th><th>${t('rawStart')}/${t('rawEnd')}</th><th>${t('issues')}</th></tr></thead><tbody>
+  ${shown.map((x) => { const url = safeUrl(x.url); return html`<tr data-task="${x.gid}" class="${x.issues.some((i) => i.severity === 'error') ? 'warnrow' : 'okrow'}">
     <td data-label="${t('task')}">${x.parentName ? html`<small>${x.parentName} ›</small> ` : ''}<a href="/tasks/${x.gid}">${x.name}</a>${x.completed ? ' ✓' : ''} ${url ? html`<a href="${url}" target="_blank" rel="noopener noreferrer">↗</a>` : ''}<br><small>${x.projectName ?? ''}</small></td>
     <td data-label="${t('owner')}">${x.ownerName ?? '—'}</td>
     <td data-label="${t('enteredBy')}">${x.workerName ?? (x.pending ? html`<span class="muted">…</span>` : html`<span class="bad">?</span>`)}</td>
