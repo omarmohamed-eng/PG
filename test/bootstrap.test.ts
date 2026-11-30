@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closePool, q } from '../src/db.js';
-import { ensureBootstrapAdmin } from '../src/services/auth.js';
+import { ensureBootstrapAdmin, inviteUser } from '../src/services/auth.js';
 import { hashPassword } from '../src/lib/crypto.js';
 import { resetDb } from './helpers/db.js';
 
@@ -15,8 +15,9 @@ describe('first-admin bootstrap (hosts without a shell)', () => {
   it('creates an admin with a single-use invite while no admin has a password', async () => {
     const t1 = await ensureBootstrapAdmin('Owner@Digi-Tell.co');
     expect(t1).toMatch(/^[\w-]{20,}$/);
-    const t2 = await ensureBootstrapAdmin('owner@digi-tell.co'); // restart: new link, old one revoked
-    expect(t2).not.toBe(t1);
+    const t2 = await ensureBootstrapAdmin('owner@digi-tell.co'); // restart: keeps the pending link valid
+    expect(t2).toBeNull();
+    expect((await inviteUser(t1 as string))?.email).toBe('owner@digi-tell.co');
     const users = await q<{ email: string; is_admin: boolean }>('select email, is_admin from users');
     expect(users).toEqual([{ email: 'owner@digi-tell.co', is_admin: true }]);
     expect((await q('select 1 from invites where used_at is null')).length).toBe(1);

@@ -121,8 +121,8 @@ export async function setGrant(userId: number, scopeType: 'team' | 'project', sc
 
 /**
  * First-admin bootstrap for hosts without a shell (e.g. Render free). While no admin has set a
- * password, each start creates/refreshes a single-use 24 h set-password invite for BOOTSTRAP_ADMIN_EMAIL
- * and returns its token (the caller logs the link once). Returns null once any admin has a password.
+ * password and no unexpired invite is pending, a start creates a single-use 24 h set-password invite for
+ * BOOTSTRAP_ADMIN_EMAIL and returns its token (logged once). A pending invite is never revoked by a restart.
  */
 export async function ensureBootstrapAdmin(email: string | undefined): Promise<string | null> {
   const e = (email ?? '').trim().toLowerCase();
@@ -130,5 +130,8 @@ export async function ensureBootstrapAdmin(email: string | undefined): Promise<s
   const ready = await q1('select 1 from users where is_admin and password_hash is not null and active limit 1');
   if (ready) return null;
   const id = await upsertUser(e, e.split('@')[0] as string, { isAdmin: true });
+  // A restart must not revoke a link the admin may be about to open (e.g. one from create-admin).
+  const pending = await q1('select 1 from invites where user_id = $1 and used_at is null and expires_at > now() limit 1', [id]);
+  if (pending) return null;
   return createInvite(id, null, 24);
 }
