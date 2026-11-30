@@ -13,6 +13,7 @@ import type { PersonDayMetrics } from '../lib/metrics.js';
 import { REASON_AR } from './i18n.js';
 import { q } from '../db.js';
 import { toCsv } from '../lib/csv.js';
+import { parseWorkLog, rangesTotalMinutes } from '../lib/time-ranges.js';
 
 export const todayLocal = (ctx: Ctx) => localDateOf(ctx.nowMs, ctx.settings.schedule.timezone);
 export const dateParam = (ctx: Ctx, name: string, fallback: string) => { const v = ctx.query.get(name); return isDateString(v) ? v : fallback; };
@@ -247,6 +248,22 @@ function commentLine(ctx: Ctx, r: RecordRow): Safe | '' {
   return html`<br><small class="cranges" data-comment-minutes="${sum}" data-comment-mode="${pauses ? 'pauses' : 'ranges'}">${pauses ? html`${t('commentPauses')} (${clockSpans(pauses)})` : html`${t('commentRanges')}: ${clockSpans(ranges)}`} = ${sum} ${t('minutes')} ${verdict}</small>`;
 }
 
+export interface CommentRow { gid: string; task_gid?: string; created_by_gid: string | null; created_by_name: string | null; created_at: Date; text: string }
+export const loadComments = (source: string, taskGids: string[]) => (taskGids.length ? q<CommentRow>(
+  'select gid, task_gid, created_by_gid, created_by_name, created_at, text from task_comments where source = $1 and task_gid = any($2) order by created_at', [source, taskGids]) : Promise.resolve([] as CommentRow[]));
+
+/** A task's comments exactly as written, each with what was read from it (work spans, pauses, stop/back notes). */
+export function commentsList(ctx: Ctx, comments: CommentRow[], names: Map<string, string>, id?: string): Safe {
+  const { t } = ctx;
+  const pairs = (l: { start: number; end: number }[]) => clockSpans(l.map((x) => [x.start, x.end] as const));
+  return html`<ul class="comments"${id ? html` id="${id}"` : ''}>${comments.map((c) => { const log = parseWorkLog(c.text); return html`<li data-comment="${c.gid}">
+    <small>${(c.created_by_gid && names.get(c.created_by_gid)) || c.created_by_name || '—'} · ${dt(ctx, c.created_at)}</small><div class="notes" dir="auto">${c.text}</div>
+    ${log.work.length ? html`<small class="ok">${t('readAsWork')}: ${pairs(log.work)} = ${rangesTotalMinutes(log.work)} ${t('minutes')}</small>` : ''}
+    ${log.pauses.length ? html`<small class="warnc">${t('readAsPause')}: ${pairs(log.pauses)}</small>` : ''}
+    ${log.maybe.length ? html`<small class="muted">${t('readAsMaybe')}: ${pairs(log.maybe)}</small>` : ''}
+    ${log.events.length ? html`<small class="warnc">${log.events.map((e, i) => html`${i ? '، ' : ''}${e.type === 'stop' ? t('readAsStop') : t('readAsBack')} <bdi dir="ltr">${clock(e.at)}</bdi>`)}</small>` : ''}</li>`; })}</ul>`;
+}
+
 export function recordsTable(ctx: Ctx, records: RecordRow[], names: Map<string, string>): Safe {
   const { t } = ctx;
   if (!records.length) return html`<p class="muted">${t('noData')}</p>`;
@@ -259,7 +276,7 @@ export function recordsTable(ctx: Ctx, records: RecordRow[], names: Map<string, 
       <td data-label="${t('rawStart')}"><code>${r.raw_start ?? '∅'}</code></td>
       <td data-label="${t('rawEnd')}"><code>${r.raw_end ?? '∅'}</code></td>
       <td data-label="${t('interval')}">${r.interval_minutes === null ? '—' : `${r.interval_minutes} ${t('minutes')}`}${commentLine(ctx, r)}</td>
-      <td data-label="${t('discrepancy')}" class="${r.discrepancy_minutes && !(typeof r.details.commentDiff === 'number' && Math.abs(r.details.commentDiff) < Math.max(1, ctx.settings.discrepancyWarnMinutes)) ? 'warn' : ''}">${r.discrepancy_minutes === null ? '—' : `${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes} ${t('minutes')}`}</td>
+      <td data-label="${t('discrepancy')}" class="${r.discrepancy_minutes !== null && Math.abs(r.discrepancy_minutes) >= Math.max(1, ctx.settings.discrepancyWarnMinutes) && !(typeof r.details.commentDiff === 'number' && Math.abs(r.details.commentDiff) < Math.max(1, ctx.settings.discrepancyWarnMinutes)) ? 'warn' : 'muted'}">${r.discrepancy_minutes === null ? '—' : `${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes} ${t('minutes')}`}</td>
       <td data-label="${t('date')}">${r.work_date ?? '—'} <small>${r.date_source ?? ''}</small></td>
       <td data-label="${t('enteredBy')}">${(r.details.enteredByName as string | null | undefined) ?? (r.kind === 'asana_native' && r.person_gid ? names.get(r.person_gid) ?? r.person_gid : '—')}${r.details.correctedBy ? html`<br><small class="warnc">${t('correctedBy')}: ${r.details.correctedBy as string}</small>` : ''}</td>
       <td data-label="${t('owner')}">${r.owner_gid ? names.get(r.owner_gid) ?? r.owner_gid : '—'}</td>
@@ -281,6 +298,7 @@ export async function personPage(ctx: Ctx, team: string, personId: number): Prom
   const tz = ctx.settings.schedule.timezone;
   const { data, tasks, allRecords } = await personTasks(ctx.source, person, from, to, p, tz);
   const names = await asanaUserNames(ctx.source);
+  const comments = await loadComments(ctx.source, tasks.map((x) => x.gid));
   const { t } = ctx;
   const days = daysBetween(from, to).map((d) => dayMetricsFor(person, d, data, ctx.settings.schedule, ctx.nowMs, null));
   const isSelf = p.person_id === person.id;
@@ -347,7 +365,8 @@ export async function personPage(ctx: Ctx, team: string, personId: number): Prom
         <span class="pill">${t('owner')}: ${task.assignee_name ?? '—'}</span>
         ${url ? html`<a href="${url}" target="_blank" rel="noopener noreferrer">${t('openAsana')} ↗</a>` : ''}</p>
       ${recordsTable(ctx, recs, names)}
-      <details><summary>${t('description')}</summary><div class="notes">${task.notes?.trim() ? task.notes : '∅'}</div></details>
+      <details><summary>${t('description')}</summary><div class="notes" dir="auto">${task.notes?.trim() ? task.notes : '∅'}</div></details>
+      ${((list) => (list.length ? html`<details${list.some((c) => { const l = parseWorkLog(c.text); return l.work.length + l.pauses.length + l.maybe.length + l.events.length > 0; }) ? ' open' : ''}><summary>${t('comments')} (${list.length})</summary>${commentsList(ctx, list, names)}</details>` : ''))(comments.filter((c) => c.task_gid === task.gid))}
       ${notes.length ? html`<details open><summary>${t('workNotes')}</summary><ul>${notes.map((n) => html`<li>${dt(ctx, n.started_at)}: ${n.note}</li>`)}</ul></details>` : ''}
     </article>`;
   })}

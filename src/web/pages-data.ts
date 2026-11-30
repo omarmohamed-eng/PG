@@ -1,8 +1,7 @@
 import { html, safeUrl } from './html.js';
 import { HttpError, type Ctx, type Reply } from './context.js';
-import { csrfField, layout, mins, pctText, selectOpts, TEAMS, coverageBanner, dt } from './layout.js';
-import { clock, clockSpans, dateParam, recordsTable, todayLocal } from './pages-team.js';
-import { parseWorkLog, rangesTotalMinutes } from '../lib/time-ranges.js';
+import { csrfField, layout, mins, pctText, selectOpts, TEAMS, coverageBanner } from './layout.js';
+import { commentsList, loadComments, dateParam, recordsTable, todayLocal } from './pages-team.js';
 import { canEditTeam, canReadTask, readableProjects } from '../services/auth.js';
 import { reviewData } from '../services/review.js';
 import { listPeople, asanaUserNames, type RecordRow } from '../services/team.js';
@@ -109,8 +108,7 @@ export async function taskDetailPage(ctx: Ctx, gid: string): Promise<Reply> {
   const records = await q<RecordRow>(`select r.*, t.name as task_name, t.parent_gid, t.effective_projects from time_records r join asana_tasks t on t.source = r.source and t.gid = r.task_gid where r.source = $1 and r.task_gid = $2 order by r.kind, r.id`, [ctx.source, gid]);
   const names = await asanaUserNames(ctx.source);
   const subs = await q<{ gid: string; name: string }>('select gid, name from asana_tasks where source = $1 and parent_gid = $2 and not deleted order by name', [ctx.source, gid]);
-  const comments = await q<{ gid: string; created_by_gid: string | null; created_by_name: string | null; created_at: Date; text: string }>(
-    'select gid, created_by_gid, created_by_name, created_at, text from task_comments where source = $1 and task_gid = $2 order by created_at', [ctx.source, gid]);
+  const comments = await loadComments(ctx.source, [gid]);
   const url = safeUrl(task.permalink_url);
   const body = html`<h1 id="task-title">${task.name}</h1>
   <p class="meta">${task.parent_gid ? html`<span class="pill">${t('subtaskOf')} <a href="/tasks/${task.parent_gid}">${task.parent_name ?? task.parent_gid}</a></span>` : ''}
@@ -125,12 +123,7 @@ export async function taskDetailPage(ctx: Ctx, gid: string): Promise<Reply> {
   ${shownFields(task.custom_fields, task.effective_projects, await loadProjectConfigs()).map((x) => html`<tr data-field="${x.key}"><td>${x.field?.name ?? t(`f_${x.key}`)}</td><td><code>${JSON.stringify(rawOf(x.field))}</code></td><td><code>${x.gid}</code></td></tr>`)}</tbody></table>
   </section>
   <h2>${t('description')}</h2><div class="notes card" dir="auto">${task.notes?.trim() ? task.notes : '∅'}</div>
-  ${comments.length ? html`<h2>${t('comments')}</h2><ul class="comments" id="task-comments">${comments.map((c) => { const log = parseWorkLog(c.text); const ranges = log.work; const pairs = (l: { start: number; end: number }[]) => clockSpans(l.map((x) => [x.start, x.end] as const)); return html`<li data-comment="${c.gid}">
-    <small>${(c.created_by_gid && names.get(c.created_by_gid)) || c.created_by_name || '—'} · ${dt(ctx, c.created_at)}</small><div class="notes" dir="auto">${c.text}</div>
-    ${ranges.length ? html`<small class="ok">${t('readAsWork')}: ${pairs(ranges)} = ${rangesTotalMinutes(ranges)} ${t('minutes')}</small>` : ''}
-    ${log.pauses.length ? html`<small class="warnc">${t('readAsPause')}: ${pairs(log.pauses)}</small>` : ''}
-    ${log.maybe.length ? html`<small class="muted">${t('readAsMaybe')}: ${pairs(log.maybe)}</small>` : ''}
-    ${log.events.length ? html`<small class="warnc">${log.events.map((e, i) => html`${i ? '، ' : ''}${e.type === 'stop' ? t('readAsStop') : t('readAsBack')} <bdi dir="ltr">${clock(e.at)}</bdi>`)}</small>` : ''}</li>`; })}</ul>` : ''}
+  ${comments.length ? html`<h2>${t('comments')}</h2>${commentsList(ctx, comments, names, 'task-comments')}` : ''}
   ${subs.length ? html`<h2>Subtasks</h2><ul>${subs.map((s) => html`<li><a href="/tasks/${s.gid}">${s.name}</a></li>`)}</ul>` : ''}`;
   return { body: layout(ctx, task.name, body) };
 }

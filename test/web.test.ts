@@ -294,6 +294,12 @@ describe('comments with from–to ranges', () => {
     await reprocess('demo', [gid]);
     const detail = await req('admin', 'GET', `/tasks/${gid}`);
     expect(detail.text).toContain('id="task-comments"');
+    // the person's page shows the comments under each task, next to the description
+    const personPage = (await req('admin', 'GET', `/team/data/person/${await personId('Raha')}?from=2026-11-29&to=2026-11-29`)).text;
+    const card = new RegExp(`id="task-${gid}"[\\s\\S]*?</article>`).exec(personPage)?.[0] ?? '';
+    expect(card).toContain('data-comment="c-cm-1"');
+    expect(card).toContain('&lt;b&gt;x&lt;/b&gt;');
+    expect(card).toContain('10:03 AM–10:20 AM');
     expect(detail.text).toContain('&lt;b&gt;x&lt;/b&gt;'); // comment text is escaped
     expect(detail.text).toContain('data-comment-minutes="47"');
     expect(detail.text).toContain('10:03 AM–10:20 AM'); // 12-hour clock with AM/PM
@@ -333,6 +339,18 @@ describe('task fields', () => {
     expect([...row.matchAll(/data-field="(\w+)">(?:<bdi>([^<]*)<\/bdi>)?/g)].map((m) => `${m[1]}=${m[2] ?? ''}`)).toEqual(['importance=V Important', 'estimated_time=25 M', 'status=Completed', 'start_time=9:45', 'end_time=11:10', 'total_time=25 M']);
     await q("delete from time_records where source = 'demo' and task_gid = $1", [gid]);
     await q("delete from asana_tasks where source = 'demo' and gid = $1", [gid]);
+  });
+});
+
+describe('small Start→End differences', () => {
+  it('a difference under the warning threshold is shown plainly, not as a warning', async () => {
+    // fixture task 1220718539442545: Total 120, Start→End 127 (+7); 1220774158083277: Total 90, Start→End 128 (+38)
+    const page = (await req('admin', 'GET', `/team/data/person/${await personId('Raha')}?from=2026-11-29&to=2026-11-29`)).text;
+    const cell = (g: string) => /<td data-label="Discrepancy"[^>]*>[\s\S]*?<\/td>/.exec(new RegExp(`id="task-${g}"[\\s\\S]*?</article>`).exec(page)?.[0] ?? '')?.[0] ?? '';
+    expect(cell('1220718539442545')).toContain('+7 min');
+    expect(cell('1220718539442545')).not.toContain('class="warn"');
+    expect(cell('1220774158083277')).toContain('+38 min');
+    expect(cell('1220774158083277')).toContain('class="warn"');
   });
 });
 
