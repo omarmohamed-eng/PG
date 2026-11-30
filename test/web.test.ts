@@ -549,6 +549,41 @@ describe('editing the time and status of your own task in Asana', () => {
   });
 });
 
+describe('a day of leave', () => {
+  const day = '2026-11-25'; // a Wednesday
+  const tile = (html: string, id: string) => /<small>[^<]*<\/small><b>[^<]*<\/b><small>([^<]*)<\/small>/.exec(new RegExp(`id="${id}"[\\s\\S]*?</div>`).exec(html)?.[0] ?? '')?.[1] ?? '';
+  it('is recorded by an admin or the team lead, takes the person out of the day’s figures, and shows on the day', async () => {
+    const nour = await personId('Nour');
+    const before = (await req('admin', 'GET', `/team/marketing?date=${day}`)).text;
+    const hours = (html: string) => Number(/(\d+)h/.exec(tile(html, 'kpi-of-target'))?.[1] ?? -1);
+    const teamTarget = hours(before); // 8 h for every member of the team
+    expect(teamTarget).toBeGreaterThanOrEqual(16);
+    expect((await req('viewer', 'POST', '/api/leave', { person_id: String(nour), date: day, on: '1' })).status).toBe(403);
+    expect((await req('raha', 'POST', '/api/leave', { person_id: String(nour), date: day, on: '1' })).status).toBe(403);
+    expect((await req('admin', 'POST', '/api/leave', { person_id: String(nour), date: 'soon', on: '1' })).status).toBe(400);
+    expect((await req('mkt', 'POST', '/api/leave', { person_id: String(nour), date: day, on: '1', note: 'annual' })).status).toBe(303); // the team's editor
+    const after = (await req('admin', 'GET', `/team/marketing?date=${day}`)).text;
+    expect(hours(after)).toBe(teamTarget - 8); // Nour is not expected to work that day
+    const row = new RegExp(`<tr data-person="${nour}"[\\s\\S]*?</tr>`).exec(after)?.[0] ?? '';
+    expect(row).toContain('data-leave="1"');
+    expect(row).toContain('On leave');
+    expect(row).not.toContain('Left: 8h 00m');
+    // the overview and the review follow
+    expect(new RegExp(`data-person="${nour}"[\\s\\S]*?</tr>`).exec((await req('admin', 'GET', `/overview?from=${day}&to=${day}`)).text)?.[0]).toContain('On leave');
+    expect((await req('admin', 'GET', `/review?from=${day}&to=${day}&team=marketing`)).text).not.toMatch(new RegExp(`person/${nour}\\?from=${day}`)); // no "below expected" line for a day off
+    // over a period the day is simply not part of the target
+    expect(new RegExp(`<tr data-person="${nour}"[\\s\\S]*?</tr>`).exec((await req('admin', 'GET', `/team/marketing?from=2026-11-24&to=${day}`)).text)?.[0]).toContain('8h 00m');
+    expect((await q<{ note: string; recorded_by_name: string }>("select note, recorded_by_name from leave_days where person_id = $1", [nour]))[0]).toMatchObject({ note: 'annual', recorded_by_name: 'mkt' });
+  });
+  it('can be taken back', async () => {
+    const nour = await personId('Nour');
+    expect((await req('mkt', 'POST', '/api/leave', { person_id: String(nour), date: day, on: '0' })).status).toBe(303);
+    const page = (await req('admin', 'GET', `/team/marketing?date=${day}`)).text;
+    expect(Number(/(\d+)h/.exec(tile(page, 'kpi-of-target'))?.[1])).toBeGreaterThanOrEqual(16);
+    expect(new RegExp(`<tr data-person="${nour}"[\\s\\S]*?</tr>`).exec(page)?.[0]).toContain('data-leave="0"');
+  });
+});
+
 describe('approvals', () => {
   const over = '1220990000000701'; const bare = '1220990000000702'; const techTask = '1220990000000703';
   const key = (g: string) => `custom:${g}`;

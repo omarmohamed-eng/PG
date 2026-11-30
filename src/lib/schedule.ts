@@ -107,7 +107,7 @@ export function netWindows(date: string, s: Schedule): Interval[] {
   return subtractIntervals(shift, breaks);
 }
 
-export type DayState = 'non_workday' | 'future' | 'before_shift' | 'in_progress' | 'complete';
+export type DayState = 'non_workday' | 'future' | 'before_shift' | 'in_progress' | 'complete' | 'leave';
 
 export interface ScheduledSoFar {
   state: DayState;

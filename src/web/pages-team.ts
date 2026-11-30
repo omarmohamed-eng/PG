@@ -1,7 +1,7 @@
 import { html, safeUrl, type Safe } from './html.js';
 import { HttpError, type Ctx, type Reply } from './context.js';
 import { csrfField, layout, mins, pctText, dt, TEAMS, coverageBanner } from './layout.js';
-import { canEditTeam, canExportTeam, canViewTeam, canReadTask } from '../services/auth.js';
+import { canApproveTeam, canEditTeam, canExportTeam, canViewTeam, canReadTask } from '../services/auth.js';
 import { dayMetricsFor, listPeople, personTasks, teamDay, teamRange, asanaUserNames, scheduleFor, type Person, type RecordRow } from '../services/team.js';
 import { reviewData } from '../services/review.js';
 import { activeTimer } from '../services/sessions.js';
@@ -37,6 +37,15 @@ function dayNotice(ctx: Ctx, team: string, date: string, m: PersonDayMetrics | u
   if (m.dayState === 'non_workday') return html`<p class="notice">${ctx.t('nonWorkday')}${link}</p>`;
   if (m.dayState === 'future') return html`<p class="notice">${ctx.t('future')}</p>`;
   return html``;
+}
+
+/** "On leave" for a person's day, with the button to record it or take it back for those who may. */
+function leaveControl(ctx: Ctx, person: { id: number; team_slug: string | null }, date: string, onLeave: boolean): Safe {
+  const p = ctx.principal as NonNullable<Ctx['principal']>; const { t } = ctx;
+  const may = p.is_admin || (!!person.team_slug && (canEditTeam(p, person.team_slug) || canApproveTeam(p, person.team_slug)));
+  const form = may ? html`<form method="post" action="/api/leave" class="inline leaveform">${csrfField(ctx)}<input type="hidden" name="person_id" value="${person.id}"><input type="hidden" name="date" value="${date}">
+    <input type="hidden" name="on" value="${onLeave ? '0' : '1'}"><input type="hidden" name="back" value="${ctx.url.pathname + ctx.url.search}"><button class="link">${onLeave ? t('leaveUndo') : t('leaveMark')}</button></form>` : '';
+  return html`${onLeave ? html`<span class="chip leave">${t('onLeave')}</span>` : ''}${form}`;
 }
 
 /** The earliest left edge among several people's day bars (someone may have started before the shift). */
@@ -136,10 +145,10 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
       <thead><tr><th>${t('person')}</th><th>${t('dayLine')}</th><th>${t('workedTime')}</th><th>${t('tillNow')}</th><th>${t('ofTarget', { h: targetHours(ctx) })}</th>
         <th>${t('worked')} / ${t('completed')}</th><th>${t('overEstimate')}</th><th>${t('lastWork')}</th></tr></thead>
       <tbody>${rows.map(({ person, metrics: m }) => html`<tr data-person="${person.id}">
-        <td data-label="${t('person')}"><a class="pname" href="/team/${team}/person/${person.id}?from=${r.from}&to=${r.to}">${person.display_name}</a> ${timerCell(ctx, m)}</td>
+        <td data-label="${t('person')}"><a class="pname" href="/team/${team}/person/${person.id}?from=${r.from}&to=${r.to}">${person.display_name}</a> ${timerCell(ctx, m)}<br><span data-leave="${m.onLeave ? '1' : '0'}">${leaveControl(ctx, person, r.from, m.onLeave)}</span></td>
         <td data-label="${t('dayLine')}" class="tlcell">${timeline(ctx, m, axis)}</td>
         <td data-label="${t('workedTime')}" class="rec">${mins(ctx, m.recordedMinutes)}${m.targetMinutes > 0 && m.recordedMinutes > m.fullShiftMinutes + 60 ? html`<br><small class="warnc">⚠ ${t('overShift')}</small>` : ''}${m.loggedRatioApplicable ? html`<br><small>${mins(ctx, m.durationOnlyMinutes)} ${t('noTimes')}</small>` : ''}</td>
-        <td data-label="${t('tillNow')}" class="num" data-till-now="${m.expectedSoFarMinutes}">${m.targetMinutes ? share(ctx, m.tillNowPct, m.expectedSoFarMinutes) : '—'}</td>
+        <td data-label="${t('tillNow')}" class="num" data-till-now="${m.expectedSoFarMinutes}">${m.onLeave ? html`<small>${t('onLeave')}</small>` : m.targetMinutes ? share(ctx, m.tillNowPct, m.expectedSoFarMinutes) : '—'}</td>
         <td data-label="${t('ofTarget', { h: targetHours(ctx) })}" class="num" data-remaining="${m.remainingMinutes}">${m.targetMinutes ? html`<b>${pctText(m.ofTargetPct)}</b><br><small>${t('remaining')}: ${mins(ctx, m.remainingMinutes)}</small>` : '—'}${m.idleMinutes ? html`<br><small>${t('idle')}: ${mins(ctx, m.idleMinutes)}</small>` : ''}</td>
         <td data-label="${t('worked')} / ${t('completed')}" class="num">${m.tasksWorkedOn} / ${m.tasksCompleted}</td>
         <td data-label="${t('overEstimate')}" data-over="${m.overEstimate.length}">${m.overEstimate.length ? html`<a class="chip over" href="/review?from=${r.from}&to=${r.to}&team=${team}&person=${person.id}&only=approval#issues" data-tip="${m.overEstimate.map((o) => `${o.taskName}: ${mins(ctx, o.minutes)} / ${mins(ctx, o.estimate)} (+${o.pct}%)`).join('\n')}">${m.overEstimate.length}</a>` : html`<span class="ok">✓</span>`}</td>
@@ -160,7 +169,7 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
     <thead><tr><th>${t('person')}</th><th>${t('workedTime')}</th><th>${t('tillNow')}</th><th>${t('ofTarget', { h: targetHours(ctx) })}</th>
       <th>${t('worked')}</th><th>${t('completed')}</th><th>${t('overEstimate')}</th><th>${t('lastWork')}</th><th>${t('lastTask')}</th></tr></thead>
     <tbody>${rows.map((x) => html`<tr data-person="${x.person.id}">
-      <td data-label="${t('person')}"><a href="/team/${team}/person/${x.person.id}?from=${r.from}&to=${r.to}">${x.person.display_name}</a></td>
+      <td data-label="${t('person')}"><a href="/team/${team}/person/${x.person.id}?from=${r.from}&to=${r.to}">${x.person.display_name}</a>${x.total.leaveDays ? html`<br><span class="chip leave">${t('onLeave')} × ${x.total.leaveDays}</span>` : ''}</td>
       <td data-label="${t('workedTime')}" class="rec">${mins(ctx, x.total.recorded)}</td>
       <td data-label="${t('tillNow')}" class="num">${x.total.expected ? share(ctx, x.total.tillNowPct, x.total.expected) : '—'}</td>
       <td data-label="${t('ofTarget', { h: targetHours(ctx) })}" class="num">${x.total.target ? html`<b>${pctText(x.total.ofTargetPct)}</b><br><small>${t('outOf')} ${mins(ctx, x.total.target)} · ${t('remaining')}: ${mins(ctx, x.total.remaining)}</small>` : '—'}</td>
@@ -242,7 +251,7 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
       <div><small>${t('worked')} / ${t('completed')}</small><b>${d.sum.worked} / ${d.sum.completed}</b></div>
       <div><small>${t('needsReview')}</small><b><a href="/review?${qs}&team=${d.team}">${d.needsFix}</a></b></div>
     </div>
-    <table class="grid inner"><tbody>${d.rows.map((x) => html`<tr data-person="${x.person.id}"><td><a class="pname" href="/team/${d.team}/person/${x.person.id}?${qs}">${x.person.display_name}</a>${r.from === r.to ? timeline(ctx, x.days[0], axis) : meter(x.total)}</td>
+    <table class="grid inner"><tbody>${d.rows.map((x) => html`<tr data-person="${x.person.id}"><td><a class="pname" href="/team/${d.team}/person/${x.person.id}?${qs}">${x.person.display_name}</a>${x.total.leaveDays ? html` <span class="chip leave">${t('onLeave')}${r.from === r.to ? '' : ` × ${x.total.leaveDays}`}</span>` : ''}${r.from === r.to ? timeline(ctx, x.days[0], axis) : meter(x.total)}</td>
       <td class="rec nw">${mins(ctx, x.total.recorded)}<br><small>${pctText(x.total.tillNowPct)}</small></td><td class="nw"><small>${x.tasksWorked} / ${x.tasksCompleted}</small></td>
       <td class="chips">${(d.over.get(x.person.id) ?? 0) > 0 ? html`<a class="chip over" href="/review?${qs}&team=${d.team}&person=${x.person.id}&only=approval#issues" data-tip="${t('overTip', { n: String(d.over.get(x.person.id)), pct: String(ctx.settings.schedule.estimateTolerancePct ?? 25) })}">${d.over.get(x.person.id)}</a>` : ''}${(d.fix.get(x.person.id) ?? 0) > 0 ? html`<a class="chip fix" href="/review?${qs}&team=${d.team}&person=${x.person.id}&only=fix#issues" data-tip="${t('fixTip', { n: String(d.fix.get(x.person.id)) })}">${d.fix.get(x.person.id)}</a>` : ''}</td></tr>`)}</tbody></table>
   </article>`)}</div>
@@ -427,7 +436,7 @@ export async function personPage(ctx: Ctx, team: string, personId: number): Prom
   ${editBox}${timerBox}${idleBox}
   <section id="person-${person.id}" data-live-region>
   <table class="grid"><thead><tr><th>${t('date')}</th><th>${t('dayLine')}</th><th>${t('workedTime')}</th><th>${t('tillNow')}</th><th>${t('ofTarget', { h: targetHours(ctx) })}</th><th>${t('remaining')}</th><th>${t('lastWork')}</th></tr></thead>
-  <tbody>${days.map((m) => html`<tr><td data-label="${t('date')}">${m.date}</td><td data-label="${t('dayLine')}" class="tlcell">${timeline(ctx, m)}</td><td data-label="${t('workedTime')}" class="rec">${mins(ctx, m.recordedMinutes)}</td>
+  <tbody>${days.map((m) => html`<tr><td data-label="${t('date')}">${m.date}<br>${leaveControl(ctx, person, m.date, m.onLeave)}</td><td data-label="${t('dayLine')}" class="tlcell">${timeline(ctx, m)}</td><td data-label="${t('workedTime')}" class="rec">${mins(ctx, m.recordedMinutes)}</td>
     <td data-label="${t('tillNow')}" class="num">${m.targetMinutes && m.dayState !== 'future' ? share(ctx, m.tillNowPct, m.expectedSoFarMinutes) : '—'}</td><td data-label="${t('ofTarget', { h: targetHours(ctx) })}" class="num">${m.targetMinutes ? pctText(m.ofTargetPct) : '—'}</td>
     <td data-label="${t('remaining')}" class="num">${m.targetMinutes ? mins(ctx, m.remainingMinutes) : '—'}${m.idleMinutes ? html`<br><small>${t('idle')}: ${mins(ctx, m.idleMinutes)}</small>` : ''}</td>
     <td data-label="${t('lastWork')}">${m.lastVerifiedAt ? html`<b><bdi dir="ltr">${formatLocalTime(m.lastVerifiedAt, tz)}</bdi></b>` : '—'}${m.lastTask ? html`<br><small>${m.lastTask}</small>` : ''}</td></tr>`)}</tbody></table>

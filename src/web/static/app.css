@@ -239,4 +239,8 @@ svg.defs { position: absolute; } .hb { fill: var(--flag); } .hl { fill: var(--fl
 .chip.progbad { border-color: var(--flag); background: var(--flag); color: #2b1b16; font-weight: 700; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
 .chip.progbad::before { content: "⚠"; }
 .legend2 .lf::before { background: repeating-linear-gradient(90deg, var(--flag) 0 4px, var(--flag-deep) 4px 7px); }
+/* a day of leave */
+.chip.leave { border-color: var(--axis); background: var(--track); color: var(--ink); font-weight: 600; }
+.chip.leave::before { content: "☂"; }
+.leaveform button.link { font-size: .72rem; font-weight: 400; color: var(--ink2); }
 

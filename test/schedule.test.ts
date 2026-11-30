@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SCHEDULE, netWindows, scheduledSoFar, previousWorkday, totalMinutes, validateSchedule } from '../src/lib/schedule.js';
-import { computePersonDay } from '../src/lib/metrics.js';
+import { computePersonDay, sumMetrics } from '../src/lib/metrics.js';
 import { zonedToUtc, parseTimeOfDay, localDateOf, formatLocalTime, formatClock } from '../src/lib/time.js';
 
 // the library still supports configured breaks; the product default has none
@@ -136,6 +136,17 @@ describe('the day timeline', () => {
     const friday = computePersonDay({ date: '2026-11-27', schedule: NB, nowMs: at(d, '12:00'), sessions: [], idle: [], completedTaskGids: [], records: [] });
     expect(friday).toMatchObject({ targetMinutes: 0, expectedSoFarMinutes: 0, remainingMinutes: 0, tillNowPct: null });
     expect(computePersonDay({ date: d, schedule: { ...NB, targetMinutes: 360 }, nowMs: at(d, '23:00'), sessions: [], idle: [], completedTaskGids: [], records: rec })).toMatchObject({ targetMinutes: 360, remainingMinutes: 210 });
+  });
+  it('a day on leave has no target and nothing left to do; work logged anyway is still recorded', () => {
+    const d = '2026-11-29';
+    const off = computePersonDay({ date: d, schedule: NB, nowMs: at(d, '23:00'), sessions: [], idle: [], completedTaskGids: [], records: [], onLeave: true });
+    expect(off).toMatchObject({ onLeave: true, dayState: 'leave', targetMinutes: 0, expectedSoFarMinutes: 0, remainingMinutes: 0, uncoveredMinutes: 0, tillNowPct: null, ofTargetPct: null });
+    expect(off.timeline?.gaps).toEqual([]);
+    const some = computePersonDay({ date: d, schedule: NB, nowMs: at(d, '23:00'), sessions: [], idle: [], completedTaskGids: [], onLeave: true,
+      records: [{ taskGid: 'a', taskName: 'A', kind: 'asana_custom', minutes: 30, countable: true, interval: { start: at(d, '10:00'), end: at(d, '10:30') } }] });
+    expect(some).toMatchObject({ recordedMinutes: 30, targetMinutes: 0, remainingMinutes: 0 });
+    const week = sumMetrics([off, computePersonDay({ date: '2026-11-30', schedule: NB, nowMs: at('2026-11-30', '23:00'), sessions: [], idle: [], completedTaskGids: [], records: [] })]);
+    expect(week).toMatchObject({ target: 480, remaining: 480, leaveDays: 1 });
   });
   it('a Start→End far longer than the Total is only a window the work fell in: recorded, not verified', () => {
     const d = '2026-11-29';
