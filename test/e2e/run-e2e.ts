@@ -124,6 +124,9 @@ async function main() {
     const t = doc.tasks.find((x: { gid: string }) => x.gid === gid);
     t.custom_fields.find((f: { gid: string }) => f.gid === '1220654123082988').text_value = value;
     t.modified_at = new Date(Date.now() + 60000).toISOString();
+    // Asana records every field change as a story; time entries are built from that history
+    (doc.stories[gid] ??= []).push({ gid: `s-e2e-${gid}-${doc.stories[gid].length}`, resource_type: 'story', resource_subtype: 'text_custom_field_changed', created_at: '2026-11-29T16:30:00.000Z',
+      created_by: { gid: '1209100000000001', name: 'Raha' }, custom_field: { gid: '1220654123082988', name: 'total time' }, new_text_value: value });
     writeFileSync(file, JSON.stringify(doc));
   };
   edit('1220774158083277', '1h 45m');
