@@ -35,6 +35,17 @@ Hostinger web hosting runs one Node.js app and only offers MySQL, so this mode r
 - Environment variables (entered in hPanel, never committed): `NODE_ENV=production`, `DATABASE_URL` = Supabase **Session pooler** URI (port 5432; the transaction pooler on 6543 breaks LISTEN/NOTIFY live updates), `DATABASE_SSL=true`, `DB_POOL_MAX=5`, `DB_SCHEMA=digitell` (keeps tables out of the API-exposed `public` schema), `PUBLIC_URL`, `APP_ENCRYPTION_KEY`, `ASANA_CLIENT_ID`, `ASANA_CLIENT_SECRET`.
 - Caveat: shared hosting may stop an idle Node.js process. The periodic sync then pauses until the next request; a free uptime monitor hitting `/healthz` every 5 minutes keeps it awake. Webhooks still wake it, and the reconcile catches up on start.
 
+## Server operations (Hostinger OpenClaw APP plan, `/opt/digitell-ops`)
+- **Update:** `bash /opt/digitell-ops/deploy/server/update.sh` — backs up the database and checks the dump, updates the code, rebuilds, restarts only the `app` container (seconds of downtime). Database volume, tunnels, env file and OpenClaw are never touched. It prints the previous commit; `update.sh <commit>` rolls back. Migrations are additive, so the previous version runs on the newer schema.
+- **Status:** `bash /opt/digitell-ops/deploy/server/status.sh` — read-only report with no secrets (containers, URL, sync progress and coverage, per-person minutes for yesterday/today, webhooks, OpenClaw, ports, backups).
+
+## How sync works (v2)
+1. **Recent** — every enabled project, tasks modified since the start of yesterday (any state, any creation date), plus subtasks found by workspace search (subtasks outside projects do not appear in project lists).
+2. **Open** — all incomplete tasks, so upcoming work is present even if untouched for months.
+3. **Backfill** — tasks completed within `SYNC_COMPLETED_SINCE_DAYS` (default 30).
+Batches of 50 are stored, processed and pushed to dashboards as they arrive. Details (field-change stories, native time entries, subtasks) are fetched only for tasks whose `modified_at` changed, so a repeated or interrupted run resumes cheaply. Every 5 minutes an incremental run fetches what changed since the last success (10 min overlap); a full pass repeats every 6 h. One sync per source at a time (advisory lock). Measured on the real workspace: 10 projects, 2,440 tasks, 947 requests, 109 s for a first full run; 3 s for an incremental run.
+Known limits: comments do not change a task's `modified_at`; a value copied when a task is duplicated has no field-change story, so it is shown but not counted; project membership changes are picked up by the 6-hourly full pass.
+
 ## Backups & restore
 - Use the platform's daily Postgres backups (Render: point-in-time recovery on paid plans).
 - Manual: `pg_dump -Fc "$DATABASE_URL" > digitell-$(date +%F).dump`; restore with `createdb new && pg_restore --no-owner -d new digitell-YYYY-MM-DD.dump`.

@@ -1,11 +1,13 @@
 import type pg from 'pg';
-import { q, tx, notifyChange } from '../db.js';
+import { q, tx, notifyChange, getPool } from '../db.js';
 import { config } from '../config.js';
 import { AsanaClient, AsanaError, type AsanaTaskWithMeta } from './client.js';
 import { createFixtureFetch } from './fixture-fetch.js';
 import { buildTimeRecords, ownProjectGids, verifyProjectFields, DEFAULT_OPTIONS, DEFAULT_REQUIREMENTS, type AsanaTaskData, type FieldStory, type NativeEntry, type ProjectConfig } from './normalize.js';
 import { getSettings, setSyncState, getSyncState, type DataSource } from '../services/settings.js';
 import { getAccessToken } from './oauth.js';
+import { WORKSPACE_GID } from './defaults.js';
+import { addDays, localDateOf, zonedToUtc } from '../lib/time.js';
 
 export async function loadProjectConfigs(): Promise<Map<string, ProjectConfig>> {
   const rows = await q<{ gid: string; name: string; enabled: boolean; priority: number; team_slug: string | null; field_map: ProjectConfig['fieldMap']; requirements: Partial<ProjectConfig['requirements']>; options: Partial<ProjectConfig['options']> }>(
@@ -49,77 +51,265 @@ export async function upsertTask(c: pg.PoolClient, source: DataSource, t: AsanaT
   return eff;
 }
 
-/** Fetches a task's field-change stories and native time entries and stores them (deduplicated by GID). */
-async function syncTaskChildren(api: AsanaClient, source: DataSource, gid: string, notes: string[]) {
+// ---------------------------------------------------------------------------------------------
+// Sync v2: priority phases, batches that become visible as they land, cheap resume.
+// ---------------------------------------------------------------------------------------------
+export type SyncPhase = 'recent' | 'open' | 'backfill' | 'webhook';
+export type SyncStateName = 'fetching' | 'processing' | 'complete' | 'error';
+export interface SyncProgress {
+  state: SyncStateName; mode: string; phase: SyncPhase | null; startedAt: string; updatedAt: string;
+  tasksSeen: number; tasksProcessed: number; unchangedSkipped: number; detailFetches: number; requests: number; message?: string;
+}
+/** What the stored data covers, so dashboards can say when numbers are still partial. */
+export interface SyncCoverage { recentSince?: string; recentAt?: string; openAt?: string; backfillAt?: string; backfillDays?: number; subtaskSearch?: 'ok' | 'unavailable' }
+
+const BATCH = 50;
+const CONCURRENCY = 4;
+
+// Asana requests run concurrently, database writes one at a time: concurrent upserts into the same
+// lookup rows (asana_users) in different orders deadlock.
+let writeQueue: Promise<unknown> = Promise.resolve();
+function serialWrite<T>(fn: () => Promise<T>): Promise<T> {
+  const p = writeQueue.then(fn);
+  writeQueue = p.catch(() => undefined);
+  return p;
+}
+
+async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let i = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => { while (i < items.length) { const item = items[i++] as T; await fn(item); } });
+  await Promise.all(workers);
+}
+
+/** GIDs of every "Total time"-type field configured on any enabled project. */
+function totalFieldGids(projects: Map<string, ProjectConfig>): Set<string> {
+  const s = new Set<string>();
+  for (const p of projects.values()) if (p.enabled && p.fieldMap.total_time) s.add(p.fieldMap.total_time);
+  return s;
+}
+const hasTotalValue = (t: AsanaTaskData, fields: Set<string>) => (t.custom_fields ?? []).some((f) => fields.has(f.gid) && ((f.text_value ?? f.display_value ?? '') as string).trim() !== '');
+
+/** Field-change stories (who entered the time, and when) and native time entries for one task. */
+async function fetchTaskDetails(api: AsanaClient, source: DataSource, t: AsanaTaskWithMeta, want: { stories: boolean; entries: boolean }, notes: string[]) {
+  const gid = t.gid;
   const stories: { gid: string; fieldGid: string | null; by: string | null; byName: string | null; at: string; value: string | null }[] = [];
-  for await (const s of api.stories(gid)) {
-    if (!s.resource_subtype?.includes('custom_field')) continue;
-    stories.push({ gid: s.gid, fieldGid: s.custom_field?.gid ?? null, by: s.created_by?.gid ?? null, byName: s.created_by?.name ?? null, at: s.created_at, value: s.new_text_value ?? (s.new_value === undefined ? null : JSON.stringify(s.new_value)) });
+  if (want.stories) {
+    for await (const s of api.stories(gid)) {
+      if (!s.resource_subtype?.includes('custom_field')) continue;
+      stories.push({ gid: s.gid, fieldGid: s.custom_field?.gid ?? null, by: s.created_by?.gid ?? null, byName: s.created_by?.name ?? null, at: s.created_at, value: s.new_text_value ?? (s.new_value === undefined ? null : JSON.stringify(s.new_value)) });
+    }
   }
   const entries: { gid: string; minutes: number | null; on: string | null; by: string | null; attr: string | null; names: [string, string | undefined][] }[] = [];
-  try {
-    for await (const e of api.timeEntries(gid)) {
-      entries.push({ gid: e.gid, minutes: e.duration_minutes ?? null, on: e.entered_on ?? null, by: e.created_by?.gid ?? null, attr: e.attributable_to?.gid ?? null,
-        names: [[e.created_by?.gid ?? '', e.created_by?.name], [e.attributable_to?.gid ?? '', e.attributable_to?.name]] });
+  if (want.entries) {
+    try {
+      for await (const e of api.timeEntries(gid)) {
+        entries.push({ gid: e.gid, minutes: e.duration_minutes ?? null, on: e.entered_on ?? null, by: e.created_by?.gid ?? null, attr: e.attributable_to?.gid ?? null,
+          names: [[e.created_by?.gid ?? '', e.created_by?.name], [e.attributable_to?.gid ?? '', e.attributable_to?.name]] });
+      }
+    } catch (e) {
+      if (e instanceof AsanaError && (e.status === 402 || e.status === 403 || e.status === 404)) { if (notes.length < 20) notes.push(`time entries unavailable for ${gid} (${e.status})`); } else throw e;
     }
-  } catch (e) {
-    if (e instanceof AsanaError && (e.status === 402 || e.status === 403 || e.status === 404)) notes.push(`time entries unavailable for ${gid} (${e.status})`);
-    else throw e;
   }
-  await tx(async (c) => {
+  await serialWrite(() => tx(async (c) => {
     for (const s of stories) {
       await c.query(`insert into field_stories (source, gid, task_gid, field_gid, created_by_gid, created_by_name, created_at, new_value) values ($1,$2,$3,$4,$5,$6,$7,$8)
         on conflict (source, gid) do update set new_value = excluded.new_value, created_by_name = excluded.created_by_name`, [source, s.gid, gid, s.fieldGid, s.by, s.byName, s.at, s.value]);
       if (s.by) await c.query('insert into asana_users (source, gid, name) values ($1,$2,$3) on conflict (source, gid) do update set name = coalesce(excluded.name, asana_users.name)', [source, s.by, s.byName]);
     }
-    const keep = entries.map((e) => e.gid);
-    await c.query('delete from native_time_entries where source = $1 and task_gid = $2 and not (gid = any($3))', [source, gid, keep]);
+    // no native time on the task (or freshly fetched): drop entries that no longer exist
+    await c.query('delete from native_time_entries where source = $1 and task_gid = $2 and not (gid = any($3))', [source, gid, entries.map((e) => e.gid)]);
     for (const e of entries) {
       await c.query(`insert into native_time_entries (source, gid, task_gid, duration_minutes, entered_on, created_by_gid, attributable_to_gid) values ($1,$2,$3,$4,$5,$6,$7)
         on conflict (source, gid) do update set duration_minutes = excluded.duration_minutes, entered_on = excluded.entered_on, attributable_to_gid = excluded.attributable_to_gid`,
       [source, e.gid, gid, e.minutes, e.on, e.by, e.attr]);
       for (const [g, n] of e.names) if (g) await c.query('insert into asana_users (source, gid, name) values ($1,$2,$3) on conflict (source, gid) do update set name = coalesce(excluded.name, asana_users.name)', [source, g, n ?? null]);
     }
+    await c.query('update asana_tasks set children_synced_for = $3 where source = $1 and gid = $2', [source, gid, t.modified_at ?? null]);
+  }));
+}
+
+interface RunCtx {
+  api: AsanaClient; source: DataSource; totals: Set<string>; seen: Set<string>; notes: string[]; progress: SyncProgress;
+  /** Re-list subtasks of open parents even when the parent looks unchanged (periodic reconcile). */
+  refreshSubtasks: boolean;
+}
+
+async function saveProgress(run: RunCtx, patch: Partial<SyncProgress> = {}) {
+  Object.assign(run.progress, patch, { updatedAt: new Date().toISOString(), requests: run.api.requests });
+  await setSyncState(`progress:${run.source}`, run.progress);
+}
+
+/**
+ * Stores a batch of tasks and brings their details up to date. A task whose modified_at (and native
+ * time total) has not changed since its details were last fetched costs no Asana requests, which is
+ * what makes an interrupted or repeated sync cheap to resume.
+ */
+async function processBatch(run: RunCtx, tasks: AsanaTaskWithMeta[], depth = 0): Promise<string[]> {
+  if (!tasks.length) return [];
+  const { api, source } = run;
+  const prior = new Map((await q<{ gid: string; children_synced_for: Date | null; actual_time_minutes: number | null }>(
+    'select gid, children_synced_for, actual_time_minutes from asana_tasks where source = $1 and gid = any($2)', [source, tasks.map((t) => t.gid)])).map((r) => [r.gid, r]));
+  await tx(async (c) => {
+    for (const t of tasks) {
+      await upsertTask(c, source, t);
+      await c.query('update asana_tasks set actual_time_minutes = $3, num_subtasks = $4 where source = $1 and gid = $2', [source, t.gid, t.actual_time_minutes ?? null, t.num_subtasks ?? null]);
+    }
   });
+  const touched = tasks.map((t) => t.gid);
+  const changed = tasks.filter((t) => {
+    const p = prior.get(t.gid);
+    const same = !!p?.children_synced_for && !!t.modified_at && p.children_synced_for.getTime() === Date.parse(t.modified_at) && (p.actual_time_minutes ?? null) === (t.actual_time_minutes ?? null);
+    if (same) run.progress.unchangedSkipped++;
+    return !same;
+  });
+  await mapLimit(changed, CONCURRENCY, async (t) => {
+    // stories only matter when a Total time value exists; native entries only when Asana reports tracked time
+    const want = { stories: hasTotalValue(t, run.totals), entries: t.actual_time_minutes === undefined || (t.actual_time_minutes ?? 0) > 0 };
+    if (want.stories || want.entries) run.progress.detailFetches++;
+    await fetchTaskDetails(api, source, t, want, run.notes);
+  });
+  if (depth < 6) {
+    const parents = tasks.filter((t) => t.num_subtasks !== 0 && (changed.includes(t) || (run.refreshSubtasks && !t.completed)));
+    const subs: AsanaTaskWithMeta[] = [];
+    await mapLimit(parents, CONCURRENCY, async (t) => { for await (const s of api.subtasks(t.gid)) if (!run.seen.has(s.gid)) { run.seen.add(s.gid); subs.push({ ...s, parent: s.parent ?? { gid: t.gid } }); } });
+    for (let i = 0; i < subs.length; i += BATCH) touched.push(...(await processBatch(run, subs.slice(i, i + BATCH), depth + 1)));
+  }
+  return touched;
 }
 
-async function syncTaskTree(api: AsanaClient, source: DataSource, task: AsanaTaskWithMeta, touched: Set<string>, notes: string[], depth = 0) {
-  if (touched.has(task.gid)) return; // tasks shared across projects are fetched once per run
-  touched.add(task.gid);
-  await tx((c) => upsertTask(c, source, task));
-  await syncTaskChildren(api, source, task.gid, notes);
-  if (depth >= 6 || task.num_subtasks === 0) return;
-  for await (const sub of api.subtasks(task.gid)) await syncTaskTree(api, source, sub, touched, notes, depth + 1);
+/** One sync at a time per source, across every process (web "sync now", worker loop, single-process mode). */
+async function withSyncLock<T>(source: DataSource, fn: () => Promise<T>): Promise<T | null> {
+  const c = await getPool().connect();
+  try {
+    const got = (await c.query<{ ok: boolean }>('select pg_try_advisory_lock(4245, $1) as ok', [source === 'live' ? 1 : 2])).rows[0]?.ok;
+    if (!got) return null;
+    try { return await fn(); } finally { await c.query('select pg_advisory_unlock(4245, $1)', [source === 'live' ? 1 : 2]).catch(() => undefined); }
+  } finally { c.release(); }
 }
 
-export interface SyncResult { source: DataSource; mode: string; tasks: number; requests: number; rateLimited: number; notes: string[]; ms: number }
+export interface SyncResult { source: DataSource; mode: string; tasks: number; requests: number; rateLimited: number; notes: string[]; ms: number; skipped?: boolean; unchangedSkipped?: number; detailFetches?: number }
 
+/**
+ * `full`: phases in priority order — (1) everything modified since the start of yesterday, including
+ * old tasks worked on recently and subtasks found through search; (2) all open tasks, so upcoming work
+ * is present even if untouched for months; (3) tasks completed within the backfill window.
+ * `incremental`: only what changed since the last successful run (with a 10 minute overlap).
+ * Every batch is stored, reprocessed and announced immediately, so dashboards fill in while it runs.
+ */
 export async function syncProjects(api: AsanaClient, source: DataSource, mode: 'full' | 'incremental'): Promise<SyncResult> {
   const t0 = Date.now();
-  const projects = [...(await loadProjectConfigs()).values()].filter((p) => p.enabled).sort((a, b) => a.priority - b.priority);
-  const last = await getSyncState<{ at: string }>(`last_success:${source}`);
-  // overlap window so edits made during the previous run are not missed
-  const since = mode === 'incremental' && last?.at ? new Date(Date.parse(last.at) - 10 * 60000).toISOString() : undefined;
-  const touched = new Set<string>();
-  const notes: string[] = [];
-  // Open tasks plus tasks completed within the window, so a full reconcile does not re-read years of history.
-  const completedSince = config.syncCompletedSinceDays > 0 ? new Date(Date.now() - config.syncCompletedSinceDays * 86400000).toISOString() : undefined;
-  for (const p of projects) for await (const t of api.projectTasks(p.gid, since, completedSince)) await syncTaskTree(api, source, t, touched, notes);
-  await reprocess(source, mode === 'full' ? null : [...touched]);
-  const result = { source, mode, tasks: touched.size, requests: api.requests, rateLimited: api.rateLimited, notes, ms: Date.now() - t0 };
-  await setSyncState(`last_success:${source}`, { at: new Date(t0).toISOString(), ...result });
-  await notifyChange('sync', { source });
-  return result;
+  const out = await withSyncLock(source, async () => {
+    const configs = await loadProjectConfigs();
+    const projects = [...configs.values()].filter((p) => p.enabled).sort((a, b) => a.priority - b.priority);
+    const enabled = new Set(projects.map((p) => p.gid));
+    const { schedule } = await getSettings();
+    const last = await getSyncState<{ at: string }>(`last_success:${source}`);
+    const coverage = (await getSyncState<SyncCoverage>(`coverage:${source}`)) ?? {};
+    const now = new Date();
+    const yesterdayStart = new Date(zonedToUtc(addDays(localDateOf(t0, schedule.timezone), -1), 0, schedule.timezone)).toISOString();
+    const recentSince = mode === 'incremental' && last?.at ? new Date(Math.min(Date.parse(last.at) - 10 * 60000, t0)).toISOString() : yesterdayStart;
+    const run: RunCtx = { api, source, totals: totalFieldGids(configs), seen: new Set(), notes: [], refreshSubtasks: mode === 'full',
+      progress: { state: 'fetching', mode, phase: 'recent', startedAt: now.toISOString(), updatedAt: now.toISOString(), tasksSeen: 0, tasksProcessed: 0, unchangedSkipped: 0, detailFetches: 0, requests: 0 } };
+    let buffer: AsanaTaskWithMeta[] = [];
+    const flush = async () => {
+      if (!buffer.length) return;
+      const batch = buffer; buffer = [];
+      await saveProgress(run, { state: 'processing' });
+      const touched = await processBatch(run, batch);
+      await reprocess(source, touched);
+      run.progress.tasksProcessed += touched.length;
+      await saveProgress(run, { state: 'fetching' });
+      await notifyChange('sync', { source, partial: true });
+    };
+    const take = async (t: AsanaTaskWithMeta) => { if (run.seen.has(t.gid)) return; run.seen.add(t.gid); run.progress.tasksSeen++; buffer.push(t); if (buffer.length >= BATCH) await flush(); };
+    try {
+      // ---- phase 1: recent activity (any state, any creation date)
+      await saveProgress(run);
+      for (const p of projects) for await (const t of api.projectTasks(p.gid, recentSince)) await take(t);
+      await flush();
+      try {
+        const orphans: AsanaTaskWithMeta[] = [];
+        for await (const s of api.subtasksModifiedSince(WORKSPACE_GID, recentSince)) {
+          if (run.seen.has(s.gid)) continue;
+          if (ownProjectGids(s).some((g) => enabled.has(g))) await take(s); else if (ownProjectGids(s).length === 0) orphans.push(s);
+        }
+        await flush();
+        // subtasks with no project of their own: keep those whose ancestor chain is in scope
+        const touched = orphans.length ? await syncDetached(run, orphans, enabled) : [];
+        if (touched.length) { await reprocess(source, touched); run.progress.tasksProcessed += touched.length; }
+        coverage.subtaskSearch = 'ok';
+      } catch (e) {
+        if (e instanceof AsanaError && [400, 402, 403, 404].includes(e.status)) { coverage.subtaskSearch = 'unavailable'; run.notes.push(`subtask search unavailable (${e.status}): subtasks outside projects are refreshed with their parent only`); } else throw e;
+      }
+      Object.assign(coverage, { recentSince, recentAt: new Date().toISOString() });
+      await setSyncState(`coverage:${source}`, coverage);
+      await notifyChange('sync', { source, partial: mode === 'full' });
+
+      if (mode === 'full') {
+        // ---- phase 2: everything still open (current and upcoming work)
+        await saveProgress(run, { phase: 'open' });
+        for (const p of projects) for await (const t of api.projectTasks(p.gid, undefined, 'now')) await take(t);
+        await flush();
+        coverage.openAt = new Date().toISOString();
+        await setSyncState(`coverage:${source}`, coverage);
+        // ---- phase 3: completed work inside the backfill window
+        const days = config.syncCompletedSinceDays;
+        if (days > 0) {
+          await saveProgress(run, { phase: 'backfill' });
+          const since = new Date(t0 - days * 86400000).toISOString();
+          for (const p of projects) for await (const t of api.projectTasks(p.gid, undefined, since)) await take(t);
+          await flush();
+        }
+        Object.assign(coverage, { backfillAt: new Date().toISOString(), backfillDays: days });
+        await setSyncState(`coverage:${source}`, coverage);
+      }
+      await saveProgress(run, { state: 'complete', phase: null });
+      const result: SyncResult = { source, mode, tasks: run.seen.size, requests: api.requests, rateLimited: api.rateLimited, notes: run.notes, ms: Date.now() - t0, unchangedSkipped: run.progress.unchangedSkipped, detailFetches: run.progress.detailFetches };
+      await setSyncState(`last_success:${source}`, { at: new Date(t0).toISOString(), ...result });
+      await notifyChange('sync', { source });
+      return result;
+    } catch (e) {
+      await saveProgress(run, { state: 'error', message: (e as Error).message.slice(0, 300) }).catch(() => undefined);
+      throw e;
+    }
+  });
+  return out ?? { source, mode, tasks: 0, requests: 0, rateLimited: 0, notes: ['another sync is already running'], ms: Date.now() - t0, skipped: true };
 }
 
-/** Webhook path: fetch only the affected tasks (and their subtree / parent chain). */
+/** Tasks that are not in any project themselves: fetch missing ancestors, keep them only if the chain is in scope. */
+async function syncDetached(run: RunCtx, tasks: AsanaTaskWithMeta[], enabled: Set<string>): Promise<string[]> {
+  const { api, source } = run;
+  const touched: string[] = [];
+  for (const t of tasks) {
+    const chain: AsanaTaskWithMeta[] = [];
+    let parent = t.parent?.gid;
+    let inScope = false;
+    for (let i = 0; parent && i < 6; i++) {
+      const row = (await q<{ effective_projects: string[] }>('select effective_projects from asana_tasks where source = $1 and gid = $2', [source, parent]))[0];
+      if (row) { inScope = row.effective_projects.some((g) => enabled.has(g)); break; }
+      const pt = await api.task(parent);
+      if (!pt) break;
+      chain.unshift(pt);
+      if (ownProjectGids(pt).length) { inScope = ownProjectGids(pt).some((g) => enabled.has(g)); break; }
+      parent = pt.parent?.gid;
+    }
+    if (!inScope) continue;
+    for (const pt of chain) if (!run.seen.has(pt.gid)) { run.seen.add(pt.gid); touched.push(...(await processBatch(run, [pt]))); }
+    if (!run.seen.has(t.gid)) { run.seen.add(t.gid); run.progress.tasksSeen++; touched.push(...(await processBatch(run, [t]))); }
+  }
+  return touched;
+}
+
+/** Webhook path: fetch only the affected tasks (plus missing ancestors and changed subtasks). */
 export async function syncTasksByGid(api: AsanaClient, source: DataSource, gids: string[]): Promise<number> {
-  const touched = new Set<string>();
-  const notes: string[] = [];
+  const configs = await loadProjectConfigs();
+  const now = new Date().toISOString();
+  const run: RunCtx = { api, source, totals: totalFieldGids(configs), seen: new Set(), notes: [], refreshSubtasks: false,
+    progress: { state: 'processing', mode: 'webhook', phase: 'webhook', startedAt: now, updatedAt: now, tasksSeen: 0, tasksProcessed: 0, unchangedSkipped: 0, detailFetches: 0, requests: 0 } };
+  const touched: string[] = [];
   for (const gid of gids) {
     const t = await api.task(gid);
-    if (!t) { await q('update asana_tasks set deleted = true where source = $1 and gid = $2', [source, gid]); touched.add(gid); continue; }
-    // ensure ancestors exist so subtasks inherit project scope
+    if (!t) { await q('update asana_tasks set deleted = true where source = $1 and gid = $2', [source, gid]); touched.push(gid); continue; }
     const chain: AsanaTaskWithMeta[] = [];
     let parent = t.parent?.gid;
     for (let i = 0; parent && i < 6; i++) {
@@ -130,13 +320,13 @@ export async function syncTasksByGid(api: AsanaClient, source: DataSource, gids:
       chain.unshift(pt);
       parent = pt.parent?.gid;
     }
-    for (const pt of chain) { await tx((c) => upsertTask(c, source, pt)); touched.add(pt.gid); }
-    await syncTaskTree(api, source, t, touched, notes);
+    for (const pt of chain) { run.seen.add(pt.gid); touched.push(...(await processBatch(run, [pt]))); }
+    if (!run.seen.has(t.gid)) { run.seen.add(t.gid); touched.push(...(await processBatch(run, [t]))); }
   }
-  await reprocess(source, [...touched]);
-  await setSyncState(`last_success:${source}`, { at: new Date().toISOString(), source, mode: 'webhook', tasks: touched.size, requests: api.requests, notes });
+  await reprocess(source, touched);
+  await setSyncState(`last_webhook:${source}`, { at: new Date().toISOString(), tasks: touched.length, requests: api.requests });
   await notifyChange('sync', { source });
-  return touched.size;
+  return new Set(touched).size;
 }
 
 /**

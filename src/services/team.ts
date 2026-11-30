@@ -2,7 +2,8 @@ import { q } from '../db.js';
 import { computePersonDay, type DayRecord, type DaySession, type DayIdle, type PersonDayMetrics } from '../lib/metrics.js';
 import type { Schedule } from '../lib/schedule.js';
 import { addDays, daysBetween, zonedToUtc, localDateOf } from '../lib/time.js';
-import { readableProjects, type Principal } from './auth.js';
+import { canViewTeam, readableProjects, type Principal } from './auth.js';
+import { sumMetrics } from '../lib/metrics.js';
 import type { DataSource } from './settings.js';
 
 export interface Person { id: number; display_name: string; team_slug: string | null; asana_user_gid: string | null; email: string | null; active: boolean; shift: Partial<Schedule> | null }
@@ -26,10 +27,19 @@ export interface CompletedRow { gid: string; name: string; assignee_gid: string;
 const RECORD_COLS = `r.id, r.record_key, r.kind, r.task_gid, t.name as task_name, t.parent_gid, r.person_gid, r.owner_gid, r.work_date, r.duration_minutes, r.raw_total, r.raw_start, r.raw_end,
   r.start_at, r.end_at, r.interval_minutes, r.discrepancy_minutes, r.parse_status, r.project_gid, r.field_gid, r.attribution_source, r.date_source, r.countable, r.reason_code, r.reason_detail, r.details, t.effective_projects`;
 
+/**
+ * Someone who may view a team sees that team's people's work in whatever project it happened
+ * (client projects are shared across teams). Otherwise rows are limited to the projects granted.
+ */
+export function readableFor(p: Principal, people: Person[]): string[] | null {
+  if (people.length && people.every((x) => !!x.team_slug && canViewTeam(p, x.team_slug))) return null;
+  return readableProjects(p);
+}
+
 export async function loadRange(source: DataSource, people: Person[], from: string, to: string, p: Principal, tz: string) {
   const gids = people.map((x) => x.asana_user_gid).filter((g): g is string => !!g);
   const ids = people.map((x) => x.id);
-  const readable = readableProjects(p);
+  const readable = readableFor(p, people);
   const startMs = zonedToUtc(from, 0, tz);
   const endMs = zonedToUtc(addDays(to, 1), 0, tz);
   const [records, sessions, idle, completed] = await Promise.all([
@@ -75,7 +85,7 @@ export interface TaskDetailRow {
 export async function personTasks(source: DataSource, person: Person, from: string, to: string, p: Principal, tz: string) {
   const data = await loadRange(source, [person], from, to, p, tz);
   const gids = new Set<string>([...data.records.map((r) => r.task_gid), ...data.completed.map((c) => c.gid), ...data.sessions.filter((s) => s.readable && s.task_gid).map((s) => s.task_gid as string)]);
-  const readable = readableProjects(p);
+  const readable = readableFor(p, [person]);
   const tasks = gids.size ? await q<TaskDetailRow>(`select t.gid, t.name, t.notes, t.parent_gid, pt.name as parent_name, t.permalink_url, t.completed, t.completed_at, t.assignee_gid, t.assignee_name, t.custom_fields, t.effective_projects
       from asana_tasks t left join asana_tasks pt on pt.source = t.source and pt.gid = t.parent_gid
       where t.source = $1 and t.gid = any($2) and ($3::text[] is null or t.effective_projects && $3) order by coalesce(pt.name, t.name), t.parent_gid nulls first, t.name`, [source, [...gids], readable]) : [];
@@ -93,4 +103,19 @@ export async function asanaUserNames(source: DataSource): Promise<Map<string, st
   for (const r of rows) if (r.name) m.set(r.gid, r.name);
   for (const r of people) m.set(r.asana_user_gid, r.display_name);
   return m;
+}
+
+/** Per-person totals over a date range (each day computed with the day rules, then summed). */
+export async function teamRange(source: DataSource, team: string, from: string, to: string, p: Principal, schedule: Schedule, nowMs = Date.now()) {
+  const people = await listPeople(team);
+  const data = await loadRange(source, people, from, to, p, schedule.timezone);
+  const days = daysBetween(from, to);
+  return people.map((person) => {
+    const metrics = days.map((d) => dayMetricsFor(person, d, data, schedule, nowMs, null));
+    const last = metrics.filter((m) => m.lastVerifiedAt !== null).sort((a, b) => (b.lastVerifiedAt as number) - (a.lastVerifiedAt as number))[0];
+    const worked = new Set([...data.records.filter((r) => r.person_gid === person.asana_user_gid && r.countable && (r.duration_minutes ?? 0) > 0).map((r) => r.task_gid),
+      ...data.sessions.filter((x) => x.person_id === person.id && x.task_gid).map((x) => x.task_gid as string)]);
+    const completed = new Set(data.completed.filter((c) => c.assignee_gid === person.asana_user_gid).map((c) => c.gid));
+    return { person, days: metrics, total: sumMetrics(metrics), tasksWorked: worked.size, tasksCompleted: completed.size, lastVerifiedAt: last?.lastVerifiedAt ?? null, lastTask: last?.lastTask ?? null, running: metrics.find((m) => m.running)?.running ?? null };
+  });
 }

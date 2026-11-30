@@ -12,7 +12,7 @@ import { translator, type Lang } from './i18n.js';
 import { getSettings, getSyncState } from '../services/settings.js';
 import { canEditTeam, ensureBootstrapAdmin, inviteUser, login, logout, principalFromToken, redeemInvite, visibleTeams, passwordProblems, canReadTask } from '../services/auth.js';
 import { sha256 } from '../lib/crypto.js';
-import { exportCsv, personPage, teamPage, todayLocal } from './pages-team.js';
+import { exportCsv, overviewPage, personPage, teamPage, todayLocal } from './pages-team.js';
 import { journeysAction, journeysPage, projectsPage, reviewPage, taskDetailPage, tasksPage, weeklyPage } from './pages-data.js';
 import { projectAction, settingsAction, settingsPage, requireAdmin } from './pages-admin.js';
 import { addIdle, addManualSession, deleteSession, SessionError, timerAction } from '../services/sessions.js';
@@ -78,8 +78,7 @@ const need = (ctx: Ctx) => ctx.principal as NonNullable<Ctx['principal']>;
 
 route('GET', '/healthz', async () => { await q('select 1'); return { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ok: true }) }; }, { auth: false });
 route('GET', '/', async (ctx) => {
-  const first = TEAMS.find((x) => ctx.visibleTeams.includes(x));
-  return redirect(first ? `/team/${first}` : '/review');
+  return redirect(TEAMS.some((x) => ctx.visibleTeams.includes(x)) ? '/overview' : '/review');
 });
 route('GET', '/lang/(ar|en)', async (ctx, m) => {
   const lang = m[1] as Lang;
@@ -122,6 +121,7 @@ route('POST', '/invite/([\\w-]{20,})', async (ctx, m) => {
   return redirect('/login');
 }, { auth: false, csrf: false });
 
+route('GET', '/overview', async (ctx) => overviewPage(ctx));
 route('GET', '/team/(marketing|technical|data)', async (ctx, m) => teamPage(ctx, m[1] as string));
 route('GET', '/team/(marketing|technical|data)/person/(\\d+)', async (ctx, m) => personPage(ctx, m[1] as string, Number(m[2])));
 route('GET', '/export\\.csv', async (ctx) => exportCsv(ctx));
@@ -243,7 +243,8 @@ async function buildCtx(req: http.IncomingMessage, res: http.ServerResponse, url
   return {
     req, res, url, query: url.searchParams, body, rawBody, principal, lang, t: translator(lang), settings, source: settings.dataMode,
     csrf: c.sid ? sha256(`csrf:${c.sid}`).slice(0, 32) : '', visibleTeams: principal ? visibleTeams(principal, [...TEAMS]) : [],
-    status: { lastSync: last?.at ?? null, workerHeartbeat: hb?.at ?? null, lastError: hb?.lastError ?? null }, nowMs: Date.now(),
+    status: { lastSync: last?.at ?? null, workerHeartbeat: hb?.at ?? null, lastError: hb?.lastError ?? null,
+      progress: principal ? await getSyncState(`progress:${settings.dataMode}`) : null, coverage: principal ? await getSyncState(`coverage:${settings.dataMode}`) : null }, nowMs: Date.now(),
   };
 }
 

@@ -4,7 +4,7 @@ const en = {
   journeys: 'Journeys', weekly: 'Weekly Summary', settings: 'Settings', logout: 'Log out', login: 'Log in', email: 'Email', password: 'Password',
   date: 'Date', asOf: 'As of (optional)', apply: 'Apply', from: 'From', to: 'To', team: 'Team', person: 'Person', all: 'All',
   scheduled: 'Scheduled net so far', recorded: 'Recorded', occupancy: 'Verified occupancy', loggedRatio: 'Logged-time ratio', worked: 'Tasks worked on',
-  completed: 'Tasks completed', lastVerified: 'Last verified work', lastTask: 'Last task', idle: 'Confirmed idle', uncovered: 'Missing coverage',
+  completed: 'Tasks completed', lastVerified: 'Last verified work', lastTask: 'Last task', idle: 'Confirmed idle', uncovered: 'No data',
   demo: 'DEMO DATA (fixtures)', live: 'LIVE ASANA DATA', connected: 'Live', reconnecting: 'Reconnecting…', lastSync: 'Last Asana sync', never: 'never',
   beforeShift: 'The shift has not started yet ({start}), so scheduled time is 0.', prevWorkday: 'Show previous workday', nonWorkday: 'Not a scheduled workday — scheduled time is 0.',
   future: 'This date is in the future.', running: 'Running', notApplicable: 'n/a', description: 'Original description', workNotes: 'Work notes', timeInRange: 'Time (selected dates)',
@@ -18,6 +18,13 @@ const en = {
   minutes: 'min', people: 'Roster', users: 'Users & access', mode: 'Data mode', schedule: 'Schedule', asana: 'Asana connection', enabled: 'Enabled',
   liveLatency: 'Last live update', sessions: 'Sessions', readOnlyAsana: 'Asana writes are disabled (read-only).', assistantOff: 'Assistant is off.',
   minutesShort: 'm', hoursShort: 'h', yes: 'Yes', no: 'No', today: 'Today', name: 'Name', role: 'Role', language: 'Language',
+  overview: 'Overview', yesterday: 'Yesterday', range: 'Period', people2: 'People', needsReview: 'Needs review', teamsCompare: 'Teams compared',
+  syncFetching: 'Importing from Asana', syncProcessing: 'Processing data', syncError: 'Sync error — needs attention', syncStalled: 'Sync is not running',
+  phaseRecent: 'yesterday and today', phaseOpen: 'open and upcoming tasks', phaseBackfill: 'earlier completed tasks', tasksSoFar: 'tasks so far',
+  partialTitle: 'Numbers are still incomplete', partialRecent: 'Activity since yesterday', partialOpen: 'Open and upcoming tasks', partialBackfill: 'Earlier completed tasks',
+  doneMark: 'imported', pendingMark: 'not imported yet', neverSynced: 'No data has been imported from Asana yet.',
+  presence: 'Online status', presenceNA: 'not available — Asana does not provide it', verifiedTime: 'Verified time', noDataTime: 'No data',
+  rangeNote: 'Totals over the selected days', dueDate: 'Due', upcoming: 'Open tasks',
 } as const;
 type Key = keyof typeof en;
 const ar: Record<Key, string> = {
@@ -25,7 +32,7 @@ const ar: Record<Key, string> = {
   journeys: 'الرحلات', weekly: 'الملخص الأسبوعي', settings: 'الإعدادات', logout: 'خروج', login: 'دخول', email: 'البريد الإلكتروني', password: 'كلمة المرور',
   date: 'التاريخ', asOf: 'لحد الساعة (اختياري)', apply: 'تطبيق', from: 'من', to: 'إلى', team: 'الفريق', person: 'الموظف', all: 'الكل',
   scheduled: 'الوقت المجدول الصافي لحد دلوقتي', recorded: 'الوقت المسجل', occupancy: 'الإشغال المؤكد', loggedRatio: 'نسبة الوقت المسجل', worked: 'مهام اشتغل عليها',
-  completed: 'مهام خلصت', lastVerified: 'آخر شغل مؤكد', lastTask: 'آخر مهمة', idle: 'خمول مؤكد', uncovered: 'وقت غير مغطى',
+  completed: 'مهام خلصت', lastVerified: 'آخر شغل مؤكد', lastTask: 'آخر مهمة', idle: 'خمول مؤكد', uncovered: 'بدون بيانات',
   demo: 'بيانات تجريبية (Fixtures)', live: 'بيانات Asana حقيقية', connected: 'متصل', reconnecting: 'بيعيد الاتصال…', lastSync: 'آخر مزامنة مع Asana', never: 'لسه',
   beforeShift: 'الوردية لسه ما بدأتش ({start})، علشان كده الوقت المجدول صفر.', prevWorkday: 'اعرض يوم الشغل اللي قبله', nonWorkday: 'اليوم ده مش يوم شغل — الوقت المجدول صفر.',
   future: 'التاريخ ده في المستقبل.', running: 'شغال', notApplicable: 'لا ينطبق', description: 'الوصف الأصلي', workNotes: 'ملاحظات الشغل', timeInRange: 'الوقت (الأيام المختارة)',
@@ -39,6 +46,13 @@ const ar: Record<Key, string> = {
   minutes: 'دقيقة', people: 'قائمة الموظفين', users: 'المستخدمين والصلاحيات', mode: 'نوع البيانات', schedule: 'المواعيد', asana: 'ربط Asana', enabled: 'مفعّل',
   liveLatency: 'آخر تحديث مباشر', sessions: 'الجلسات', readOnlyAsana: 'الكتابة على Asana مقفولة (قراءة بس).', assistantOff: 'المساعد مقفول.',
   minutesShort: 'د', hoursShort: 'س', yes: 'أيوه', no: 'لأ', today: 'النهارده', name: 'الاسم', role: 'الدور', language: 'اللغة',
+  overview: 'نظرة عامة', yesterday: 'امبارح', range: 'الفترة', people2: 'الموظفين', needsReview: 'محتاج مراجعة', teamsCompare: 'مقارنة الفرق',
+  syncFetching: 'جاري السحب من Asana', syncProcessing: 'جاري معالجة البيانات', syncError: 'خطأ في المزامنة — محتاج تدخل', syncStalled: 'المزامنة واقفة',
+  phaseRecent: 'امبارح والنهارده', phaseOpen: 'المهام المفتوحة والجاية', phaseBackfill: 'المهام المكتملة الأقدم', tasksSoFar: 'مهمة لحد دلوقتي',
+  partialTitle: 'الأرقام لسه ناقصة', partialRecent: 'النشاط من امبارح', partialOpen: 'المهام المفتوحة والجاية', partialBackfill: 'المهام المكتملة الأقدم',
+  doneMark: 'اتسحب', pendingMark: 'لسه ما اتسحبش', neverSynced: 'لسه مفيش بيانات اتسحبت من Asana.',
+  presence: 'حالة الاتصال', presenceNA: 'غير متاح — Asana مش بيوفرها', verifiedTime: 'وقت مؤكد', noDataTime: 'بدون بيانات',
+  rangeNote: 'الإجمالي على الأيام المختارة', dueDate: 'الاستحقاق', upcoming: 'مهام مفتوحة',
 };
 export type T = (k: Key, vars?: Record<string, string>) => string;
 export function translator(lang: Lang): T {

@@ -46,6 +46,11 @@ export function createFixtureFetch(dir: string, opts: { pageSize?: number; fail4
       const cs = u.searchParams.get('completed_since');
       return page(doc.tasks.filter((t) => t.memberships?.some((x) => x.project?.gid === proj) && (!since || (t.modified_at ?? '') >= since) && (!cs || !t.completed_at || t.completed_at >= cs)));
     }
+    if (/^\/workspaces\/\w+\/tasks\/search$/.test(p)) {
+      const after = u.searchParams.get('modified_at.after') ?? '';
+      const subs = doc.tasks.filter((t) => !!t.parent?.gid && (t.modified_at ?? '') > after).sort((a, b) => (a.modified_at ?? '').localeCompare(b.modified_at ?? ''));
+      return json(200, { data: subs.slice(0, Number(u.searchParams.get('limit') ?? '100')) });
+    }
     if ((m = /^\/tasks\/(\w+)\/subtasks$/.exec(p))) return page(doc.tasks.filter((t) => t.parent?.gid === m?.[1]));
     if ((m = /^\/tasks\/(\w+)\/stories$/.exec(p))) return page(doc.stories[m[1] as string] ?? []);
     if ((m = /^\/tasks\/(\w+)\/time_tracking_entries$/.exec(p))) return page(doc.time_entries[m[1] as string] ?? []);

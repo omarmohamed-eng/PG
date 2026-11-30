@@ -202,6 +202,49 @@ describe('journey drafts', () => {
   });
 });
 
+describe('overview, periods and sync state', () => {
+  it('home goes to the overview, which shows only the teams a user may see', async () => {
+    expect((await req('admin', 'GET', '/')).headers.get('location')).toBe('/overview');
+    const a = await req('admin', 'GET', '/overview?from=2026-11-29&to=2026-11-29');
+    expect(a.status).toBe(200);
+    for (const t of ['marketing', 'technical', 'data']) expect(a.text).toContain(`data-team="${t}"`);
+    const v = await req('viewer', 'GET', '/overview?from=2026-11-29&to=2026-11-29');
+    expect(v.text).toContain('data-team="data"');
+    expect(v.text).not.toContain('data-team="marketing"');
+    expect((await req('yammak', 'GET', '/overview')).status).toBe(403);
+  });
+  it('a period sums the days; today/yesterday shortcuts are offered', async () => {
+    const r = await req('admin', 'GET', '/team/data?from=2026-11-25&to=2026-11-29');
+    expect(r.status).toBe(200);
+    expect(r.text).toContain('Totals over the selected days');
+    expect(r.text).toContain('Yesterday');
+    const row = /data-person="\d+">\s*<td data-label="Person"><a[^>]*>Raha<\/a>[\s\S]*?<\/tr>/.exec(r.text)?.[0] ?? '';
+    expect(row).toContain('7h 00m'); // 210 on 25 Nov + 120 + 90 on 29 Nov
+  });
+  it('a team viewer sees their people’s work even when it sits in a project outside the team', async () => {
+    await q("update projects set team_slug = null where gid = '1203264719876738'");
+    const r = await req('viewer', 'GET', '/team/data?date=2026-11-29');
+    await q("update projects set team_slug = 'data' where gid = '1203264719876738'");
+    const row = /Raha<\/a>[\s\S]*?<\/tr>/.exec(r.text)?.[0] ?? '';
+    expect(row).toContain('3h 30m');
+  });
+  it('live mode with no finished import says the numbers are incomplete; presence is never invented', async () => {
+    await q(`insert into settings (key, value) values ('dataMode', '"live"') on conflict (key) do update set value = excluded.value`);
+    const r = await req('admin', 'GET', '/team/data');
+    expect(r.text).toContain('Numbers are still incomplete');
+    expect(r.text).toContain('No data has been imported from Asana yet.');
+    await q(`insert into sync_state (key, value) values ('progress:live', $1), ('coverage:live', $2) on conflict (key) do update set value = excluded.value`,
+      [JSON.stringify({ state: 'fetching', phase: 'open', mode: 'full', updatedAt: new Date().toISOString(), tasksSeen: 700, tasksProcessed: 650 }), JSON.stringify({ recentAt: new Date().toISOString() })]);
+    const r2 = await req('admin', 'GET', '/overview');
+    expect(r2.text).toContain('Importing from Asana (open and upcoming tasks) · 650 tasks so far');
+    expect(r2.text).toContain('✓ Activity since yesterday: imported');
+    expect(r2.text).toContain('… Earlier completed tasks: not imported yet');
+    await q(`update settings set value = '"demo"' where key = 'dataMode'`);
+    const person = await req('admin', 'GET', `/team/data/person/${await personId('Raha')}?from=2026-11-29&to=2026-11-29`);
+    expect(person.text).toContain('Online status: not available');
+  });
+});
+
 describe('settings validation', () => {
   it('rejects an invalid shift and accepts a valid one', async () => {
     expect((await req('admin', 'POST', '/settings/schedule', { timezone: 'Asia/Riyadh', wd0: '1', shiftStart: '18:00', shiftEnd: '09:00', breakStart: '13:00', breakMinutes: '60' })).status).toBe(400);

@@ -1,6 +1,6 @@
 import type { AsanaTaskData } from './normalize.js';
 
-export type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ status: number; headers: { get(name: string): string | null }; json(): Promise<unknown>; text(): Promise<string> }>;
+export type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{ status: number; headers: { get(name: string): string | null }; json(): Promise<unknown>; text(): Promise<string> }>;
 
 export class AsanaError extends Error {
   constructor(message: string, public status: number) { super(message); }
@@ -9,14 +9,14 @@ export class AsanaError extends Error {
 export const TASK_FIELDS = [
   'name', 'notes', 'assignee.name', 'assignee.email', 'completed', 'completed_at', 'due_on', 'parent.name', 'permalink_url', 'modified_at',
   'memberships.project.name', 'custom_fields.name', 'custom_fields.type', 'custom_fields.resource_subtype', 'custom_fields.display_value',
-  'custom_fields.text_value', 'custom_fields.number_value', 'custom_fields.enum_value.name', 'num_subtasks',
+  'custom_fields.text_value', 'custom_fields.number_value', 'custom_fields.enum_value.name', 'num_subtasks', 'actual_time_minutes',
 ].join(',');
 const STORY_FIELDS = 'created_at,created_by.name,resource_subtype,custom_field.name,new_text_value,new_value,text';
 const ENTRY_FIELDS = 'duration_minutes,entered_on,created_by.name,attributable_to.name,created_at';
 
 export interface AsanaStory { gid: string; created_at: string; created_by?: { gid: string; name?: string } | null; resource_subtype?: string; custom_field?: { gid: string; name?: string } | null; new_text_value?: string | null; new_value?: unknown }
 export interface AsanaTimeEntry { gid: string; duration_minutes?: number | null; entered_on?: string | null; created_by?: { gid: string; name?: string } | null; attributable_to?: { gid: string; name?: string } | null }
-export interface AsanaTaskWithMeta extends AsanaTaskData { num_subtasks?: number }
+export interface AsanaTaskWithMeta extends AsanaTaskData { num_subtasks?: number; actual_time_minutes?: number | null }
 
 export interface ClientOptions {
   fetch: FetchLike;
@@ -27,11 +27,14 @@ export interface ClientOptions {
   /** Asana writes are disabled by default. Webhook registration is allowed separately. */
   allowWrites?: boolean;
   onRequest?: (method: string, path: string) => void;
+  /** Per-request timeout; a timed-out request is retried like a 5xx. */
+  timeoutMs?: number;
 }
 
 export class AsanaClient {
   requests = 0;
   rateLimited = 0;
+  networkRetries = 0;
   constructor(private o: ClientOptions) {}
 
   private async request<T>(method: string, path: string, body?: unknown, kind: 'read' | 'webhook' = 'read'): Promise<T> {
@@ -41,11 +44,21 @@ export class AsanaClient {
     for (let attempt = 0; ; attempt++) {
       this.requests++;
       this.o.onRequest?.(method, path);
-      const res = await this.o.fetch(`${this.o.baseUrl}${path}`, {
-        method,
-        headers: { Authorization: `Bearer ${await this.o.getToken()}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
-        body: body ? JSON.stringify({ data: body }) : undefined,
-      });
+      let res: Awaited<ReturnType<FetchLike>>;
+      try {
+        res = await this.o.fetch(`${this.o.baseUrl}${path}`, {
+          method,
+          headers: { Authorization: `Bearer ${await this.o.getToken()}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+          body: body ? JSON.stringify({ data: body }) : undefined,
+          signal: AbortSignal.timeout(this.o.timeoutMs ?? 30000),
+        });
+      } catch (e) {
+        // network error or timeout: retry reads with backoff; never blindly retry a non-GET
+        if (method !== 'GET' || attempt >= max) throw new AsanaError(`Asana request failed after ${attempt + 1} attempts (${(e as Error).name}): ${path.split('?')[0]}`, 0);
+        this.networkRetries++;
+        await sleep(Math.min(30000, 500 * 2 ** attempt));
+        continue;
+      }
       if (res.status === 429 || res.status >= 500) {
         if (res.status === 429) this.rateLimited++;
         if (attempt >= max) throw new AsanaError(`Asana ${res.status} after ${attempt + 1} attempts: ${path}`, res.status);
@@ -73,6 +86,24 @@ export class AsanaClient {
 
   projectTasks(projectGid: string, modifiedSince?: string, completedSince?: string) {
     return this.paginate<AsanaTaskWithMeta>('/tasks', { project: projectGid, opt_fields: TASK_FIELDS, ...(modifiedSince ? { modified_since: modifiedSince } : {}), ...(completedSince ? { completed_since: completedSince } : {}) });
+  }
+  /**
+   * Subtasks modified since a moment, across the workspace (Asana search API, paid workspaces only).
+   * Project task lists only return a project's own tasks, so a subtask that is not itself in a project
+   * is invisible to them; this closes that gap. Search has no offset paging: walk forward by modified_at.
+   */
+  async *subtasksModifiedSince(workspaceGid: string, sinceIso: string): AsyncGenerator<AsanaTaskWithMeta> {
+    let after = sinceIso;
+    const seen = new Set<string>();
+    for (let page = 0; page < 200; page++) {
+      const qs = new URLSearchParams({ 'modified_at.after': after, is_subtask: 'true', sort_by: 'modified_at', sort_ascending: 'true', limit: '100', opt_fields: TASK_FIELDS });
+      const r = await this.request<{ data: AsanaTaskWithMeta[] }>('GET', `/workspaces/${workspaceGid}/tasks/search?${qs}`);
+      let fresh = 0;
+      for (const t of r.data) { if (seen.has(t.gid)) continue; seen.add(t.gid); fresh++; yield t; }
+      const last = r.data[r.data.length - 1]?.modified_at;
+      if (r.data.length < 100 || !last || fresh === 0) return;
+      after = last;
+    }
   }
   subtasks(taskGid: string) { return this.paginate<AsanaTaskWithMeta>(`/tasks/${taskGid}/subtasks`, { opt_fields: TASK_FIELDS }); }
   stories(taskGid: string) { return this.paginate<AsanaStory>(`/tasks/${taskGid}/stories`, { opt_fields: STORY_FIELDS }); }

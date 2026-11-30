@@ -1,8 +1,9 @@
 import { html, safeUrl, type Safe } from './html.js';
 import { HttpError, type Ctx, type Reply } from './context.js';
-import { csrfField, layout, mins, pctText, dt, TEAMS } from './layout.js';
+import { csrfField, layout, mins, pctText, dt, TEAMS, coverageBanner } from './layout.js';
 import { canEditTeam, canExportTeam, canViewTeam, canReadTask } from '../services/auth.js';
-import { dayMetricsFor, listPeople, personTasks, teamDay, asanaUserNames, scheduleFor, type Person, type RecordRow } from '../services/team.js';
+import { dayMetricsFor, listPeople, personTasks, teamDay, teamRange, asanaUserNames, scheduleFor, type Person, type RecordRow } from '../services/team.js';
+import { reviewData } from '../services/review.js';
 import { activeTimer } from '../services/sessions.js';
 import { previousWorkday } from '../lib/schedule.js';
 import { addDays, isDateString, localDateOf, parseHHMM, zonedToUtc, daysBetween, formatLocalTime } from '../lib/time.js';
@@ -35,47 +36,148 @@ function dayNotice(ctx: Ctx, team: string, date: string, m: PersonDayMetrics | u
 const timerCell = (ctx: Ctx, m: PersonDayMetrics) => m.running
   ? html`<span class="running">● ${ctx.t('running')} <span data-timer-since="${m.running.since}" data-timer-base="0">…</span>${m.running.taskName ? html` · ${m.running.taskName}` : ''}</span>` : '';
 
+/** from/to with quick choices; `date` is kept as a single-day shortcut for old links. */
+export function rangeParams(ctx: Ctx) {
+  const today = todayLocal(ctx);
+  const single = ctx.query.get('date');
+  let from = dateParam(ctx, 'from', isDateString(single) ? single : today);
+  let to = dateParam(ctx, 'to', isDateString(single) && !ctx.query.get('from') ? single : from);
+  if (to < from) [from, to] = [to, from];
+  if (daysBetween(from, to).length > 62) to = addDays(from, 61);
+  return { today, yesterday: addDays(today, -1), from, to, single: from === to };
+}
+
+export function rangeFilter(ctx: Ctx, base: string, r: ReturnType<typeof rangeParams>, extra: Safe = html``): Safe {
+  const { t } = ctx;
+  const is = (a: string, b: string) => (r.from === a && r.to === b ? 'on' : '');
+  return html`<form class="filters" method="get">
+    <span class="quick"><a class="btn small ghost ${is(r.today, r.today)}" href="${base}?from=${r.today}&to=${r.today}">${t('today')}</a>
+      <a class="btn small ghost ${is(r.yesterday, r.yesterday)}" href="${base}?from=${r.yesterday}&to=${r.yesterday}">${t('yesterday')}</a></span>
+    <label>${t('from')} <input type="date" name="from" value="${r.from}"></label>
+    <label>${t('to')} <input type="date" name="to" value="${r.to}"></label>
+    ${extra}<button>${t('apply')}</button></form>`;
+}
+
 export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
   requireTeam(ctx, team);
   const p = ctx.principal as NonNullable<Ctx['principal']>;
-  const today = todayLocal(ctx);
-  const date = dateParam(ctx, 'date', today);
-  const asOfRaw = ctx.query.get('asof') ?? '';
+  const r = rangeParams(ctx);
+  const asOfRaw = r.single ? ctx.query.get('asof') ?? '' : '';
   const asOfMin = asOfRaw ? parseHHMM(asOfRaw) : null;
-  const asOfMs = asOfMin === null ? null : zonedToUtc(date, asOfMin, ctx.settings.schedule.timezone);
-  const rows = await teamDay(ctx.source, team, date, asOfMs, p, ctx.settings.schedule, ctx.nowMs);
+  const tz = ctx.settings.schedule.timezone;
   const { t } = ctx;
-  const first = rows[0]?.metrics;
-  const body = html`
-  <h1>${t(team as 'data')}</h1>
-  <form class="filters" method="get">
-    <label>${t('date')} <input type="date" name="date" value="${date}" max="${addDays(today, 30)}"></label>
-    <label>${t('asOf')} <input type="time" name="asof" value="${asOfRaw}"></label>
-    <button>${t('apply')}</button> <a class="btn small" href="/team/${team}">${t('today')}</a>
-    ${canExportTeam(p, team) ? html`<a class="btn small" href="/export.csv?team=${team}&from=${date}&to=${date}">${t('exportCsv')}</a>` : ''}
-  </form>
+  const head = html`<h1>${t(team as 'data')}</h1>
+    ${rangeFilter(ctx, `/team/${team}`, r, html`${r.single ? html`<label>${t('asOf')} <input type="time" name="asof" value="${asOfRaw}"></label>` : ''}`)}
+    ${canExportTeam(p, team) ? html`<p><a class="btn small" href="/export.csv?team=${team}&from=${r.from}&to=${r.to}">${t('exportCsv')}</a></p>` : ''}
+    ${coverageBanner(ctx)}`;
+  if (r.single) {
+    const asOfMs = asOfMin === null ? null : zonedToUtc(r.from, asOfMin, tz);
+    const rows = await teamDay(ctx.source, team, r.from, asOfMs, p, ctx.settings.schedule, ctx.nowMs);
+    const body = html`${head}
+    <section id="team-${team}" data-live-region>
+    ${dayNotice(ctx, team, r.from, rows[0]?.metrics)}
+    ${rows.length === 0 ? html`<p>${t('noData')}</p>` : html`
+    <table class="grid team">
+      <thead><tr><th>${t('person')}</th><th>${t('scheduled')}</th><th>${t('recorded')}</th><th>${t('occupancy')}</th><th>${t('loggedRatio')}</th>
+        <th>${t('worked')}</th><th>${t('completed')}</th><th>${t('lastVerified')}</th><th>${t('lastTask')}</th><th>${t('idle')}</th><th>${t('uncovered')}</th></tr></thead>
+      <tbody>${rows.map(({ person, metrics: m }) => html`<tr data-person="${person.id}">
+        <td data-label="${t('person')}"><a href="/team/${team}/person/${person.id}?from=${r.from}&to=${r.to}">${person.display_name}</a> ${timerCell(ctx, m)}</td>
+        <td data-label="${t('scheduled')}">${mins(ctx, m.scheduledMinutes)}</td>
+        <td data-label="${t('recorded')}" class="rec">${mins(ctx, m.recordedMinutes)}</td>
+        <td data-label="${t('occupancy')}">${pctText(m.occupancyPct)} <small>(${mins(ctx, m.verifiedMinutes)})</small></td>
+        <td data-label="${t('loggedRatio')}">${m.loggedRatioApplicable ? html`${pctText(m.loggedRatioPct)} <small>${mins(ctx, m.durationOnlyMinutes)} duration-only</small>` : html`<small>${t('notApplicable')}</small>`}</td>
+        <td data-label="${t('worked')}">${m.tasksWorkedOn}</td>
+        <td data-label="${t('completed')}">${m.tasksCompleted}</td>
+        <td data-label="${t('lastVerified')}">${m.lastVerifiedAt ? formatLocalTime(m.lastVerifiedAt, tz) : '—'}</td>
+        <td data-label="${t('lastTask')}">${m.lastTask ?? '—'}</td>
+        <td data-label="${t('idle')}">${mins(ctx, m.idleMinutes)}</td>
+        <td data-label="${t('uncovered')}" class="${m.uncoveredMinutes > 0 ? 'warn' : ''}">${mins(ctx, m.uncoveredMinutes)}</td>
+      </tr>`)}</tbody>
+    </table>`}
+    </section>`;
+    return { body: layout(ctx, t(team as 'data'), body) };
+  }
+  const rows = await teamRange(ctx.source, team, r.from, r.to, p, ctx.settings.schedule, ctx.nowMs);
+  const body = html`${head}
   <section id="team-${team}" data-live-region>
-  ${dayNotice(ctx, team, date, first)}
+  <p class="muted">${t('rangeNote')}: ${r.from} → ${r.to}</p>
   ${rows.length === 0 ? html`<p>${t('noData')}</p>` : html`
   <table class="grid team">
-    <thead><tr><th>${t('person')}</th><th>${t('scheduled')}</th><th>${t('recorded')}</th><th>${t('occupancy')}</th><th>${t('loggedRatio')}</th>
+    <thead><tr><th>${t('person')}</th><th>${t('scheduled')}</th><th>${t('recorded')}</th><th>${t('occupancy')}</th>
       <th>${t('worked')}</th><th>${t('completed')}</th><th>${t('lastVerified')}</th><th>${t('lastTask')}</th><th>${t('idle')}</th><th>${t('uncovered')}</th></tr></thead>
-    <tbody>${rows.map(({ person, metrics: m }) => html`<tr data-person="${person.id}">
-      <td data-label="${t('person')}"><a href="/team/${team}/person/${person.id}?from=${date}&to=${date}">${person.display_name}</a> ${timerCell(ctx, m)}</td>
-      <td data-label="${t('scheduled')}">${mins(ctx, m.scheduledMinutes)}</td>
-      <td data-label="${t('recorded')}" class="rec">${mins(ctx, m.recordedMinutes)}</td>
-      <td data-label="${t('occupancy')}">${pctText(m.occupancyPct)} <small>(${mins(ctx, m.verifiedMinutes)})</small></td>
-      <td data-label="${t('loggedRatio')}">${m.loggedRatioApplicable ? html`${pctText(m.loggedRatioPct)} <small>${mins(ctx, m.durationOnlyMinutes)} duration-only</small>` : html`<small>${t('notApplicable')}</small>`}</td>
-      <td data-label="${t('worked')}">${m.tasksWorkedOn}</td>
-      <td data-label="${t('completed')}">${m.tasksCompleted}</td>
-      <td data-label="${t('lastVerified')}">${m.lastVerifiedAt ? formatLocalTime(m.lastVerifiedAt, ctx.settings.schedule.timezone) : '—'}</td>
-      <td data-label="${t('lastTask')}">${m.lastTask ?? '—'}</td>
-      <td data-label="${t('idle')}">${mins(ctx, m.idleMinutes)}</td>
-      <td data-label="${t('uncovered')}" class="${m.uncoveredMinutes > 0 ? 'warn' : ''}">${mins(ctx, m.uncoveredMinutes)}</td>
+    <tbody>${rows.map((x) => html`<tr data-person="${x.person.id}">
+      <td data-label="${t('person')}"><a href="/team/${team}/person/${x.person.id}?from=${r.from}&to=${r.to}">${x.person.display_name}</a></td>
+      <td data-label="${t('scheduled')}">${mins(ctx, x.total.scheduled)}</td>
+      <td data-label="${t('recorded')}" class="rec">${mins(ctx, x.total.recorded)}</td>
+      <td data-label="${t('occupancy')}">${pctText(x.total.occupancyPct)} <small>(${mins(ctx, x.total.verified)})</small></td>
+      <td data-label="${t('worked')}">${x.tasksWorked}</td>
+      <td data-label="${t('completed')}">${x.tasksCompleted}</td>
+      <td data-label="${t('lastVerified')}">${x.lastVerifiedAt ? dt(ctx, x.lastVerifiedAt) : '—'}</td>
+      <td data-label="${t('lastTask')}">${x.lastTask ?? '—'}</td>
+      <td data-label="${t('idle')}">${mins(ctx, x.total.idle)}</td>
+      <td data-label="${t('uncovered')}" class="${x.total.uncovered > 0 ? 'warn' : ''}">${mins(ctx, x.total.uncovered)}</td>
     </tr>`)}</tbody>
   </table>`}
   </section>`;
   return { body: layout(ctx, t(team as 'data'), body) };
+}
+
+/** Overview: one card per team, people who need attention, and a like-for-like team comparison. */
+export async function overviewPage(ctx: Ctx): Promise<Reply> {
+  const p = ctx.principal as NonNullable<Ctx['principal']>;
+  const teams = TEAMS.filter((x) => ctx.visibleTeams.includes(x));
+  if (!teams.length) throw new HttpError(403, 'forbidden');
+  const r = rangeParams(ctx);
+  const { t } = ctx;
+  const data = await Promise.all(teams.map(async (team) => {
+    const rows = await teamRange(ctx.source, team, r.from, r.to, p, ctx.settings.schedule, ctx.nowMs);
+    const review = await reviewData(ctx.source, p, ctx.settings.schedule, { from: r.from, to: r.to, team, nowMs: ctx.nowMs, warnMinutes: ctx.settings.discrepancyWarnMinutes });
+    const sum = rows.reduce((a, x) => ({ scheduled: a.scheduled + x.total.scheduled, recorded: a.recorded + x.total.recorded, verified: a.verified + x.total.verified, idle: a.idle + x.total.idle, uncovered: a.uncovered + x.total.uncovered,
+      completed: a.completed + x.tasksCompleted, worked: a.worked + x.tasksWorked, durationOnly: a.durationOnly + x.total.durationOnly }), { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, completed: 0, worked: 0, durationOnly: 0 });
+    const fix = new Map(review.summary.map((s) => [s.person.id, s.needsFix]));
+    return { team, rows, sum, fix, needsFix: review.summary.reduce((a, s) => a + s.needsFix, 0) };
+  }));
+  const all = data.reduce((a, d) => ({ scheduled: a.scheduled + d.sum.scheduled, recorded: a.recorded + d.sum.recorded, verified: a.verified + d.sum.verified, uncovered: a.uncovered + d.sum.uncovered, completed: a.completed + d.sum.completed, needsFix: a.needsFix + d.needsFix }),
+    { scheduled: 0, recorded: 0, verified: 0, uncovered: 0, completed: 0, needsFix: 0 });
+  const w = (n: number, d: number) => (d > 0 ? Math.min(100, Math.round((n / d) * 100)) : 0);
+  // SVG attributes instead of inline styles: the page's CSP forbids style="".
+  const meter = (s: { scheduled: number; verified: number; durationOnly: number; idle: number }) => {
+    const v = w(s.verified, s.scheduled); const d = Math.min(100 - v, w(s.durationOnly, s.scheduled)); const i = Math.min(100 - v - d, w(s.idle, s.scheduled));
+    return html`<svg class="meter" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="${t('verifiedTime')} ${v}%"><rect class="bg" width="100" height="4"/><rect class="v" width="${v}" height="4"/><rect class="d" x="${v}" width="${d}" height="4"/><rect class="i" x="${v + d}" width="${i}" height="4"/></svg>`;
+  };
+  const qs = `from=${r.from}&to=${r.to}`;
+  const attention = data.flatMap((d) => d.rows.map((x) => ({ team: d.team, x, fix: d.fix.get(x.person.id) ?? 0 })))
+    .filter((a) => a.fix > 0 || (a.x.tasksCompleted > 0 && a.x.total.recorded === 0)).sort((a, b) => b.fix - a.fix);
+  const body = html`<h1>${t('overview')}</h1>
+  ${rangeFilter(ctx, '/overview', r)}
+  ${coverageBanner(ctx)}
+  <section id="overview" data-live-region>
+  <div class="kpis">
+    <div><small>${t('recorded')}</small><b>${mins(ctx, all.recorded)}</b></div>
+    <div><small>${t('verifiedTime')}</small><b>${mins(ctx, all.verified)}</b></div>
+    <div><small>${t('scheduled')}</small><b>${mins(ctx, all.scheduled)}</b></div>
+    <div><small>${t('noDataTime')}</small><b class="${all.uncovered ? 'warn' : ''}">${mins(ctx, all.uncovered)}</b></div>
+    <div><small>${t('completed')}</small><b>${all.completed}</b></div>
+    <div><small>${t('needsReview')}</small><b class="${all.needsFix ? 'bad' : 'ok'}"><a href="/review?${qs}">${all.needsFix}</a></b></div>
+  </div>
+  <div class="legend2"><span class="lv">${t('verifiedTime')}</span><span class="ld">${t('recorded')} (duration-only)</span><span class="li">${t('idle')}</span><span class="ln">${t('noDataTime')}</span></div>
+  <div class="teamcards">${data.map((d) => html`<article class="card teamcard" data-team="${d.team}">
+    <h2><a href="/team/${d.team}?${qs}">${t(d.team as 'data')}</a> <small class="muted">${d.rows.length} ${t('people2')}</small></h2>
+    ${meter(d.sum)}
+    <div class="row2"><span>${t('recorded')}</span><b>${mins(ctx, d.sum.recorded)}</b></div>
+    <div class="row2"><span>${t('verifiedTime')}</span><b>${mins(ctx, d.sum.verified)} · ${pctText(d.sum.scheduled ? Math.round((d.sum.verified / d.sum.scheduled) * 1000) / 10 : null)}</b></div>
+    <div class="row2"><span>${t('noDataTime')}</span><b class="${d.sum.uncovered ? 'warn' : ''}">${mins(ctx, d.sum.uncovered)}</b></div>
+    <div class="row2"><span>${t('worked')} / ${t('completed')}</span><b>${d.sum.worked} / ${d.sum.completed}</b></div>
+    <div class="row2"><span>${t('needsReview')}</span><b class="${d.needsFix ? 'bad' : 'ok'}"><a href="/review?${qs}&team=${d.team}">${d.needsFix}</a></b></div>
+    <table class="grid inner"><tbody>${d.rows.map((x) => html`<tr data-person="${x.person.id}"><td><a href="/team/${d.team}/person/${x.person.id}?${qs}">${x.person.display_name}</a>${meter(x.total)}</td>
+      <td class="rec nw">${mins(ctx, x.total.recorded)}</td><td class="nw">${x.tasksWorked} / ${x.tasksCompleted}</td>
+      <td>${(d.fix.get(x.person.id) ?? 0) > 0 ? html`<span class="chip bad">${d.fix.get(x.person.id)}</span>` : ''}</td></tr>`)}</tbody></table>
+  </article>`)}</div>
+  ${attention.length ? html`<h2>${t('needsReview')}</h2><table class="grid"><thead><tr><th>${t('person')}</th><th>${t('team')}</th><th>${t('needsFix')}</th><th>${t('completed')}</th><th>${t('recorded')}</th></tr></thead><tbody>
+    ${attention.map((a) => html`<tr><td data-label="${t('person')}"><a href="/review?${qs}&team=${a.team}&person=${a.x.person.id}">${a.x.person.display_name}</a></td><td data-label="${t('team')}">${t(a.team as 'data')}</td>
+      <td data-label="${t('needsFix')}" class="${a.fix ? 'bad' : ''}">${a.fix}</td><td data-label="${t('completed')}">${a.x.tasksCompleted}</td><td data-label="${t('recorded')}">${mins(ctx, a.x.total.recorded)}</td></tr>`)}</tbody></table>` : ''}
+  </section>`;
+  return { body: layout(ctx, t('overview'), body) };
 }
 
 function fieldDisplay(task: { custom_fields: { gid: string; display_value?: string | null; text_value?: string | null; enum_value?: { name?: string } | null }[] }, gid: string): string | null {
@@ -152,6 +254,8 @@ export async function personPage(ctx: Ctx, team: string, personId: number): Prom
   const body = html`
   <p><a href="/team/${team}?date=${to}">← ${t(team as 'data')}</a></p>
   <h1>${person.display_name}</h1>
+  <p class="muted">${t('presence')}: ${t('presenceNA')}</p>
+  ${coverageBanner(ctx)}
   <form class="filters" method="get">
     <label>${t('from')} <input type="date" name="from" value="${from}"></label><label>${t('to')} <input type="date" name="to" value="${to}"></label>
     <button>${t('apply')}</button>

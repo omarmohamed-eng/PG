@@ -27,7 +27,8 @@ services:
       ASANA_CLIENT_SECRET: ${ASANA_CLIENT_SECRET:-}
       ASANA_ACCESS_TOKEN: ${ASANA_ACCESS_TOKEN:-}   # read-only service token, kept only in the server env file
       ASANA_FIXTURES_DIR: /app/fixtures/asana
-      SYNC_INTERVAL_SEC: "300"
+      SYNC_INTERVAL_SEC: ${SYNC_INTERVAL_SEC:-300}
+      SYNC_COMPLETED_SINCE_DAYS: ${SYNC_COMPLETED_SINCE_DAYS:-30}
     ports: ["127.0.0.1:3010:3000"]
   tunnel:   # HTTPS without touching ports 80/443 (temporary trycloudflare.com URL)
     image: cloudflare/cloudflared:latest

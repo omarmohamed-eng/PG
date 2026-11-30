@@ -1,0 +1,82 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { closePool, q } from '../src/db.js';
+import { apiFor, syncProjects } from '../src/asana/sync.js';
+import type { AsanaClient } from '../src/asana/client.js';
+import { getSyncState } from '../src/services/settings.js';
+import { resetDb } from './helpers/db.js';
+
+let dir = '';
+const edit = (fn: (doc: { tasks: { gid: string; modified_at?: string; completed?: boolean; completed_at?: string | null; custom_fields: { gid: string; text_value?: string | null; display_value?: string | null }[] }[] }) => void) => {
+  const file = path.join(dir, 'asana.json');
+  const doc = JSON.parse(readFileSync(file, 'utf8'));
+  fn(doc);
+  writeFileSync(file, JSON.stringify(doc));
+};
+const minutes = async (gid: string) => (await q<{ duration_minutes: number | null }>("select duration_minutes from time_records where source='demo' and record_key=$1", [`custom:${gid}`]))[0]?.duration_minutes;
+
+beforeAll(async () => { dir = await resetDb(); });
+afterAll(async () => { await closePool(); });
+
+describe('sync v2', () => {
+  it('imports an old open task (upcoming work) and skips a task completed long ago', async () => {
+    edit((doc) => {
+      const open = doc.tasks.find((t) => t.gid === '1209200000000003'); // open, pretend untouched for years
+      if (open) open.modified_at = '2020-01-01T00:00:00.000Z';
+      const old = doc.tasks.find((t) => t.gid === '1209200000000009'); // completed long ago, not modified since
+      if (old) { old.completed_at = '2020-02-01T00:00:00.000Z'; old.modified_at = '2020-02-01T00:00:00.000Z'; }
+    });
+    const r = await syncProjects((await apiFor('demo')) as AsanaClient, 'demo', 'full');
+    expect(r.skipped).toBeUndefined();
+    const gids = (await q<{ gid: string }>("select gid from asana_tasks where source='demo'")).map((x) => x.gid);
+    expect(gids).toContain('1209200000000003');
+    expect(gids).not.toContain('1209200000000009');
+  });
+
+  it('records progress and coverage so dashboards can tell partial from complete', async () => {
+    const p = await getSyncState<{ state: string; tasksSeen: number; tasksProcessed: number }>('progress:demo');
+    expect(p).toMatchObject({ state: 'complete' });
+    expect(p?.tasksProcessed).toBeGreaterThanOrEqual(p?.tasksSeen ?? 99);
+    const c = await getSyncState<Record<string, string>>('coverage:demo');
+    expect(Object.keys(c ?? {})).toEqual(expect.arrayContaining(['recentSince', 'recentAt', 'openAt', 'backfillAt', 'backfillDays', 'subtaskSearch']));
+  });
+
+  it('resuming or repeating a full sync re-fetches no task details (unchanged tasks are skipped)', async () => {
+    const log: string[] = [];
+    const r = await syncProjects((await apiFor('demo', { log })) as AsanaClient, 'demo', 'full');
+    expect(r.detailFetches).toBe(0);
+    expect(log.filter((l) => /\/(stories|time_tracking_entries)$/.test(l))).toEqual([]);
+    expect(r.unchangedSkipped).toBeGreaterThan(5);
+  });
+
+  it('a subtask changed on its own (parent untouched, not in any project) is found through search', async () => {
+    expect(await minutes('1209200000001111')).toBe(60);
+    edit((doc) => {
+      const sub = doc.tasks.find((t) => t.gid === '1209200000001111');
+      const f = sub?.custom_fields.find((x) => x.gid === '1220663920902334');
+      if (sub && f) { f.text_value = '75 min'; f.display_value = '75 min'; sub.modified_at = new Date(Date.now() + 60000).toISOString(); }
+    });
+    const log: string[] = [];
+    await syncProjects((await apiFor('demo', { log })) as AsanaClient, 'demo', 'incremental');
+    expect(log.some((l) => l.includes('/tasks/search'))).toBe(true);
+    expect(await minutes('1209200000001111')).toBe(75);
+  });
+
+  it('never runs two syncs for the same source at once', async () => {
+    const [a, b] = await Promise.all([
+      syncProjects((await apiFor('demo')) as AsanaClient, 'demo', 'full'),
+      syncProjects((await apiFor('demo')) as AsanaClient, 'demo', 'full'),
+    ]);
+    expect([a.skipped, b.skipped].filter(Boolean)).toHaveLength(1);
+  });
+
+  it('a failed run is recorded as an error state and the next run recovers', async () => {
+    const bad = (await apiFor('demo')) as AsanaClient;
+    (bad as unknown as { projectTasks: () => never }).projectTasks = () => { throw new Error('boom'); };
+    await expect(syncProjects(bad, 'demo', 'full')).rejects.toThrow('boom');
+    expect((await getSyncState<{ state: string; message: string }>('progress:demo'))).toMatchObject({ state: 'error', message: 'boom' });
+    await syncProjects((await apiFor('demo')) as AsanaClient, 'demo', 'incremental');
+    expect((await getSyncState<{ state: string }>('progress:demo'))?.state).toBe('complete');
+  });
+});

@@ -1,6 +1,6 @@
 import { html, safeUrl } from './html.js';
 import { HttpError, type Ctx, type Reply } from './context.js';
-import { csrfField, layout, mins, pctText, selectOpts, TEAMS } from './layout.js';
+import { csrfField, layout, mins, pctText, selectOpts, TEAMS, coverageBanner } from './layout.js';
 import { dateParam, recordsTable, todayLocal } from './pages-team.js';
 import { canEditTeam, canReadTask, readableProjects } from '../services/auth.js';
 import { reviewData } from '../services/review.js';
@@ -38,6 +38,7 @@ export async function reviewPage(ctx: Ctx): Promise<Reply> {
     <label>${t('team')} <select name="team"><option value="">${t('all')}</option>${selectOpts(teams.map((x) => [x, t(x)]), team)}</select></label>
     <label>${t('person')} <select name="person"><option value="">${t('all')}</option>${selectOpts(allPeople.map((x) => [String(x.id), x.display_name]), personId ? String(personId) : '')}</select></label>
     <button>${t('apply')}</button></form>
+  ${coverageBanner(ctx)}
   <section id="review" data-live-region>
   <h2>${t('person')}</h2>
   <table class="grid"><thead><tr><th>${t('person')}</th><th>${t('tasks')}</th><th>${t('complete')}</th><th>${t('needsFix')}</th><th>${t('uncovered')}</th></tr></thead><tbody>

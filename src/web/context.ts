@@ -17,7 +17,11 @@ export interface Ctx {
   source: DataSource;
   csrf: string;
   visibleTeams: string[];
-  status: { lastSync: string | null; workerHeartbeat: string | null; lastError: string | null };
+  status: {
+    lastSync: string | null; workerHeartbeat: string | null; lastError: string | null;
+    progress: { state: string; phase: string | null; mode: string; updatedAt: string; tasksSeen: number; tasksProcessed: number; message?: string } | null;
+    coverage: { recentAt?: string; openAt?: string; backfillAt?: string; backfillDays?: number; recentSince?: string } | null;
+  };
   nowMs: number;
 }
 

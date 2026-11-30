@@ -13,13 +13,38 @@ export const mins = (ctx: Ctx, m: number | null | undefined) => formatMinutes(m,
 export const pctText = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v}%`);
 export const dt = (ctx: Ctx, d: Date | number | null | undefined) => formatLocalDateTime(d === null || d === undefined ? null : typeof d === 'number' ? d : d.getTime(), ctx.settings.schedule.timezone);
 
+export type SyncView = 'fetching' | 'processing' | 'error' | 'stalled' | 'complete' | 'never';
+/** One honest state for the header: importing, processing, done, or an error that needs someone. */
+export function syncView(ctx: Ctx): SyncView {
+  const { progress, lastSync, workerHeartbeat } = ctx.status;
+  const fresh = (iso: string | null | undefined, sec: number) => !!iso && ctx.nowMs - Date.parse(iso) < sec * 1000;
+  if (progress?.state === 'error') return 'error';
+  if (progress && (progress.state === 'fetching' || progress.state === 'processing')) return fresh(progress.updatedAt, 180) || fresh(workerHeartbeat, 60) ? progress.state as SyncView : 'stalled';
+  if (!lastSync) return 'never';
+  return 'complete';
+}
+
 export function syncStatus(ctx: Ctx): Safe {
-  const s = ctx.status;
-  const last = s.lastSync ? dt(ctx, Date.parse(s.lastSync)) : ctx.t('never');
-  const workerAge = s.workerHeartbeat ? Math.round((Date.now() - Date.parse(s.workerHeartbeat)) / 1000) : null;
-  const workerOk = workerAge !== null && workerAge < 90;
-  return html`<span id="sync-status" data-live-region>${ctx.t('lastSync')}: <b>${last}</b> · worker
-    <span class="${workerOk ? 'ok' : 'bad'}">${workerOk ? 'online' : 'offline'}</span>${s.lastError ? html` · <span class="bad" title="${s.lastError}">sync error</span>` : ''}</span>`;
+  const { t } = ctx; const s = ctx.status; const v = syncView(ctx);
+  const last = s.lastSync ? dt(ctx, Date.parse(s.lastSync)) : t('never');
+  const workerOk = !!s.workerHeartbeat && ctx.nowMs - Date.parse(s.workerHeartbeat) < 90000;
+  const phase = s.progress?.phase === 'recent' ? t('phaseRecent') : s.progress?.phase === 'open' ? t('phaseOpen') : s.progress?.phase === 'backfill' ? t('phaseBackfill') : '';
+  const live = v === 'fetching' || v === 'processing'
+    ? html`<span class="warnc" id="sync-state" data-state="${v}">⟳ ${t(v === 'fetching' ? 'syncFetching' : 'syncProcessing')}${phase ? ` (${phase})` : ''} · ${s.progress?.tasksProcessed ?? 0} ${t('tasksSoFar')}</span> · `
+    : v === 'error' ? html`<span class="bad" id="sync-state" data-state="error" title="${s.progress?.message ?? s.lastError ?? ''}">${t('syncError')}</span> · `
+    : v === 'stalled' ? html`<span class="bad" id="sync-state" data-state="stalled">${t('syncStalled')}</span> · ` : html`<span id="sync-state" data-state="${v}" hidden></span>`;
+  return html`<span id="sync-status" data-live-region>${live}${t('lastSync')}: <b>${last}</b> · worker
+    <span class="${workerOk ? 'ok' : 'bad'}">${workerOk ? 'online' : 'offline'}</span></span>`;
+}
+
+/** Shown on data pages until a full import has finished, so partial numbers are never read as final. */
+export function coverageBanner(ctx: Ctx): Safe {
+  const { t } = ctx; const c = ctx.status.coverage; const v = syncView(ctx);
+  if (ctx.source === 'demo' || (c?.backfillAt && v !== 'error' && v !== 'stalled')) return html`<div id="coverage" data-live-region></div>`;
+  const item = (done: boolean, label: string) => html`<span class="pill ${done ? 'okp' : 'warnp'}">${done ? '✓' : '…'} ${label}: ${t(done ? 'doneMark' : 'pendingMark')}</span> `;
+  return html`<div id="coverage" data-live-region><p class="notice"><b>${t(v === 'error' ? 'syncError' : v === 'stalled' ? 'syncStalled' : 'partialTitle')}.</b>
+    ${!c && v === 'never' ? t('neverSynced') : html`${item(!!c?.recentAt, t('partialRecent'))}${item(!!c?.openAt, t('partialOpen'))}${item(!!c?.backfillAt, `${t('partialBackfill')}${c?.backfillDays ? ` (${c.backfillDays}d)` : ''}`)}`}
+    ${v === 'error' ? html`<br><small>${ctx.status.progress?.message ?? ctx.status.lastError ?? ''}</small>` : ''}</p></div>`;
 }
 
 export function layout(ctx: Ctx, title: string, body: Safe): string {
@@ -27,6 +52,7 @@ export function layout(ctx: Ctx, title: string, body: Safe): string {
   const back = encodeURIComponent(ctx.url.pathname + ctx.url.search);
   const teams = p ? TEAMS.filter((x) => ctx.visibleTeams.includes(x)) : [];
   const nav = p ? html`<nav class="main" aria-label="main">
+      ${teams.length || p.is_admin ? html`<a href="/overview" class="${ctx.url.pathname === '/overview' ? 'active' : ''}">${t('overview')}</a>` : ''}
       ${teams.map((x) => html`<a href="/team/${x}" class="${ctx.url.pathname.startsWith(`/team/${x}`) ? 'active' : ''}">${t(x)}</a>`)}
       <a href="/review" class="${ctx.url.pathname === '/review' ? 'active' : ''}">${t('review')}</a>
       <details class="more"><summary>${t('more')}</summary><div class="menu">

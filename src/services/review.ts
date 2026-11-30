@@ -4,9 +4,9 @@ import { DEFAULT_REQUIREMENTS, type ProjectConfig } from '../asana/normalize.js'
 import type { Schedule } from '../lib/schedule.js';
 import { workdaysInRange } from '../lib/schedule.js';
 import { addDays, zonedToUtc } from '../lib/time.js';
-import { readableProjects, type Principal } from './auth.js';
+import { canViewTeam, type Principal } from './auth.js';
 import type { DataSource } from './settings.js';
-import { asanaUserNames, dayMetricsFor, listPeople, loadRange, type Person } from './team.js';
+import { asanaUserNames, dayMetricsFor, listPeople, loadRange, readableFor, type Person } from './team.js';
 
 export type IssueCode =
   | 'missing_total' | 'invalid_total' | 'assumed_unit' | 'missing_description' | 'missing_start_end' | 'invalid_start_end'
@@ -32,11 +32,13 @@ export async function reviewData(source: DataSource, p: Principal, schedule: Sch
   const { from, to } = opts;
   const tz = schedule.timezone;
   const projects = await loadProjectConfigs();
-  const enabled = [...projects.values()].filter((x) => x.enabled && (!opts.team || x.teamSlug === opts.team));
-  const readable = readableProjects(p);
+  const enabled = [...projects.values()].filter((x) => x.enabled);
+  const people = (await listPeople(opts.team ?? undefined)).filter((x) => !opts.personId || x.id === opts.personId)
+    .filter((x) => p.is_admin || (!!x.team_slug && canViewTeam(p, x.team_slug)) || (p.projectAccess?.size ?? 0) > 0);
+  const readable = readableFor(p, people);
   const scope = enabled.map((x) => x.gid).filter((g) => readable === null || readable.includes(g));
-  const people = (await listPeople(opts.team ?? undefined)).filter((x) => !opts.personId || x.id === opts.personId);
-  const personGids = opts.personId ? people.map((x) => x.asana_user_gid).filter(Boolean) : null;
+  // Work is matched to people (owner or recorded worker); an unfiltered admin view also shows unrostered people's tasks.
+  const personGids = opts.team || opts.personId || !p.is_admin ? people.map((x) => x.asana_user_gid).filter(Boolean) : null;
   const names = await asanaUserNames(source);
   const startMs = zonedToUtc(from, 0, tz);
   const endMs = zonedToUtc(addDays(to, 1), 0, tz);
@@ -50,7 +52,7 @@ export async function reviewData(source: DataSource, p: Principal, schedule: Sch
       left join time_records r on r.source = t.source and r.task_gid = t.gid and r.kind = 'asana_custom'
       where t.source = $1 and not t.deleted and t.effective_projects && $2
         and ((t.completed_at >= $3 and t.completed_at < $4) or (r.work_date between $5 and $6)
-             or (r.work_date is null and not t.completed and t.modified_at >= $3 and t.modified_at < $4))
+             or (r.work_date is null and not t.completed and btrim(coalesce(r.raw_total, '')) <> '' and t.modified_at >= $3 and t.modified_at < $4))
         and ($7::text[] is null or t.assignee_gid = any($7) or r.person_gid = any($7))
       order by t.completed desc, t.name`, [source, scope, new Date(startMs), new Date(endMs), from, to, personGids]) : [];
 
@@ -93,7 +95,7 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
     else if (r.interval_minutes === null) issues.push({ code: 'invalid_start_end', severity: 'error', detail: ((r.details?.intervalNotes as string[] | undefined) ?? []).join('; ') || 'Start/End could not be used' });
   }
   if (req.date && !blankTotal && r.parse_status !== 'invalid' && !r.work_date) issues.push({ code: 'missing_date', severity: 'error', detail: 'No work date can be established' });
-  if (!blankTotal && r.parse_status !== 'invalid' && !r.person_gid) issues.push({ code: 'unknown_entered_by', severity: 'error', detail: 'Nobody can be identified as having entered the time' });
+  if (!blankTotal && r.parse_status !== 'invalid' && !r.person_gid) issues.push({ code: 'unknown_entered_by', severity: 'error', detail: 'No record of anyone entering this time (often a value copied when the task was duplicated)' });
   if (r.completed && !hasNative && (blankTotal || r.parse_status === 'invalid')) issues.push({ code: 'completed_without_time', severity: 'error', detail: 'Completed task has no usable time' });
   if (r.person_gid && r.assignee_gid && r.person_gid !== r.assignee_gid) issues.push({ code: 'worker_differs', severity: 'info', detail: `Recorded by ${names.get(r.person_gid) ?? r.person_gid}; owner ${names.get(r.assignee_gid) ?? r.assignee_gid}` });
   if (r.discrepancy_minutes !== null && Math.abs(r.discrepancy_minutes) >= warnMinutes) issues.push({ code: 'discrepancy', severity: 'warning', detail: `Total ${r.duration_minutes} min vs Start→End ${r.interval_minutes} min (${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes})` });

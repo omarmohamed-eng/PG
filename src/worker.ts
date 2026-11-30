@@ -22,8 +22,9 @@ const failures: Record<string, { n: number; until: number }> = {};
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), '[worker]', ...a);
 
+let activity = 'idle';
 async function heartbeat() {
-  await setSyncState('worker_heartbeat', { at: new Date().toISOString(), pid: process.pid, lastError });
+  await setSyncState('worker_heartbeat', { at: new Date().toISOString(), pid: process.pid, lastError, activity });
 }
 
 async function processWebhookQueue(): Promise<number> {
@@ -60,21 +61,26 @@ async function periodic() {
     const now = Date.now();
     const f = failures[source];
     if (f && now < f.until) continue; // backing off after a failure
-    const fullDue = !lastRun[`full:${source}`] || now - (lastRun[`full:${source}`] as number) > config.reconcileIntervalSec * 1000;
+    // A full pass is due on the reconcile interval, and until one has completed (e.g. after an interrupted first import).
+    const coverage = await getSyncState<{ backfillAt?: string; backfillDays?: number }>(`coverage:${source}`);
+    const neverCompleted = !coverage?.backfillAt || coverage.backfillDays !== config.syncCompletedSinceDays;
+    const fullDue = neverCompleted || !lastRun[`full:${source}`] || now - (lastRun[`full:${source}`] as number) > config.reconcileIntervalSec * 1000;
     const incDue = !lastRun[`inc:${source}`] || now - (lastRun[`inc:${source}`] as number) > config.syncIntervalSec * 1000;
     if (!fullDue && !incDue) continue;
     try {
+      activity = `sync ${source} (${fullDue ? 'full' : 'incremental'})`;
       const r = await syncProjects(api, source, fullDue ? 'full' : 'incremental');
-      lastRun[`inc:${source}`] = now;
-      if (fullDue) lastRun[`full:${source}`] = now;
+      if (r.skipped) { log(`sync (${source}) skipped: another sync is running`); continue; }
+      lastRun[`inc:${source}`] = Date.now();
+      if (fullDue) lastRun[`full:${source}`] = Date.now();
       lastError = null;
       delete failures[source];
-      log(`${r.mode} sync (${source}): ${r.tasks} tasks, ${r.requests} requests, ${r.rateLimited} rate-limited, ${r.ms} ms${r.notes.length ? ` notes: ${r.notes.slice(0, 3).join('; ')}` : ''}`);
+      log(`${r.mode} sync (${source}): ${r.tasks} tasks, ${r.unchangedSkipped ?? 0} unchanged, ${r.detailFetches ?? 0} detail fetches, ${r.requests} requests, ${r.rateLimited} rate-limited, ${r.ms} ms${r.notes.length ? ` notes: ${r.notes.slice(0, 3).join('; ')}` : ''}`);
     } catch (e) {
       lastError = `sync ${source}: ${(e as Error).message}`.slice(0, 500);
       const n = (failures[source]?.n ?? 0) + 1;
       const wait = Math.min(30 * 60_000, 30_000 * 2 ** (n - 1)); // 30 s, 1 m, 2 m … up to 30 min
-      failures[source] = { n, until: now + wait };
+      failures[source] = { n, until: Date.now() + wait };
       log(`sync failed (attempt ${n}, next try in ${Math.round(wait / 1000)} s)`, lastError);
     }
   }
@@ -135,10 +141,12 @@ export async function runWorker() {
   await migrate(false);
   await listen();
   log(`started; sync every ${config.syncIntervalSec}s, reconcile every ${config.reconcileIntervalSec}s, fixtures=${config.asanaFixturesDir || 'off'}`);
-  let lastBeat = 0;
+  // The heartbeat runs on its own timer so a long import never looks like a dead worker.
+  await heartbeat().catch(() => undefined);
+  setInterval(() => void heartbeat().catch(() => undefined), 10000).unref();
   while (!stopping) {
     try {
-      if (Date.now() - lastBeat > 15000) { await heartbeat(); lastBeat = Date.now(); }
+      activity = 'idle';
       await handleRequests();
       while (await processWebhookQueue()) { /* drain */ }
       await periodic();
