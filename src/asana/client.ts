@@ -105,6 +105,13 @@ export class AsanaClient {
       after = last;
     }
   }
+  /** The sections (columns) of a project, in board order. */
+  sections(projectGid: string) { return this.paginate<{ gid: string; name: string }>(`/projects/${projectGid}/sections`, { opt_fields: 'name' }); }
+  /** The tasks sitting in one section, in the order the section shows them. */
+  sectionTasks(sectionGid: string) {
+    return this.paginate<{ gid: string; name: string; assignee?: { gid: string; name?: string } | null; completed?: boolean; completed_at?: string | null; memberships?: { project?: { gid: string } | null }[] }>(
+      `/sections/${sectionGid}/tasks`, { opt_fields: 'name,assignee.name,completed,completed_at,memberships.project.gid' });
+  }
   subtasks(taskGid: string) { return this.paginate<AsanaTaskWithMeta>(`/tasks/${taskGid}/subtasks`, { opt_fields: TASK_FIELDS }); }
   stories(taskGid: string) { return this.paginate<AsanaStory>(`/tasks/${taskGid}/stories`, { opt_fields: STORY_FIELDS }); }
   timeEntries(taskGid: string) { return this.paginate<AsanaTimeEntry>(`/tasks/${taskGid}/time_tracking_entries`, { opt_fields: ENTRY_FIELDS }); }

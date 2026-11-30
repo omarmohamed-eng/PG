@@ -118,6 +118,25 @@ describe('sync v2', () => {
     expect(await minutes(gone)).toBe(120);
   });
 
+  it('reads what sits in each team board\'s "For Review" section, from the section itself, on every sync', async () => {
+    const queue = async () => (await q<{ project_gid: string; task_gid: string; assignee_name: string | null; section_name: string }>("select project_gid, task_gid, assignee_name, section_name from review_queue where source='demo' order by project_gid, position"));
+    await syncProjects((await apiFor('demo')) as AsanaClient, 'demo', 'incremental');
+    expect(await queue()).toEqual([
+      { project_gid: '1203264719876738', task_gid: '1220774158083277', assignee_name: 'Raha', section_name: 'For Review' },
+      { project_gid: '1203264719876738', task_gid: '1209200000000004', assignee_name: 'Mona', section_name: 'For Review' },
+      { project_gid: '1209999000000002', task_gid: '1209200000000021', assignee_name: 'Ahmed', section_name: 'For review' }, // the name is matched whatever its capitals
+    ]);
+    // a task dragged out of the section, and one dragged in: neither changes modified_at here, and both are seen
+    edit((doc) => {
+      const section = (gid: string, s: { gid: string; name: string }) => { const m = (doc.tasks.find((t) => t.gid === gid) as unknown as { memberships: { project: { gid: string }; section?: unknown }[] }).memberships.find((x) => x.project.gid === '1203264719876738'); if (m) m.section = s; };
+      section('1209200000000004', { gid: '1209300000000001', name: 'Tasks' });
+      section('1209200000000003', { gid: '1209300000000002', name: 'For Review' });
+    });
+    await syncProjects((await apiFor('demo')) as AsanaClient, 'demo', 'incremental');
+    expect((await queue()).filter((x) => x.project_gid === '1203264719876738').map((x) => x.task_gid).sort()).toEqual(['1209200000000003', '1220774158083277']);
+    expect((await getSyncState<{ at: string }>('review_queue:demo'))?.at).toBeTruthy();
+  });
+
   it('never runs two syncs for the same source at once', async () => {
     const [a, b] = await Promise.all([
       syncProjects((await apiFor('demo')) as AsanaClient, 'demo', 'full'),

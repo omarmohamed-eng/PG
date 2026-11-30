@@ -602,6 +602,26 @@ describe('editing the time and status of your own task in Asana', () => {
   });
 });
 
+describe('project management: what waits in "For Review"', () => {
+  it('counts the tasks in each team board\'s For Review section, per team, with who they belong to', async () => {
+    const page = (await req('admin', 'GET', '/pm')).text;
+    const count = (team: string) => new RegExp(`data-review-team="${team}" data-count="(\\d+)"`).exec(page)?.[1];
+    expect([count('data'), count('technical'), count('marketing')]).toEqual(['2', '1', '0']);
+    expect(page).toContain('data-review-total="3"');
+    expect(page).toContain('Raha | Weekly Report'); expect(page).toContain('Mona | Dashboard QA'); expect(page).toContain('API rate limit fix');
+    expect(page).toContain('href="/tasks/1220774158083277"');
+    expect(page).toContain('Project Management');
+    expect((await req('admin', 'GET', '/overview')).text).toContain('href="/pm"'); // in the menu
+  });
+  it('shows a team only to those who may see that team', async () => {
+    const page = (await req('viewer', 'GET', '/pm')).text; // may see Data only
+    expect(page).toContain('data-review-team="data" data-count="2"');
+    expect(page).not.toContain('data-review-team="technical"');
+    expect(page).not.toContain('API rate limit fix');
+    expect((await req('yammak', 'GET', '/pm')).status).toBe(403); // one project, no team
+  });
+});
+
 describe('breaks', () => {
   const day = '2026-11-24';
   const add = (who: string, body: Record<string, string>) => req(who, 'POST', '/api/breaks', body);

@@ -5,7 +5,7 @@ import type { FetchLike } from './client.js';
 interface FixtureDoc {
   me: unknown;
   projects: { gid: string; name: string; custom_field_settings: unknown[] }[];
-  tasks: { gid: string; parent?: { gid: string } | null; memberships?: { project?: { gid: string } | null }[]; modified_at?: string; completed_at?: string | null; assignee?: unknown;
+  tasks: { gid: string; parent?: { gid: string } | null; memberships?: { project?: { gid: string } | null; section?: { gid: string; name: string } | null }[]; modified_at?: string; completed_at?: string | null; assignee?: unknown;
     custom_fields?: { gid: string; name?: string; type?: string; text_value?: string | null; display_value?: string | null; enum_value?: { gid: string; name: string } | null }[] }[];
   stories: Record<string, unknown[]>;
   time_entries: Record<string, unknown[]>;
@@ -87,6 +87,13 @@ export function createFixtureFetch(dir: string, opts: { pageSize?: number; fail4
       const names = [...new Set(['Not Started', 'In Progress', 'For Review', 'Done', ...used])];
       return json(200, { data: { gid, enum_options: names.map((name) => ({ gid: `${gid}-${name}`, name, enabled: true })) } });
     }
+    // sections live on the tasks' memberships in the fixture: a project's sections are the ones its tasks sit in
+    if ((m = /^\/projects\/(\w+)\/sections$/.exec(p))) {
+      const seen = new Map<string, { gid: string; name: string }>();
+      for (const t of doc.tasks) for (const x of t.memberships ?? []) if (x.project?.gid === m[1] && x.section) seen.set(x.section.gid, x.section);
+      return page([...seen.values()]);
+    }
+    if ((m = /^\/sections\/(\w+)\/tasks$/.exec(p))) return page(doc.tasks.filter((t) => t.memberships?.some((x) => x.section?.gid === m?.[1])));
     if ((m = /^\/projects\/(\w+)\/custom_field_settings$/.exec(p))) return page(doc.projects.find((x) => x.gid === m?.[1])?.custom_field_settings ?? []);
     if ((m = /^\/projects\/(\w+)$/.exec(p))) {
       const pr = doc.projects.find((x) => x.gid === m?.[1]);

@@ -230,6 +230,38 @@ async function refreshRecentComments(run: RunCtx, enabled: Set<string>, sinceIso
 }
 
 /** One sync at a time per source, across every process (web "sync now", worker loop, single-process mode). */
+/** A section called "For Review", whatever its capitals or spacing. */
+export const isReviewSection = (name: string | null | undefined) => /^\s*for[\s_-]*review\s*$/i.test(name ?? '');
+
+/**
+ * What sits in each team board's "For Review" section, read from the section itself (dragging a task between
+ * sections is not something a task list filtered by modification date can be trusted to show). The stored list for
+ * a board is replaced only after the whole of it was read, so a failed read leaves the previous list in place.
+ */
+async function refreshReviewQueue(run: RunCtx): Promise<void> {
+  const boards = await q<{ gid: string }>("select gid from projects where enabled and kind = 'team' and team_slug is not null");
+  for (const board of boards) {
+    try {
+      const rows: unknown[][] = [];
+      for await (const s of run.api.sections(board.gid)) {
+        if (!isReviewSection(s.name)) continue;
+        for await (const t of run.api.sectionTasks(s.gid)) {
+          rows.push([run.source, board.gid, s.gid, s.name, t.gid, t.name ?? '', t.assignee?.gid ?? null, t.assignee?.name ?? null, !!t.completed, t.completed_at ?? null,
+            (t.memberships ?? []).map((m) => m.project?.gid).filter((g): g is string => !!g), rows.length]);
+        }
+      }
+      await tx(async (c) => {
+        await c.query('delete from review_queue where source = $1 and project_gid = $2', [run.source, board.gid]);
+        for (const r of rows) await c.query(`insert into review_queue (source, project_gid, section_gid, section_name, task_gid, task_name, assignee_gid, assignee_name, completed, completed_at, project_gids, position)
+          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict (source, project_gid, task_gid) do nothing`, r);
+      });
+    } catch (e) {
+      if (e instanceof AsanaError && [400, 402, 403, 404].includes(e.status)) run.notes.push(`sections of project ${board.gid} could not be read (${e.status}): its For Review list was left as it was`); else throw e;
+    }
+  }
+  await setSyncState(`review_queue:${run.source}`, { at: new Date().toISOString() });
+}
+
 async function withSyncLock<T>(source: DataSource, fn: () => Promise<T>): Promise<T | null> {
   const c = await getPool().connect();
   try {
@@ -300,6 +332,7 @@ export async function syncProjects(api: AsanaClient, source: DataSource, mode: '
       }
       const commented = await refreshRecentComments(run, enabled, yesterdayStart, addDays(localDateOf(t0, schedule.timezone), -1));
       if (commented.length) { await reprocess(source, commented); run.progress.tasksProcessed += commented.length; }
+      await refreshReviewQueue(run);
       Object.assign(coverage, { recentSince, recentAt: new Date().toISOString() });
       await setSyncState(`coverage:${source}`, coverage);
       await notifyChange('sync', { source, partial: mode === 'full' });

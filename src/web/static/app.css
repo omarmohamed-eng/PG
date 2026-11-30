@@ -264,3 +264,4 @@ table.breaks td.tlcell { min-width: 14rem; }
 .brkwarn { color: var(--critical-ink, var(--critical)); font-weight: 600; white-space: nowrap; }
 .chip.brkbad { border-color: var(--critical); color: var(--critical-ink, var(--critical)); background: transparent; font-weight: 600; white-space: nowrap; }
 .brkrule { margin: .6rem 0 .2rem; }
+.pmwho { margin: 0 0 .6rem; }

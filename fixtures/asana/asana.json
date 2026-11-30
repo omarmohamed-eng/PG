@@ -253,6 +253,10 @@
           "project": {
             "gid": "1203264719876738",
             "name": "Data Tasks"
+          },
+          "section": {
+            "gid": "1209300000000001",
+            "name": "Tasks"
           }
         }
       ],
@@ -341,6 +345,10 @@
           "project": {
             "gid": "1203264719876738",
             "name": "Data Tasks"
+          },
+          "section": {
+            "gid": "1209300000000002",
+            "name": "For Review"
           }
         }
       ],
@@ -429,6 +437,10 @@
           "project": {
             "gid": "1203264719876738",
             "name": "Data Tasks"
+          },
+          "section": {
+            "gid": "1209300000000001",
+            "name": "Tasks"
           }
         }
       ],
@@ -490,6 +502,10 @@
           "project": {
             "gid": "1203264719876738",
             "name": "Data Tasks"
+          },
+          "section": {
+            "gid": "1209300000000002",
+            "name": "For Review"
           }
         }
       ],
@@ -535,6 +551,10 @@
           "project": {
             "gid": "1203264719876738",
             "name": "Data Tasks"
+          },
+          "section": {
+            "gid": "1209300000000001",
+            "name": "Tasks"
           }
         }
       ],
@@ -580,6 +600,10 @@
           "project": {
             "gid": "1203264719876738",
             "name": "Data Tasks"
+          },
+          "section": {
+            "gid": "1209300000000001",
+            "name": "Tasks"
           }
         }
       ],
@@ -625,6 +649,10 @@
           "project": {
             "gid": "1203264719876738",
             "name": "Data Tasks"
+          },
+          "section": {
+            "gid": "1209300000000001",
+            "name": "Tasks"
           }
         }
       ],
@@ -670,6 +698,10 @@
           "project": {
             "gid": "1203264719876738",
             "name": "Data Tasks"
+          },
+          "section": {
+            "gid": "1209300000000001",
+            "name": "Tasks"
           }
         }
       ],
@@ -872,6 +904,10 @@
           "project": {
             "gid": "1203264719876738",
             "name": "Data Tasks"
+          },
+          "section": {
+            "gid": "1209300000000001",
+            "name": "Tasks"
           }
         }
       ],
@@ -925,6 +961,10 @@
           "project": {
             "gid": "1209999000000002",
             "name": "Technical Backlog (fixture)"
+          },
+          "section": {
+            "gid": "1209300000000012",
+            "name": "For review"
           }
         }
       ],
