@@ -57,7 +57,8 @@ export async function settingsPage(ctx: Ctx, flash: { invite?: string } = {}): P
   <section class="card" id="settings-asana"><h2>${t('asana')}</h2>
     <p>Workspace <code>1202318242154269</code> (digi-tell.co) · OAuth app: ${oauthConfigured() ? html`<span class="ok">configured</span>` : html`<span class="bad">ASANA_CLIENT_ID / ASANA_CLIENT_SECRET not set</span>`}
       · Callback URL to register in Asana: <code>${config.asanaRedirectUri}</code></p>
-    <p>Live token: ${oauth ? html`<span class="ok">connected as ${oauth.asana_user_name ?? '?'}</span> (updated ${dt(ctx, oauth.updated_at)})` : html`<span class="bad">not connected</span>`}</p>
+    <p>Live token: ${oauth ? html`<span class="ok">connected as ${oauth.asana_user_name ?? '?'}</span> (updated ${dt(ctx, oauth.updated_at)})` : process.env.ASANA_ACCESS_TOKEN ? html`<span class="ok">service token configured on the server</span>` : html`<span class="bad">not connected</span>`}
+      ${ctx.status.lastError ? html`<br><span class="bad">Last error: ${ctx.status.lastError}</span>` : ''}</p>
     <div class="row">
       ${oauthConfigured() ? html`<a class="btn" href="/auth/asana/start">Connect Asana (read-only)</a>` : ''}
       ${oauth ? html`<form method="post" action="/settings/asana/disconnect" class="inline">${csrfField(ctx)}<button>Disconnect</button></form>` : ''}

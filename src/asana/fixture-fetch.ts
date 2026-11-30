@@ -5,7 +5,7 @@ import type { FetchLike } from './client.js';
 interface FixtureDoc {
   me: unknown;
   projects: { gid: string; name: string; custom_field_settings: unknown[] }[];
-  tasks: { gid: string; parent?: { gid: string } | null; memberships?: { project?: { gid: string } | null }[]; modified_at?: string }[];
+  tasks: { gid: string; parent?: { gid: string } | null; memberships?: { project?: { gid: string } | null }[]; modified_at?: string; completed_at?: string | null }[];
   stories: Record<string, unknown[]>;
   time_entries: Record<string, unknown[]>;
 }
@@ -43,7 +43,8 @@ export function createFixtureFetch(dir: string, opts: { pageSize?: number; fail4
     if (p === '/tasks') {
       const proj = u.searchParams.get('project');
       const since = u.searchParams.get('modified_since');
-      return page(doc.tasks.filter((t) => t.memberships?.some((x) => x.project?.gid === proj) && (!since || (t.modified_at ?? '') >= since)));
+      const cs = u.searchParams.get('completed_since');
+      return page(doc.tasks.filter((t) => t.memberships?.some((x) => x.project?.gid === proj) && (!since || (t.modified_at ?? '') >= since) && (!cs || !t.completed_at || t.completed_at >= cs)));
     }
     if ((m = /^\/tasks\/(\w+)\/subtasks$/.exec(p))) return page(doc.tasks.filter((t) => t.parent?.gid === m?.[1]));
     if ((m = /^\/tasks\/(\w+)\/stories$/.exec(p))) return page(doc.stories[m[1] as string] ?? []);

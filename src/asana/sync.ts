@@ -102,7 +102,9 @@ export async function syncProjects(api: AsanaClient, source: DataSource, mode: '
   const since = mode === 'incremental' && last?.at ? new Date(Date.parse(last.at) - 10 * 60000).toISOString() : undefined;
   const touched = new Set<string>();
   const notes: string[] = [];
-  for (const p of projects) for await (const t of api.projectTasks(p.gid, since)) await syncTaskTree(api, source, t, touched, notes);
+  // Open tasks plus tasks completed within the window, so a full reconcile does not re-read years of history.
+  const completedSince = config.syncCompletedSinceDays > 0 ? new Date(Date.now() - config.syncCompletedSinceDays * 86400000).toISOString() : undefined;
+  for (const p of projects) for await (const t of api.projectTasks(p.gid, since, completedSince)) await syncTaskTree(api, source, t, touched, notes);
   await reprocess(source, mode === 'full' ? null : [...touched]);
   const result = { source, mode, tasks: touched.size, requests: api.requests, rateLimited: api.rateLimited, notes, ms: Date.now() - t0 };
   await setSyncState(`last_success:${source}`, { at: new Date(t0).toISOString(), ...result });

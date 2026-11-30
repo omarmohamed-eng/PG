@@ -18,6 +18,7 @@ let lastError: string | null = null;
 let wake: (() => void) | null = null;
 let stopping = false;
 const lastRun: Record<string, number> = {};
+const failures: Record<string, { n: number; until: number }> = {};
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), '[worker]', ...a);
 
@@ -57,6 +58,8 @@ async function periodic() {
     const api = await apiFor(source).catch(() => null);
     if (!api) continue;
     const now = Date.now();
+    const f = failures[source];
+    if (f && now < f.until) continue; // backing off after a failure
     const fullDue = !lastRun[`full:${source}`] || now - (lastRun[`full:${source}`] as number) > config.reconcileIntervalSec * 1000;
     const incDue = !lastRun[`inc:${source}`] || now - (lastRun[`inc:${source}`] as number) > config.syncIntervalSec * 1000;
     if (!fullDue && !incDue) continue;
@@ -65,11 +68,14 @@ async function periodic() {
       lastRun[`inc:${source}`] = now;
       if (fullDue) lastRun[`full:${source}`] = now;
       lastError = null;
+      delete failures[source];
       log(`${r.mode} sync (${source}): ${r.tasks} tasks, ${r.requests} requests, ${r.rateLimited} rate-limited, ${r.ms} ms${r.notes.length ? ` notes: ${r.notes.slice(0, 3).join('; ')}` : ''}`);
     } catch (e) {
-      lastError = `sync ${source}: ${(e as Error).message}`;
-      lastRun[`inc:${source}`] = now; // retry on the next interval, not in a tight loop
-      log('sync failed', lastError);
+      lastError = `sync ${source}: ${(e as Error).message}`.slice(0, 500);
+      const n = (failures[source]?.n ?? 0) + 1;
+      const wait = Math.min(30 * 60_000, 30_000 * 2 ** (n - 1)); // 30 s, 1 m, 2 m … up to 30 min
+      failures[source] = { n, until: now + wait };
+      log(`sync failed (attempt ${n}, next try in ${Math.round(wait / 1000)} s)`, lastError);
     }
   }
 }
@@ -80,13 +86,19 @@ async function registerWebhooks(source: DataSource) {
   if (!config.publicUrl.startsWith('https://') && source === 'live') throw new Error('PUBLIC_URL must be the stable HTTPS URL before registering webhooks');
   for (const p of (await loadProjectConfigs()).values()) {
     if (!p.enabled) continue;
+    await q('delete from webhooks where source = $1 and resource_gid = $2 and asana_webhook_gid is null and secret_enc is null', [source, p.gid]); // leftovers of failed attempts
     const existing = await q1('select id from webhooks where source = $1 and resource_gid = $2 and secret_enc is not null', [source, p.gid]);
     if (existing) continue;
     const row = await q1<{ id: number }>('insert into webhooks (source, resource_gid) values ($1, $2) returning id', [source, p.gid]);
     const target = `${config.publicUrl}/api/asana/webhook/${row?.id}`;
     // Asana performs the X-Hook-Secret handshake against `target` before this call returns.
-    const hook = await api.createWebhook(p.gid, target);
-    await q('update webhooks set asana_webhook_gid = $2 where id = $1', [row?.id, hook.gid]);
+    try {
+      const hook = await api.createWebhook(p.gid, target);
+      await q('update webhooks set asana_webhook_gid = $2 where id = $1', [row?.id, hook.gid]);
+    } catch (e) {
+      await q('delete from webhooks where id = $1 and asana_webhook_gid is null', [row?.id]);
+      throw e;
+    }
     log(`registered webhook for ${p.name} -> ${target}`);
   }
 }

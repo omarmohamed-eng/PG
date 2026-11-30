@@ -83,6 +83,16 @@ describe('fixture sync through the real Asana client', () => {
     expect(v['1203264719876738']?.every((x) => x.ok)).toBe(true);
   });
 
+  it('completed_since keeps open tasks and drops tasks completed before the window', async () => {
+    const api = (await apiFor('demo')) as AsanaClient;
+    const gids: string[] = [];
+    for await (const t of api.projectTasks('1203264719876738', undefined, '2026-11-27T00:00:00.000Z')) gids.push(t.gid);
+    expect(gids).toContain('1209200000000003'); // open
+    expect(gids).toContain('1220718539442545'); // completed 29 Nov
+    expect(gids).not.toContain('1209200000000007'); // completed 26 Nov
+    expect(gids).not.toContain('1209200000000009'); // completed 25 Nov
+  });
+
   it('refuses Asana writes unless enabled', async () => {
     const api = new AsanaClient({ fetch: async () => { throw new Error('should not be called'); }, baseUrl: 'x', getToken: async () => 't' });
     await expect((api as unknown as { request: (m: string, p: string) => Promise<unknown> }).request('PUT', '/tasks/1')).rejects.toThrow(/writes are disabled/);

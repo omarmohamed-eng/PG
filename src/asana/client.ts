@@ -71,8 +71,8 @@ export class AsanaClient {
     }
   }
 
-  projectTasks(projectGid: string, modifiedSince?: string) {
-    return this.paginate<AsanaTaskWithMeta>('/tasks', { project: projectGid, opt_fields: TASK_FIELDS, ...(modifiedSince ? { modified_since: modifiedSince } : {}) });
+  projectTasks(projectGid: string, modifiedSince?: string, completedSince?: string) {
+    return this.paginate<AsanaTaskWithMeta>('/tasks', { project: projectGid, opt_fields: TASK_FIELDS, ...(modifiedSince ? { modified_since: modifiedSince } : {}), ...(completedSince ? { completed_since: completedSince } : {}) });
   }
   subtasks(taskGid: string) { return this.paginate<AsanaTaskWithMeta>(`/tasks/${taskGid}/subtasks`, { opt_fields: TASK_FIELDS }); }
   stories(taskGid: string) { return this.paginate<AsanaStory>(`/tasks/${taskGid}/stories`, { opt_fields: STORY_FIELDS }); }

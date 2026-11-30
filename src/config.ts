@@ -25,6 +25,8 @@ export const config = {
   get asanaBaseUrl() { return env('ASANA_BASE_URL', 'https://app.asana.com/api/1.0'); },
   get asanaFixturesDir() { return env('ASANA_FIXTURES_DIR'); },
   get syncIntervalSec() { return Number(env('SYNC_INTERVAL_SEC', '300')); },
+  /** Only tasks open or completed within this many days are synced (0 = all history). */
+  get syncCompletedSinceDays() { return Number(env('SYNC_COMPLETED_SINCE_DAYS', '90')); },
   get reconcileIntervalSec() { return Number(env('RECONCILE_INTERVAL_SEC', '21600')); },
 };
 
