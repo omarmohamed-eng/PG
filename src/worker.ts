@@ -117,6 +117,7 @@ async function handleRequests() {
     try {
       const api = await apiFor(source);
       if (!api) throw new Error(source === 'live' ? 'Asana is not connected (OAuth pending)' : 'ASANA_FIXTURES_DIR not set');
+      activity = `${req.action} ${source} (requested from Settings)`;
       if (req.action === 'sync') { const r = await syncProjects(api, source, 'full'); log('manual sync', r.tasks, 'tasks'); }
       if (req.action === 'verify') log('verify', JSON.stringify(await verifyProjects(api)).slice(0, 300));
       if (req.action === 'webhooks') await registerWebhooks(source);
