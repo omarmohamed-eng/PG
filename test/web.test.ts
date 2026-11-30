@@ -186,7 +186,7 @@ describe('Asana webhooks', () => {
 
 describe('journey drafts', () => {
   it('one journey per workday, English incomplete first, suffix, owners, no duplicates', async () => {
-    await q("insert into people (display_name, team_slug) values ('Designer', 'marketing')");
+    await q("insert into people (display_name, team_slug) values ('Designer', 'marketing'), ('Zeinab Aziz', 'marketing'), ('Eslam Osama', 'marketing')");
     const owners = { content: null, flow: null, design: await personId('Designer'), execute: null };
     const first = await generateWeekDrafts('2026-11-30', DEFAULT_SCHEDULE, owners);
     const again = await generateWeekDrafts('2026-11-30', DEFAULT_SCHEDULE, owners);
@@ -194,10 +194,10 @@ describe('journey drafts', () => {
     expect(first.map((x) => [x.date, x.journey])).toEqual([['2026-11-29', 'Onboarding EN'], ['2026-11-30', 'Payments EN'], ['2026-12-01', 'Referral AR']]);
     const d = await q<{ title: string; owner_label: string; minutes: number }>("select title, owner_label, minutes from journey_drafts where work_date = '2026-11-29' order by sort");
     expect(d).toEqual([
-      { title: 'Onboarding EN – Content (last version)', owner_label: 'Zeinab', minutes: 30 },
-      { title: 'Onboarding EN – Flow Chart (last version)', owner_label: 'Zeinab', minutes: 30 },
+      { title: 'Onboarding EN – Content (last version)', owner_label: 'Zeinab Aziz', minutes: 30 },
+      { title: 'Onboarding EN – Flow Chart (last version)', owner_label: 'Zeinab Aziz', minutes: 30 },
       { title: 'Onboarding EN – Design (last version)', owner_label: 'Designer', minutes: 60 },
-      { title: 'Onboarding EN – Execute (last version)', owner_label: 'Islam', minutes: 60 },
+      { title: 'Onboarding EN – Execute (last version)', owner_label: 'Eslam Osama', minutes: 60 },
     ]);
   });
 });

@@ -6,10 +6,10 @@ import type { AppSettings } from './settings.js';
 
 /** Yammak journey drafts are local only. Asana writes stay disabled; nothing here calls Asana. */
 export const JOURNEY_STEPS = [
-  { step: 'Content', sort: 1, minutes: 30, ownerKey: 'content', defaultName: 'Zeinab' },
-  { step: 'Flow Chart', sort: 2, minutes: 30, ownerKey: 'flow', defaultName: 'Zeinab' },
+  { step: 'Content', sort: 1, minutes: 30, ownerKey: 'content', defaultName: 'Zeinab Aziz' },
+  { step: 'Flow Chart', sort: 2, minutes: 30, ownerKey: 'flow', defaultName: 'Zeinab Aziz' },
   { step: 'Design', sort: 3, minutes: 60, ownerKey: 'design', defaultName: null },
-  { step: 'Execute', sort: 4, minutes: 60, ownerKey: 'execute', defaultName: 'Islam' },
+  { step: 'Execute', sort: 4, minutes: 60, ownerKey: 'execute', defaultName: 'Eslam Osama' },
 ] as const;
 
 export const draftTitle = (journey: string, step: string) => `${journey} – ${step} (last version)`;
