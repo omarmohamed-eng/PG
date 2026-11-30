@@ -2,8 +2,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { config, assertProductionConfig } from './config.js';
-import { migrate, q, q1, getPool } from './db.js';
-import { apiFor, syncProjects, syncTasksByGid, verifyProjects, loadProjectConfigs } from './asana/sync.js';
+import { migrate, q, q1, getPool, notifyChange } from './db.js';
+import { apiFor, syncProjects, syncTasksByGid, verifyProjects, loadProjectConfigs, reprocess } from './asana/sync.js';
 import { affectedTaskGids, type WebhookEvent } from './asana/webhook.js';
 import { setSyncState, getSyncState, type DataSource } from './services/settings.js';
 
@@ -144,6 +144,16 @@ export async function runWorker() {
   // The heartbeat runs on its own timer so a long import never looks like a dead worker.
   await heartbeat().catch(() => undefined);
   setInterval(() => void heartbeat().catch(() => undefined), 10000).unref();
+  // Tasks stored by an earlier version (or before a timezone/mapping change) get their records rebuilt
+  // from the stored Asana data right away: local work only, no Asana requests, idempotent.
+  for (const source of SOURCES) {
+    try {
+      activity = `reprocess ${source}`;
+      const t0 = Date.now();
+      const r = await reprocess(source, null);
+      if (r.tasks) { log(`startup reprocess (${source}): ${r.tasks} tasks -> ${r.records} records in ${Date.now() - t0} ms`); await notifyChange('reprocess', { source }); }
+    } catch (e) { log('startup reprocess failed', (e as Error).message); }
+  }
   while (!stopping) {
     try {
       activity = 'idle';

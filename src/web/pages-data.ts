@@ -50,11 +50,11 @@ export async function reviewPage(ctx: Ctx): Promise<Reply> {
   ${r.tasks.map((x) => { const url = safeUrl(x.url); return html`<tr data-task="${x.gid}" class="${x.issues.some((i) => i.severity === 'error') ? 'warnrow' : 'okrow'}">
     <td data-label="${t('task')}">${x.parentName ? html`<small>${x.parentName} ›</small> ` : ''}<a href="/tasks/${x.gid}">${x.name}</a>${x.completed ? ' ✓' : ''} ${url ? html`<a href="${url}" target="_blank" rel="noopener noreferrer">↗</a>` : ''}<br><small>${x.projectName ?? ''}</small></td>
     <td data-label="${t('owner')}">${x.ownerName ?? '—'}</td>
-    <td data-label="${t('enteredBy')}">${x.workerName ?? html`<span class="bad">?</span>`}</td>
-    <td data-label="${t('rawTotal')}"><code>${x.rawTotal === null ? '∅' : JSON.stringify(x.rawTotal)}</code></td>
+    <td data-label="${t('enteredBy')}">${x.workerName ?? (x.pending ? html`<span class="muted">…</span>` : html`<span class="bad">?</span>`)}</td>
+    <td data-label="${t('rawTotal')}">${x.pending ? html`<small class="warnc">${t('pendingShort')}</small>` : html`<code>${x.rawTotal === null ? '∅' : JSON.stringify(x.rawTotal)}</code>`}</td>
     <td data-label="${t('parsed')}">${x.minutes === null ? '—' : mins(ctx, x.minutes)}</td>
     <td data-label="${t('rawStart')}"><code>${x.rawStart ?? '∅'}</code> → <code>${x.rawEnd ?? '∅'}</code></td>
-    <td data-label="${t('issues')}">${x.issues.length === 0 ? html`<span class="ok">✓ ${t('complete')}</span>` : x.issues.map((i) => html`<span class="chip ${sev(i.severity)}" data-issue="${i.code}">${i.detail}</span>`)}</td></tr>`; })}
+    <td data-label="${t('issues')}">${x.issues.length === 0 ? html`<span class="ok">✓ ${t('complete')}</span>` : x.issues.map((i) => html`<span class="chip ${sev(i.severity)}" data-issue="${i.code}">${i.code === 'not_processed' ? t('notProcessed') : i.detail}</span>`)}</td></tr>`; })}
   </tbody></table>`}
   <h2>${t('coverageGaps')}</h2>
   ${coverage.filter((c) => c.uncovered > 0).length === 0 ? html`<p class="ok">✓</p>` : html`<table class="grid"><thead><tr><th>${t('person')}</th><th>${t('date')}</th><th>${t('scheduled')}</th><th>${t('occupancy')}</th><th>${t('idle')}</th><th>${t('uncovered')}</th></tr></thead><tbody>
@@ -101,7 +101,7 @@ export async function taskDetailPage(ctx: Ctx, gid: string): Promise<Reply> {
     <span class="pill">${t('projects')}: ${task.memberships.map((m) => m.project?.name ?? m.project?.gid).join(', ') || `(inherited: ${task.effective_projects.join(', ')})`}</span>
     ${url ? html`<a href="${url}" target="_blank" rel="noopener noreferrer">${t('openAsana')} ↗</a>` : ''}</p>
   <section id="task-records" data-live-region>
-  <h2>${t('recorded')}</h2>${recordsTable(ctx, records, names)}
+  <h2>${t('recorded')}</h2>${records.length ? recordsTable(ctx, records, names) : html`<p class="notice" id="pending-note">${t('notProcessed')}</p>`}
   ${records.filter((r) => r.kind === 'asana_custom').map((r) => html`<details><summary>Field resolution</summary><pre class="json">${JSON.stringify(r.details, null, 2)}</pre></details>`)}
   <h2>Custom fields (raw)</h2>
   <table class="grid"><thead><tr><th>GID</th><th>${t('name')}</th><th>type</th><th>raw</th></tr></thead><tbody>

@@ -10,13 +10,15 @@ import { asanaUserNames, dayMetricsFor, listPeople, loadRange, readableFor, type
 
 export type IssueCode =
   | 'missing_total' | 'invalid_total' | 'assumed_unit' | 'missing_description' | 'missing_start_end' | 'invalid_start_end'
-  | 'missing_date' | 'unknown_entered_by' | 'completed_without_time' | 'worker_differs' | 'discrepancy' | 'field_conflict' | 'not_counted';
+  | 'missing_date' | 'unknown_entered_by' | 'completed_without_time' | 'worker_differs' | 'discrepancy' | 'field_conflict' | 'not_counted' | 'not_processed';
 
 export interface Issue { code: IssueCode; severity: 'error' | 'warning' | 'info'; detail: string }
 export interface ReviewTask {
   gid: string; name: string; parentName: string | null; url: string | null; completed: boolean; projectName: string | null; teamSlug: string | null;
   ownerGid: string | null; ownerName: string | null; workerGid: string | null; workerName: string | null;
   rawTotal: string | null; minutes: number | null; rawStart: string | null; rawEnd: string | null; workDate: string | null; countable: boolean; reason: string | null;
+  /** True while the task has been imported but its time record has not been built yet. */
+  pending?: boolean;
   issues: Issue[];
 }
 
@@ -82,6 +84,15 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   const project = (r.project_gid && projects.get(r.project_gid)) || r.effective_projects.map((g) => projects.get(g)).find((x) => x?.enabled) || null;
   const req = { ...DEFAULT_REQUIREMENTS, ...(project?.requirements ?? {}) };
   const issues: Issue[] = [];
+  if (r.record_key === null) {
+    // Imported but not processed yet: say so instead of reporting fields as empty.
+    return {
+      gid: r.gid, name: r.name, parentName: r.parent_name, url: r.permalink_url, completed: r.completed, projectName: project?.name ?? null, teamSlug: project?.teamSlug ?? null,
+      ownerGid: r.assignee_gid, ownerName: r.assignee_gid ? names.get(r.assignee_gid) ?? r.assignee_gid : null, workerGid: null, workerName: null,
+      rawTotal: null, minutes: null, rawStart: null, rawEnd: null, workDate: null, countable: false, reason: null, pending: true,
+      issues: [{ code: 'not_processed', severity: 'warning', detail: 'Not processed yet — the import is still running; this is not a data problem' }],
+    };
+  }
   const blankTotal = r.parse_status === 'blank' || r.parse_status === null;
   const hasNative = (r.native_minutes ?? 0) > 0;
   if (req.total_time && blankTotal && hasNative) issues.push({ code: 'missing_total', severity: 'info', detail: `Total time empty; ${r.native_minutes} min recorded as native Asana time entries` });
