@@ -89,7 +89,8 @@ route('GET', '/lang/(ar|en)', async (ctx, m) => {
   return redirect(safeBack(ctx.query.get('back') ?? undefined, '/'), { 'Set-Cookie': cookie('lang', lang, 31536000, false) });
 }, { auth: false });
 
-const loginPage = (ctx: Ctx, error?: string) => ({ status: error ? 401 : 200, body: layout(ctx, ctx.t('login'), html`<form method="post" action="/login" class="card narrow">
+const signinBrand = html`<div class="signin-brand" aria-label="digitell — let's talk digital"><span class="wm"><span class="wd">digi</span><span class="wt">tell</span></span><span class="zz"></span><small>LET'S TALK DIGITAL</small></div>`;
+const loginPage = (ctx: Ctx, error?: string) => ({ status: error ? 401 : 200, body: layout(ctx, ctx.t('login'), html`${signinBrand}<form method="post" action="/login" class="card narrow">
   <h1>${ctx.t('login')}</h1>${error ? html`<p class="bad" role="alert">${error}</p>` : ''}
   <label>${ctx.t('email')} <input type="email" name="email" autocomplete="username" required></label>
   <label>${ctx.t('password')} <input type="password" name="password" autocomplete="current-password" required></label>
@@ -282,7 +283,7 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
     const f = staticFile(name);
     if (!f) return send(res, { status: 404, body: 'not found' });
     const font = name.endsWith('.woff2');
-    return send(res, { headers: { 'Content-Type': font ? 'font/woff2' : name.endsWith('.css') ? 'text/css' : 'text/javascript', 'Cache-Control': font ? 'public, max-age=31536000, immutable' : 'public, max-age=300' }, body: f });
+    return send(res, { headers: { 'Content-Type': font ? 'font/woff2' : name.endsWith('.css') ? 'text/css' : name.endsWith('.svg') ? 'image/svg+xml' : name.endsWith('.png') ? 'image/png' : 'text/javascript', 'Cache-Control': font ? 'public, max-age=31536000, immutable' : 'public, max-age=300' }, body: f });
   }
   let ctx: Ctx | null = null;
   try {
