@@ -57,7 +57,7 @@ export function layout(ctx: Ctx, title: string, body: Safe): string {
       ${ctx.myPage ? html`<a href="${ctx.myPage}" class="${ctx.url.pathname === ctx.myPage ? 'active' : ''}">${t('myPage')}</a>` : ''}
       ${teams.length || p.is_admin || (p.projectAccess?.size ?? 0) > 0 ? html`<a href="/review" class="${ctx.url.pathname === '/review' ? 'active' : ''}">${t('review')}</a>` : ''}
       <details class="more"><summary>${t('more')}</summary><div class="menu">
-        <a href="/projects">${t('projects')}</a><a href="/tasks">${t('tasks')}</a><a href="/journeys">${t('journeys')}</a><a href="/weekly">${t('weekly')}</a>
+        <a href="/projects">${t('projects')}</a><a href="/tasks">${t('tasks')}</a><a href="/weekly">${t('weekly')}</a>
         ${p.is_admin ? html`<a href="/settings">${t('settings')}</a>` : ''}
       </div></details>
     </nav>` : '';

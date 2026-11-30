@@ -749,6 +749,15 @@ describe('the team day view', () => {
     expect(row).toContain('Missing: the brand project');
     expect(new RegExp(`class="chip progbad" href="/tasks/${bare}" data-missing="estimate,importance,start"`).test(row)).toBe(true);
   });
+  it('the team lead is listed first in their own team, on the team page and on the overview', async () => {
+    const order = (html: string, scope: RegExp) => [...(scope.exec(html)?.[0] ?? '').matchAll(/class="pname"[^>]*>([^<]+)</g)].map((m) => m[1]);
+    const dataTable = /<table class="grid team">[\s\S]*?<\/table>/; const dataCard = /data-team="data"[\s\S]*?<\/article>/;
+    expect(order((await req('admin', 'GET', '/team/data?date=2026-11-29')).text, dataTable)[0]).toBe('Mona'); // by name: Mona, Omar, Raha
+    await q("update people set approves_teams = '{data}' where display_name = 'Raha'");
+    expect(order((await req('admin', 'GET', '/team/data?date=2026-11-29')).text, dataTable)).toEqual(['Raha', 'Mona', 'Omar']);
+    expect(order((await req('admin', 'GET', '/overview?from=2026-11-29&to=2026-11-29')).text, dataCard)).toEqual(['Raha', 'Mona', 'Omar']);
+    await q("update people set approves_teams = '{}' where display_name = 'Raha'");
+  });
   it('each team page opens with the same headline figures as the overview, for that team alone', async () => {
     const team = (await req('admin', 'GET', '/team/data?date=2026-11-29')).text;
     for (const id of ['hero-recorded', 'kpi-till-now', 'kpi-of-target', 'kpi-remaining', 'kpi-over', 'kpi-awaiting']) expect(team).toContain(`id="${id}"`);
