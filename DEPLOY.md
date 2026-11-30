@@ -56,3 +56,15 @@ Known limits: comments do not change a task's `modified_at`; a value copied when
 - Dashboard header shows SSE connection, last successful Asana sync and worker heartbeat; Settings shows webhook handshake/heartbeat and delivery-time p50/p95.
 - Webhook events are queued (`webhook_events`), retried with exponential backoff up to 8 attempts; periodic incremental sync + 6-hourly full reconcile repair anything missed.
 - Rate limits: the client honours `Retry-After` on 429 and backs off on 5xx.
+
+## Editing time and status in Asana from the app
+
+Off by default. To use it:
+
+1. **Asana app** (once, by the owner): Asana → developer console (`https://app.asana.com/0/my-apps`) → Create new app. Under **OAuth**: add the Redirect URL `https://<stable-address>/auth/asana/callback`; under **Permission scopes** tick `tasks:read`, `tasks:write`, `custom_fields:read`, `users:read`. Under **Manage distribution** allow the company workspace.
+2. **On the server**: `bash /opt/digitell-ops/deploy/server/set-asana-app.sh` asks for the Client ID and the Client secret (hidden) and restarts the app. Never paste them into chat.
+3. **Settings → Asana**: switch on "Team members editing their own time and status in Asana".
+4. **Each person**, on their own page: "Connect my Asana account" (they must be signed in to Asana as themselves), then "Edit in Asana" on a task.
+
+What the consent screen asks for: reading and updating tasks, reading custom fields, and knowing who the user is. The app only ever updates the five fields above on tasks assigned to that person. Every attempt is in the `asana_writes` table.
+

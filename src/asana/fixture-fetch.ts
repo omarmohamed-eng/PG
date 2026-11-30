@@ -1,11 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { FetchLike } from './client.js';
 
 interface FixtureDoc {
   me: unknown;
   projects: { gid: string; name: string; custom_field_settings: unknown[] }[];
-  tasks: { gid: string; parent?: { gid: string } | null; memberships?: { project?: { gid: string } | null }[]; modified_at?: string; completed_at?: string | null }[];
+  tasks: { gid: string; parent?: { gid: string } | null; memberships?: { project?: { gid: string } | null }[]; modified_at?: string; completed_at?: string | null; assignee?: unknown;
+    custom_fields?: { gid: string; name?: string; type?: string; text_value?: string | null; display_value?: string | null; enum_value?: { gid: string; name: string } | null }[] }[];
   stories: Record<string, unknown[]>;
   time_entries: Record<string, unknown[]>;
 }
@@ -29,6 +30,27 @@ export function createFixtureFetch(dir: string, opts: { pageSize?: number; fail4
     if (pending429) { pending429 = false; return json(429, { errors: [{ message: 'rate limited' }] }, { 'retry-after': '0.01' }); }
     if ((init?.method ?? 'GET') !== 'GET') {
       if (p === '/webhooks') return json(201, { data: { gid: `fixture-webhook-${Date.now()}` } });
+      // PUT /tasks/{gid} with custom_fields: applied to the fixture file the way Asana does it — the value changes,
+      // modified_at moves, and one "changed" story is written per field by the task's assignee.
+      const put = (init?.method === 'PUT' && /^\/tasks\/(\w+)$/.exec(p)) || null;
+      if (put) {
+        const doc = load();
+        const t = doc.tasks.find((x) => x.gid === put[1]);
+        if (!t) return json(404, { errors: [{ message: 'Not found' }] });
+        const wanted = ((JSON.parse(init?.body ?? '{}') as { data?: { custom_fields?: Record<string, string | null> } }).data?.custom_fields) ?? {};
+        const now = new Date().toISOString();
+        for (const [gid, value] of Object.entries(wanted)) {
+          const f = t.custom_fields?.find((x) => x.gid === gid);
+          if (!f) return json(400, { errors: [{ message: `custom field ${gid} is not on this task` }] });
+          const story: Record<string, unknown> = { gid: `s-w-${gid}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, resource_type: 'story', created_at: now, created_by: t.assignee ?? null, custom_field: { gid, name: f.name } };
+          if (f.type === 'enum') { const name = value ? value.slice(gid.length + 1) : null; f.enum_value = value && name ? { gid: value, name } : null; f.display_value = name; Object.assign(story, { resource_subtype: 'enum_custom_field_changed', new_enum_value: f.enum_value }); }
+          else { f.text_value = value; f.display_value = value; Object.assign(story, { resource_subtype: 'text_custom_field_changed', new_text_value: value }); }
+          (doc.stories[t.gid] ??= []).push(story);
+        }
+        t.modified_at = now;
+        writeFileSync(path.join(dir, 'asana.json'), JSON.stringify(doc));
+        return json(200, { data: t });
+      }
       return json(403, { errors: [{ message: 'fixture is read-only' }] });
     }
     const doc = load();
@@ -57,6 +79,13 @@ export function createFixtureFetch(dir: string, opts: { pageSize?: number; fail4
     if ((m = /^\/tasks\/(\w+)$/.exec(p))) {
       const t = doc.tasks.find((x) => x.gid === m?.[1]);
       return t ? json(200, { data: t }) : json(404, { errors: [{ message: 'Not found' }] });
+    }
+    if ((m = /^\/custom_fields\/(\w+)$/.exec(p))) {
+      // the choices of an enum field: the usual status names plus any other value the fixture's tasks use
+      const gid = m[1] as string;
+      const used = doc.tasks.flatMap((t) => t.custom_fields ?? []).filter((f) => f.gid === gid && f.enum_value?.name).map((f) => f.enum_value?.name as string);
+      const names = [...new Set(['Not Started', 'In Progress', 'For Review', 'Done', ...used])];
+      return json(200, { data: { gid, enum_options: names.map((name) => ({ gid: `${gid}-${name}`, name, enabled: true })) } });
     }
     if ((m = /^\/projects\/(\w+)\/custom_field_settings$/.exec(p))) return page(doc.projects.find((x) => x.gid === m?.[1])?.custom_field_settings ?? []);
     if ((m = /^\/projects\/(\w+)$/.exec(p))) {

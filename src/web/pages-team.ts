@@ -13,6 +13,11 @@ import type { PersonDayMetrics } from '../lib/metrics.js';
 import { REASON_AR } from './i18n.js';
 import { q } from '../db.js';
 import { toCsv } from '../lib/csv.js';
+import { randomBytes } from 'node:crypto';
+import { apiForUser, editableFields, enumOptions, type EnumOption } from '../services/task-edit.js';
+import { loadProjectConfigs } from '../asana/sync.js';
+import { oauthConfigured, userConnection } from '../asana/oauth.js';
+import type { AsanaCustomField } from '../asana/normalize.js';
 import { parseWorkLog, rangesTotalMinutes } from '../lib/time-ranges.js';
 
 export const todayLocal = (ctx: Ctx) => localDateOf(ctx.nowMs, ctx.settings.schedule.timezone);
@@ -310,6 +315,8 @@ ${((a) => (a?.decision === 'approved' ? html`<br><small class="ok">${t('approved
     </tr>`)}</tbody></table>`;
 }
 
+const isSelfPage = (p: { person_id: number | null }, person: { id: number }) => p.person_id === person.id;
+
 export async function personPage(ctx: Ctx, team: string, personId: number): Promise<Reply> {
   if (!(TEAMS as readonly string[]).includes(team)) throw new HttpError(404, 'unknown team');
   const p = ctx.principal as NonNullable<Ctx['principal']>;
@@ -327,6 +334,35 @@ export async function personPage(ctx: Ctx, team: string, personId: number): Prom
   const names = await asanaUserNames(ctx.source);
   const comments = await loadComments(ctx.source, tasks.map((x) => x.gid));
   const { t } = ctx;
+  // Editing in Asana: only on your own page, only when an admin has switched it on, and (with live data) only once
+  // your own Asana account is connected, so the change is made as you.
+  const writesOn = isSelfPage(p, person) && ctx.settings.asanaWritesEnabled;
+  const connection = writesOn && ctx.source === 'live' ? await userConnection(p.id) : null;
+  const mayEdit = writesOn && (ctx.source === 'demo' || !!connection);
+  const projectsForEdit = mayEdit ? await loadProjectConfigs() : null;
+  const editApi = mayEdit ? await apiForUser(ctx.source, p.id) : null;
+  const optionCache = new Map<string, EnumOption[]>();
+  const optionsFor = async (gid: string) => { if (!optionCache.has(gid)) optionCache.set(gid, await enumOptions(editApi, ctx.source, gid)); return optionCache.get(gid) as EnumOption[]; };
+  const editForms = new Map<string, Safe>();
+  if (mayEdit && projectsForEdit) for (const task of tasks.filter((x) => x.assignee_gid === person.asana_user_gid)) {
+    const fields = editableFields(task.custom_fields as AsanaCustomField[], task.effective_projects, projectsForEdit);
+    if (!fields.length) continue;
+    const inputs: Safe[] = [];
+    for (const f of fields) {
+      const label = t(`f_${f.key}` as 'f_status');
+      const control = f.isEnum
+        ? html`<select name="${f.key}">${(await optionsFor(f.gid)).some((o) => o.name === (f.raw ?? '')) || !f.raw ? '' : html`<option value="${f.raw}" selected>${f.raw}</option>`}${(await optionsFor(f.gid)).map((o) => html`<option value="${o.name}" ${o.name === (f.raw ?? '') ? 'selected' : ''}>${o.name}</option>`)}</select>`
+        : html`<input name="${f.key}" value="${f.raw ?? ''}" dir="ltr" autocomplete="off">`;
+      inputs.push(html`<label>${label} ${control}<input type="hidden" name="seen_${f.key}" value="${f.raw ?? ''}"></label>`);
+    }
+    editForms.set(task.gid, html`<details class="edit"${ctx.query.get('edit') && ctx.url.hash === `#task-${task.gid}` ? ' open' : ''}><summary>${t('editInAsana')}</summary>
+      <form method="post" action="/api/tasks/${task.gid}/fields" class="grid-form editform">${csrfField(ctx)}<input type="hidden" name="key" value="${randomBytes(12).toString('hex')}"><input type="hidden" name="back" value="${ctx.url.pathname + ctx.url.search.replace(/[?&]edit=\w+/, '')}">
+        ${inputs}<button>${t('saveToAsana')}</button><small>${t('editNote')}</small></form></details>`);
+  }
+  const editFlash = ctx.query.get('edit');
+  const editBox = !isSelfPage(p, person) ? '' : html`${editFlash === 'ok' ? html`<p class="notice ok" id="edit-flash">✓ ${t('editOk')}</p>` : editFlash === 'nochange' ? html`<p class="notice" id="edit-flash">${t('editNochange')}</p>` : editFlash === 'connected' ? html`<p class="notice ok" id="edit-flash">✓ ${t('editConnected')}</p>` : ''}
+    ${writesOn && ctx.source === 'live' ? (connection ? html`<p class="muted" id="asana-connection">${t('connectedAs')} <b>${connection.asana_user_name ?? '?'}</b> <form method="post" action="/auth/asana/disconnect-me" class="inline">${csrfField(ctx)}<button class="link">${t('disconnectAsana')}</button></form></p>`
+      : html`<p class="notice" id="asana-connection">${t('connectFirst')} ${oauthConfigured() ? html`<a class="btn small" href="/auth/asana/connect">${t('connectAsana')}</a>` : ''}</p>`) : ''}`;
   const days = daysBetween(from, to).map((d) => dayMetricsFor(person, d, data, ctx.settings.schedule, ctx.nowMs, null));
   const isSelf = p.person_id === person.id;
   const canEdit = canEditTeam(p, team);
@@ -368,7 +404,7 @@ export async function personPage(ctx: Ctx, team: string, personId: number): Prom
     <button>${t('apply')}</button>
     ${canExportTeam(p, team) ? html`<a class="btn small" href="/export.csv?team=${team}&person=${person.id}&from=${from}&to=${to}">${t('exportCsv')}</a>` : ''}
   </form>
-  ${timerBox}${idleBox}
+  ${editBox}${timerBox}${idleBox}
   <section id="person-${person.id}" data-live-region>
   <table class="grid"><thead><tr><th>${t('date')}</th><th>${t('dayLine')}</th><th>${t('workedTime')}</th><th>${t('tillNow')}</th><th>${t('ofTarget', { h: targetHours(ctx) })}</th><th>${t('remaining')}</th><th>${t('lastWork')}</th></tr></thead>
   <tbody>${days.map((m) => html`<tr><td data-label="${t('date')}">${m.date}</td><td data-label="${t('dayLine')}" class="tlcell">${timeline(ctx, m)}</td><td data-label="${t('workedTime')}" class="rec">${mins(ctx, m.recordedMinutes)}</td>
@@ -392,6 +428,7 @@ export async function personPage(ctx: Ctx, team: string, personId: number): Prom
         <span class="pill">${t('owner')}: ${task.assignee_name ?? '—'}</span>
         ${url ? html`<a href="${url}" target="_blank" rel="noopener noreferrer">${t('openAsana')} ↗</a>` : ''}</p>
       ${recordsTable(ctx, recs, names)}
+      ${editForms.get(task.gid) ?? ''}
       <details><summary>${t('description')}</summary><div class="notes" dir="auto">${task.notes?.trim() ? task.notes : '∅'}</div></details>
       ${((list) => (list.length ? html`<details${list.some((c) => { const l = parseWorkLog(c.text); return l.work.length + l.pauses.length + l.maybe.length + l.events.length > 0; }) ? ' open' : ''}><summary>${t('comments')} (${list.length})</summary>${commentsList(ctx, list, names)}</details>` : ''))(comments.filter((c) => c.task_gid === task.gid))}
       ${notes.length ? html`<details open><summary>${t('workNotes')}</summary><ul>${notes.map((n) => html`<li>${dt(ctx, n.started_at)}: ${n.note}</li>`)}</ul></details>` : ''}

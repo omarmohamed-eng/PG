@@ -19,6 +19,8 @@ export const config = {
   get encryptionKey() { return env('APP_ENCRYPTION_KEY'); },
   get asanaClientId() { return env('ASANA_CLIENT_ID'); },
   get asanaClientSecret() { return env('ASANA_CLIENT_SECRET'); },
+  /** What a team member's own connection may do: read and update tasks, read a field's choices, identify the user. */
+  get asanaUserScopes() { return env('ASANA_USER_SCOPES', 'tasks:read tasks:write custom_fields:read users:read'); },
   get asanaRedirectUri() { return `${this.publicUrl}/auth/asana/callback`; },
   /** Read-only scopes. webhooks:write registers webhooks (not a task write). Override if Asana renames scopes. */
   get asanaScopes() { return env('ASANA_OAUTH_SCOPES', 'tasks:read projects:read users:read workspaces:read stories:read custom_fields:read time_tracking_entries:read webhooks:read webhooks:write'); },

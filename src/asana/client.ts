@@ -115,6 +115,13 @@ export class AsanaClient {
     try { return (await this.request<{ data: AsanaTaskWithMeta }>('GET', `/tasks/${gid}?opt_fields=${TASK_FIELDS}`)).data; }
     catch (e) { if (e instanceof AsanaError && e.status === 404) return null; throw e; }
   }
+  /** Sets custom field values on a task (text: the string or null; enum: the option's gid). Refused unless writes are on. */
+  async updateTaskFields(gid: string, customFields: Record<string, string | null>) {
+    return (await this.request<{ data: AsanaTaskWithMeta }>('PUT', `/tasks/${gid}`, { custom_fields: customFields })).data;
+  }
+  async customField(gid: string) {
+    return (await this.request<{ data: { gid: string; enum_options?: { gid: string; name: string; enabled?: boolean }[] } }>('GET', `/custom_fields/${gid}?opt_fields=enum_options.name,enum_options.enabled`)).data;
+  }
   async project(gid: string) { return (await this.request<{ data: { gid: string; name: string } }>('GET', `/projects/${gid}?opt_fields=name`)).data; }
   async me() { return (await this.request<{ data: { gid: string; name: string; workspaces?: { gid: string; name: string }[] } }>('GET', '/users/me?opt_fields=name,workspaces.name')).data; }
   async createWebhook(resource: string, target: string) {

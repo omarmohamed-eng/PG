@@ -68,6 +68,10 @@ export async function settingsPage(ctx: Ctx, flash: { invite?: string; bulk?: Bu
       · Callback URL to register in Asana: <code>${config.asanaRedirectUri}</code></p>
     <p>Live token: ${oauth ? html`<span class="ok">connected as ${oauth.asana_user_name ?? '?'}</span> (updated ${dt(ctx, oauth.updated_at)})` : process.env.ASANA_ACCESS_TOKEN ? html`<span class="ok">service token configured on the server</span>` : html`<span class="bad">not connected</span>`}
       ${ctx.status.lastError ? html`<br><span class="bad">Last error: ${ctx.status.lastError}</span>` : ''}</p>
+    <form method="post" action="/settings/asana-writes" class="row" id="asana-writes">${csrfField(ctx)}<input type="hidden" name="enabled" value="${settings.asanaWritesEnabled ? '0' : '1'}">
+      <span>${t('writesLabel')}: <b class="${settings.asanaWritesEnabled ? 'warnc' : 'ok'}">${settings.asanaWritesEnabled ? t('writesOn') : t('writesOff')}</b></span>
+      <button class="btn small ${settings.asanaWritesEnabled ? 'ghost' : ''}">${settings.asanaWritesEnabled ? t('writesTurnOff') : t('writesTurnOn')}</button></form>
+    <p class="muted">${t('writesHint')}</p>
     <div class="row">
       ${oauthConfigured() ? html`<a class="btn" href="/auth/asana/start">Connect Asana (read-only)</a>` : ''}
       ${oauth ? html`<form method="post" action="/settings/asana/disconnect" class="inline">${csrfField(ctx)}<button>Disconnect</button></form>` : ''}
@@ -219,6 +223,11 @@ export async function settingsAction(ctx: Ctx, action: string, id?: number): Pro
       // The worker performs Asana calls; the web process only queues the request.
       await setSyncState(`request:${ctx.source}`, { action: action.replace('asana-', ''), at: new Date().toISOString(), by: me });
       await q("select pg_notify('digitell_worker', $1)", [JSON.stringify({ source: ctx.source, action: action.replace('asana-', '') })]);
+      return back();
+    }
+    case 'asana-writes': {
+      // The explicit admin action that lets team members change their own tasks' time and status in Asana.
+      await setSetting('asanaWritesEnabled', b.enabled === '1'); await audit({ asanaWritesEnabled: b.enabled === '1' }); await notifyChange('settings');
       return back();
     }
     case 'asana-disconnect': { await disconnectOAuth(); await audit({}); return back(); }

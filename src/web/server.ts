@@ -20,7 +20,8 @@ import { addIdle, addManualSession, deleteSession, SessionError, timerAction } f
 import { parseHHMM, zonedToUtc, isDateString } from '../lib/time.js';
 import { handleWebhook } from '../asana/webhook.js';
 import { decrypt, encrypt } from '../lib/crypto.js';
-import { completeOAuth, oauthConfigured, startOAuth } from '../asana/oauth.js';
+import { completeOAuth, oauthConfigured, startOAuth, disconnectUser } from '../asana/oauth.js';
+import { EDITABLE, editOwnTask } from '../services/task-edit.js';
 
 const STATIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'static');
 const staticCache = new Map<string, Buffer>();
@@ -143,6 +144,7 @@ route('POST', '/journeys/(\\d+)/complete', async (ctx, m) => journeysAction(ctx,
 route('GET', '/settings', async (ctx) => settingsPage(ctx));
 for (const a of ['mode', 'schedule', 'owners', 'people', 'users', 'users-bulk', 'invite', 'grants', 'reprocess']) route('POST', `/settings/${a}`, async (ctx) => settingsAction(ctx, a));
 for (const a of ['sync', 'verify', 'webhooks', 'disconnect']) route('POST', `/settings/asana/${a}`, async (ctx) => settingsAction(ctx, `asana-${a}`));
+route('POST', '/settings/asana-writes', async (ctx) => settingsAction(ctx, 'asana-writes'));
 route('POST', '/settings/grants/(\\d+)/delete', async (ctx, m) => settingsAction(ctx, 'grant-delete', Number(m[1])));
 
 /** A user may act on a person if it is themself, or they are editor/admin of the person's team. */
@@ -214,11 +216,33 @@ route('GET', '/auth/asana/start', async (ctx) => {
   if (!oauthConfigured()) throw new HttpError(400, 'ASANA_CLIENT_ID / ASANA_CLIENT_SECRET are not configured');
   return redirect(await startOAuth(need(ctx).id));
 });
+// A team member connects their own Asana account (needed to edit their tasks from the app as themselves).
+route('GET', '/auth/asana/connect', async (ctx) => {
+  const p = need(ctx);
+  if (!oauthConfigured()) throw new HttpError(400, 'The Asana app is not set up on the server yet');
+  if (!ctx.myPage) throw new HttpError(403, 'Your account is not linked to a person on the roster');
+  return redirect(await startOAuth(p.id, 'user'));
+});
+route('POST', '/auth/asana/disconnect-me', async (ctx) => { await disconnectUser(need(ctx).id); return redirect(ctx.myPage ?? '/'); });
 route('GET', '/auth/asana/callback', async (ctx) => {
-  requireAdmin(ctx);
-  const r = await completeOAuth(ctx.query.get('code') ?? '', ctx.query.get('state') ?? '');
+  // the state belongs to the user who started the flow: an admin's workspace connection, or a member's own
+  const r = await completeOAuth(ctx.query.get('code') ?? '', ctx.query.get('state') ?? '', need(ctx).id);
   if (!r.ok) throw new HttpError(400, r.error);
-  return redirect('/settings');
+  if (r.purpose === 'workspace') { requireAdmin(ctx); return redirect('/settings'); }
+  return redirect(`${ctx.myPage ?? '/'}?edit=connected`);
+});
+
+// A team member changes the time fields or the status of their own task; the change is made in Asana as them.
+route('POST', '/api/tasks/(\\d+)/fields', async (ctx, m) => {
+  const p = need(ctx);
+  const pick = (prefix: string) => Object.fromEntries(EDITABLE.filter((k) => `${prefix}${k}` in ctx.body).map((k) => [k, ctx.body[`${prefix}${k}`] as string]));
+  const r = await editOwnTask({ source: ctx.source, user: { id: p.id, name: p.name, person_id: p.person_id }, taskGid: m[1] as string, values: pick(''), seen: pick('seen_'), key: ctx.body.key ?? '' });
+  if (r.status === 'forbidden') throw new HttpError(403, r.message);
+  if (r.status === 'invalid') throw new HttpError(400, r.message);
+  if (r.status === 'conflict' || r.status === 'not_connected') throw new HttpError(409, r.message);
+  if (r.status === 'failed') throw new HttpError(502, r.message);
+  const back = safeBack(ctx.body.back, ctx.myPage ?? '/').split('#')[0] as string;
+  return redirect(`${back}${back.includes('?') ? '&' : '?'}edit=${r.status}#task-${m[1]}`);
 });
 
 // ---- Asana webhooks: verify, store, acknowledge fast; the worker fetches affected records.

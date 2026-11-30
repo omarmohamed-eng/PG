@@ -1,6 +1,8 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { closePool, q, q1 } from '../src/db.js';
 import { handle } from '../src/web/server.js';
 import { apiFor, syncProjects } from '../src/asana/sync.js';
@@ -479,6 +481,71 @@ describe('accounts for the team and the personal view', () => {
     const dataEntry = (await q<{ record_key: string }>("select r.record_key from time_records r join people p on p.asana_user_gid = r.person_gid where r.source = 'demo' and p.team_slug = 'data' and r.kind = 'asana_custom' limit 1"))[0]?.record_key;
     expect((await req('ahmed', 'POST', '/api/approvals', { record_key: dataEntry ?? '', decision: 'approved' })).status).toBe(403); // sees it, does not decide it
     await q("update people set sees_all = false, approves_teams = '{}' where display_name = 'Ahmed'");
+  });
+});
+
+describe('editing the time and status of your own task in Asana', () => {
+  const mine = '1220774158083277'; // Raha's: Total "1h 30m", 1:27 PM → 3:35 PM
+  const fixtureTask = (_g: string) => (JSON.parse(readFileSync(path.join(process.env.ASANA_FIXTURES_DIR as string, 'asana.json'), 'utf8')) as { tasks: { gid: string; modified_at?: string; custom_fields: { gid: string; text_value?: string | null; enum_value?: { name?: string } | null }[] }[]; stories: Record<string, { resource_subtype: string; new_text_value?: string; created_by?: { name?: string } }[]> });
+  const value = (g: string, field: string) => fixtureTask(g).tasks.find((t) => t.gid === g)?.custom_fields.find((f) => f.gid === field);
+  const form = (over: Record<string, string>, key: string) => ({ key, total_time: '1h 30m', seen_total_time: '1h 30m', start_time: '1:27 PM', seen_start_time: '1:27 PM', end_time: '3:35 PM', seen_end_time: '3:35 PM',
+    estimated_time: '1.5h', seen_estimated_time: '1.5h', status: 'Done', seen_status: 'Done', ...over });
+  const edit = (who: string, g: string, body: Record<string, string>) => req(who, 'POST', `/api/tasks/${g}/fields`, body);
+  const minutes = async () => (await q<{ m: number }>("select duration_minutes m from time_records where source = 'demo' and task_gid = $1 and kind = 'asana_custom' and is_current", [mine]))[0]?.m;
+
+  it('is off until an admin switches it on, and is only ever for your own task', async () => {
+    expect((await edit('raha', mine, form({ total_time: '1h 45m' }, 'off-1b'))).status).toBe(403); // the switch is off
+    expect(value(mine, '1220654123082988')?.text_value).toBe('1h 30m');
+    expect((await req('viewer', 'POST', '/settings/asana-writes', { enabled: '1' })).status).toBe(403); // only an admin flips it
+    expect((await req('admin', 'POST', '/settings/asana-writes', { enabled: '1' })).status).toBe(303);
+    expect((await edit('viewer', mine, form({ total_time: '1h 45m' }, 'v-1'))).status).toBe(403); // not their task
+    expect((await edit('admin', mine, form({ total_time: '1h 45m' }, 'a-1'))).status).toBe(403); // not even an admin edits someone else's time
+    const others = (await q<{ gid: string }>("select gid from asana_tasks where source = 'demo' and assignee_gid = '1209100000000002' and not deleted limit 1"))[0]?.gid as string;
+    expect((await edit('raha', others, form({ total_time: '5' }, 'o-1'))).status).toBe(403);
+    expect(value(mine, '1220654123082988')?.text_value).toBe('1h 30m');
+  });
+
+  it('writes only what changed, as typed, and the dashboard follows at once', async () => {
+    const page = (await req('raha', 'GET', `/team/data/person/${await personId('Raha')}?from=2026-11-29&to=2026-11-29`)).text;
+    expect(new RegExp(`id="task-${mine}"[\\s\\S]*?</article>`).exec(page)?.[0]).toContain(`action="/api/tasks/${mine}/fields"`); // the form is on her own page
+    const before = fixtureTask(mine).stories[mine]?.length ?? 0;
+    const r = await edit('raha', mine, form({ total_time: '1h 45m ', status: 'For Review' }, 'k-1'));
+    expect(r.status).toBe(303);
+    expect(r.headers.get('location')).toContain('edit=ok');
+    expect(value(mine, '1220654123082988')?.text_value).toBe('1h 45m'); // trailing space trimmed, nothing else touched
+    expect(value(mine, '1208086853596939')?.enum_value?.name).toBe('For Review');
+    expect(value(mine, '1209261269888418')?.text_value).toBe('1:27 PM');
+    expect((fixtureTask(mine).stories[mine]?.length ?? 0) - before).toBe(2); // Asana records one change per field
+    expect(await minutes()).toBe(105);
+    const log = await q<{ status: string; user_name: string; changes: Record<string, { from: string | null; to: string | null }> }>("select status, user_name, changes from asana_writes where task_gid = $1 order by id", [mine]);
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ status: 'ok', user_name: 'raha', changes: { total_time: { from: '1h 30m', to: '1h 45m' }, status: { from: 'Done', to: 'For Review' } } });
+    // the same form sent again (double click) is not written twice
+    expect((await edit('raha', mine, form({ total_time: '1h 45m ', status: 'For Review' }, 'k-1'))).status).toBe(303);
+    expect((fixtureTask(mine).stories[mine]?.length ?? 0) - before).toBe(2);
+    expect((await q("select 1 from asana_writes where task_gid = $1", [mine]))).toHaveLength(1);
+  });
+
+  it('refuses values it cannot read, and never overwrites a change someone made in Asana meanwhile', async () => {
+    const seen = { total_time: '1h 45m', seen_total_time: '1h 45m', status: 'For Review', seen_status: 'For Review' };
+    const bad = await edit('raha', mine, form({ ...seen, total_time: 'soon' }, 'k-2'));
+    expect(bad.status).toBe(400);
+    expect((await edit('raha', mine, form({ ...seen, start_time: 'yesterday' }, 'k-3'))).status).toBe(400);
+    expect((await edit('raha', mine, form({ ...seen, status: 'Whatever' }, 'k-4'))).status).toBe(400);
+    expect(value(mine, '1220654123082988')?.text_value).toBe('1h 45m');
+    // a reviewer corrects the Total in Asana after the form was opened
+    const file = path.join(process.env.ASANA_FIXTURES_DIR as string, 'asana.json'); const doc = JSON.parse(readFileSync(file, 'utf8'));
+    doc.tasks.find((t: { gid: string }) => t.gid === mine).custom_fields.find((f: { gid: string }) => f.gid === '1220654123082988').text_value = '2h';
+    writeFileSync(file, JSON.stringify(doc));
+    const conflict = await edit('raha', mine, form({ ...seen, total_time: '1h 50m' }, 'k-5'));
+    expect(conflict.status).toBe(409);
+    expect(value(mine, '1220654123082988')?.text_value).toBe('2h'); // left as the reviewer set it
+    expect((await q<{ status: string }>("select status from asana_writes where idempotency_key = 'k-5'"))[0]?.status).toBe('conflict');
+    // nothing changed -> nothing sent
+    const none = await edit('raha', mine, form({ total_time: '2h', seen_total_time: '2h', status: 'For Review', seen_status: 'For Review' }, 'k-6'));
+    expect(none.headers.get('location')).toContain('edit=nochange');
+    await req('admin', 'POST', '/settings/asana-writes', { enabled: '0' });
+    expect((await edit('raha', mine, form({ total_time: '3h', seen_total_time: '2h', status: 'For Review', seen_status: 'For Review' }, 'k-7'))).status).toBe(403);
   });
 });
 
