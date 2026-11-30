@@ -74,6 +74,7 @@ export function layout(ctx: Ctx, title: string, body: Safe): string {
   <div class="tools">
     ${p ? html`<span class="conn"><span id="conn" class="dot" title="${t('reconnecting')}"></span><span id="conn-label" data-ok="${t('connected')}" data-bad="${t('reconnecting')}">${t('reconnecting')}</span></span> ${syncStatus(ctx)}` : ''}
     <a class="lang" href="/lang/${lang === 'ar' ? 'en' : 'ar'}?back=${back}">${lang === 'ar' ? 'English' : 'عربي'}</a>
+    ${p ? html`<a class="lang" href="/account/password">${t('changePassword')}</a>` : ''}
     ${p ? html`<form method="post" action="/logout" class="inline">${csrfField(ctx)}<button class="link">${t('logout')} (${p.name})</button></form>` : ''}
   </div>
 </header>

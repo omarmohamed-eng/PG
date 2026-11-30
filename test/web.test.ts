@@ -436,6 +436,59 @@ describe('actual time against the Estimated time', () => {
   });
 });
 
+describe('an admin adds a user with a first password', () => {
+  const first = 'first-password-2026'; const own = 'my-own-secret-phrase';
+  const signIn = async (email: string, password: string) => { const r = await fetch(`${base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ email, password }) });
+    return { status: r.status, sid: (r.headers.get('set-cookie') ?? '').split(';')[0]?.replace('sid=', '') ?? '', location: r.headers.get('location') }; };
+  const get = (sid: string, path: string) => fetch(base + path, { redirect: 'manual', headers: { cookie: `lang=en; sid=${sid}` } });
+
+  it('only an admin can, a short password is refused, and the password is never shown back', async () => {
+    expect((await req('viewer', 'POST', '/settings/users', { name: 'New One', email: 'new.one@t.test', password: first })).status).toBe(403);
+    expect((await req('admin', 'POST', '/settings/users', { name: 'New One', email: 'new.one@t.test', password: 'short' })).status).toBe(400);
+    expect((await q("select 1 from users where email = 'new.one@t.test'")).length).toBe(0);
+    const r = await req('admin', 'POST', '/settings/users', { name: 'New One', email: 'New.One@t.test', password: first, person_id: String(await personId('Mona')), team: 'data', role: 'viewer' });
+    expect(r.status).toBe(200);
+    expect(r.text).not.toContain(first);
+    expect(r.text).toContain('id="user-created"');
+    expect(r.text).not.toContain('/invite/'); // a password was given, so no link is needed
+    const u = (await q<{ name: string; must_change_password: boolean; has: boolean; person: string | null }>("select u.name, u.must_change_password, u.password_hash is not null as has, p.display_name as person from users u left join people p on p.id = u.person_id where u.email = 'new.one@t.test'"))[0];
+    expect(u).toMatchObject({ name: 'New One', must_change_password: true, has: true, person: 'Mona' });
+    expect((await q("select 1 from grants g join users u on u.id = g.user_id where u.email = 'new.one@t.test' and g.scope_type = 'team' and g.scope_id = 'data' and g.role = 'viewer'")).length).toBe(1);
+  });
+
+  it('the person signs in with it and must choose their own password before anything else', async () => {
+    expect((await signIn('new.one@t.test', 'wrong-password-123')).status).toBe(401);
+    const s1 = await signIn('new.one@t.test', first);
+    expect(s1.status).toBe(303);
+    for (const path of ['/', '/team/data', '/overview']) { const r = await get(s1.sid, path); expect(r.status).toBe(303); expect(r.headers.get('location')).toBe('/account/password'); }
+    const page = await (await get(s1.sid, '/account/password')).text();
+    expect(page).toContain('name="new_password"');
+    const csrf = /name="_csrf" value="([0-9a-f]+)"/.exec(page)?.[1] ?? '';
+    const change = (body: Record<string, string>) => fetch(`${base}/account/password`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: `lang=en; sid=${s1.sid}` }, body: new URLSearchParams({ _csrf: csrf, ...body }) });
+    expect((await change({ current_password: 'not-it-at-all-123', new_password: own })).status).toBe(400);
+    expect((await change({ current_password: first, new_password: 'short' })).status).toBe(400);
+    expect((await change({ current_password: first, new_password: first })).status).toBe(400); // must be a different one
+    expect((await change({ current_password: first, new_password: own })).status).toBe(303);
+    expect((await signIn('new.one@t.test', first)).status).toBe(401); // the first password no longer works
+    const s2 = await signIn('new.one@t.test', own);
+    expect((await get(s2.sid, '/team/data?date=2026-11-29')).status).toBe(200);
+    expect((await q<{ m: boolean }>("select must_change_password m from users where email = 'new.one@t.test'"))[0]?.m).toBe(false);
+  });
+
+  it('an admin can set a new password for someone who forgot theirs; without a password a set-password link is made as before', async () => {
+    const id = (await q<{ id: number }>("select id from users where email = 'new.one@t.test'"))[0]?.id as number;
+    expect((await req('viewer', 'POST', '/settings/password', { user_id: String(id), password: 'another-first-2026' })).status).toBe(403);
+    expect((await req('admin', 'POST', '/settings/password', { user_id: String(id), password: 'tiny' })).status).toBe(400);
+    expect((await req('admin', 'POST', '/settings/password', { user_id: String(id), password: 'another-first-2026' })).status).toBe(200);
+    expect((await signIn('new.one@t.test', own)).status).toBe(401);
+    const s = await signIn('new.one@t.test', 'another-first-2026');
+    expect((await get(s.sid, '/overview')).headers.get('location')).toBe('/account/password');
+    const linked = await req('admin', 'POST', '/settings/users', { name: 'Link Only', email: 'link.only@t.test' });
+    expect(linked.text).toContain('/invite/');
+    await q("delete from users where email in ('new.one@t.test', 'link.only@t.test')");
+  });
+});
+
 describe('accounts for the team and the personal view', () => {
   it('adding several e-mails at once creates an account only for people on the roster, linked to them, each with a set-password link', async () => {
     const r = await req('admin', 'POST', '/settings/users-bulk', { emails: 'Zeinab@t.test\n nour@t.test \nstranger.person@t.test\nnot-an-email\nadmin@t.test' });

@@ -3,7 +3,7 @@ import { HttpError, type Ctx, type Reply } from './context.js';
 import { csrfField, dt, layout, selectOpts, TEAMS } from './layout.js';
 import { q, q1, notifyChange } from '../db.js';
 import { setSetting, setSyncState, getSyncState } from '../services/settings.js';
-import { createInvite, setGrant, upsertUser, type Role } from '../services/auth.js';
+import { createInvite, setGrant, upsertUser, type Role, passwordProblems, setPasswordByAdmin } from '../services/auth.js';
 import { listPeople } from '../services/team.js';
 import { validateSchedule, type Schedule } from '../lib/schedule.js';
 import { isValidTimezone, parseHHMM } from '../lib/time.js';
@@ -19,7 +19,7 @@ export function requireAdmin(ctx: Ctx) {
 const DAY_NAMES = { en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], ar: ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'] };
 
 export interface BulkResult { created: { name: string; email: string; link: string }[]; existing: string[]; skipped: string[] }
-export async function settingsPage(ctx: Ctx, flash: { invite?: string; bulk?: BulkResult } = {}): Promise<Reply> {
+export async function settingsPage(ctx: Ctx, flash: { invite?: string; bulk?: BulkResult; created?: { name: string; email: string }; passwordSet?: string } = {}): Promise<Reply> {
   requireAdmin(ctx);
   const { t, settings } = ctx;
   const s = settings.schedule;
@@ -44,6 +44,8 @@ export async function settingsPage(ctx: Ctx, flash: { invite?: string; bulk?: Bu
         <td><a class="btn small" href="mailto:${u.email}?subject=${encodeURIComponent('DigiTell Ops')}&body=${encodeURIComponent(`${t('inviteMailBody')}\n${u.link}`)}">${t('sendByEmail')}</a></td></tr>`)}</tbody></table>` : ''}
     ${flash.bulk.existing.length ? html`<p><small>${t('bulkExisting')}: ${flash.bulk.existing.join(', ')}</small></p>` : ''}
     ${flash.bulk.skipped.length ? html`<p><small class="warnc">${t('bulkSkipped')}: ${flash.bulk.skipped.join(', ')}</small></p>` : ''}</div>` : ''}
+  ${flash.created ? html`<div class="card notice" id="user-created">✓ ${t('userCreated', { name: flash.created.name, email: flash.created.email })}</div>` : ''}
+  ${flash.passwordSet ? html`<div class="card notice" id="password-set">✓ ${t('passwordSetFor', { name: flash.passwordSet })}</div>` : ''}
   ${flash.invite ? html`<div class="card notice" id="invite-link"><b>Single-use set-password link (shown once, expires in 72h):</b><br><code class="copy">${flash.invite}</code></div>` : ''}
 
   <section class="card" id="settings-mode"><h2>${t('mode')}</h2>
@@ -113,10 +115,17 @@ export async function settingsPage(ctx: Ctx, flash: { invite?: string; bulk?: Bu
         <form method="post" action="/settings/grants" class="row">${csrfField(ctx)}<input type="hidden" name="user_id" value="${u.id}">
           <select name="scope">${selectOpts([...TEAMS.map((tm) => [`team:${tm}`, `team: ${t(tm)}`] as [string, string]), ...projects.map((pr) => [`project:${pr.gid}`, `project: ${pr.name}`] as [string, string])], '')}</select>
           <select name="role">${selectOpts([['viewer', 'Viewer'], ['editor', 'Editor'], ['admin', 'Admin']], 'viewer')}</select><button>+</button></form></td>
-      <td><form method="post" action="/settings/invite" class="inline">${csrfField(ctx)}<input type="hidden" name="user_id" value="${u.id}"><button class="link">New set-password link</button></form></td></tr>`)}
+      <td><form method="post" action="/settings/invite" class="inline">${csrfField(ctx)}<input type="hidden" name="user_id" value="${u.id}"><button class="link">New set-password link</button></form>
+        <form method="post" action="/settings/password" class="row setpw">${csrfField(ctx)}<input type="hidden" name="user_id" value="${u.id}"><input name="password" minlength="12" placeholder="${t('newPasswordFor')}" autocomplete="off" required><button class="btn small ghost">${t('setPassword2')}</button></form></td></tr>`)}
     </tbody></table>
-    <form method="post" action="/settings/users" class="row">${csrfField(ctx)}<input name="name" placeholder="${t('name')}" required><input type="email" name="email" placeholder="${t('email')}" required>
-      <select name="person_id">${selectOpts(personOpts, '')}</select><label><input type="checkbox" name="is_admin" value="1"> Admin</label><button>Invite</button></form>
+    <h3>${t('addUserTitle')}</h3><p class="muted">${t('addUserHint')}</p>
+    <form method="post" action="/settings/users" class="grid-form" id="add-user">${csrfField(ctx)}
+      <label>${t('name')} <input name="name" required></label><label>${t('email')} <input type="email" name="email" required autocomplete="off"></label>
+      <label>${t('firstPassword')} <input name="password" minlength="12" autocomplete="off" placeholder="${t('passwordRule')}"></label>
+      <label>${t('person')} <select name="person_id">${selectOpts(personOpts, '')}</select></label>
+      <label>${t('team')} <select name="team"><option value="">—</option>${selectOpts(TEAMS.map((tm) => [tm, t(tm)]), '')}</select></label>
+      <label>Role <select name="role">${selectOpts([['viewer', 'Viewer'], ['editor', 'Editor']], 'viewer')}</select></label>
+      <label><input type="checkbox" name="is_admin" value="1"> Admin</label><button>${t('addUser')}</button></form>
     <h3>${t('bulkTitle')}</h3><p class="muted">${t('bulkHint')}</p>
     <form method="post" action="/settings/users-bulk" class="grid-form">${csrfField(ctx)}<textarea name="emails" rows="6" placeholder="name.surname@company.com" required></textarea><button>${t('bulkButton')}</button></form></section>`;
   return { body: layout(ctx, t('settings'), body) };
@@ -173,10 +182,27 @@ export async function settingsAction(ctx: Ctx, action: string, id?: number): Pro
     case 'users': {
       const email = (b.email ?? '').trim().toLowerCase();
       if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw new HttpError(400, 'invalid email');
+      const password = b.password ?? '';
+      // with a first password the account is ready at once; without one a set-password link is made, as before
+      if (password && passwordProblems(password).length) throw new HttpError(400, ctx.t('passwordRule'));
+      if (password && (await q('select 1 from users where lower(email) = $1', [email])).length) throw new HttpError(400, 'This e-mail already has an account: set a new password on its row instead');
       const userId = await upsertUser(email, (b.name ?? '').trim() || email, { isAdmin: b.is_admin === '1', personId: b.person_id ? Number(b.person_id) : null });
+      if (TEAMS.includes(b.team as (typeof TEAMS)[number])) await setGrant(userId, 'team', b.team as string, b.role === 'editor' ? 'editor' : 'viewer');
+      if (password) {
+        await setPasswordByAdmin(userId, password);
+        await audit({ created: userId, withPassword: true }); // the password itself is never logged
+        return settingsPage(ctx, { created: { name: (b.name ?? '').trim() || email, email } });
+      }
       const token = await createInvite(userId, me);
       await audit({ invited: userId });
       return settingsPage(ctx, { invite: `${config.publicUrl}/invite/${token}` });
+    }
+    case 'password': {
+      const target = await q1<{ id: number; name: string }>('select id, name from users where id = $1', [Number(b.user_id)]);
+      if (!target) throw new HttpError(404, 'unknown user');
+      if (!(await setPasswordByAdmin(target.id, b.password ?? ''))) throw new HttpError(400, ctx.t('passwordRule'));
+      await audit({ passwordSetFor: target.id });
+      return settingsPage(ctx, { passwordSet: target.name });
     }
     case 'users-bulk': {
       // One account per roster person, matched by name ("zeinab.aziz@…" ↔ "Zeinab Aziz"). Nobody else gets an account

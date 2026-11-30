@@ -8,10 +8,10 @@ import { q, q1, migrate, getPool, notifyChange } from '../db.js';
 import { setLeave } from '../services/team.js';
 import { html } from './html.js';
 import { HttpError, type Ctx, type Reply } from './context.js';
-import { layout, TEAMS } from './layout.js';
+import { csrfField, layout, TEAMS } from './layout.js';
 import { translator, type Lang } from './i18n.js';
 import { getSettings, getSyncState } from '../services/settings.js';
-import { canEditTeam, ensureBootstrapAdmin, inviteUser, login, logout, principalFromToken, redeemInvite, visibleTeams, passwordProblems, canReadTask, canApproveTeam } from '../services/auth.js';
+import { canEditTeam, ensureBootstrapAdmin, inviteUser, login, logout, principalFromToken, redeemInvite, visibleTeams, passwordProblems, canReadTask, canApproveTeam, changeOwnPassword } from '../services/auth.js';
 import { recordDecision, recordForDecision, type Decision } from '../services/approvals.js';
 import { sha256 } from '../lib/crypto.js';
 import { exportCsv, overviewPage, personPage, teamPage, todayLocal } from './pages-team.js';
@@ -111,6 +111,19 @@ route('POST', '/login', async (ctx) => {
 }, { auth: false, csrf: false });
 route('POST', '/logout', async (ctx) => { const sid = cookies(ctx.req).sid; if (sid) await logout(sid); return redirect('/login', { 'Set-Cookie': cookie('sid', '', 0) }); });
 
+// The signed-in user chooses a new password (required right after an admin set one for them).
+const passwordPage = (ctx: Ctx, error?: string): Reply => ({ status: error ? 400 : 200, body: layout(ctx, ctx.t('changePassword'), html`<form method="post" action="/account/password" class="card narrow">${csrfField(ctx)}
+  <h1>${ctx.t('changePassword')}</h1>${ctx.principal?.must_change_password ? html`<p class="notice">${ctx.t('mustChangePassword')}</p>` : ''}${error ? html`<p class="bad" role="alert">${error}</p>` : ''}
+  <label>${ctx.t('currentPassword')} <input type="password" name="current_password" required autocomplete="current-password"></label>
+  <label>${ctx.t('newPassword')} <input type="password" name="new_password" required minlength="12" autocomplete="new-password"></label>
+  <small>${ctx.t('passwordRule')}</small><button>${ctx.t('save')}</button></form>`) });
+route('GET', '/account/password', async (ctx) => passwordPage(ctx));
+route('POST', '/account/password', async (ctx) => {
+  const problem = await changeOwnPassword(need(ctx).id, ctx.body.current_password ?? '', ctx.body.new_password ?? '');
+  if (problem) return passwordPage(ctx, ctx.t(problem === 'wrong_current' ? 'pwWrongCurrent' : problem === 'same' ? 'pwSame' : 'passwordRule'));
+  return redirect('/');
+});
+
 const invitePage = async (ctx: Ctx, token: string, error?: string): Promise<Reply> => {
   const inv = await inviteUser(token);
   if (!inv) return { status: 410, body: layout(ctx, ctx.t('setPassword'), html`<p class="card bad">${ctx.t('inviteInvalid')}</p>`) };
@@ -143,7 +156,7 @@ route('POST', '/journeys', async (ctx) => journeysAction(ctx, 'add'));
 route('POST', '/journeys/generate', async (ctx) => journeysAction(ctx, 'generate'));
 route('POST', '/journeys/(\\d+)/complete', async (ctx, m) => journeysAction(ctx, 'complete', Number(m[1])));
 route('GET', '/settings', async (ctx) => settingsPage(ctx));
-for (const a of ['mode', 'schedule', 'owners', 'people', 'users', 'users-bulk', 'invite', 'grants', 'reprocess']) route('POST', `/settings/${a}`, async (ctx) => settingsAction(ctx, a));
+for (const a of ['mode', 'schedule', 'owners', 'people', 'users', 'users-bulk', 'password', 'invite', 'grants', 'reprocess']) route('POST', `/settings/${a}`, async (ctx) => settingsAction(ctx, a));
 for (const a of ['sync', 'verify', 'webhooks', 'disconnect']) route('POST', `/settings/asana/${a}`, async (ctx) => settingsAction(ctx, `asana-${a}`));
 route('POST', '/settings/asana-writes', async (ctx) => settingsAction(ctx, 'asana-writes'));
 route('POST', '/settings/grants/(\\d+)/delete', async (ctx, m) => settingsAction(ctx, 'grant-delete', Number(m[1])));
@@ -352,6 +365,11 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       if (o?.auth && !ctx.principal) {
         if (method === 'GET') return send(res, redirect(`/login?next=${encodeURIComponent(url.pathname + url.search)}`));
         throw new HttpError(401, 'login required');
+      }
+      // a password set by an admin has to be replaced by the person's own before anything else
+      if (ctx.principal?.must_change_password && !/^\/(account\/password|logout|lang\/(ar|en))$/.test(url.pathname)) {
+        if (method === 'GET') return send(res, redirect('/account/password'));
+        throw new HttpError(403, 'choose your own password first');
       }
       if (method === 'POST' && o?.csrf) {
         const origin = req.headers.origin;

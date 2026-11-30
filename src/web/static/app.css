@@ -244,3 +244,5 @@ svg.defs { position: absolute; } .hb { fill: var(--flag); } .hl { fill: var(--fl
 .chip.leave::before { content: "☂"; }
 .leaveform button.link { font-size: .72rem; font-weight: 400; color: var(--ink2); }
 
+/* settings: a new password for one user */
+form.setpw { margin-top: .3rem; gap: .3rem; } form.setpw input { width: 9.5rem; min-height: 2rem; padding: .2rem .5rem; font-size: .82rem; }

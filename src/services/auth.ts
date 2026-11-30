@@ -5,7 +5,7 @@ export type Role = 'admin' | 'editor' | 'viewer';
 const RANK: Record<Role, number> = { viewer: 1, editor: 2, admin: 3 };
 
 export interface Grant { scope_type: 'team' | 'project'; scope_id: string; role: Role }
-export interface User { id: number; email: string; name: string; is_admin: boolean; person_id: number | null; lang: 'ar' | 'en'; active: boolean }
+export interface User { id: number; email: string; name: string; is_admin: boolean; person_id: number | null; lang: 'ar' | 'en'; active: boolean; /** an admin set this password: the person must choose their own before using the app */ must_change_password?: boolean }
 
 export interface Principal extends User {
   grants: Grant[];
@@ -34,7 +34,7 @@ export async function logout(token: string) { await q('delete from sessions wher
 
 export async function principalFromToken(token: string | undefined): Promise<Principal | null> {
   if (!token) return null;
-  const u = await q1<User>(`select u.id, u.email, u.name, u.is_admin, u.person_id, u.lang, u.active from sessions s join users u on u.id = s.user_id
+  const u = await q1<User>(`select u.id, u.email, u.name, u.is_admin, u.person_id, u.lang, u.active, u.must_change_password from sessions s join users u on u.id = s.user_id
     where s.token_hash = $1 and s.expires_at > now() and u.active`, [sha256(token)]);
   if (!u) return null;
   return loadPrincipal(u);
@@ -111,12 +111,35 @@ export function passwordProblems(pw: string): string[] {
   return p;
 }
 
+/**
+ * An admin gives an account a first (or a new) password. It is stored hashed like any other, every open session of
+ * that user ends, and the person has to choose their own password at the next sign-in.
+ */
+export async function setPasswordByAdmin(userId: number, password: string): Promise<boolean> {
+  if (passwordProblems(password).length) return false;
+  const r = await q1('update users set password_hash = $1, must_change_password = true where id = $2 returning id', [await hashPassword(password), userId]);
+  if (!r) return false;
+  await q('delete from sessions where user_id = $1', [userId]);
+  await q('update invites set used_at = now() where user_id = $1 and used_at is null', [userId]);
+  return true;
+}
+
+/** The person chooses their own password, proving they know the current one. Returns what is wrong, or null. */
+export async function changeOwnPassword(userId: number, current: string, next: string): Promise<'wrong_current' | 'min_length' | 'same' | null> {
+  const u = await q1<{ password_hash: string | null }>('select password_hash from users where id = $1 and active', [userId]);
+  if (!u || !(await verifyPassword(current, u.password_hash ?? 'scrypt$AAAA$AAAA'))) return 'wrong_current';
+  if (passwordProblems(next).length) return 'min_length';
+  if (next === current) return 'same';
+  await q('update users set password_hash = $1, must_change_password = false where id = $2', [await hashPassword(next), userId]);
+  return null;
+}
+
 export async function redeemInvite(token: string, password: string): Promise<number | null> {
   if (passwordProblems(password).length) return null;
   const hash = await hashPassword(password);
   const r = await q1<{ user_id: number }>(`update invites set used_at = now() where token_hash = $1 and used_at is null and expires_at > now() returning user_id`, [sha256(token)]);
   if (!r) return null;
-  await q('update users set password_hash = $1 where id = $2', [hash, r.user_id]);
+  await q('update users set password_hash = $1, must_change_password = false where id = $2', [hash, r.user_id]);
   await q('delete from sessions where user_id = $1', [r.user_id]);
   return r.user_id;
 }
