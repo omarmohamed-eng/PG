@@ -4,9 +4,11 @@
 #  - updates the code, rebuilds, and restarts ONLY the app container (about 20-40 s of downtime)
 #  - never touches the database volume, the tunnels, the env file or OpenClaw
 #  - with a commit id it switches to that version instead (rollback)
-set -euo pipefail
+set -Eeuo pipefail
 # Everything runs inside main() and stdin is detached, so `curl ... | bash` cannot have a command swallow the rest of this script.
 main() {
+STAGE="before restart"
+trap 'if [ "$STAGE" = "before restart" ]; then echo; echo "Update stopped (line $LINENO). The running app was NOT changed and keeps running the previous version."; else echo; echo "Update stopped after the restart step (line $LINENO)."; fi' ERR
 DIR=${DIGITELL_DIR:-/opt/digitell-ops}; ENVF=${DIGITELL_ENV:-/opt/digitell-ops.env}; BK=${DIGITELL_BACKUPS:-/opt/digitell-ops-backups}
 C="docker compose --env-file $ENVF -f compose.yml"
 say() { printf '\n== %s\n' "$*"; }
@@ -36,6 +38,7 @@ git log --oneline -1
 say "Build (the running app stays up while this builds)"
 cd deploy/server && $C build app
 say "Restart app only"
+STAGE="restart"
 $C up -d app
 for _ in $(seq 1 60); do curl -fsS http://127.0.0.1:3010/healthz >/dev/null 2>&1 && break; sleep 2; done
 curl -fsS http://127.0.0.1:3010/healthz >/dev/null && echo "app healthy" || { echo "App did not come back. Roll back with: bash $DIR/deploy/server/update.sh $PREV"; exit 1; }
