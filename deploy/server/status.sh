@@ -3,7 +3,7 @@
 DIR=${DIGITELL_DIR:-/opt/digitell-ops}; ENVF=${DIGITELL_ENV:-/opt/digitell-ops.env}
 cd "$DIR/deploy/server" || exit 1
 C="docker compose --env-file $ENVF -f compose.yml"
-sql() { $C exec -T db psql -U digitell -tA -F' | ' -c "$1" 2>&1; }
+sql() { $C exec -T db psql -U digitell -tA -F' | ' -c "$1" 2>&1 < /dev/null; }
 echo "== version";      git -C "$DIR" log --oneline -1
 echo "== containers";   $C ps --format '{{.Service}} | {{.State}} | {{.Status}}'
 echo "== url";          grep '^PUBLIC_URL=' "$ENVF"; echo "tunnel now: $($C logs tunnel 2>&1 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1)"

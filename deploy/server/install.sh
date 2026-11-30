@@ -70,11 +70,11 @@ for _ in $(seq 1 90); do curl -fsS http://127.0.0.1:3010/healthz >/dev/null 2>&1
 curl -fsS http://127.0.0.1:3010/healthz >/dev/null || { echo "App is not healthy; check: $C logs app"; exit 1; }
 
 say "Team roster (15 people) and data mode"
-if grep -q '^ASANA_ACCESS_TOKEN=.' "$ENVF"; then $C exec -T app node dist/src/scripts/seed-roster.js --live; else $C exec -T app node dist/src/scripts/seed-roster.js; fi
+if grep -q '^ASANA_ACCESS_TOKEN=.' "$ENVF"; then $C exec -T app node dist/src/scripts/seed-roster.js --live < /dev/null; else $C exec -T app node dist/src/scripts/seed-roster.js < /dev/null; fi
 
 say "Daily database backup at 02:15 (keeps 14 days in $DIR-backups)"
 cat > /etc/cron.d/digitell-backup <<CRON
-15 2 * * * root mkdir -p $DIR-backups && cd $DIR/deploy/server && docker compose --env-file $ENVF -f compose.yml exec -T db pg_dump -U digitell -Fc digitell > $DIR-backups/digitell-\$(date +\%F).dump && find $DIR-backups -name '*.dump' -mtime +14 -delete
+15 2 * * * root mkdir -p $DIR-backups && cd $DIR/deploy/server && docker compose --env-file $ENVF -f compose.yml exec -T db pg_dump -U digitell -Fc digitell < /dev/null > $DIR-backups/digitell-\$(date +\%F).dump && find $DIR-backups -name '*.dump' -mtime +14 -delete
 CRON
 
 sleep 3

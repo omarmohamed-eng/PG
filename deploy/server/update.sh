@@ -5,6 +5,8 @@
 #  - never touches the database volume, the tunnels, the env file or OpenClaw
 #  - with a commit id it switches to that version instead (rollback)
 set -euo pipefail
+# Everything runs inside main() and stdin is detached, so `curl ... | bash` cannot have a command swallow the rest of this script.
+main() {
 DIR=${DIGITELL_DIR:-/opt/digitell-ops}; ENVF=${DIGITELL_ENV:-/opt/digitell-ops.env}; BK=${DIGITELL_BACKUPS:-/opt/digitell-ops-backups}
 C="docker compose --env-file $ENVF -f compose.yml"
 say() { printf '\n== %s\n' "$*"; }
@@ -24,7 +26,7 @@ fi
 
 say "Backup before update"
 mkdir -p "$BK"; F="$BK/pre-update-$(date +%F-%H%M).dump"
-(cd deploy/server && $C exec -T db pg_dump -U digitell -Fc digitell > "$F")
+(cd deploy/server && $C exec -T db pg_dump -U digitell -Fc digitell > "$F" < /dev/null)
 (cd deploy/server && $C exec -T db sh -c 'pg_restore -l > /dev/null' < "$F") && echo "backup ok: $F ($(du -h "$F" | cut -f1))" || { echo "STOP: backup is not readable"; exit 1; }
 
 say "Code"
@@ -40,3 +42,5 @@ curl -fsS http://127.0.0.1:3010/healthz >/dev/null && echo "app healthy" || { ec
 echo
 echo "Updated from $PREV to $(git -C "$DIR" rev-parse --short HEAD).  Roll back: bash $DIR/deploy/server/update.sh $PREV"
 echo "Now run: bash $DIR/deploy/server/status.sh"
+}
+main "$@" < /dev/null
