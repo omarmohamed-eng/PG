@@ -26,7 +26,7 @@ const en = {
   presence: 'Online status', presenceNA: 'not available — Asana does not provide it', verifiedTime: 'Verified time', noDataTime: 'No data',
   rangeNote: 'Totals over the selected days', dueDate: 'Due', upcoming: 'Open tasks',
   breakTime: 'Break', shiftDay: 'Shift', noTimes: 'without start/end', ofScheduled: 'of scheduled',
-  correctedBy: 'later corrected by', overShift: 'more than the shift — may include work logged late for other days',
+  correctedBy: 'later corrected by', comments: 'Comments', commentRanges: 'From the comments', commentPauses: 'Start→End less the pauses in the comments', readAsWork: 'Read as work', readAsPause: 'Read as a pause', readAsMaybe: 'Meeting or waiting (counted only if it agrees with the Total)', readAsStop: 'stopped', readAsBack: 'back', matchesTotal: 'matches the Total', differsFromTotal: 'differs from the Total by', usedAsTotal: 'used as the Total', overShift: 'more than the shift — may include work logged late for other days',
   notProcessed: 'Not processed yet — the import is still running. This is not a data problem.', pendingShort: 'processing…',
 } as const;
 type Key = keyof typeof en;
@@ -57,7 +57,7 @@ const ar: Record<Key, string> = {
   presence: 'حالة الاتصال', presenceNA: 'غير متاح — Asana مش بيوفرها', verifiedTime: 'وقت مؤكد', noDataTime: 'بدون بيانات',
   rangeNote: 'الإجمالي على الأيام المختارة', dueDate: 'الاستحقاق', upcoming: 'مهام مفتوحة',
   breakTime: 'استراحة', shiftDay: 'الوردية', noTimes: 'من غير بداية ونهاية', ofScheduled: 'من المجدول',
-  correctedBy: 'اتصحّح بعدين من', overShift: 'أكتر من الوردية — ممكن يكون فيه شغل أيام تانية اتسجل متأخر',
+  correctedBy: 'اتصحّح بعدين من', comments: 'الكومنتات', commentRanges: 'من الكومنتات', commentPauses: 'من البداية للنهاية ناقص التوقفات', readAsWork: 'اتقرا كشغل', readAsPause: 'اتقرا كتوقف', readAsMaybe: 'ميتنج أو انتظار (بيتحسب بس لو متوافق مع الـ Total)', readAsStop: 'وقف', readAsBack: 'رجع', matchesTotal: 'مطابق للـ Total', differsFromTotal: 'مختلف عن الـ Total بـ', usedAsTotal: 'اتحسب كـ Total', overShift: 'أكتر من الوردية — ممكن يكون فيه شغل أيام تانية اتسجل متأخر',
   notProcessed: 'لسه ما اتعالجتش — السحب لسه شغال. دي مش مشكلة في البيانات.', pendingShort: 'جاري المعالجة…',
 };
 export type T = (k: Key, vars?: Record<string, string>) => string;

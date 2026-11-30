@@ -87,6 +87,22 @@ describe('occupancy', () => {
   });
 });
 
+describe('several work spans on one record (ranges logged in comments)', () => {
+  it('only the spans count as verified time; the gap between them stays uncovered', () => {
+    const d = '2026-11-29';
+    const m = computePersonDay({
+      date: d, schedule: S, nowMs: at(d, '12:00'), sessions: [], idle: [], completedTaskGids: [],
+      records: [{ taskGid: 't', taskName: 'T', kind: 'asana_custom', minutes: 47, countable: true, interval: { start: at(d, '10:03'), end: at(d, '11:00') },
+        intervals: [{ start: at(d, '10:03'), end: at(d, '10:20') }, { start: at(d, '10:30'), end: at(d, '11:00') }] }],
+    });
+    expect(m.verifiedMinutes).toBe(47);
+    expect(m.recordedMinutes).toBe(47);
+    expect(m.durationOnlyMinutes).toBe(0);
+    expect(m.timeline?.verified.length).toBe(2);
+    expect(m.lastVerifiedAt).toBe(at(d, '11:00'));
+  });
+});
+
 describe('time of day', () => {
   it('parses Asana time-only values', () => {
     expect(parseTimeOfDay('3:55 PM')).toMatchObject({ status: 'ok', value: { minutes: 15 * 60 + 55, date: null } });

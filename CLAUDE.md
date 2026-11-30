@@ -12,6 +12,7 @@
 9. **Permissions are enforced on the server** (`src/services/auth.ts`): team grants for pages, project grants for task rows, editor+ for exports/idle/editing others. Never rely on hiding UI.
 10. **Confirmed idle only from a trustworthy source** (team editor/admin record). Uncovered time is shown separately.
 11. **Optional AI assistant stays off** unless the owner enables it; weekly summaries are rule-based.
+12. **Comments are read with fixed rules, never AI** (`src/lib/time-ranges.ts`). Only the assignee's comments count; the Total time stays the counted value; pauses and stop/back notes never create time on their own; comment text is stored raw.
 
 ## Workflow
 - `npm install --include=dev`, `npm run db:local` (Postgres 16 via docker compose) or any local Postgres 16; set `DATABASE_URL` / `TEST_DATABASE_URL`.

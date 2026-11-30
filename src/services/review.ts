@@ -10,9 +10,9 @@ import { asanaUserNames, dayMetricsFor, listPeople, loadRange, readableFor, type
 
 export type IssueCode =
   | 'missing_total' | 'invalid_total' | 'assumed_unit' | 'missing_description' | 'missing_start_end' | 'invalid_start_end'
-  | 'missing_date' | 'unknown_entered_by' | 'completed_without_time' | 'worker_differs' | 'discrepancy' | 'field_conflict' | 'not_counted' | 'not_processed';
+  | 'missing_date' | 'unknown_entered_by' | 'completed_without_time' | 'worker_differs' | 'discrepancy' | 'field_conflict' | 'not_counted' | 'not_processed' | 'comment_mismatch';
 
-export interface Issue { code: IssueCode; severity: 'error' | 'warning' | 'info'; detail: string }
+export interface Issue { code: IssueCode; severity: 'error' | 'warning' | 'info'; detail: string; detailAr?: string }
 export interface ReviewTask {
   gid: string; name: string; parentName: string | null; url: string | null; completed: boolean; projectName: string | null; teamSlug: string | null;
   ownerGid: string | null; ownerName: string | null; workerGid: string | null; workerName: string | null;
@@ -111,9 +111,33 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   const enteredBy = (r.details?.enteredByGid as string | null | undefined) ?? null;
   if (r.details?.enteredByOther) issues.push({ code: 'worker_differs', severity: 'info', detail: `Entered by ${(r.details.enteredByName as string | null) ?? enteredBy}; counted for the owner ${r.assignee_gid ? names.get(r.assignee_gid) ?? r.assignee_gid : ''}` });
   if (r.details?.correctedBy) issues.push({ code: 'worker_differs', severity: 'info', detail: `Value later corrected by ${r.details.correctedBy as string}` });
-  if (r.discrepancy_minutes !== null && Math.abs(r.discrepancy_minutes) >= warnMinutes) issues.push({ code: 'discrepancy', severity: 'warning', detail: `Total ${r.duration_minutes} min vs Start→End ${r.interval_minutes} min (${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes})` });
+  // From–to ranges the owner wrote in comments, summed. When they agree with the Total, a longer Start→End span is
+  // explained by the gaps between the ranges and is not reported.
+  const commentMinutes = typeof r.details?.commentMinutes === 'number' ? r.details.commentMinutes : null;
+  const commentDiff = typeof r.details?.commentDiff === 'number' ? r.details.commentDiff : null;
+  const commentAgrees = commentDiff !== null && Math.abs(commentDiff) < Math.max(1, warnMinutes);
+  const signed = commentDiff === null ? '' : `${commentDiff > 0 ? '+' : ''}${commentDiff}`;
+  if (commentDiff !== null && !commentAgrees && r.details?.commentMode === 'pauses') issues.push({ code: 'comment_mismatch', severity: 'warning',
+    detail: `Start→End less the pauses noted in the comments is ${commentMinutes} min, Total time says ${r.duration_minutes} min (${signed}); the Total is what is counted`,
+    detailAr: `من البداية للنهاية ناقص التوقفات المكتوبة في الكومنتات = ${commentMinutes} دقيقة، والـ Total time مكتوب ${r.duration_minutes} دقيقة (${signed})؛ المحسوب هو الـ Total` });
+  // listed spans shorter than the Total: usually a log that was not kept to the end — worth knowing, not a mistake
+  else if (commentDiff !== null && !commentAgrees && commentDiff < 0) issues.push({ code: 'comment_mismatch', severity: 'info',
+    detail: `The comments account for ${commentMinutes} of the ${r.duration_minutes} min in Total time (${signed})`,
+    detailAr: `الكومنتات مغطية ${commentMinutes} دقيقة بس من ${r.duration_minutes} دقيقة في الـ Total time (${signed})` });
+  else if (commentDiff !== null && !commentAgrees) issues.push({ code: 'comment_mismatch', severity: 'warning',
+    detail: `Time ranges in the comments add up to ${commentMinutes} min, more than the ${r.duration_minutes} min in Total time (${signed}); the Total is what is counted`,
+    detailAr: `الفترات المكتوبة في الكومنتات مجموعها ${commentMinutes} دقيقة، أكتر من الـ Total time (${r.duration_minutes} دقيقة) بـ ${signed}؛ المحسوب هو الـ Total` });
+  if (r.details?.derivedFromComment) issues.push({ code: 'not_counted', severity: 'info', detail: `Total time was empty: ${r.duration_minutes} min taken from the time ranges in the comment`,
+    detailAr: `الـ Total time فاضي: اتحسب ${r.duration_minutes} دقيقة من الفترات المكتوبة في الكومنت` });
+  if (r.details?.dateFromComment) issues.push({ code: 'not_counted', severity: 'info', detail: 'Total typed on a later day: counted on the day the time ranges were commented',
+    detailAr: 'الـ Total اتكتب في يوم بعده: اتحسب على اليوم اللي اتكتبت فيه الفترات في الكومنت' });
+  if (r.discrepancy_minutes !== null && Math.abs(r.discrepancy_minutes) >= warnMinutes && !commentAgrees) issues.push({ code: 'discrepancy', severity: 'warning', detail: `Total ${r.duration_minutes} min vs Start→End ${r.interval_minutes} min (${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes})` });
+  if (r.details?.suspectSwap) issues.push({ code: 'discrepancy', severity: 'warning', detail: `Total time "${r.raw_total}" looks like a clock time and End time "${r.raw_end}" like a duration — the two may be in each other's fields; counted as typed`,
+    detailAr: `الـ Total time "${r.raw_total}" شكله ساعة والـ End time "${r.raw_end}" شكله مدة — ممكن يكونوا مكتوبين مكان بعض؛ اتحسب زي ما هو مكتوب` });
   if (r.details?.autoFix) issues.push({ code: 'not_counted', severity: 'info', detail: `${r.details.autoFix as string} — corrected automatically` });
-  if (r.details?.derivedFromInterval) issues.push({ code: 'not_counted', severity: 'info', detail: `Total time was empty: ${r.duration_minutes} min taken from Start→End` });
+  if (r.details?.derivedFromInterval) issues.push({ code: 'not_counted', severity: 'info',
+    detail: `Total time was empty: ${r.duration_minutes} min taken from Start→End${r.details.commentMode === 'pauses' ? ', less the pauses noted in the comments' : ''}`,
+    detailAr: `الـ Total time فاضي: اتحسب ${r.duration_minutes} دقيقة من البداية للنهاية${r.details.commentMode === 'pauses' ? ' ناقص التوقفات المكتوبة في الكومنتات' : ''}` });
   if (r.details?.dateInferred) issues.push({ code: 'not_counted', severity: 'info', detail: 'Logged the next day (entered before its own start time): counted on the previous working day' });
   if (r.details?.possibleCorrection) issues.push({ code: 'not_counted', severity: 'info', detail: 'The owner entered time on this task on more than one day: each day is counted (check it is new work, not a late correction)' });
   if (r.details?.fieldConflict) issues.push({ code: 'field_conflict', severity: 'warning', detail: 'Two projects\' Total time fields hold different values' });

@@ -62,6 +62,7 @@ export function dayMetricsFor(person: Person, date: string, data: Awaited<Return
   const records: DayRecord[] = data.records.filter((r) => r.person_gid === person.asana_user_gid && r.work_date === date).map((r) => ({
     taskGid: r.task_gid, taskName: r.task_name, kind: r.kind, minutes: r.duration_minutes, countable: r.countable,
     interval: r.start_at && r.end_at ? { start: r.start_at.getTime(), end: r.end_at.getTime() } : null,
+    intervals: r.start_at && Array.isArray(r.details?.intervals) ? (r.details.intervals as [number, number][]).map(([start, end]) => ({ start, end })) : undefined,
   }));
   const sessions: DaySession[] = data.sessions.filter((x) => x.person_id === person.id).map((x) => ({
     taskGid: x.task_gid, taskName: x.readable ? x.task_name : '(restricted task)', kind: x.kind, start: x.started_at.getTime(), end: x.ended_at ? x.ended_at.getTime() : null,

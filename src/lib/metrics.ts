@@ -9,6 +9,8 @@ export interface DayRecord {
   countable: boolean;
   /** Present only when the record has a verified start/end with an established date. */
   interval: Interval | null;
+  /** Several separate spans of work on the task that day (from–to ranges logged in comments); used instead of `interval`. */
+  intervals?: Interval[];
 }
 export interface DaySession { taskGid: string | null; taskName: string | null; kind: 'timer' | 'manual'; start: number; end: number | null }
 export interface DayIdle { start: number; end: number }
@@ -65,12 +67,13 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
     if (!r.countable || r.minutes === null) continue;
     recordedBySource[r.kind] = (recordedBySource[r.kind] ?? 0) + r.minutes;
     if (r.minutes > 0) worked.add(r.taskGid);
-    if (r.interval && r.interval.start < cutoff) {
-      verified.push({ start: r.interval.start, end: Math.min(r.interval.end, cutoff) });
-      lastCandidates.push({ at: Math.min(r.interval.end, cutoff), task: r.taskName });
-    } else if (!r.interval) {
-      durationOnly += r.minutes;
+    const spans = r.intervals?.length ? r.intervals : r.interval ? [r.interval] : [];
+    for (const iv of spans) {
+      if (iv.start >= cutoff) continue;
+      verified.push({ start: iv.start, end: Math.min(iv.end, cutoff) });
+      lastCandidates.push({ at: Math.min(iv.end, cutoff), task: r.taskName });
     }
+    if (!spans.length) durationOnly += r.minutes;
   }
 
   let running: PersonDayMetrics['running'] = null;

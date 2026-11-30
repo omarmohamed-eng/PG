@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closePool, q } from '../src/db.js';
 import { apiFor, syncProjects } from '../src/asana/sync.js';
 import type { AsanaClient } from '../src/asana/client.js';
-import { getSyncState } from '../src/services/settings.js';
+import { getSyncState, setSyncState } from '../src/services/settings.js';
 import { resetDb } from './helpers/db.js';
 
 let dir = '';
@@ -63,6 +63,42 @@ describe('sync v2', () => {
     await syncProjects((await apiFor('demo', { log })) as AsanaClient, 'demo', 'incremental');
     expect(log.some((l) => l.includes('/tasks/search'))).toBe(true);
     expect(await minutes('1209200000001111')).toBe(75);
+  });
+
+  it('comments are stored exactly as written; the assignee’s from–to ranges are summed against the Total time', async () => {
+    const gid = '1220774158083277'; // Total "1h 30m", Start 1:27 PM, End 3:35 PM (a 128 minute span)
+    const text = 'اشتغلت من 1:27 م لـ 2:10 م ومن 2:48 م لـ 3:35 م ';
+    edit((doc) => {
+      doc.stories[gid]?.push({ gid: 's-a2-c1', resource_type: 'story', resource_subtype: 'comment_added', created_at: '2026-11-29T12:41:00.000Z', created_by: { gid: '1209100000000001', name: 'Raha' }, text });
+      const t = doc.tasks.find((x) => x.gid === gid);
+      if (t) t.modified_at = new Date(Date.now() + 120000).toISOString();
+    });
+    await syncProjects((await apiFor('demo')) as AsanaClient, 'demo', 'incremental');
+    expect((await q<{ text: string }>("select text from task_comments where source='demo' and gid='s-a2-c1'"))[0]?.text).toBe(text);
+    const rec = (await q<{ duration_minutes: number; raw_total: string; interval_minutes: number; details: Record<string, unknown> }>(
+      "select duration_minutes, raw_total, interval_minutes, details from time_records where source='demo' and task_gid=$1 and kind='asana_custom' and is_current", [gid]))[0];
+    expect(rec).toMatchObject({ duration_minutes: 90, raw_total: '1h 30m', interval_minutes: 128 });
+    expect(rec?.details).toMatchObject({ commentMinutes: 90, commentDiff: 0, commentRanges: [[807, 850], [888, 935]] });
+    expect((rec?.details.intervals as unknown[]).length).toBe(2);
+  });
+
+  it('a comment added later (Asana does not change modified_at for comments) is picked up by the periodic comment refresh', async () => {
+    const gid = '1220774158083277';
+    edit((doc) => { doc.stories[gid]?.push({ gid: 's-a2-c2', resource_type: 'story', resource_subtype: 'comment_added', created_at: '2026-11-29T13:50:00.000Z', created_by: { gid: '1209100000000001', name: 'Raha' }, text: '3:35 pm - 3:45 pm' }); });
+    const diff = async () => (await q<{ details: Record<string, unknown> }>("select details from time_records where source='demo' and task_gid=$1 and kind='asana_custom' and is_current", [gid]))[0]?.details.commentDiff;
+    await syncProjects((await apiFor('demo')) as AsanaClient, 'demo', 'incremental');
+    expect(await diff()).toBe(0); // refreshed a moment ago: not yet
+    await setSyncState('comments_refresh:demo', { at: new Date(Date.now() - 16 * 60000).toISOString() });
+    const log: string[] = [];
+    await syncProjects((await apiFor('demo', { log })) as AsanaClient, 'demo', 'incremental');
+    expect(log).toContain(`GET /tasks/${gid}/stories`);
+    expect(log.filter((l) => l.endsWith('/time_tracking_entries'))).toEqual([]);
+    expect(await diff()).toBe(10);
+    // a deleted comment disappears on the next refresh
+    edit((doc) => { doc.stories[gid] = (doc.stories[gid] ?? []).filter((x) => (x as { gid: string }).gid !== 's-a2-c2'); });
+    await setSyncState('comments_refresh:demo', { at: new Date(Date.now() - 16 * 60000).toISOString() });
+    await syncProjects((await apiFor('demo')) as AsanaClient, 'demo', 'incremental');
+    expect(await diff()).toBe(0);
   });
 
   it('never runs two syncs for the same source at once', async () => {

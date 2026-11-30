@@ -1,5 +1,6 @@
 import { parseDuration, type DurationResult } from '../lib/duration.js';
-import { parseTimeOfDay, zonedToUtc, localDateOf, addDays, weekdayOf } from '../lib/time.js';
+import { parseTimeOfDay, zonedToUtc, localDateOf, localMinutesOf, addDays, weekdayOf } from '../lib/time.js';
+import { parseWorkLog, pausesFromEvents, mergeRanges, type WorkLog } from '../lib/time-ranges.js';
 
 export interface AsanaCustomField {
   gid: string;
@@ -50,6 +51,8 @@ export interface ProjectConfig {
 }
 
 export interface FieldStory { gid: string; fieldGid: string | null; createdByGid: string | null; createdByName: string | null; createdAt: number; newValue: string | null }
+/** A comment on the task, text exactly as written in Asana. */
+export interface TaskComment { gid: string; createdByGid: string | null; createdByName: string | null; createdAt: number; text: string }
 export interface NativeEntry { gid: string; durationMinutes: number | null; enteredOn: string | null; createdByGid: string | null; attributableToGid: string | null }
 
 export type ReasonCode =
@@ -154,10 +157,15 @@ export interface BuildContext {
   effectiveProjectGids: string[];
   stories: FieldStory[];
   native: NativeEntry[];
+  /** Comments on the task; from–to time ranges written by the assignee are read as a work log. */
+  comments?: TaskComment[];
   timezone: string;
   /** 0 = Sunday ... 6 = Saturday; used to place late-logged work on the previous working day. */
   workdays?: number[];
 }
+
+/** A value that is only a clock time ("9:50", "6:40 pm"): what an End time looks like, not a duration with units. */
+const CLOCK_ONLY = /^\s*\d{1,2}\s*:\s*\d{2}\s*(am|pm|ص|م)?\s*$/i;
 
 export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRecordRow[] {
   const applicable = applicableProjects(ctx.effectiveProjectGids, ctx.projects);
@@ -194,6 +202,19 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   const endNow = resolveMappedField(task, applicable, 'end_time').chosen;
   const candidateDetails = total.candidates.map((c) => ({ project: c.project.gid, projectName: c.project.name, fieldGid: c.fieldGid, raw: c.raw, present: c.present }));
 
+  const previousWorkday = (date: string) => {
+    const days = ctx.workdays ?? [0, 1, 2, 3, 4];
+    let d = addDays(date, -1);
+    for (let i = 0; i < 7 && !days.includes(weekdayOf(d)); i++) d = addDays(d, -1);
+    return d;
+  };
+  interface RangedComment extends TaskComment { log: WorkLog; date: string }
+  // Comments that say something about time on the task: from–to spans of work, pauses, "stopped at"/"back at" notes.
+  // Only the assignee's own comments are used (with no assignee: the person who entered the time).
+  const ranged: RangedComment[] = (ctx.comments ?? []).map((c) => ({ ...c, log: parseWorkLog(c.text), date: localDateOf(c.createdAt, tz) }))
+    .filter((c) => c.log.work.length + c.log.pauses.length + c.log.maybe.length + c.log.events.length > 0).sort((x, y) => x.createdAt - y.createdAt);
+  const firstTime = (c: RangedComment) => Math.min(...[...c.log.work, ...c.log.pauses, ...c.log.maybe].map((x) => x.start), ...c.log.events.map((x) => x.at));
+
   const makeRow = (a: {
     key: string; project: ProjectConfig; fieldGid: string; rawTotal: string | null; rawStart: string | null; rawEnd: string | null;
     personGid: string | null; attributionSource: string | null; workDate: string | null; dateSource: string | null; isCurrent: boolean; details: Record<string, unknown>;
@@ -201,23 +222,53 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     enteredAt?: number;
     /** Total time is empty but Start and End were filled that day: use their difference. */
     deriveFromInterval?: boolean;
+    /** The assignee's comments holding from–to ranges for this entry. */
+    comments?: RangedComment[];
+    /** The comments were written on an earlier day than the Total: that day is when the work happened. */
+    commentDate?: string;
+    /** Total time is empty: use the sum of the commented ranges. */
+    deriveFromComments?: boolean;
   }): TimeRecordRow => {
-    const parsed = parseDuration(a.rawTotal, a.project.options.bareUnit ?? 'minutes');
+    const bare = a.project.options.bareUnit ?? 'minutes';
+    // Recurring slip: the End time typed into Total time and the duration into End time ("9:15 | 35 Mins | 9:50",
+    // which read literally is 9 h 50 min). Read the right way round when only that reading is consistent:
+    // the duration fits inside Start→End. The raw values are stored exactly as typed.
+    let useTotal = a.rawTotal; let useEnd = a.rawEnd; let swapped = false; let suspectSwap = false;
+    if (!isBlank(a.rawTotal) && !isBlank(a.rawEnd) && CLOCK_ONLY.test(a.rawTotal as string) && !CLOCK_ONLY.test(a.rawEnd as string)) {
+      const st = parseTimeOfDay(a.rawStart, tz); const asEnd = parseTimeOfDay(a.rawTotal, tz); const asDuration = parseDuration(a.rawEnd, bare);
+      const span = (from: number, to: number) => (to > from ? to - from : to < 720 && to + 720 > from ? to + 720 - from : null);
+      if (st.status === 'ok' && asEnd.status === 'ok' && asDuration.status === 'ok' && (asDuration.minutes ?? 0) > 0) {
+        const fixedSpan = span(st.value.minutes, asEnd.value.minutes);
+        const literalEnd = parseTimeOfDay(a.rawEnd, tz); const literalTotal = parseDuration(a.rawTotal, bare).minutes;
+        const literalSpan = literalEnd.status === 'ok' ? span(st.value.minutes, literalEnd.value.minutes) : null;
+        const literalOk = literalSpan !== null && literalTotal !== null && Math.abs(literalSpan - literalTotal) <= 30;
+        const fits = fixedSpan !== null && fixedSpan <= 16 * 60 && (asDuration.minutes as number) <= fixedSpan + 5 && !literalOk;
+        // confident when the duration fills most of the span; otherwise the values are left as typed and flagged for a look
+        if (fits && (asDuration.minutes as number) * 2 >= (fixedSpan as number)) { useTotal = a.rawEnd; useEnd = a.rawTotal; swapped = true; }
+        else if (fits) suspectSwap = true;
+      }
+    }
+    const parsed = parseDuration(useTotal, bare);
     const startParsed = parseTimeOfDay(a.rawStart, tz);
-    const endParsed = parseTimeOfDay(a.rawEnd, tz);
+    const endParsed = parseTimeOfDay(useEnd, tz);
     let workDate = a.workDate; let dateSource = a.dateSource;
     if (startParsed.status === 'ok' && startParsed.value.date) { workDate = startParsed.value.date; dateSource = 'start_time_field'; }
     let startAt: number | null = null; let endAt: number | null = null; let intervalMinutes: number | null = null;
     const intervalNotes: string[] = [];
     let dateInferred = false;
+    const comments = a.comments ?? [];
+    let dateFromComment = false;
+    if (comments.length && a.commentDate && dateSource === 'field_change_story') { workDate = a.commentDate; dateSource = 'comment_time_ranges'; dateFromComment = true; }
     // Logged before its own start time (e.g. typed at 10:39 for "3:45 pm - 7:20 pm"): the work was done on an
     // earlier day and logged late. It is placed on the previous working day and labelled as inferred.
     if (a.enteredAt && workDate && dateSource === 'field_change_story' && startParsed.status === 'ok' && !startParsed.value.date
       && zonedToUtc(workDate, startParsed.value.minutes, tz) > a.enteredAt) {
-      const days = ctx.workdays ?? [0, 1, 2, 3, 4];
-      let d = addDays(workDate, -1);
-      for (let i = 0; i < 7 && !days.includes(weekdayOf(d)); i++) d = addDays(d, -1);
-      workDate = d; dateSource = 'previous_workday_inferred'; dateInferred = true;
+      workDate = previousWorkday(workDate); dateSource = 'previous_workday_inferred'; dateInferred = true;
+    }
+    // Same slip in a comment: ranges that start after the moment the comment was written describe an earlier day.
+    if (comments.length && workDate && !dateInferred && (dateSource === 'field_change_story' || dateSource === 'comment_time_ranges')
+      && comments.every((c) => zonedToUtc(workDate as string, firstTime(c), tz) > c.createdAt)) {
+      workDate = previousWorkday(workDate); dateSource = 'previous_workday_inferred'; dateInferred = true;
     }
     let autoFix: string | undefined;
     if (startParsed.status === 'ok' && endParsed.status === 'ok') {
@@ -252,10 +303,66 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       if (endParsed.status === 'invalid') intervalNotes.push(`end time "${a.rawEnd}" could not be read`);
       if (startParsed.status === 'blank' || endParsed.status === 'blank') intervalNotes.push('start or end time is blank');
     }
+    if (swapped) autoFix = ['End time and Total time were typed in each other’s fields', autoFix].filter(Boolean).join('; ');
     if (autoFix) intervalNotes.push(`${autoFix} (auto-corrected)`);
-    // Recurring slip: Start and End filled, Total time forgotten -> the span is the duration.
-    const derived = a.deriveFromInterval && parsed.status === 'blank' && intervalMinutes !== null;
-    if (derived) { parsed.status = intervalMinutes === 0 ? 'zero' : 'ok'; parsed.minutes = intervalMinutes; parsed.notes.push('Total time was empty: taken from Start to End'); }
+    // What the assignee's comments say about the day, read two ways:
+    //  * "ranges": the from–to spans of work they listed, added up (overlaps once)
+    //  * "pauses": Start→End minus the time away they noted ("stopped at 10:00" … "back at 10:16", "break from 1 to 1:30")
+    // The Total time stays the counted value; whichever reading is closer to it says when the work happened.
+    type Reading = { mode: 'ranges' | 'pauses'; spans: { start: number; end: number }[]; minutes: number; pauses?: { start: number; end: number }[] };
+    const sum = (list: { start: number; end: number }[]) => list.reduce((n, x) => n + x.end - x.start, 0);
+    // Ordered from the plainest reading to the most generous; with equal fit the earlier one is kept.
+    const readings: Reading[] = [];
+    if (workDate && comments.length) {
+      const maybe = comments.flatMap((c) => c.log.maybe); // meetings, waiting: in the Total for some people, not for others
+      const work = mergeRanges(comments.flatMap((c) => c.log.work));
+      if (work.length) readings.push({ mode: 'ranges', spans: work, minutes: sum(work) });
+      if (maybe.length) { const all = mergeRanges([...work, ...maybe]); readings.push({ mode: 'ranges', spans: all, minutes: sum(all) }); }
+      const away = mergeRanges([...comments.flatMap((c) => c.log.pauses), ...pausesFromEvents(comments.flatMap((c) => c.log.events))]);
+      if (startAt !== null && endAt !== null) {
+        const s0 = localMinutesOf(startAt, tz); const e0 = s0 + Math.round((endAt - startAt) / 60000);
+        for (const list of [away, maybe.length ? mergeRanges([...away, ...maybe]) : []]) {
+          const cut = list.map((x) => ({ start: Math.max(x.start, s0), end: Math.min(x.end, e0) })).filter((x) => x.end > x.start);
+          if (!cut.length || e0 > 1440) continue;
+          const spans: { start: number; end: number }[] = [];
+          let from = s0;
+          for (const x of cut) { if (x.start > from) spans.push({ start: from, end: x.start }); from = Math.max(from, x.end); }
+          if (e0 > from) spans.push({ start: from, end: e0 });
+          readings.push({ mode: 'pauses', spans, minutes: sum(spans), pauses: cut });
+        }
+      }
+    }
+    // Total time forgotten. In order: the spans of work listed in a comment; else Start→End less any noted time away;
+    // else the whole Start→End. With nothing to compare against, meetings and waiting are not counted.
+    let derived = false; let derivedFromComment = false;
+    let reading: Reading | undefined;
+    if (parsed.status === 'blank') {
+      const listed = readings[0]?.mode === 'ranges' && comments.some((c) => c.log.work.length > 0) ? readings[0] : undefined;
+      if (listed && listed.minutes > 0 && (a.deriveFromComments || a.deriveFromInterval)) {
+        reading = listed; derivedFromComment = true;
+        parsed.status = 'ok'; parsed.minutes = listed.minutes; parsed.notes.push('Total time was empty: taken from the time ranges in the comment');
+      } else if (a.deriveFromInterval && intervalMinutes !== null) {
+        derived = true;
+        reading = [...readings].reverse().find((x) => x.mode === 'pauses');
+        const m = reading ? reading.minutes : intervalMinutes;
+        parsed.status = m === 0 ? 'zero' : 'ok'; parsed.minutes = m;
+        parsed.notes.push(reading ? 'Total time was empty: taken from Start to End, less the pauses noted in the comments' : 'Total time was empty: taken from Start to End');
+      }
+    }
+    if (!reading && parsed.minutes !== null) reading = [...readings].sort((x, y) => Math.abs(x.minutes - (parsed.minutes as number)) - Math.abs(y.minutes - (parsed.minutes as number)))[0];
+    let intervals: [number, number][] | undefined;
+    // listed work spans replace Start→End as the verified time unless the plain Start→End agrees with the Total better
+    if (reading && workDate && (reading.mode === 'pauses' || startAt === null || intervalMinutes === null || parsed.minutes === null
+      || Math.abs(reading.minutes - parsed.minutes) <= Math.abs(intervalMinutes - parsed.minutes))) {
+      intervals = reading.spans.map((x) => [zonedToUtc(workDate as string, x.start, tz), zonedToUtc(workDate as string, x.end, tz)]);
+      if (intervals.length) { startAt = (intervals[0] as [number, number])[0]; endAt = (intervals[intervals.length - 1] as [number, number])[1]; }
+    }
+    const fromComment = derivedFromComment || (derived && reading?.mode === 'pauses');
+    const commentDetails = !reading ? {} : {
+      commentMode: reading.mode, commentMinutes: reading.minutes, commentDiff: fromComment || parsed.minutes === null ? undefined : reading.minutes - parsed.minutes,
+      commentRanges: reading.spans.map((x) => [x.start, x.end]), commentPauses: reading.pauses?.map((x) => [x.start, x.end]), commentGids: comments.map((c) => c.gid),
+      derivedFromComment: derivedFromComment || undefined, dateFromComment: dateFromComment || undefined,
+    };
     const discrepancyMinutes = intervalMinutes !== null && parsed.minutes !== null ? intervalMinutes - parsed.minutes : null;
     let reasonCode: ReasonCode = 'ok';
     let reasonDetail = 'Counted for the task owner on the day it was entered.';
@@ -268,11 +375,12 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     const countable = reasonCode === 'ok' || reasonCode === 'zero';
     return {
       recordKey: a.key, kind: 'asana_custom', taskGid: task.gid, personGid: a.personGid, ownerGid, workDate,
-      durationMinutes: parsed.minutes, rawTotal: a.rawTotal, rawStart: a.rawStart, rawEnd: a.rawEnd,
+      durationMinutes: parsed.minutes, rawTotal: a.rawTotal, rawStart: a.rawStart, rawEnd: a.rawEnd, // raw values exactly as typed, even when read swapped
       startAt: countable ? startAt : null, endAt: countable ? endAt : null, intervalMinutes, discrepancyMinutes,
       parseStatus: parsed.status, projectGid: a.project.gid, fieldGid: a.fieldGid,
       attributionSource: a.attributionSource, dateSource, countable, reasonCode, reasonDetail, isCurrent: a.isCurrent,
-      details: { parseNotes: parsed.notes, intervalNotes, dateInferred: dateInferred || undefined, autoFix, derivedFromInterval: derived || undefined, ...a.details },
+      details: { parseNotes: parsed.notes, intervalNotes, dateInferred: dateInferred || undefined, autoFix, swappedEndTotal: swapped || undefined, suspectSwap: suspectSwap || undefined, derivedFromInterval: derived || undefined,
+        intervals: countable ? intervals : undefined, ...commentDetails, ...a.details },
     };
   };
 
@@ -328,22 +436,42 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   if (!kept.length && isBlank(total.chosen.raw)) {
     // Total time never filled, but Start and End were typed on the same day: one derived entry per such day
     const ends = timeFieldStories('end_time');
-    const days = [...new Set(ends.map((x) => localDateOf(x.createdAt, tz)))].filter((d) => lastOnDay('start_time', d) !== null).sort();
+    const fieldDays = new Set([...new Set(ends.map((x) => localDateOf(x.createdAt, tz)))].filter((d) => lastOnDay('start_time', d) !== null));
+    // ... or the assignee logged from–to ranges in a comment that day
+    const commentAuthor = ownerGid ?? ranged[0]?.createdByGid ?? null;
+    const logs = ranged.filter((c) => !!commentAuthor && c.createdByGid === commentAuthor);
+    // a day is created by Start+End, or by listed spans of work; pauses and stop/back notes alone never create time
+    const days = [...new Set([...fieldDays, ...logs.filter((c) => c.log.work.length > 0).map((c) => c.date)])].sort();
     days.forEach((date, idx) => {
-      const endStory = ends.find((x) => localDateOf(x.createdAt, tz) === date) as FieldStory;
+      const endStory = fieldDays.has(date) ? ends.find((x) => localDateOf(x.createdAt, tz) === date) as FieldStory : null;
+      const dayLogs = logs.filter((c) => c.date === date);
+      const by = endStory ? { gid: endStory.createdByGid, name: endStory.createdByName, at: endStory.createdAt } : { gid: (dayLogs[0] as RangedComment).createdByGid, name: (dayLogs[0] as RangedComment).createdByName, at: (dayLogs[dayLogs.length - 1] as RangedComment).createdAt };
       rows.push(makeRow({
         key: `custom:${task.gid}:${date}`, project: total.chosen?.project as ProjectConfig, fieldGid: total.chosen?.fieldGid as string, rawTotal: total.chosen?.raw ?? null,
-        rawStart: lastOnDay('start_time', date), rawEnd: endStory.newValue, personGid: ownerGid ?? endStory.createdByGid, attributionSource: ownerGid ? 'task_owner' : 'entered_by_no_owner',
-        workDate: date, dateSource: 'field_change_story', isCurrent: idx === days.length - 1, enteredAt: endStory.createdAt, deriveFromInterval: true,
-        details: { candidates: candidateDetails, enteredByGid: endStory.createdByGid, enteredByName: endStory.createdByName, enteredByOther: !!ownerGid && endStory.createdByGid !== ownerGid ? true : undefined, storyAt: new Date(endStory.createdAt).toISOString() },
+        rawStart: endStory ? lastOnDay('start_time', date) : null, rawEnd: endStory?.newValue ?? null, personGid: ownerGid ?? by.gid, attributionSource: ownerGid ? 'task_owner' : 'entered_by_no_owner',
+        workDate: date, dateSource: 'field_change_story', isCurrent: idx === days.length - 1, enteredAt: endStory?.createdAt, deriveFromInterval: !!endStory,
+        comments: dayLogs, deriveFromComments: true,
+        details: { candidates: candidateDetails, enteredByGid: by.gid, enteredByName: by.name, enteredByOther: !!ownerGid && by.gid !== ownerGid ? true : undefined, storyAt: new Date(by.at).toISOString() },
       }));
     });
     if (rows.some((r) => r.kind === 'asana_custom')) return rows;
   }
 
   if (kept.length) {
+    // Comments belong to the entry of the day they were written. An entry with none of its own takes the comments
+    // written since the previous entry (within 4 days): the Total was typed late and they say when the work was done.
+    const mine = (e: Entry) => ranged.filter((c) => (ownerGid ? c.createdByGid === ownerGid : !!e.by && c.createdByGid === e.by));
+    const sameDay = kept.map((e) => mine(e).filter((c) => c.date === e.date));
+    const entryDates = new Set(kept.map((e) => e.date));
     kept.forEach((e, idx) => {
       const isCurrent = idx === kept.length - 1;
+      let comments = sameDay[idx] as RangedComment[];
+      let commentDate: string | undefined;
+      if (!comments.length) {
+        const prev = kept[idx - 1]?.date ?? '';
+        const earlier = mine(e).filter((c) => c.log.work.length > 0 && c.date < e.date && c.date > prev && c.date >= addDays(e.date, -4) && !entryDates.has(c.date));
+        if (new Set(earlier.map((c) => c.date)).size === 1) { comments = earlier; commentDate = (earlier[0] as RangedComment).date; }
+      }
       // Start/End as they stood on that day; the newest entry may also use the task's current values
       const startThatDay = lastOnDay('start_time', e.date);
       const rawStart = startThatDay ?? (isCurrent ? startNow?.raw ?? null : null);
@@ -353,7 +481,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
         key: `custom:${task.gid}:${e.date}`, project: e.project, fieldGid: e.fieldGid, rawTotal: e.value, rawStart, rawEnd,
         personGid, attributionSource: ownerGid ? 'task_owner' : e.by ? 'entered_by_no_owner' : null, workDate: e.date, dateSource: 'field_change_story', isCurrent,
         // a Start time left over from another day says nothing about when this entry's work happened
-        enteredAt: startThatDay ? e.at : undefined,
+        enteredAt: startThatDay ? e.at : undefined, comments, commentDate,
         details: {
           fellBackFromProject: e.rank > 0 ? total.candidates[0]?.project.gid : undefined, fieldConflict: e.conflict || (isCurrent && total.conflict),
           candidates: isCurrent ? candidateDetails : undefined, enteredByGid: e.by, enteredByName: e.byName, enteredByOther: !!ownerGid && !!e.by && e.by !== ownerGid ? true : undefined,

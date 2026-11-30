@@ -14,7 +14,7 @@ export const TASK_FIELDS = [
 const STORY_FIELDS = 'created_at,created_by.name,resource_subtype,custom_field.name,new_text_value,new_value,text';
 const ENTRY_FIELDS = 'duration_minutes,entered_on,created_by.name,attributable_to.name,created_at';
 
-export interface AsanaStory { gid: string; created_at: string; created_by?: { gid: string; name?: string } | null; resource_subtype?: string; custom_field?: { gid: string; name?: string } | null; new_text_value?: string | null; new_value?: unknown }
+export interface AsanaStory { gid: string; created_at: string; created_by?: { gid: string; name?: string } | null; resource_subtype?: string; custom_field?: { gid: string; name?: string } | null; new_text_value?: string | null; new_value?: unknown; text?: string | null }
 export interface AsanaTimeEntry { gid: string; duration_minutes?: number | null; entered_on?: string | null; created_by?: { gid: string; name?: string } | null; attributable_to?: { gid: string; name?: string } | null }
 export interface AsanaTaskWithMeta extends AsanaTaskData { num_subtasks?: number; actual_time_minutes?: number | null }
 

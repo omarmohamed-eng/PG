@@ -180,6 +180,164 @@ describe('entries from the change history (real case: Modakkir | Budget Media Pl
   });
 });
 
+describe('End time and Total time typed in each other’s fields (real cases)', () => {
+  const D = '1203264719876738';
+  const TT = FIELD_GIDS.dataTotalTime; const ST = FIELD_GIDS.startTime; const EN = FIELD_GIDS.endTime;
+  const projects = projectsMap();
+  const task: AsanaTaskData = { gid: 'sw1', name: 'Swapped', assignee: { gid: 'assem' }, completed: false, memberships: [{ project: { gid: D } }], custom_fields: [] };
+  const st = (gid: string, field: string, at: string, v: string | null) => ({ gid, fieldGid: field, createdByGid: 'assem', createdByName: 'assem', createdAt: Date.parse(at), newValue: v });
+  const run = (start: string, end: string, total: string) => buildTimeRecords(task, { projects, effectiveProjectGids: [D], native: [], timezone: 'Africa/Cairo',
+    stories: [st('a', ST, '2026-11-29T15:00:00Z', start), st('b', EN, '2026-11-29T15:00:10Z', end), st('c', TT, '2026-11-29T15:00:20Z', total)] })[0];
+  it('are read the right way round; the raw values stay exactly as typed', () => {
+    expect(run('9:15', '35 Mins', '9:50')).toMatchObject({ durationMinutes: 35, intervalMinutes: 35, discrepancyMinutes: 0, rawTotal: '9:50', rawEnd: '35 Mins', countable: true }); // was counted as 590 min
+    expect(run('9:15', '35 Mins', '9:50')?.details.autoFix).toContain('each other');
+    expect(run('12:15', '30', '12:45')).toMatchObject({ durationMinutes: 30, intervalMinutes: 30 }); // was 765 min
+    expect(run('4:30', '1.5h', '6:00')).toMatchObject({ durationMinutes: 90, intervalMinutes: 90 }); // was 360 min
+    expect(run('3:10', '175', ' 6:40')).toMatchObject({ durationMinutes: 175, intervalMinutes: 210, rawTotal: ' 6:40' }); // was 400 min
+    expect(run('12:15', '20', '12:35')).toMatchObject({ durationMinutes: 20, intervalMinutes: 20 }); // "20" could be read as 8 pm: only the swap is consistent
+  });
+  it('when the swap is only a possibility the values are counted as typed and flagged', () => {
+    const r = run('10:30', '35', '3:25'); // 35 min inside a 295 min span: not convincing
+    expect(r).toMatchObject({ durationMinutes: 205, rawTotal: '3:25' });
+    expect(r?.details).toMatchObject({ suspectSwap: true });
+    expect(r?.details.swappedEndTotal).toBeUndefined();
+  });
+  it('a real h:mm Total is left alone', () => {
+    expect(run('9:00 am', '11:00 am', '2:00')).toMatchObject({ durationMinutes: 120, intervalMinutes: 120 });
+    expect(run('9:00 am', '11', '2:00')).toMatchObject({ durationMinutes: 120, intervalMinutes: 120 });
+    expect(run('9:00 am', '11:00 am', '2:00')?.details.autoFix).toBeUndefined();
+    expect(run('10:00 am', '10:45 am', '0:45')).toMatchObject({ durationMinutes: 45 });
+  });
+});
+
+describe('time ranges written in comments', () => {
+  const D = '1203264719876738';
+  const TT = FIELD_GIDS.dataTotalTime; const ST = FIELD_GIDS.startTime; const EN = FIELD_GIDS.endTime;
+  const projects = projectsMap();
+  const task: AsanaTaskData = { gid: 'c1', name: 'Report', assignee: { gid: 'assem' }, completed: false, memberships: [{ project: { gid: D } }], custom_fields: [] };
+  const st = (gid: string, field: string, by: string, at: string, v: string | null) => ({ gid, fieldGid: field, createdByGid: by, createdByName: by, createdAt: Date.parse(at), newValue: v });
+  const cm = (gid: string, by: string, at: string, text: string) => ({ gid, createdByGid: by, createdByName: by, createdAt: Date.parse(at), text });
+  const run = (stories: ReturnType<typeof st>[], comments: ReturnType<typeof cm>[], t: AsanaTaskData = task) =>
+    buildTimeRecords(t, { projects, effectiveProjectGids: [D], stories, comments, native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4] });
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  it('the owner’s from–to ranges are summed and confirm the Total time; each range is a verified interval', () => {
+    // Sunday 29 Nov, Cairo = UTC+2
+    const r = run([st('1', TT, 'assem', '2026-11-29T09:05:00Z', '47m')], [cm('k1', 'assem', '2026-11-29T09:04:00Z', 'اشتغلت من الساعة 10:03 لـ 10:20 ومن 10:30 لـ 11:00')])[0];
+    expect(r).toMatchObject({ durationMinutes: 47, rawTotal: '47m', workDate: '2026-11-29', countable: true, personGid: 'assem' });
+    expect(r?.details).toMatchObject({ commentMinutes: 47, commentDiff: 0, commentRanges: [[603, 620], [630, 660]], commentGids: ['k1'] });
+    expect((r?.details.intervals as number[][]).map((x) => x.map(iso))).toEqual([['2026-11-29T08:03:00.000Z', '2026-11-29T08:20:00.000Z'], ['2026-11-29T08:30:00.000Z', '2026-11-29T09:00:00.000Z']]);
+    expect(iso(r?.startAt as number)).toBe('2026-11-29T08:03:00.000Z');
+    expect(iso(r?.endAt as number)).toBe('2026-11-29T09:00:00.000Z');
+  });
+  it('the given Total stays the counted value when the comment disagrees; the difference is recorded', () => {
+    const r = run([st('1', TT, 'assem', '2026-11-29T09:05:00Z', '1h 30m')], [cm('k1', 'assem', '2026-11-29T09:04:00Z', '10:03 - 10:20 and 10:30 - 11:00')])[0];
+    expect(r).toMatchObject({ durationMinutes: 90, countable: true });
+    expect(r?.details).toMatchObject({ commentMinutes: 47, commentDiff: -43 });
+  });
+  it('several comments on the same day add up; other people’s comments and comments without times are ignored', () => {
+    const r = run([st('1', TT, 'assem', '2026-11-29T13:00:00Z', '50')], [
+      cm('k1', 'assem', '2026-11-29T08:25:00Z', 'from 10:00 to 10:20'), cm('k2', 'assem', '2026-11-29T12:00:00Z', '1:00 pm - 1:30 pm'),
+      cm('k3', 'samaa', '2026-11-29T12:10:00Z', 'meeting 2:00 pm - 3:00 pm'), cm('k4', 'assem', '2026-11-29T12:20:00Z', 'done 5-10 items')])[0];
+    expect(r?.details).toMatchObject({ commentMinutes: 50, commentDiff: 0, commentGids: ['k1', 'k2'] });
+  });
+  it('Start→End fields that span the breaks no longer look wrong when the comment explains the Total', () => {
+    const r = run([st('a', ST, 'assem', '2026-11-29T08:03:00Z', '10:03 am'), st('b', EN, 'assem', '2026-11-29T09:00:00Z', '11:00 am'), st('1', TT, 'assem', '2026-11-29T09:05:00Z', '47m')],
+      [cm('k1', 'assem', '2026-11-29T09:04:00Z', 'من 10:03 ل 10:20 ومن 10:30 ل 11:00')])[0];
+    expect(r).toMatchObject({ durationMinutes: 47, intervalMinutes: 57, discrepancyMinutes: 10 });
+    expect(r?.details.commentDiff).toBe(0);
+    expect((r?.details.intervals as number[][]).length).toBe(2);
+  });
+  it('Start→End is kept as the interval when it matches the Total better than the comment does', () => {
+    const r = run([st('a', ST, 'assem', '2026-11-29T08:00:00Z', '10:00 am'), st('b', EN, 'assem', '2026-11-29T09:00:00Z', '11:00 am'), st('1', TT, 'assem', '2026-11-29T09:05:00Z', '1h')],
+      [cm('k1', 'assem', '2026-11-29T09:04:00Z', '10:00 - 10:20')])[0];
+    expect(r).toMatchObject({ durationMinutes: 60, intervalMinutes: 60 });
+    expect(r?.details.intervals).toBeUndefined();
+    expect(r?.details).toMatchObject({ commentMinutes: 20, commentDiff: -40 });
+    expect(iso(r?.endAt as number)).toBe('2026-11-29T09:00:00.000Z');
+  });
+  it('Total time forgotten but the owner logged ranges in a comment: their sum is counted, labelled', () => {
+    const r = run([], [cm('k1', 'assem', '2026-11-29T10:00:00Z', 'من 10:03 ل 10:20 ومن 10:30 ل 11:00')]);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ rawTotal: null, durationMinutes: 47, workDate: '2026-11-29', personGid: 'assem', countable: true, reasonCode: 'ok', recordKey: 'custom:c1:2026-11-29' });
+    expect(r[0]?.details.derivedFromComment).toBe(true);
+    // a comment by someone who is not the assignee never creates time
+    expect(run([], [cm('k1', 'samaa', '2026-11-29T10:00:00Z', 'meeting 10:00 - 11:00')]).filter((x) => x.countable)).toEqual([]);
+  });
+  it('ranges commented on the work day date the entry when the Total is typed a later day', () => {
+    // commented Sunday 29 Nov, Total typed Monday morning
+    const r = run([st('1', TT, 'assem', '2026-11-30T07:30:00Z', '47m')], [cm('k1', 'assem', '2026-11-29T09:04:00Z', '10:03 - 10:20, 10:30 - 11:00')])[0];
+    expect(r).toMatchObject({ workDate: '2026-11-29', dateSource: 'comment_time_ranges', durationMinutes: 47, countable: true, recordKey: 'custom:c1:2026-11-30' });
+    expect(r?.details).toMatchObject({ commentDiff: 0, dateFromComment: true });
+  });
+  it('ranges later than the moment they were written belong to the previous working day', () => {
+    // Sunday 09:00 Cairo, "3:45 pm - 5:00 pm" -> Thursday 26 Nov
+    const r = run([st('1', TT, 'assem', '2026-11-29T07:01:00Z', '75')], [cm('k1', 'assem', '2026-11-29T07:00:00Z', '3:45 pm - 5:00 pm')])[0];
+    expect(r).toMatchObject({ workDate: '2026-11-26', dateSource: 'previous_workday_inferred', durationMinutes: 75 });
+    expect(iso(r?.startAt as number)).toBe('2026-11-26T13:45:00.000Z');
+  });
+  it('"stopped at" / "back at" notes are taken out of Start→End and explain the Total (real case)', () => {
+    // Start 9:45 am, End 12:00 pm (135 min), Total "2 h"; stopped 10:00, back 10:16 then corrected to 10:15
+    const r = run([st('a', ST, 'assem', '2026-11-29T07:45:00Z', '9:45 am'), st('b', EN, 'assem', '2026-11-29T10:00:30Z', '12:00 pm'), st('1', TT, 'assem', '2026-11-29T10:01:00Z', '2 h')],
+      [cm('k1', 'assem', '2026-11-29T08:02:00Z', 'stop at 10:00 for noorcom meeting'), cm('k2', 'assem', '2026-11-29T08:25:00Z', 'back at 10:16'), cm('k3', 'assem', '2026-11-29T08:26:00Z', 'back at 10:15')])[0];
+    expect(r).toMatchObject({ durationMinutes: 120, intervalMinutes: 135, discrepancyMinutes: 15, countable: true });
+    expect(r?.details).toMatchObject({ commentMode: 'pauses', commentMinutes: 120, commentDiff: 0, commentPauses: [[600, 615]], commentRanges: [[585, 600], [615, 720]] });
+    expect((r?.details.intervals as number[][]).map((x) => x.map(iso))).toEqual([['2026-11-29T07:45:00.000Z', '2026-11-29T08:00:00.000Z'], ['2026-11-29T08:15:00.000Z', '2026-11-29T10:00:00.000Z']]);
+  });
+  it('a pause written as a range is taken out of Start→End too', () => {
+    const r = run([st('a', ST, 'assem', '2026-11-29T10:00:00Z', '12:00 pm'), st('b', EN, 'assem', '2026-11-29T12:00:30Z', '2:00 pm'), st('1', TT, 'assem', '2026-11-29T12:01:00Z', '75')],
+      [cm('k1', 'assem', '2026-11-29T11:15:00Z', 'pending from 12:15 PM to 1:00 PM for Meeting')])[0];
+    expect(r?.details).toMatchObject({ commentMode: 'pauses', commentMinutes: 75, commentDiff: 0 });
+  });
+  it('a Total that ignores a noted pause is still what is counted, and the difference is recorded', () => {
+    const r = run([st('a', ST, 'assem', '2026-11-29T07:20:00Z', '9:20 am'), st('b', EN, 'assem', '2026-11-29T08:00:30Z', '10:00 am'), st('1', TT, 'assem', '2026-11-29T08:01:00Z', '40 m')],
+      [cm('k1', 'assem', '2026-11-29T07:33:00Z', 'stop at 9:30 for raha meeting'), cm('k2', 'assem', '2026-11-29T07:50:00Z', 'back at 9:45')])[0];
+    expect(r).toMatchObject({ durationMinutes: 40, countable: true });
+    expect(r?.details).toMatchObject({ commentMode: 'pauses', commentMinutes: 25, commentDiff: -15 });
+  });
+  it('a pause or a stop/back note never creates time by itself (real case: "pending from 12:15 PM to 1:00 PM for Meeting")', () => {
+    expect(run([], [cm('k1', 'assem', '2026-11-29T11:15:00Z', 'pending from 12:15 PM to 1:00 PM for Meeting')]).filter((x) => x.countable)).toEqual([]);
+    expect(run([], [cm('k1', 'assem', '2026-11-29T08:02:00Z', 'stopped at 10:00'), cm('k2', 'assem', '2026-11-29T08:20:00Z', 'back at 10:16')]).filter((x) => x.countable)).toEqual([]);
+    // with a Total and no Start/End there is nothing to take the pause out of: the entry is left as it is
+    const r = run([st('1', TT, 'assem', '2026-11-29T12:01:00Z', '75')], [cm('k1', 'assem', '2026-11-29T11:15:00Z', 'pending from 12:15 PM to 1:00 PM for Meeting')])[0];
+    expect(r).toMatchObject({ durationMinutes: 75, startAt: null });
+    expect(r?.details.commentMinutes).toBeUndefined();
+  });
+  it('Total forgotten, Start and End filled, pause noted: the span less the pause is the duration', () => {
+    const r = run([st('a', ST, 'assem', '2026-11-29T08:00:00Z', '10:00 am'), st('b', EN, 'assem', '2026-11-29T09:40:00Z', '11:35 am')],
+      [cm('k1', 'assem', '2026-11-29T08:32:00Z', 'stopped at 10:30'), cm('k2', 'assem', '2026-11-29T08:46:00Z', 'back 10:45')]);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ rawTotal: null, durationMinutes: 80, intervalMinutes: 95, countable: true });
+    expect(r[0]?.details).toMatchObject({ derivedFromInterval: true, commentMode: 'pauses' });
+    expect(r[0]?.details.commentDiff).toBeUndefined();
+  });
+  it('meetings and waiting are read whichever way agrees with the Total (two real cases)', () => {
+    // waiting left out by the person: 20 + (170 waiting) + 30 + 30, Total "80 M"
+    const a = run([st('1', TT, 'assem', '2026-11-29T12:58:00Z', '80 M')], [
+      cm('k1', 'assem', '2026-11-29T08:40:00Z', 'I prepared the sheet from 10:05 to 10:25.'), cm('k2', 'assem', '2026-11-29T12:33:00Z', 'From 10:25 to 1:15, I waited for the content to be updated and approved.'),
+      cm('k3', 'assem', '2026-11-29T12:57:00Z', 'From 1:15 to 1:45, I updated the template again.'), cm('k4', 'assem', '2026-11-29T12:59:00Z', 'From 1:45 to 2:15, I uploaded the campaign.')])[0];
+    expect(a?.details).toMatchObject({ commentMinutes: 80, commentDiff: 0, commentRanges: [[605, 625], [795, 855]] });
+    // meetings counted by the person as part of the task: 10 + 39, Total "49"
+    const b = run([st('1', TT, 'assem', '2026-11-29T08:59:00Z', '49')], [cm('k1', 'assem', '2026-11-29T08:58:00Z', 'Meeting with omar:9:00-9:10\nCalibration sheet : 9:10 -9:49')])[0];
+    expect(b?.details).toMatchObject({ commentMinutes: 49, commentDiff: 0 });
+    // with no Total to compare against, only what is plainly work is counted
+    const c = run([], [cm('k1', 'assem', '2026-11-29T08:58:00Z', 'Meeting with omar:9:00-9:10\nCalibration sheet : 9:10 -9:49')])[0];
+    expect(c).toMatchObject({ durationMinutes: 39, countable: true });
+  });
+  it('Total forgotten: the listed work spans are used in preference to the whole Start→End (real case)', () => {
+    const r = run([st('a', ST, 'assem', '2026-11-29T14:57:00Z', '4:57'), st('b', EN, 'assem', '2026-11-29T16:01:00Z', '6:00')], [cm('k1', 'assem', '2026-11-29T16:02:00Z', '4:57 to 5:15\n5:48 to 6:00')]);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ rawTotal: null, durationMinutes: 30, intervalMinutes: 63, countable: true });
+    expect(r[0]?.details).toMatchObject({ derivedFromComment: true, commentMinutes: 30 });
+    expect(r[0]?.details.commentDiff).toBeUndefined();
+  });
+  it('without comments nothing changes', () => {
+    const r = run([st('1', TT, 'assem', '2026-11-29T09:05:00Z', '47m')], [])[0];
+    expect(r?.details.commentMinutes).toBeUndefined();
+    expect(r).toMatchObject({ durationMinutes: 47, startAt: null });
+  });
+});
+
 describe('field verification per project', () => {
   it('verifies configured GIDs against project custom field settings', () => {
     const projects = projectsMap();

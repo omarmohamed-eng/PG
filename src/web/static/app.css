@@ -176,3 +176,11 @@ table.team td:first-child { white-space: nowrap; }
   td.tlcell { width: 100%; }
   .kpis > div.hero { grid-column: 1 / -1; }
 }
+
+/* Task comments and the time ranges read from them */
+.comments { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.comments li { border: 1px solid var(--hair); border-radius: 10px; padding: 10px 12px; background: var(--surface); }
+.comments li > small { display: block; }
+.comments li > small:first-child { color: var(--ink2); margin-bottom: 4px; }
+.cranges { display: inline-block; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.cranges bdi, .comments bdi { white-space: nowrap; }

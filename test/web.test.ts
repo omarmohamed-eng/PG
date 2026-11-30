@@ -280,6 +280,40 @@ describe('tasks imported but not processed yet (seen on the server: AIVI | Get C
   });
 });
 
+describe('comments with from–to ranges', () => {
+  const gid = '1220990000000777';
+  it('are shown on the task with their sum; Data Review warns only when the sum disagrees with the Total', async () => {
+    const cf = [{ gid: '1220654123082988', name: 'total time', type: 'text', text_value: '47m', display_value: '47m' }];
+    await q(`insert into asana_tasks (source, gid, name, notes, assignee_gid, assignee_name, completed, modified_at, custom_fields, memberships, effective_projects)
+      values ('demo', $1, 'Report with breaks', 'desc', '1209100000000001', 'Raha', false, '2026-11-29T09:10:00Z', $2, $3, $4)`,
+    [gid, JSON.stringify(cf), JSON.stringify([{ project: { gid: '1203264719876738', name: 'Data Tasks' } }]), ['1203264719876738']]);
+    await q(`insert into field_stories (source, gid, task_gid, field_gid, created_by_gid, created_by_name, created_at, new_value) values ('demo', 's-cm-1', $1, '1220654123082988', '1209100000000001', 'Raha', '2026-11-29T09:05:00Z', '47m')`, [gid]);
+    await q(`insert into task_comments (source, gid, task_gid, created_by_gid, created_by_name, created_at, text) values ('demo', 'c-cm-1', $1, '1209100000000001', 'Raha', '2026-11-29T09:04:00Z', $2)`,
+      [gid, 'من الساعة 10:03 لـ 10:20 ومن 10:30 لـ 11:00 <b>x</b>']);
+    const { reprocess } = await import('../src/asana/sync.js');
+    await reprocess('demo', [gid]);
+    const detail = await req('admin', 'GET', `/tasks/${gid}`);
+    expect(detail.text).toContain('id="task-comments"');
+    expect(detail.text).toContain('&lt;b&gt;x&lt;/b&gt;'); // comment text is escaped
+    expect(detail.text).toContain('data-comment-minutes="47"');
+    expect(detail.text).toContain('10:03–10:20');
+    expect(detail.text).toContain('matches the Total');
+    const row = async () => new RegExp(`data-task="${gid}"[\\s\\S]*?</tr>`).exec((await req('admin', 'GET', '/review?from=2026-11-29&to=2026-11-29')).text)?.[0] ?? '';
+    expect(await row()).not.toContain('comment_mismatch');
+
+    await q("update task_comments set text = '10:03 - 10:20' where gid = 'c-cm-1'");
+    await reprocess('demo', [gid]);
+    expect(await row()).toContain('data-issue="comment_mismatch"');
+    expect((await req('admin', 'GET', `/tasks/${gid}`)).text).toContain('differs from the Total by -30');
+    // the Total stays what is counted
+    expect((await q<{ duration_minutes: number }>("select duration_minutes from time_records where source = 'demo' and task_gid = $1", [gid]))[0]?.duration_minutes).toBe(47);
+    await q("delete from time_records where source = 'demo' and task_gid = $1", [gid]);
+    await q("delete from field_stories where source = 'demo' and task_gid = $1", [gid]);
+    await q("delete from task_comments where source = 'demo' and task_gid = $1", [gid]);
+    await q("delete from asana_tasks where source = 'demo' and gid = $1", [gid]);
+  });
+});
+
 describe('settings validation', () => {
   it('rejects an invalid shift and accepts a valid one', async () => {
     expect((await req('admin', 'POST', '/settings/schedule', { timezone: 'Asia/Riyadh', wd0: '1', shiftStart: '18:00', shiftEnd: '09:00', breakStart: '13:00', breakMinutes: '60' })).status).toBe(400);

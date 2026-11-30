@@ -196,6 +196,25 @@ function fieldDisplay(task: { custom_fields: { gid: string; display_value?: stri
   return f ? (f.text_value ?? f.enum_value?.name ?? f.display_value ?? null) : null;
 }
 
+/** Minutes of the day as a clock time, e.g. 603 -> 10:03. */
+export const clock = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+/** Clock spans as "10:03–10:20, 10:30–11:00", each kept left-to-right inside Arabic text. */
+export const clockSpans = (list: (readonly [number, number])[]): Safe[] => list.map(([a, b], i) => html`${i ? '، ' : ''}<bdi dir="ltr">${clock(a)}–${clock(b)}</bdi>`);
+
+/** The from–to ranges read from the owner's comments for a record, with their sum against the Total time. */
+function commentLine(ctx: Ctx, r: RecordRow): Safe | '' {
+  const ranges = r.details.commentRanges as [number, number][] | undefined;
+  const sum = r.details.commentMinutes as number | undefined;
+  if (!Array.isArray(ranges) || typeof sum !== 'number') return '';
+  const diff = r.details.commentDiff as number | undefined;
+  const { t } = ctx;
+  const pauses = r.details.commentMode === 'pauses' ? (r.details.commentPauses as [number, number][] | undefined) ?? [] : null;
+  const verdict = r.details.derivedFromComment || (r.details.derivedFromInterval && pauses) ? html`<span class="ok">${t('usedAsTotal')}</span>`
+    : typeof diff !== 'number' ? '' : Math.abs(diff) < Math.max(1, ctx.settings.discrepancyWarnMinutes) ? html`<span class="ok">✓ ${t('matchesTotal')}${diff ? ` (${diff > 0 ? '+' : ''}${diff})` : ''}</span>`
+      : html`<span class="warnc">⚠ ${t('differsFromTotal')} ${diff > 0 ? '+' : ''}${diff} ${t('minutes')}</span>`;
+  return html`<br><small class="cranges" data-comment-minutes="${sum}" data-comment-mode="${pauses ? 'pauses' : 'ranges'}">${pauses ? html`${t('commentPauses')} (${clockSpans(pauses)})` : html`${t('commentRanges')}: ${clockSpans(ranges)}`} = ${sum} ${t('minutes')} ${verdict}</small>`;
+}
+
 export function recordsTable(ctx: Ctx, records: RecordRow[], names: Map<string, string>): Safe {
   const { t } = ctx;
   if (!records.length) return html`<p class="muted">${t('noData')}</p>`;
@@ -207,8 +226,8 @@ export function recordsTable(ctx: Ctx, records: RecordRow[], names: Map<string, 
       <td data-label="${t('parsed')}" class="parsed">${r.duration_minutes === null ? `— (${r.parse_status})` : `${r.duration_minutes} ${t('minutes')} = ${mins(ctx, r.duration_minutes)}`}</td>
       <td data-label="${t('rawStart')}"><code>${r.raw_start ?? '∅'}</code></td>
       <td data-label="${t('rawEnd')}"><code>${r.raw_end ?? '∅'}</code></td>
-      <td data-label="${t('interval')}">${r.interval_minutes === null ? '—' : `${r.interval_minutes} ${t('minutes')}`}</td>
-      <td data-label="${t('discrepancy')}" class="${r.discrepancy_minutes ? 'warn' : ''}">${r.discrepancy_minutes === null ? '—' : `${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes} ${t('minutes')}`}</td>
+      <td data-label="${t('interval')}">${r.interval_minutes === null ? '—' : `${r.interval_minutes} ${t('minutes')}`}${commentLine(ctx, r)}</td>
+      <td data-label="${t('discrepancy')}" class="${r.discrepancy_minutes && !(typeof r.details.commentDiff === 'number' && Math.abs(r.details.commentDiff) < Math.max(1, ctx.settings.discrepancyWarnMinutes)) ? 'warn' : ''}">${r.discrepancy_minutes === null ? '—' : `${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes} ${t('minutes')}`}</td>
       <td data-label="${t('date')}">${r.work_date ?? '—'} <small>${r.date_source ?? ''}</small></td>
       <td data-label="${t('enteredBy')}">${(r.details.enteredByName as string | null | undefined) ?? (r.kind === 'asana_native' && r.person_gid ? names.get(r.person_gid) ?? r.person_gid : '—')}${r.details.correctedBy ? html`<br><small class="warnc">${t('correctedBy')}: ${r.details.correctedBy as string}</small>` : ''}</td>
       <td data-label="${t('owner')}">${r.owner_gid ? names.get(r.owner_gid) ?? r.owner_gid : '—'}</td>

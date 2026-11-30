@@ -31,3 +31,16 @@ npm run check          # lint + typecheck + tests + build
 Or `APP_ENCRYPTION_KEY=$(openssl rand -base64 32) docker compose up` for Postgres + web + worker.
 
 See **DEPLOY.md** for managed hosting and Asana OAuth/webhook setup, and **CLAUDE.md** for the engineering rules.
+
+## Comments as a work log
+
+Task comments are synced (text stored exactly as written) and the **assignee's** comments are read with fixed rules — no AI, nothing leaves the server (`src/lib/time-ranges.ts`):
+
+- **Work spans** — `من 10:03 لـ 10:20 ومن 10:30 لـ 11:00`, `12:40 to 1:20 [...]`, `9:54-10:10`. They are added up (overlaps once) and compared with Total time.
+- **Pauses** — `stopped at 10:00` … `back at 10:16`, `pending from 12:15 PM to 1:00 PM`, `break from …`. They are taken out of Start→End.
+- **Meetings / waiting** are ambiguous (some people count them in the task, some do not): whichever reading agrees with the Total is used; with no Total they are not counted.
+- The **Total time stays the counted value**. Data Review shows a warning when the comments say more than the Total (or Start→End less the pauses disagrees), and an info note when the comments only cover part of it. A Start→End that is longer than the Total is not reported when the comments explain the gap.
+- The spans become the verified intervals of that day (the timeline shows the gaps). Total time empty: listed work spans are used (labelled); pauses or stop/back notes alone never create time.
+- Asana does not change a task's `modified_at` when a comment is added, so tasks worked on since yesterday get their comments re-read every 15 minutes (webhooks, once registered, deliver them at once).
+
+Also corrected automatically (raw values are kept as typed): End time and Total time typed in each other's fields (`9:15 | 35 Mins | 9:50` is 35 minutes, not 9 h 50) when the duration fills most of Start→End; otherwise it is only flagged.

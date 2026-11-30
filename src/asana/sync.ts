@@ -3,7 +3,7 @@ import { q, tx, notifyChange, getPool } from '../db.js';
 import { config } from '../config.js';
 import { AsanaClient, AsanaError, type AsanaTaskWithMeta } from './client.js';
 import { createFixtureFetch } from './fixture-fetch.js';
-import { buildTimeRecords, ownProjectGids, verifyProjectFields, DEFAULT_OPTIONS, DEFAULT_REQUIREMENTS, type AsanaTaskData, type FieldStory, type NativeEntry, type ProjectConfig } from './normalize.js';
+import { buildTimeRecords, ownProjectGids, verifyProjectFields, DEFAULT_OPTIONS, DEFAULT_REQUIREMENTS, type AsanaTaskData, type FieldStory, type NativeEntry, type ProjectConfig, type TaskComment } from './normalize.js';
 import { getSettings, setSyncState, getSyncState, type DataSource } from '../services/settings.js';
 import { getAccessToken } from './oauth.js';
 import { WORKSPACE_GID } from './defaults.js';
@@ -81,8 +81,8 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
   await Promise.all(workers);
 }
 
-/** Details fetched per task changed (Start/End history is now used): bump to refresh stored tasks once. */
-const DETAILS_VERSION = 2;
+/** Details fetched per task changed (v2: Start/End history, v3: comments): bump to refresh stored tasks once. */
+const DETAILS_VERSION = 3;
 
 /** GIDs of every time field (Total, Start, End) configured on any enabled project. */
 function totalFieldGids(projects: Map<string, ProjectConfig>): Set<string> {
@@ -90,14 +90,15 @@ function totalFieldGids(projects: Map<string, ProjectConfig>): Set<string> {
   for (const p of projects.values()) if (p.enabled) for (const k of ['total_time', 'start_time', 'end_time'] as const) { const g = p.fieldMap[k]; if (g) s.add(g); }
   return s;
 }
-const hasTotalValue = (t: AsanaTaskData, fields: Set<string>) => (t.custom_fields ?? []).some((f) => fields.has(f.gid) && ((f.text_value ?? f.display_value ?? '') as string).trim() !== '');
 
 /** Field-change stories (who entered the time, and when) and native time entries for one task. */
-async function fetchTaskDetails(api: AsanaClient, source: DataSource, t: AsanaTaskWithMeta, want: { stories: boolean; entries: boolean }, notes: string[]) {
+async function fetchTaskDetails(api: AsanaClient, source: DataSource, t: Pick<AsanaTaskWithMeta, 'gid' | 'modified_at'>, want: { stories: boolean; entries: boolean }, notes: string[], mark = true) {
   const gid = t.gid;
   const stories: { gid: string; fieldGid: string | null; by: string | null; byName: string | null; at: string; value: string | null }[] = [];
+  const comments: { gid: string; by: string | null; byName: string | null; at: string; text: string }[] = [];
   if (want.stories) {
     for await (const s of api.stories(gid)) {
+      if (s.resource_subtype === 'comment_added') { comments.push({ gid: s.gid, by: s.created_by?.gid ?? null, byName: s.created_by?.name ?? null, at: s.created_at, text: s.text ?? '' }); continue; }
       if (!s.resource_subtype?.includes('custom_field')) continue;
       stories.push({ gid: s.gid, fieldGid: s.custom_field?.gid ?? null, by: s.created_by?.gid ?? null, byName: s.created_by?.name ?? null, at: s.created_at, value: s.new_text_value ?? (s.new_value === undefined ? null : JSON.stringify(s.new_value)) });
     }
@@ -119,6 +120,16 @@ async function fetchTaskDetails(api: AsanaClient, source: DataSource, t: AsanaTa
         on conflict (source, gid) do update set new_value = excluded.new_value, created_by_name = excluded.created_by_name`, [source, s.gid, gid, s.fieldGid, s.by, s.byName, s.at, s.value]);
       if (s.by) await c.query('insert into asana_users (source, gid, name) values ($1,$2,$3) on conflict (source, gid) do update set name = coalesce(excluded.name, asana_users.name)', [source, s.by, s.byName]);
     }
+    if (want.stories) {
+      // comments can be edited or deleted in Asana: mirror what is there now
+      await c.query('delete from task_comments where source = $1 and task_gid = $2 and not (gid = any($3))', [source, gid, comments.map((x) => x.gid)]);
+      for (const x of comments) {
+        await c.query(`insert into task_comments (source, gid, task_gid, created_by_gid, created_by_name, created_at, text) values ($1,$2,$3,$4,$5,$6,$7)
+          on conflict (source, gid) do update set text = excluded.text, created_by_name = excluded.created_by_name`, [source, x.gid, gid, x.by, x.byName, x.at, x.text]);
+        if (x.by) await c.query('insert into asana_users (source, gid, name) values ($1,$2,$3) on conflict (source, gid) do update set name = coalesce(excluded.name, asana_users.name)', [source, x.by, x.byName]);
+      }
+    }
+    if (!mark) return; // comments-only refresh: native entries and the resume marker are left as they are
     // no native time on the task (or freshly fetched): drop entries that no longer exist
     await c.query('delete from native_time_entries where source = $1 and task_gid = $2 and not (gid = any($3))', [source, gid, entries.map((e) => e.gid)]);
     for (const e of entries) {
@@ -135,6 +146,10 @@ interface RunCtx {
   api: AsanaClient; source: DataSource; totals: Set<string>; seen: Set<string>; notes: string[]; progress: SyncProgress;
   /** Re-list subtasks of open parents even when the parent looks unchanged (periodic reconcile). */
   refreshSubtasks: boolean;
+  /** Fetch details even when the task looks unchanged (webhook events: a new comment does not change modified_at). */
+  force?: boolean;
+  /** Tasks whose stories were read from Asana in this run. */
+  fetched?: Set<string>;
 }
 
 async function saveProgress(run: RunCtx, patch: Partial<SyncProgress> = {}) {
@@ -162,16 +177,16 @@ async function processBatch(run: RunCtx, tasks: AsanaTaskWithMeta[], depth = 0):
   const changed = tasks.filter((t) => {
     const p = prior.get(t.gid);
     const same = !!p?.children_synced_for && p.details_version === DETAILS_VERSION && !!t.modified_at && p.children_synced_for.getTime() === Date.parse(t.modified_at) && (p.actual_time_minutes ?? null) === (t.actual_time_minutes ?? null);
-    if (same) run.progress.unchangedSkipped++;
-    return !same;
+    if (same && !run.force) run.progress.unchangedSkipped++;
+    return !same || !!run.force;
   });
-  const hadStories = new Set((await q<{ task_gid: string }>('select distinct task_gid from field_stories where source = $1 and task_gid = any($2)', [source, changed.map((t) => t.gid)])).map((r) => r.task_gid));
   await mapLimit(changed, CONCURRENCY, async (t) => {
-    // stories only matter when a Total time value exists; native entries only when Asana reports tracked time
-    // history matters when the task carries a time value now, or carried one before (cleared and reused tasks)
-    const want = { stories: hasTotalValue(t, run.totals) || hadStories.has(t.gid), entries: t.actual_time_minutes === undefined || (t.actual_time_minutes ?? 0) > 0 };
-    if (want.stories || want.entries) run.progress.detailFetches++;
+    // stories carry the time fields' history and the comments (a work log can live in comments alone);
+    // native entries only matter when Asana reports tracked time
+    const want = { stories: true, entries: t.actual_time_minutes === undefined || (t.actual_time_minutes ?? 0) > 0 };
+    run.progress.detailFetches++;
     await fetchTaskDetails(api, source, t, want, run.notes);
+    run.fetched?.add(t.gid);
   });
   if (depth < 6) {
     const parents = tasks.filter((t) => t.num_subtasks !== 0 && (changed.includes(t) || (run.refreshSubtasks && !t.completed)));
@@ -180,6 +195,24 @@ async function processBatch(run: RunCtx, tasks: AsanaTaskWithMeta[], depth = 0):
     for (let i = 0; i < subs.length; i += BATCH) touched.push(...(await processBatch(run, subs.slice(i, i + BATCH), depth + 1)));
   }
   return touched;
+}
+
+const COMMENT_REFRESH_MS = 15 * 60000;
+/**
+ * A new comment does not change a task's modified_at, so it is invisible to the "changed since" listing.
+ * Tasks worked on since yesterday get their comments re-read here (at most every 15 minutes, 400 tasks).
+ */
+async function refreshRecentComments(run: RunCtx, enabled: Set<string>, sinceIso: string, sinceDate: string): Promise<string[]> {
+  const { api, source } = run;
+  const key = `comments_refresh:${source}`;
+  const last = await getSyncState<{ at: string }>(key);
+  if (last?.at && Date.now() - Date.parse(last.at) < COMMENT_REFRESH_MS) return [];
+  const rows = await q<{ gid: string }>(`select t.gid from asana_tasks t where t.source = $1 and not t.deleted and t.effective_projects && $2 and not (t.gid = any($5))
+      and (t.modified_at >= $3 or exists (select 1 from time_records r where r.source = t.source and r.task_gid = t.gid and r.work_date >= $4))
+    order by t.modified_at desc nulls last limit 400`, [source, [...enabled], sinceIso, sinceDate, [...(run.fetched ?? [])]]);
+  await mapLimit(rows, CONCURRENCY, async (t) => { run.progress.detailFetches++; await fetchTaskDetails(api, source, { gid: t.gid }, { stories: true, entries: false }, run.notes, false); });
+  await setSyncState(key, { at: new Date().toISOString(), tasks: rows.length });
+  return rows.map((r) => r.gid);
 }
 
 /** One sync at a time per source, across every process (web "sync now", worker loop, single-process mode). */
@@ -213,7 +246,7 @@ export async function syncProjects(api: AsanaClient, source: DataSource, mode: '
     const now = new Date();
     const yesterdayStart = new Date(zonedToUtc(addDays(localDateOf(t0, schedule.timezone), -1), 0, schedule.timezone)).toISOString();
     const recentSince = mode === 'incremental' && last?.at ? new Date(Math.min(Date.parse(last.at) - 10 * 60000, t0)).toISOString() : yesterdayStart;
-    const run: RunCtx = { api, source, totals: totalFieldGids(configs), seen: new Set(), notes: [], refreshSubtasks: mode === 'full',
+    const run: RunCtx = { api, source, totals: totalFieldGids(configs), seen: new Set(), notes: [], refreshSubtasks: mode === 'full', fetched: new Set(),
       progress: { state: 'fetching', mode, phase: 'recent', startedAt: now.toISOString(), updatedAt: now.toISOString(), tasksSeen: 0, tasksProcessed: 0, unchangedSkipped: 0, detailFetches: 0, requests: 0 } };
     let buffer: AsanaTaskWithMeta[] = [];
     const flush = async () => {
@@ -246,6 +279,8 @@ export async function syncProjects(api: AsanaClient, source: DataSource, mode: '
       } catch (e) {
         if (e instanceof AsanaError && [400, 402, 403, 404].includes(e.status)) { coverage.subtaskSearch = 'unavailable'; run.notes.push(`subtask search unavailable (${e.status}): subtasks outside projects are refreshed with their parent only`); } else throw e;
       }
+      const commented = await refreshRecentComments(run, enabled, yesterdayStart, addDays(localDateOf(t0, schedule.timezone), -1));
+      if (commented.length) { await reprocess(source, commented); run.progress.tasksProcessed += commented.length; }
       Object.assign(coverage, { recentSince, recentAt: new Date().toISOString() });
       await setSyncState(`coverage:${source}`, coverage);
       await notifyChange('sync', { source, partial: mode === 'full' });
@@ -309,7 +344,7 @@ async function syncDetached(run: RunCtx, tasks: AsanaTaskWithMeta[], enabled: Se
 export async function syncTasksByGid(api: AsanaClient, source: DataSource, gids: string[]): Promise<number> {
   const configs = await loadProjectConfigs();
   const now = new Date().toISOString();
-  const run: RunCtx = { api, source, totals: totalFieldGids(configs), seen: new Set(), notes: [], refreshSubtasks: false,
+  const run: RunCtx = { api, source, totals: totalFieldGids(configs), seen: new Set(), notes: [], refreshSubtasks: false, force: true,
     progress: { state: 'processing', mode: 'webhook', phase: 'webhook', startedAt: now, updatedAt: now, tasksSeen: 0, tasksProcessed: 0, unchangedSkipped: 0, detailFetches: 0, requests: 0 } };
   const touched: string[] = [];
   for (const gid of gids) {
@@ -355,6 +390,14 @@ export async function reprocess(source: DataSource, gids: string[] | null): Prom
     'select task_gid, gid, field_gid, created_by_gid, created_by_name, created_at, new_value from field_stories where source = $1 and task_gid = any($2)', [source, all]);
   const entries = await q<{ task_gid: string; gid: string; duration_minutes: number | null; entered_on: string | null; created_by_gid: string | null; attributable_to_gid: string | null }>(
     'select task_gid, gid, duration_minutes, entered_on, created_by_gid, attributable_to_gid from native_time_entries where source = $1 and task_gid = any($2)', [source, all]);
+  const comments = await q<{ task_gid: string; gid: string; created_by_gid: string | null; created_by_name: string | null; created_at: Date; text: string }>(
+    'select task_gid, gid, created_by_gid, created_by_name, created_at, text from task_comments where source = $1 and task_gid = any($2)', [source, all]);
+  const cBy = new Map<string, TaskComment[]>();
+  for (const x of comments) {
+    const list = cBy.get(x.task_gid) ?? [];
+    list.push({ gid: x.gid, createdByGid: x.created_by_gid, createdByName: x.created_by_name, createdAt: x.created_at.getTime(), text: x.text });
+    cBy.set(x.task_gid, list);
+  }
   const sBy = new Map<string, FieldStory[]>();
   for (const s of stories) {
     const list = sBy.get(s.task_gid) ?? [];
@@ -373,7 +416,7 @@ export async function reprocess(source: DataSource, gids: string[] | null): Prom
     for (const t of tasks) {
       const task: AsanaTaskData = { gid: t.gid, name: t.name, notes: t.notes, assignee: t.assignee_gid ? { gid: t.assignee_gid } : null, completed: t.completed,
         completed_at: t.completed_at ? t.completed_at.toISOString() : null, due_on: t.due_on, parent: t.parent_gid ? { gid: t.parent_gid } : null, custom_fields: t.custom_fields, memberships: t.memberships };
-      const rows = buildTimeRecords(task, { projects, effectiveProjectGids: t.effective_projects, stories: sBy.get(t.gid) ?? [], native: eBy.get(t.gid) ?? [], timezone: schedule.timezone, workdays: schedule.workdays });
+      const rows = buildTimeRecords(task, { projects, effectiveProjectGids: t.effective_projects, stories: sBy.get(t.gid) ?? [], comments: cBy.get(t.gid) ?? [], native: eBy.get(t.gid) ?? [], timezone: schedule.timezone, workdays: schedule.workdays });
       for (const r of rows) {
         keys.push(r.recordKey);
         count++;
