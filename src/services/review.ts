@@ -67,7 +67,8 @@ export async function reviewData(source: DataSource, p: Principal, schedule: Sch
   for (const person of people) {
     for (const d of workdaysInRange(from, to, schedule)) {
       const m = dayMetricsFor(person, d, data, schedule, now, null);
-      if (m.scheduledMinutes > 0) coverage.push({ person, date: d, scheduled: m.scheduledMinutes, verified: m.verifiedMinutes, idle: m.idleMinutes, uncovered: m.uncoveredMinutes });
+      // against what was expected by now of the day's target (8 h), not against unrecorded clock time
+      if (m.expectedSoFarMinutes > 0) coverage.push({ person, date: d, scheduled: m.expectedSoFarMinutes, verified: m.recordedMinutes, idle: m.idleMinutes, uncovered: Math.max(0, m.expectedSoFarMinutes - m.recordedMinutes - m.idleMinutes) });
     }
   }
 
@@ -133,6 +134,10 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   if (r.details?.dateFromComment) issues.push({ code: 'not_counted', severity: 'info', detail: 'Total typed on a later day: counted on the day the time ranges were commented',
     detailAr: 'الـ Total اتكتب في يوم بعده: اتحسب على اليوم اللي اتكتبت فيه الفترات في الكومنت' });
   if (r.discrepancy_minutes !== null && Math.abs(r.discrepancy_minutes) >= warnMinutes && !commentAgrees) issues.push({ code: 'discrepancy', severity: 'warning', detail: `Total ${r.duration_minutes} min vs Start→End ${r.interval_minutes} min (${r.discrepancy_minutes > 0 ? '+' : ''}${r.discrepancy_minutes})` });
+  if (r.details?.completionDay === 'earlier_day') issues.push({ code: 'not_counted', severity: 'info', detail: 'Asana kept no record of when the time was typed, and Start→End is later than the completion time: counted on the working day before the task was completed',
+    detailAr: 'Asana مسجّلش إمتى الوقت اتكتب، والـ Start→End بعد وقت قفل التاسك: اتحسب على يوم الشغل اللي قبل يوم القفل' });
+  else if (r.details?.dateFromCompletion) issues.push({ code: 'not_counted', severity: 'info', detail: 'Asana kept no record of when the time was typed: counted on the day the task was completed',
+    detailAr: 'Asana مسجّلش إمتى الوقت اتكتب: اتحسب على يوم ما التاسك اتقفلت' });
   if (r.details?.suspectSwap) issues.push({ code: 'discrepancy', severity: 'warning', detail: `Total time "${r.raw_total}" looks like a clock time and End time "${r.raw_end}" like a duration — the two may be in each other's fields; counted as typed`,
     detailAr: `الـ Total time "${r.raw_total}" شكله ساعة والـ End time "${r.raw_end}" شكله مدة — ممكن يكونوا مكتوبين مكان بعض؛ اتحسب زي ما هو مكتوب` });
   if (r.details?.autoFix) issues.push({ code: 'not_counted', severity: 'info', detail: `${r.details.autoFix as string} — corrected automatically` });

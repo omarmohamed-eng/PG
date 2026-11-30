@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SCHEDULE, netWindows, scheduledSoFar, previousWorkday, totalMinutes, validateSchedule } from '../src/lib/schedule.js';
 import { computePersonDay } from '../src/lib/metrics.js';
-import { zonedToUtc, parseTimeOfDay, localDateOf } from '../src/lib/time.js';
+import { zonedToUtc, parseTimeOfDay, localDateOf, formatLocalTime, formatClock } from '../src/lib/time.js';
 
-const S = DEFAULT_SCHEDULE;
+// the library still supports configured breaks; the product default has none
+const S = { ...DEFAULT_SCHEDULE, breaks: [{ start: '13:00', minutes: 60 }] };
 const at = (date: string, hhmm: string) => { const [h, m] = hhmm.split(':').map(Number) as [number, number]; return zonedToUtc(date, h * 60 + m, S.timezone); };
 
 describe('schedule', () => {
@@ -103,6 +104,70 @@ describe('several work spans on one record (ranges logged in comments)', () => {
   });
 });
 
+describe('the day timeline', () => {
+  const NB = DEFAULT_SCHEDULE; // product default: no fixed break
+  it('has no fixed break: the whole shift is scheduled and unrecorded time is a "no data" gap', () => {
+    const d = '2026-11-29';
+    const m = computePersonDay({ date: d, schedule: NB, nowMs: at(d, '23:30'), sessions: [], idle: [], completedTaskGids: [],
+      records: [{ taskGid: 'a', taskName: 'A', kind: 'asana_custom', minutes: 60, countable: true, interval: { start: at(d, '12:30'), end: at(d, '13:30') } }] });
+    expect(m.scheduledMinutes).toBe(540);
+    expect(m.verifiedMinutes).toBe(60); // 13:00–13:30 is no longer cut out as a break
+    expect(m.timeline?.gaps).toEqual([{ start: at(d, '09:00'), end: at(d, '12:30') }, { start: at(d, '13:30'), end: at(d, '18:00') }]);
+    expect(m.uncoveredMinutes).toBe(480);
+  });
+  it('runs to midnight and keeps one segment per task, including work after the shift', () => {
+    const d = '2026-11-29';
+    const m = computePersonDay({ date: d, schedule: NB, nowMs: at(d, '23:30'), sessions: [], idle: [], completedTaskGids: [],
+      records: [{ taskGid: 'a', taskName: 'A', kind: 'asana_custom', minutes: 30, countable: true, interval: { start: at(d, '10:00'), end: at(d, '10:30') } },
+        { taskGid: 'b', taskName: 'B', kind: 'asana_custom', minutes: 60, countable: true, interval: { start: at(d, '21:00'), end: at(d, '22:00') } }] });
+    expect(m.timeline).toMatchObject({ start: at(d, '09:00'), shiftEnd: at(d, '18:00') });
+    expect(m.timeline?.end).toBe(at('2026-11-30', '00:00'));
+    expect(m.timeline?.segments.map((x) => [x.taskGid, x.taskName, x.start, x.end])).toEqual([['a', 'A', at(d, '10:00'), at(d, '10:30')], ['b', 'B', at(d, '21:00'), at(d, '22:00')]]);
+    expect(m.verifiedMinutes).toBe(30); // occupancy stays a share of the shift
+    expect(m.recordedMinutes).toBe(90);
+  });
+  it('measures the day against the 8 hour target: expected so far ("till now") and what is left', () => {
+    const d = '2026-11-29';
+    const rec = [{ taskGid: 'a', taskName: 'A', kind: 'asana_custom' as const, minutes: 150, countable: true, interval: null }];
+    const noon = computePersonDay({ date: d, schedule: NB, nowMs: at(d, '12:00'), sessions: [], idle: [], completedTaskGids: [], records: rec });
+    expect(noon).toMatchObject({ targetMinutes: 480, expectedSoFarMinutes: 180, recordedMinutes: 150, tillNowPct: 83.3, ofTargetPct: 31.3, remainingMinutes: 330 });
+    const night = computePersonDay({ date: d, schedule: NB, nowMs: at(d, '23:00'), sessions: [], idle: [], completedTaskGids: [], records: rec });
+    expect(night).toMatchObject({ expectedSoFarMinutes: 480, tillNowPct: 31.3, remainingMinutes: 330 }); // never expects more than the target
+    const friday = computePersonDay({ date: '2026-11-27', schedule: NB, nowMs: at(d, '12:00'), sessions: [], idle: [], completedTaskGids: [], records: [] });
+    expect(friday).toMatchObject({ targetMinutes: 0, expectedSoFarMinutes: 0, remainingMinutes: 0, tillNowPct: null });
+    expect(computePersonDay({ date: d, schedule: { ...NB, targetMinutes: 360 }, nowMs: at(d, '23:00'), sessions: [], idle: [], completedTaskGids: [], records: rec })).toMatchObject({ targetMinutes: 360, remainingMinutes: 210 });
+  });
+  it('a Start→End far longer than the Total is only a window the work fell in: recorded, not verified', () => {
+    const d = '2026-11-29';
+    const m = computePersonDay({ date: d, schedule: NB, nowMs: at(d, '23:30'), sessions: [], idle: [], completedTaskGids: [],
+      records: [{ taskGid: 'a', taskName: 'A', kind: 'asana_custom', minutes: 83, countable: true, interval: null, window: { start: at(d, '14:03'), end: at(d, '17:44') } }] });
+    expect(m.recordedMinutes).toBe(83);
+    expect(m.verifiedMinutes).toBe(0);
+    expect(m.durationOnlyMinutes).toBe(83);
+    expect(m.timeline?.segments).toEqual([{ start: at(d, '14:03'), end: at(d, '17:44'), taskGid: 'a', taskName: 'A', kind: 'asana_custom', loose: 83 }]);
+  });
+  it('a task in progress is a planned block of its estimated time from its Start; it is not counted as work', () => {
+    const d = '2026-11-29';
+    const m = computePersonDay({ date: d, schedule: NB, nowMs: at(d, '11:00'), sessions: [], idle: [], completedTaskGids: [], records: [],
+      planned: [{ taskGid: 'p', taskName: 'P', start: at(d, '10:30'), minutes: 90 }, { taskGid: 'q', taskName: 'Q', start: null, minutes: 30 }] });
+    expect(m.timeline?.planned).toEqual([{ taskGid: 'p', taskName: 'P', start: at(d, '10:30'), end: at(d, '12:00'), minutes: 90 }]);
+    expect(m.inProgress).toEqual([{ taskGid: 'p', taskName: 'P', start: at(d, '10:30'), minutes: 90 }, { taskGid: 'q', taskName: 'Q', start: null, minutes: 30 }]);
+    expect(m.verifiedMinutes).toBe(0);
+    expect(m.recordedMinutes).toBe(0);
+  });
+});
+
+describe('times are shown on the 12-hour clock with AM/PM', () => {
+  it('formats local times', () => {
+    expect(formatLocalTime(at('2026-11-29', '16:40'), S.timezone)).toBe('4:40 PM');
+    expect(formatLocalTime(at('2026-11-29', '09:05'), S.timezone)).toBe('9:05 AM');
+    expect(formatLocalTime(at('2026-11-29', '12:00'), S.timezone)).toBe('12:00 PM');
+    expect(formatLocalTime(at('2026-11-29', '00:00'), S.timezone)).toBe('12:00 AM');
+    expect(formatClock(1000)).toBe('4:40 PM');
+    expect(formatClock(1440)).toBe('12:00 AM');
+  });
+});
+
 describe('time of day', () => {
   it('parses Asana time-only values', () => {
     expect(parseTimeOfDay('3:55 PM')).toMatchObject({ status: 'ok', value: { minutes: 15 * 60 + 55, date: null } });
@@ -111,6 +176,19 @@ describe('time of day', () => {
     expect(parseTimeOfDay('٣:٥٥ م')).toMatchObject({ value: { minutes: 15 * 60 + 55 } });
     expect(parseTimeOfDay('10:00')).toMatchObject({ value: { minutes: 600 } });
     expect(parseTimeOfDay('25:00').status).toBe('invalid');
+    // typed with stray spaces (real values): "12 :30 ", "4 : 45", "10 : 10 AM", "8: 00 AM"
+    expect(parseTimeOfDay('12 :30 ')).toMatchObject({ status: 'ok', value: { minutes: 750 } });
+    expect(parseTimeOfDay('4 : 45')).toMatchObject({ status: 'ok', value: { minutes: 285, explicit: false } });
+    expect(parseTimeOfDay('10 : 10 AM ')).toMatchObject({ status: 'ok', value: { minutes: 610, explicit: true } });
+    expect(parseTimeOfDay('8: 00 AM')).toMatchObject({ value: { minutes: 480 } });
+    expect(parseTimeOfDay('15:55')).toMatchObject({ value: { minutes: 955, explicit: true } });
+    // more slips from real data: ";" for ":", one-digit minutes, a named time zone
+    expect(parseTimeOfDay('12;53')).toMatchObject({ status: 'ok', value: { minutes: 773 } });
+    expect(parseTimeOfDay('9:7')).toMatchObject({ status: 'ok', value: { minutes: 547 } });
+    expect(parseTimeOfDay('10:00 am ksa time')).toMatchObject({ status: 'ok', value: { minutes: 600, zone: 'Asia/Riyadh' } });
+    expect(parseTimeOfDay('12:30 KSA TIME')).toMatchObject({ status: 'ok', value: { minutes: 750, zone: 'Asia/Riyadh' } });
+    expect(parseTimeOfDay('10 ksa time')).toMatchObject({ status: 'ok', value: { minutes: 600, zone: 'Asia/Riyadh' } });
+    expect(parseTimeOfDay('Across the whole day').status).toBe('invalid');
     expect(parseTimeOfDay('').status).toBe('blank');
     expect(parseTimeOfDay('2026-11-29T12:55:00Z')).toMatchObject({ value: { minutes: 15 * 60 + 55, date: '2026-11-29' } });
   });

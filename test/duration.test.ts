@@ -44,6 +44,14 @@ describe('parseDuration', () => {
     expect(parseDuration('10', 'minutes').notes[0]).toMatch(/assumed minutes/);
   });
 
+  it('reads the looser forms found in real data', () => {
+    expect(parseDuration('around 30 mins')).toMatchObject({ status: 'ok', minutes: 30 });
+    expect(parseDuration('~ 45 min')).toMatchObject({ status: 'ok', minutes: 45 });
+    expect(parseDuration('حوالي 20 دقيقة')).toMatchObject({ status: 'ok', minutes: 20 });
+    expect(parseDuration('2:23 Hours')).toMatchObject({ status: 'ok', minutes: 143 });
+    expect(parseDuration('1:05 h')).toMatchObject({ status: 'ok', minutes: 65 });
+    expect(parseDuration('3 days ').status).toBe('invalid'); // a working day has no agreed length: left for a person to fix
+  });
   it('preserves the raw value exactly, including whitespace', () => {
     expect(parseDuration('2h ').raw).toBe('2h ');
   });

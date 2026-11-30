@@ -11,10 +11,15 @@ export interface DayRecord {
   interval: Interval | null;
   /** Several separate spans of work on the task that day (from–to ranges logged in comments); used instead of `interval`. */
   intervals?: Interval[];
+  /** Start→End is far longer than the Total: the work happened somewhere inside it. Drawn faintly, never verified. */
+  window?: Interval;
 }
+export interface TimelineSegment { start: number; end: number; taskGid: string | null; taskName: string | null; kind: DayRecord['kind'] | DaySession['kind']; /** minutes of work inside a longer Start→End window */ loose?: number }
 export interface DaySession { taskGid: string | null; taskName: string | null; kind: 'timer' | 'manual'; start: number; end: number | null }
 export interface DayIdle { start: number; end: number }
 
+/** A task its owner is working on now: Status "In Progress", with the Start time and estimate typed in Asana. */
+export interface PlannedTask { taskGid: string; taskName: string; start: number | null; minutes: number | null }
 export interface PersonDayInput {
   date: string;
   schedule: Schedule;
@@ -24,6 +29,8 @@ export interface PersonDayInput {
   sessions: DaySession[];
   idle: DayIdle[];
   completedTaskGids: string[];
+  /** Tasks in progress (today only). Shown as planned blocks; never added to recorded or verified time. */
+  planned?: PlannedTask[];
 }
 
 export interface PersonDayMetrics {
@@ -32,6 +39,13 @@ export interface PersonDayMetrics {
   scheduledMinutes: number;
   fullShiftMinutes: number;
   recordedMinutes: number;
+  /** The day's target (8 h on a workday, 0 otherwise) and how much of it should be done by now. */
+  targetMinutes: number;
+  expectedSoFarMinutes: number;
+  /** Recorded time as a share of what was expected by now, and of the whole target; and what is left of the target. */
+  tillNowPct: number | null;
+  ofTargetPct: number | null;
+  remainingMinutes: number;
   recordedBySource: Record<string, number>;
   verifiedMinutes: number;
   occupancyPct: number | null;
@@ -45,8 +59,15 @@ export interface PersonDayMetrics {
   lastVerifiedAt: number | null;
   lastTask: string | null;
   running: { since: number; taskName: string | null } | null;
-  /** The shift as drawn: verified and idle spans inside it, breaks, and how far the day has got. */
-  timeline: { start: number; end: number; verified: Interval[]; idle: Interval[]; breaks: Interval[]; cutoff: number } | null;
+  /**
+   * The day as drawn, from the start of the shift (or the first work, if earlier) to midnight, since work is also
+   * logged in the evening. `segments` are the spans of work, one per task; `verified`/`idle` are the merged spans
+   * inside the shift that the figures use; `gaps` is shift time so far with nothing recorded ("no data" — never
+   * assumed to be a break or idle).
+   */
+  timeline: { start: number; end: number; shiftEnd: number; segments: TimelineSegment[]; planned: (Interval & { taskGid: string; taskName: string; minutes: number })[]; verified: Interval[]; idle: Interval[]; gaps: Interval[]; cutoff: number } | null;
+  /** Tasks in progress now, whether or not they could be placed on the timeline. */
+  inProgress: PlannedTask[];
 }
 
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : null);
@@ -59,6 +80,7 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
 
   const recordedBySource: Record<string, number> = { asana_custom: 0, asana_native: 0, timer: 0, manual: 0 };
   const verified: Interval[] = [];
+  const segments: TimelineSegment[] = [];
   const lastCandidates: { at: number; task: string | null }[] = [];
   const worked = new Set<string>();
   let durationOnly = 0;
@@ -71,9 +93,12 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
     for (const iv of spans) {
       if (iv.start >= cutoff) continue;
       verified.push({ start: iv.start, end: Math.min(iv.end, cutoff) });
+      segments.push({ start: iv.start, end: Math.min(iv.end, cutoff), taskGid: r.taskGid, taskName: r.taskName, kind: r.kind });
       lastCandidates.push({ at: Math.min(iv.end, cutoff), task: r.taskName });
     }
     if (!spans.length) durationOnly += r.minutes;
+    if (!spans.length && r.window && r.minutes > 0) lastCandidates.push({ at: Math.min(r.window.end, cutoff), task: r.taskName });
+    if (!spans.length && r.window && r.minutes > 0) segments.push({ start: r.window.start, end: r.window.end, taskGid: r.taskGid, taskName: r.taskName, kind: r.kind, loose: r.minutes });
   }
 
   let running: PersonDayMetrics['running'] = null;
@@ -84,6 +109,7 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
     if (clipped.length === 0) continue;
     recordedBySource[ses.kind] = (recordedBySource[ses.kind] ?? 0) + mins;
     verified.push(...clipped);
+    for (const c of clipped) segments.push({ ...c, taskGid: ses.taskGid, taskName: ses.taskName, kind: ses.kind });
     if (ses.taskGid) worked.add(ses.taskGid);
     lastCandidates.push({ at: (clipped[clipped.length - 1] as Interval).end, task: ses.taskName });
     if (ses.end === null && cutoff >= nowMs) running = { since: ses.start, taskName: ses.taskName };
@@ -96,6 +122,8 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
   const uncoveredMinutes = Math.max(0, sched.minutes - verifiedMinutes - idleMinutes);
   const recordedMinutes = Object.values(recordedBySource).reduce((a, b) => a + b, 0);
 
+  const targetMinutes = sched.fullMinutes > 0 ? Math.min(s.targetMinutes ?? 480, sched.fullMinutes) : 0;
+  const expectedSoFarMinutes = Math.min(sched.minutes, targetMinutes);
   lastCandidates.sort((a, b) => b.at - a.at);
   const last = lastCandidates[0];
 
@@ -105,6 +133,11 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
     scheduledMinutes: sched.minutes,
     fullShiftMinutes: sched.fullMinutes,
     recordedMinutes,
+    targetMinutes,
+    expectedSoFarMinutes,
+    tillNowPct: pct(recordedMinutes, expectedSoFarMinutes),
+    ofTargetPct: pct(recordedMinutes, targetMinutes),
+    remainingMinutes: Math.max(0, targetMinutes - recordedMinutes),
     recordedBySource,
     verifiedMinutes,
     occupancyPct: pct(verifiedMinutes, sched.minutes),
@@ -118,21 +151,30 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
     lastVerifiedAt: last?.at ?? null,
     lastTask: last?.task ?? null,
     running,
+    inProgress: input.planned ?? [],
     timeline: (() => {
       const w = netWindows(date, s);
       const first = w[0]; const lastW = w[w.length - 1];
       if (!first || !lastW) return null;
-      return { start: first.start, end: lastW.end, verified: verifiedInShift, idle: idleInShift, breaks: subtractIntervals([{ start: first.start, end: lastW.end }], w), cutoff: Math.min(cutoff, lastW.end) };
+      const inDay = segments.map((x) => ({ ...x, start: Math.max(x.start, dayWindow.start), end: Math.min(x.end, dayWindow.end) })).filter((x) => x.end > x.start).sort((a, b) => a.start - b.start);
+      const earliest = inDay[0]?.start ?? first.start;
+      const start = Math.min(first.start, earliest - ((earliest - dayWindow.start) % 3600000)); // whole hour at or before the first work
+      const gaps = subtractIntervals(subtractIntervals(sched.elapsed, verifiedInShift), idleInShift);
+      const planned = (input.planned ?? []).filter((x) => x.start !== null && x.minutes !== null && x.minutes > 0)
+        .map((x) => ({ taskGid: x.taskGid, taskName: x.taskName, minutes: x.minutes as number, start: Math.max(x.start as number, dayWindow.start), end: Math.min((x.start as number) + (x.minutes as number) * 60000, dayWindow.end) })).filter((x) => x.end > x.start);
+      return { start: Math.min(start, ...planned.map((x) => x.start - ((x.start - dayWindow.start) % 3600000))), end: dayWindow.end, shiftEnd: lastW.end, segments: inDay, planned, verified: verifiedInShift, idle: idleInShift, gaps, cutoff: Math.min(cutoff, dayWindow.end) };
     })(),
   };
 }
 
 export function sumMetrics(days: PersonDayMetrics[]) {
-  const t = { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, completed: 0, worked: 0, durationOnly: 0 };
+  const t = { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, completed: 0, worked: 0, durationOnly: 0, target: 0, expected: 0, remaining: 0 };
   for (const d of days) {
     t.scheduled += d.scheduledMinutes; t.recorded += d.recordedMinutes; t.verified += d.verifiedMinutes;
     t.idle += d.idleMinutes; t.uncovered += d.uncoveredMinutes; t.completed += d.tasksCompleted; t.worked += d.tasksWorkedOn;
     t.durationOnly += d.durationOnlyMinutes;
+    // days still ahead are not part of the target yet
+    if (d.dayState !== 'future') { t.target += d.targetMinutes; t.expected += d.expectedSoFarMinutes; t.remaining += d.remainingMinutes; }
   }
-  return { ...t, occupancyPct: pct(t.verified, t.scheduled), loggedRatioPct: t.durationOnly > 0 ? pct(t.recorded, t.scheduled) : null };
+  return { ...t, tillNowPct: pct(t.recorded, t.expected), ofTargetPct: pct(t.recorded, t.target), occupancyPct: pct(t.verified, t.scheduled), loggedRatioPct: t.durationOnly > 0 ? pct(t.recorded, t.scheduled) : null };
 }

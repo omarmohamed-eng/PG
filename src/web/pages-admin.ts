@@ -49,8 +49,7 @@ export async function settingsPage(ctx: Ctx, flash: { invite?: string } = {}): P
       <fieldset><legend>Workdays</legend>${DAY_NAMES[ctx.lang].map((d, i) => html`<label><input type="checkbox" name="wd${i}" value="1" ${s.workdays.includes(i) ? 'checked' : ''}> ${d}</label>`)}</fieldset>
       <label>Shift start <input type="time" name="shiftStart" value="${s.shiftStart}" required></label>
       <label>Shift end <input type="time" name="shiftEnd" value="${s.shiftEnd}" required></label>
-      <label>Break start <input type="time" name="breakStart" value="${s.breaks[0]?.start ?? ''}"></label>
-      <label>Break minutes <input type="number" name="breakMinutes" min="0" max="240" value="${s.breaks[0]?.minutes ?? 0}"></label>
+      <label>Daily target (hours) <input type="number" name="targetHours" min="1" max="16" step="0.5" value="${(s.targetMinutes ?? 480) / 60}"></label>
       <label>Discrepancy warning (min) <input type="number" name="warn" min="0" value="${settings.discrepancyWarnMinutes}"></label>
       <button>${t('save')}</button></form></section>
 
@@ -121,7 +120,8 @@ export async function settingsAction(ctx: Ctx, action: string, id?: number): Pro
     case 'schedule': {
       const sched: Schedule = {
         timezone: (b.timezone ?? '').trim(), workdays: [0, 1, 2, 3, 4, 5, 6].filter((i) => b[`wd${i}`] === '1'),
-        shiftStart: b.shiftStart ?? '', shiftEnd: b.shiftEnd ?? '', breaks: b.breakStart && Number(b.breakMinutes) > 0 ? [{ start: b.breakStart, minutes: Number(b.breakMinutes) }] : [],
+        shiftStart: b.shiftStart ?? '', shiftEnd: b.shiftEnd ?? '', breaks: [], // no fixed break: unrecorded time is "no data"
+        targetMinutes: Math.min(960, Math.max(60, Math.round((Number(b.targetHours) || 8) * 60))),
       };
       const errors = validateSchedule(sched);
       if (!isValidTimezone(sched.timezone)) errors.push('unknown timezone');

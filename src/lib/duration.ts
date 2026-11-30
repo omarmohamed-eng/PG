@@ -117,8 +117,11 @@ export function parseDuration(value: string | null | undefined, bare: BareUnit =
   const notes: string[] = [];
   const cleaned = normalizeDigits(raw).trim();
 
-  // h:mm
-  const hm = /^(\d{1,3}):(\d{2})$/.exec(cleaned);
+  // "around 30 mins", "~45 min", "حوالي 20 دقيقة": the approximation word says nothing about the number
+  const approx = /^\s*(?:around|about|approx(?:imately)?\.?|almost|nearly|roughly|~|≈|تقريبا|تقريباً|حوالي|حوالى)\s*(?=\S)/i.exec(raw);
+  if (approx) { const r = parseDuration(raw.slice(approx[0].length), bare); return { ...r, raw, notes: r.status === 'ok' || r.status === 'zero' ? [...r.notes, 'approximate value as written'] : r.notes }; }
+  // h:mm, also written "2:23 Hours"
+  const hm = /^(\d{1,3}):(\d{2})(?:\s*(?:h|hr|hrs|hours?|ساعه|ساعة|ساعات))?$/i.exec(cleaned);
   if (hm) {
     const minutes = Number(hm[1]) * 60 + Number(hm[2]);
     return finish(minutes, raw, notes);

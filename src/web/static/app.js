@@ -74,6 +74,22 @@
       el.textContent = pad(Math.floor(s / 3600)) + ':' + pad(Math.floor((s % 3600) / 60)) + ':' + pad(s % 60);
     }
   }
+  // Tooltip for [data-tip] (timeline blocks): task name and times. Delegated, so it survives live swaps.
+  var tip = document.createElement('div');
+  tip.id = 'tip'; tip.hidden = true; tip.setAttribute('role', 'tooltip');
+  document.body.appendChild(tip);
+  function place(e) {
+    var w = tip.offsetWidth; var h = tip.offsetHeight;
+    var x = Math.min(window.innerWidth - w - 8, Math.max(8, e.clientX - w / 2));
+    var y = e.clientY - h - 14; if (y < 8) y = e.clientY + 18;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  }
+  function tipTarget(e) { return e.target && e.target.closest ? e.target.closest('[data-tip]') : null; }
+  document.addEventListener('mouseover', function (e) { var el = tipTarget(e); if (!el) return; tip.textContent = el.getAttribute('data-tip'); tip.hidden = false; place(e); });
+  document.addEventListener('mousemove', function (e) { if (!tip.hidden && tipTarget(e)) place(e); });
+  document.addEventListener('mouseout', function (e) { if (tipTarget(e)) tip.hidden = true; });
+  document.addEventListener('scroll', function () { tip.hidden = true; }, true);
+
   setInterval(tick, 1000);
   tick();
   setConn(false);

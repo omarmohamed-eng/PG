@@ -2,6 +2,8 @@ import { q } from '../db.js';
 import { computePersonDay, type DayRecord, type DaySession, type DayIdle, type PersonDayMetrics } from '../lib/metrics.js';
 import type { Schedule } from '../lib/schedule.js';
 import { addDays, daysBetween, zonedToUtc, localDateOf } from '../lib/time.js';
+import { parseDuration } from '../lib/duration.js';
+import { parseFieldClock, rawFieldValue, type AsanaCustomField } from '../asana/normalize.js';
 import { canViewTeam, readableProjects, type Principal } from './auth.js';
 import { sumMetrics } from '../lib/metrics.js';
 import type { DataSource } from './settings.js';
@@ -11,6 +13,9 @@ export interface Person { id: number; display_name: string; team_slug: string | 
 export async function listPeople(team?: string, includeInactive = false): Promise<Person[]> {
   return q<Person>(`select id, display_name, team_slug, asana_user_gid, email, active, shift from people where ($1::text is null or team_slug = $1) and ($2 or active) order by display_name`, [team ?? null, includeInactive]);
 }
+
+/** A Start→End this much longer than the Total (and by more than half of it) is treated as a window, not as verified time. */
+export const LOOSE_SPAN_MINUTES = 30;
 
 export const scheduleFor = (base: Schedule, p: Person): Schedule => ({ ...base, ...(p.shift ?? {}), timezone: base.timezone });
 
@@ -23,6 +28,7 @@ export interface RecordRow {
 export interface SessionRow { id: number; timer_id: string | null; person_id: number; task_gid: string | null; task_name: string | null; kind: 'timer' | 'manual'; started_at: Date; ended_at: Date | null; note: string | null; readable: boolean }
 export interface IdleRow { id: number; person_id: number; started_at: Date; ended_at: Date; reason: string; recorded_by_name: string }
 export interface CompletedRow { gid: string; name: string; assignee_gid: string; completed_at: Date }
+export interface InProgressRow { gid: string; name: string; assignee_gid: string; raw_start: string | null; raw_estimate: string | null }
 
 const RECORD_COLS = `r.id, r.record_key, r.kind, r.task_gid, t.name as task_name, t.parent_gid, r.person_gid, r.owner_gid, r.work_date, r.duration_minutes, r.raw_total, r.raw_start, r.raw_end,
   r.start_at, r.end_at, r.interval_minutes, r.discrepancy_minutes, r.parse_status, r.project_gid, r.field_gid, r.attribution_source, r.date_source, r.countable, r.reason_code, r.reason_detail, r.details, t.effective_projects`;
@@ -42,7 +48,7 @@ export async function loadRange(source: DataSource, people: Person[], from: stri
   const readable = readableFor(p, people);
   const startMs = zonedToUtc(from, 0, tz);
   const endMs = zonedToUtc(addDays(to, 1), 0, tz);
-  const [records, sessions, idle, completed] = await Promise.all([
+  const [records, sessions, idle, completed, open] = await Promise.all([
     q<RecordRow>(`select ${RECORD_COLS} from time_records r join asana_tasks t on t.source = r.source and t.gid = r.task_gid
       where r.source = $1 and r.person_gid = any($2) and r.work_date between $3 and $4 and not t.deleted and ($5::text[] is null or t.effective_projects && $5)`, [source, gids, from, to, readable]),
     q<SessionRow>(`select s.id, s.timer_id, s.person_id, s.task_gid, s.task_name, s.kind, s.started_at, s.ended_at, s.note,
@@ -53,23 +59,43 @@ export async function loadRange(source: DataSource, people: Person[], from: stri
       where i.source = $1 and i.person_id = any($2) and i.started_at < $4 and i.ended_at > $3 order by i.started_at`, [source, ids, new Date(startMs), new Date(endMs)]),
     q<CompletedRow>(`select gid, name, assignee_gid, completed_at from asana_tasks t where source = $1 and assignee_gid = any($2) and completed_at >= $3 and completed_at < $4 and not deleted
       and ($5::text[] is null or effective_projects && $5)`, [source, gids, new Date(startMs), new Date(endMs), readable]),
+    // open tasks whose Status field (matched by the GID each project maps) says "In Progress"
+    q<{ gid: string; name: string; assignee_gid: string; custom_fields: AsanaCustomField[]; status_gids: string[]; start_gids: string[]; estimate_gids: string[] }>(`select t.gid, t.name, t.assignee_gid, t.custom_fields,
+        array(select p.field_map->>'status' from projects p where p.enabled and p.gid = any(t.effective_projects) and p.field_map ? 'status') as status_gids,
+        array(select p.field_map->>'start_time' from projects p where p.enabled and p.gid = any(t.effective_projects) and p.field_map ? 'start_time') as start_gids,
+        array(select p.field_map->>'estimated_time' from projects p where p.enabled and p.gid = any(t.effective_projects) and p.field_map ? 'estimated_time') as estimate_gids
+      from asana_tasks t where t.source = $1 and t.assignee_gid = any($2) and not t.completed and not t.deleted and ($3::text[] is null or t.effective_projects && $3)
+        and exists (select 1 from jsonb_array_elements(t.custom_fields) f where lower(coalesce(f->'enum_value'->>'name', f->>'display_value', '')) ~ '^in[ -]?progress$')`, [source, gids, readable]),
   ]);
-  return { records, sessions, idle, completed };
+  const value = (cf: AsanaCustomField[], ids: string[]) => ids.map((g) => rawFieldValue(cf.find((f) => f.gid === g))).find((v) => v !== null && v.trim() !== '') ?? null;
+  const inProgress: InProgressRow[] = open.filter((t) => /^in[ -]?progress$/i.test((value(t.custom_fields, t.status_gids) ?? '').trim()))
+    .map((t) => ({ gid: t.gid, name: t.name, assignee_gid: t.assignee_gid, raw_start: value(t.custom_fields, t.start_gids), raw_estimate: value(t.custom_fields, t.estimate_gids) }));
+  return { records, sessions, idle, completed, inProgress };
 }
 
 export function dayMetricsFor(person: Person, date: string, data: Awaited<ReturnType<typeof loadRange>>, schedule: Schedule, nowMs: number, asOfMs: number | null): PersonDayMetrics {
   const s = scheduleFor(schedule, person);
-  const records: DayRecord[] = data.records.filter((r) => r.person_gid === person.asana_user_gid && r.work_date === date).map((r) => ({
-    taskGid: r.task_gid, taskName: r.task_name, kind: r.kind, minutes: r.duration_minutes, countable: r.countable,
-    interval: r.start_at && r.end_at ? { start: r.start_at.getTime(), end: r.end_at.getTime() } : null,
-    intervals: r.start_at && Array.isArray(r.details?.intervals) ? (r.details.intervals as [number, number][]).map(([start, end]) => ({ start, end })) : undefined,
-  }));
+  const records: DayRecord[] = data.records.filter((r) => r.person_gid === person.asana_user_gid && r.work_date === date).map((r) => {
+    const interval = r.start_at && r.end_at ? { start: r.start_at.getTime(), end: r.end_at.getTime() } : null;
+    const intervals = r.start_at && Array.isArray(r.details?.intervals) ? (r.details.intervals as [number, number][]).map(([start, end]) => ({ start, end })) : undefined;
+    // "2:03 → 5:44" with a Total of 83 min: the span says when the work fell, not that it filled it. Such a record is
+    // recorded time, but only the Total is known, so it is not verified occupancy.
+    const span = interval ? Math.round((interval.end - interval.start) / 60000) : 0;
+    const loose = !!interval && !intervals?.length && r.duration_minutes !== null && span - r.duration_minutes > Math.max(LOOSE_SPAN_MINUTES, r.duration_minutes * 0.5);
+    return { taskGid: r.task_gid, taskName: r.task_name, kind: r.kind, minutes: r.duration_minutes, countable: r.countable, interval: loose ? null : interval, intervals, window: loose ? (interval as { start: number; end: number }) : undefined };
+  });
   const sessions: DaySession[] = data.sessions.filter((x) => x.person_id === person.id).map((x) => ({
     taskGid: x.task_gid, taskName: x.readable ? x.task_name : '(restricted task)', kind: x.kind, start: x.started_at.getTime(), end: x.ended_at ? x.ended_at.getTime() : null,
   }));
   const idle: DayIdle[] = data.idle.filter((x) => x.person_id === person.id).map((x) => ({ start: x.started_at.getTime(), end: x.ended_at.getTime() }));
   const completed = data.completed.filter((c) => c.assignee_gid === person.asana_user_gid && localDateOf(c.completed_at.getTime(), s.timezone) === date).map((c) => c.gid);
-  return computePersonDay({ date, schedule: s, nowMs, asOfMs, records, sessions, idle, completedTaskGids: completed });
+  // Tasks in progress describe the present, so they are only drawn on today's timeline: a block of the estimated
+  // time starting at the Start time typed on the task.
+  const planned = date !== localDateOf(nowMs, s.timezone) ? [] : data.inProgress.filter((t) => t.assignee_gid === person.asana_user_gid).map((t) => {
+    const st = parseFieldClock(t.raw_start, s.timezone); const est = parseDuration(t.raw_estimate, 'auto');
+    return { taskGid: t.gid, taskName: t.name, start: st.status === 'ok' ? zonedToUtc(st.value.date ?? date, st.value.minutes, st.value.zone ?? s.timezone) : null, minutes: est.status === 'ok' ? est.minutes : null };
+  });
+  return computePersonDay({ date, schedule: s, nowMs, asOfMs, records, sessions, idle, completedTaskGids: completed, planned });
 }
 
 export async function teamDay(source: DataSource, team: string, date: string, asOfMs: number | null, p: Principal, schedule: Schedule, nowMs = Date.now()) {

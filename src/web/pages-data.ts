@@ -9,11 +9,23 @@ import { listPeople, asanaUserNames, type RecordRow } from '../services/team.js'
 import { weeklySummary } from '../services/weekly.js';
 import { generateWeekDrafts, weekDrafts } from '../services/journeys.js';
 import { loadProjectConfigs } from '../asana/sync.js';
-import { FIELD_KEYS } from '../asana/normalize.js';
+import { FIELD_KEYS, type FieldKey, type ProjectConfig } from '../asana/normalize.js';
 import { addDays, weekStart, daysBetween } from '../lib/time.js';
 import { q, q1, notifyChange } from '../db.js';
 
 const principal = (ctx: Ctx) => ctx.principal as NonNullable<Ctx['principal']>;
+
+/** The fields the owner wants to see on a task, in this order. Others on the Asana task are not shown. */
+const SHOWN_FIELDS: FieldKey[] = ['importance', 'estimated_time', 'status', 'start_time', 'end_time', 'total_time'];
+type RawField = { gid: string; name?: string; type?: string; text_value?: string | null; display_value?: string | null; enum_value?: { name?: string } | null };
+const rawOf = (f: RawField | undefined) => (f ? f.text_value ?? f.enum_value?.name ?? f.display_value ?? null : null);
+/** A task's shown fields, matched by the GID its projects map (a task in two projects can carry two Total time fields). */
+function shownFields(cf: RawField[], effective: string[], projects: Map<string, ProjectConfig>): { key: FieldKey; field: RawField | undefined; gid: string }[] {
+  const mapped = effective.map((g) => projects.get(g)).filter((x): x is ProjectConfig => !!x && x.enabled).sort((a, b) => a.priority - b.priority);
+  return SHOWN_FIELDS.flatMap((key) => [...new Set(mapped.map((x) => x.fieldMap[key]).filter((g): g is string => !!g))].map((gid) => ({ key, gid, field: cf.find((f) => f.gid === gid) })));
+}
+/** One value per column for lists: the first mapped field that is filled. */
+const fieldCell = (list: ReturnType<typeof shownFields>, key: FieldKey) => list.filter((x) => x.key === key).map((x) => rawOf(x.field)).find((v) => v !== null && String(v).trim() !== '') ?? null;
 
 export async function reviewPage(ctx: Ctx): Promise<Reply> {
   const p = principal(ctx);
@@ -58,9 +70,9 @@ export async function reviewPage(ctx: Ctx): Promise<Reply> {
     <td data-label="${t('issues')}">${x.issues.length === 0 ? html`<span class="ok">✓ ${t('complete')}</span>` : x.issues.map((i) => html`<span class="chip ${sev(i.severity)}" data-issue="${i.code}">${i.code === 'not_processed' ? t('notProcessed') : ctx.lang === 'ar' && i.detailAr ? i.detailAr : i.detail}</span>`)}</td></tr>`; })}
   </tbody></table>`}
   <h2>${t('coverageGaps')}</h2>
-  ${coverage.filter((c) => c.uncovered > 0).length === 0 ? html`<p class="ok">✓</p>` : html`<table class="grid"><thead><tr><th>${t('person')}</th><th>${t('date')}</th><th>${t('scheduled')}</th><th>${t('occupancy')}</th><th>${t('idle')}</th><th>${t('uncovered')}</th></tr></thead><tbody>
+  ${coverage.filter((c) => c.uncovered > 0).length === 0 ? html`<p class="ok">✓</p>` : html`<table class="grid"><thead><tr><th>${t('person')}</th><th>${t('date')}</th><th>${t('tillNow')}</th><th>${t('workedTime')}</th><th>${t('idle')}</th><th>${t('uncovered')}</th></tr></thead><tbody>
     ${coverage.filter((c) => c.uncovered > 0).map((c) => html`<tr><td data-label="${t('person')}"><a href="/team/${c.person.team_slug}/person/${c.person.id}?from=${c.date}&to=${c.date}">${c.person.display_name}</a></td><td data-label="${t('date')}">${c.date}</td>
-      <td data-label="${t('scheduled')}">${mins(ctx, c.scheduled)}</td><td data-label="${t('occupancy')}">${mins(ctx, c.verified)}</td><td data-label="${t('idle')}">${mins(ctx, c.idle)}</td><td data-label="${t('uncovered')}" class="warn">${mins(ctx, c.uncovered)}</td></tr>`)}
+      <td data-label="${t('tillNow')}">${mins(ctx, c.scheduled)}</td><td data-label="${t('workedTime')}">${mins(ctx, c.verified)}</td><td data-label="${t('idle')}">${mins(ctx, c.idle)}</td><td data-label="${t('uncovered')}" class="warn">${mins(ctx, c.uncovered)}</td></tr>`)}
   </tbody></table>`}
   </section>`;
   return { body: layout(ctx, t('review'), body) };
@@ -70,17 +82,19 @@ export async function tasksPage(ctx: Ctx): Promise<Reply> {
   const p = principal(ctx);
   const { t } = ctx;
   const search = (ctx.query.get('q') ?? '').trim().slice(0, 100);
-  const rows = await q<{ gid: string; name: string; assignee_name: string | null; completed: boolean; raw_total: string | null; duration_minutes: number | null; countable: boolean | null; reason_code: string | null; work_date: string | null }>(
-    `select t.gid, t.name, t.assignee_name, t.completed, r.raw_total, r.duration_minutes, r.countable, r.reason_code, r.work_date from asana_tasks t
+  const projects = await loadProjectConfigs();
+  const rows = await q<{ gid: string; name: string; assignee_name: string | null; completed: boolean; raw_total: string | null; duration_minutes: number | null; countable: boolean | null; reason_code: string | null; work_date: string | null; custom_fields: RawField[]; effective_projects: string[] }>(
+    `select t.gid, t.name, t.assignee_name, t.completed, r.raw_total, r.duration_minutes, r.countable, r.reason_code, r.work_date, t.custom_fields, t.effective_projects from asana_tasks t
      left join time_records r on r.source = t.source and r.task_gid = t.gid and r.kind = 'asana_custom' and r.is_current
      where t.source = $1 and not t.deleted and ($2::text[] is null or t.effective_projects && $2) and ($3 = '' or t.name ilike '%' || $3 || '%' or t.gid = $3)
      order by t.modified_at desc nulls last limit 200`, [ctx.source, readableProjects(p), search]);
   const body = html`<h1>${t('tasks')}</h1>
   <form class="filters" method="get"><input name="q" value="${search}" placeholder="${t('task')} / GID"><button>${t('apply')}</button></form>
-  <section id="tasks" data-live-region><table class="grid"><thead><tr><th>${t('task')}</th><th>${t('owner')}</th><th>${t('rawTotal')}</th><th>${t('parsed')}</th><th>${t('date')}</th><th>${t('counted')}</th></tr></thead><tbody>
-  ${rows.map((r) => html`<tr><td data-label="${t('task')}"><a href="/tasks/${r.gid}">${r.name}</a>${r.completed ? ' ✓' : ''}</td><td data-label="${t('owner')}">${r.assignee_name ?? '—'}</td>
-    <td data-label="${t('rawTotal')}"><code>${r.raw_total === null ? '∅' : JSON.stringify(r.raw_total)}</code></td><td data-label="${t('parsed')}">${mins(ctx, r.duration_minutes)}</td><td data-label="${t('date')}">${r.work_date ?? '—'}</td>
-    <td data-label="${t('counted')}">${r.countable ? '✓' : r.reason_code ?? '—'}</td></tr>`)}</tbody></table></section>`;
+  <section id="tasks" data-live-region><table class="grid"><thead><tr><th>${t('task')}</th><th>${t('owner')}</th>${SHOWN_FIELDS.map((k) => html`<th>${t(`f_${k}`)}</th>`)}<th>${t('parsed')}</th><th>${t('date')}</th><th>${t('counted')}</th></tr></thead><tbody>
+  ${rows.map((r) => { const f = shownFields(r.custom_fields ?? [], r.effective_projects, projects); return html`<tr><td data-label="${t('task')}"><a href="/tasks/${r.gid}">${r.name}</a>${r.completed ? ' ✓' : ''}</td><td data-label="${t('owner')}">${r.assignee_name ?? '—'}</td>
+    ${SHOWN_FIELDS.map((k) => { const v = k === 'total_time' ? r.raw_total ?? fieldCell(f, k) : fieldCell(f, k); return html`<td data-label="${t(`f_${k}`)}" data-field="${k}">${v === null || String(v).trim() === '' ? html`<span class="muted">—</span>` : html`<bdi>${v}</bdi>`}</td>`; })}
+    <td data-label="${t('parsed')}">${mins(ctx, r.duration_minutes)}</td><td data-label="${t('date')}">${r.work_date ?? '—'}</td>
+    <td data-label="${t('counted')}">${r.countable ? '✓' : r.reason_code ?? '—'}</td></tr>`; })}</tbody></table></section>`;
   return { body: layout(ctx, t('tasks'), body) };
 }
 
@@ -106,9 +120,9 @@ export async function taskDetailPage(ctx: Ctx, gid: string): Promise<Reply> {
   <section id="task-records" data-live-region>
   <h2>${t('recorded')}</h2>${records.length ? recordsTable(ctx, records, names) : html`<p class="notice" id="pending-note">${t('notProcessed')}</p>`}
   ${records.filter((r) => r.kind === 'asana_custom').map((r) => html`<details><summary>Field resolution</summary><pre class="json">${JSON.stringify(r.details, null, 2)}</pre></details>`)}
-  <h2>Custom fields (raw)</h2>
-  <table class="grid"><thead><tr><th>GID</th><th>${t('name')}</th><th>type</th><th>raw</th></tr></thead><tbody>
-  ${task.custom_fields.map((f) => html`<tr><td><code>${f.gid}</code></td><td>${f.name ?? ''}</td><td>${f.type ?? ''}</td><td><code>${JSON.stringify(f.text_value ?? f.enum_value?.name ?? f.display_value ?? null)}</code></td></tr>`)}</tbody></table>
+  <h2>${t('taskFields')}</h2>
+  <table class="grid" id="task-fields"><thead><tr><th>${t('name')}</th><th>${t('valueAsTyped')}</th><th>GID</th></tr></thead><tbody>
+  ${shownFields(task.custom_fields, task.effective_projects, await loadProjectConfigs()).map((x) => html`<tr data-field="${x.key}"><td>${x.field?.name ?? t(`f_${x.key}`)}</td><td><code>${JSON.stringify(rawOf(x.field))}</code></td><td><code>${x.gid}</code></td></tr>`)}</tbody></table>
   </section>
   <h2>${t('description')}</h2><div class="notes card" dir="auto">${task.notes?.trim() ? task.notes : '∅'}</div>
   ${comments.length ? html`<h2>${t('comments')}</h2><ul class="comments" id="task-comments">${comments.map((c) => { const log = parseWorkLog(c.text); const ranges = log.work; const pairs = (l: { start: number; end: number }[]) => clockSpans(l.map((x) => [x.start, x.end] as const)); return html`<li data-comment="${c.gid}">

@@ -2,7 +2,18 @@ import { normalizeArabic, normalizeDigits } from './duration.js';
 
 /** Time-of-day and timezone helpers built on Intl (no external tz dependency). */
 
-export interface TimeOfDay { minutes: number; date: string | null }
+export interface TimeOfDay {
+  minutes: number; date: string | null;
+  /** False when only "4:15" was typed: no AM/PM and not a 24-hour time, so morning or afternoon is not stated. */
+  explicit: boolean;
+  /** Set when the value names its own time zone ("10:00 am KSA time"); otherwise the schedule's zone applies. */
+  zone?: string;
+}
+
+const ZONES: [RegExp, string][] = [
+  [/\s*(?:\(?\s*(?:ksa|saudi|riyadh)(?:\s*time)?\s*\)?|بتوقيت السعوديه|السعوديه)\s*$/, 'Asia/Riyadh'],
+  [/\s*(?:\(?\s*(?:egypt|cairo)(?:\s*time)?\s*\)?|بتوقيت مصر|مصر)\s*$/, 'Africa/Cairo'],
+];
 export type TimeParse =
   | { status: 'blank' }
   | { status: 'invalid'; raw: string }
@@ -19,14 +30,18 @@ export function parseTimeOfDay(raw: string | null | undefined, tz = 'Asia/Riyadh
   if (/^\d{4}-\d{2}-\d{2}t\d{2}:\d{2}/.test(s0)) {
     const ms = Date.parse(raw.trim());
     if (Number.isNaN(ms)) return { status: 'invalid', raw };
-    return { status: 'ok', raw, value: { minutes: localMinutesOf(ms, tz), date: localDateOf(ms, tz) } };
+    return { status: 'ok', raw, value: { minutes: localMinutesOf(ms, tz), date: localDateOf(ms, tz), explicit: true } };
   }
 
-  const m = /^(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.|ص|م|صباحا|مساء|مساءا|الصبح|بالليل|ظهرا|العصر)?$/.exec(s0.replace(/\s+/g, ' '));
+  // typing slips seen in real values: "12 :30", "10 : 10 AM", "12;53", "9:7", "10:00 am ksa time"
+  let s1 = s0.replace(/\s*([:.;])\s*(?=\d)/g, (_, c: string) => (c === ';' ? ':' : c)).replace(/\s+/g, ' ');
+  let zone: string | undefined;
+  for (const [re, z] of ZONES) if (re.test(s1)) { zone = z; s1 = s1.replace(re, '').trim(); break; }
+  const m = /^(\d{1,2})(?::(\d{1,2})|\.(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.|ص|م|صباحا|مساء|مساءا|الصبح|بالليل|ظهرا|العصر)?$/.exec(s1);
   if (!m) return { status: 'invalid', raw };
   let h = Number(m[1]);
-  const min = m[2] ? Number(m[2]) : 0;
-  const mer = m[3];
+  const min = m[2] ?? m[3] ? Number(m[2] ?? m[3]) : 0;
+  const mer = m[4];
   if (min > 59) return { status: 'invalid', raw };
   if (mer) {
     if (h < 1 || h > 12) return { status: 'invalid', raw };
@@ -37,7 +52,7 @@ export function parseTimeOfDay(raw: string | null | undefined, tz = 'Asia/Riyadh
   } else if (h > 23) {
     return { status: 'invalid', raw };
   }
-  return { status: 'ok', raw, value: { minutes: h * 60 + min, date: null } };
+  return { status: 'ok', raw, value: { minutes: h * 60 + min, date: null, explicit: !!mer || h >= 13 || h === 0, ...(zone ? { zone } : {}) } };
 }
 
 const dtfCache = new Map<string, Intl.DateTimeFormat>();
@@ -89,8 +104,13 @@ export function localMinutesOf(ms: number, tz: string): number {
 
 export function formatLocalTime(ms: number | null | undefined, tz: string): string {
   if (ms === null || ms === undefined) return '—';
-  const m = localMinutesOf(ms, tz);
-  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  return formatClock(localMinutesOf(ms, tz));
+}
+
+/** Minutes of the day on the 12-hour clock: 1000 -> "4:40 PM". The team reads times this way, never as 16:40. */
+export function formatClock(minutes: number): string {
+  const m = ((Math.round(minutes) % 1440) + 1440) % 1440; const h = Math.floor(m / 60);
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
 export function formatLocalDateTime(ms: number | null | undefined, tz: string): string {

@@ -8,6 +8,8 @@ export interface Schedule {
   shiftStart: string;
   shiftEnd: string;
   breaks: BreakConfig[];
+  /** Hours of work expected in a full working day, in minutes (8 h unless set). */
+  targetMinutes?: number;
 }
 
 export const DEFAULT_SCHEDULE: Schedule = {
@@ -15,7 +17,9 @@ export const DEFAULT_SCHEDULE: Schedule = {
   workdays: [0, 1, 2, 3, 4],
   shiftStart: '09:00',
   shiftEnd: '18:00',
-  breaks: [{ start: '13:00', minutes: 60 }],
+  // No fixed break: time with nothing recorded is shown as "no data", never assumed to be a break.
+  // A break is only shown or deducted when one is actually recorded by a trusted source.
+  breaks: [],
 };
 
 export interface Interval { start: number; end: number }

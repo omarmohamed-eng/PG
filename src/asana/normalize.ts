@@ -1,6 +1,6 @@
 import { parseDuration, type DurationResult } from '../lib/duration.js';
-import { parseTimeOfDay, zonedToUtc, localDateOf, localMinutesOf, addDays, weekdayOf } from '../lib/time.js';
-import { parseWorkLog, pausesFromEvents, mergeRanges, type WorkLog } from '../lib/time-ranges.js';
+import { parseTimeOfDay as parseClock, zonedToUtc, localDateOf, localMinutesOf, addDays, weekdayOf } from '../lib/time.js';
+import { parseWorkLog, parseTimeRanges, pausesFromEvents, mergeRanges, type WorkLog } from '../lib/time-ranges.js';
 
 export interface AsanaCustomField {
   gid: string;
@@ -164,8 +164,21 @@ export interface BuildContext {
   workdays?: number[];
 }
 
+/**
+ * Start/End as typed in Asana. "4:15" with no AM/PM is read as the afternoon for hours 1 to 7 — nobody on a 9-to-6
+ * shift starts at 4 in the morning — so the work lands where it happened on the day's timeline. An explicit AM/PM
+ * or a 24-hour time is never changed, and a wrong guess (a 7:30 start) is undone by the AM/PM correction below.
+ */
+export function parseFieldClock(raw: string | null | undefined, tz?: string) {
+  const p = parseClock(raw, tz);
+  if (p.status === 'ok' && !p.value.date && !p.value.explicit && p.value.minutes >= 60 && p.value.minutes < 480) p.value.minutes += 720;
+  return p;
+}
+
+const parseTimeOfDay = parseFieldClock;
+
 /** A value that is only a clock time ("9:50", "6:40 pm"): what an End time looks like, not a duration with units. */
-const CLOCK_ONLY = /^\s*\d{1,2}\s*:\s*\d{2}\s*(am|pm|ص|م)?\s*$/i;
+const CLOCK_ONLY = /^\s*\d{1,2}\s*[:.;]\s*\d{2}\s*(am|pm|ص|م)?\s*$/i;
 
 export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRecordRow[] {
   const applicable = applicableProjects(ctx.effectiveProjectGids, ctx.projects);
@@ -228,6 +241,8 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     commentDate?: string;
     /** Total time is empty: use the sum of the commented ranges. */
     deriveFromComments?: boolean;
+    /** No change record exists for the value: the day is the completion day, if Start→End ends by this moment. */
+    completedAt?: number;
   }): TimeRecordRow => {
     const bare = a.project.options.bareUnit ?? 'minutes';
     // Recurring slip: the End time typed into Total time and the duration into End time ("9:15 | 35 Mins | 9:50",
@@ -250,7 +265,21 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     }
     const parsed = parseDuration(useTotal, bare);
     const startParsed = parseTimeOfDay(a.rawStart, tz);
-    const endParsed = parseTimeOfDay(useEnd, tz);
+    let endParsed = parseTimeOfDay(useEnd, tz);
+    // Recurring slip: the duration typed again in End time ("12:54 | 30m | 30m"). When it agrees with the Total (or
+    // the Total is empty) the end is Start + that duration.
+    let endWasDuration = false;
+    if (!swapped && startParsed.status === 'ok' && endParsed.status === 'invalid') {
+      const d = parseDuration(useEnd, bare);
+      if (d.status === 'ok' && (d.minutes as number) > 0 && (parsed.status === 'blank' || (parsed.minutes !== null && Math.abs(parsed.minutes - (d.minutes as number)) <= 5))
+        && startParsed.value.minutes + (d.minutes as number) <= 1440) {
+        endParsed = { status: 'ok', raw: useEnd as string, value: { minutes: startParsed.value.minutes + (d.minutes as number), date: startParsed.value.date, explicit: true, zone: startParsed.value.zone } };
+        endWasDuration = true;
+      }
+    }
+    // a time zone named on one side ("1:15 ksa time" → "2:00") applies to both
+    const zoneS = (startParsed.status === 'ok' && startParsed.value.zone) || (endParsed.status === 'ok' && endParsed.value.zone) || tz;
+    const zoneE = (endParsed.status === 'ok' && endParsed.value.zone) || zoneS;
     let workDate = a.workDate; let dateSource = a.dateSource;
     if (startParsed.status === 'ok' && startParsed.value.date) { workDate = startParsed.value.date; dateSource = 'start_time_field'; }
     let startAt: number | null = null; let endAt: number | null = null; let intervalMinutes: number | null = null;
@@ -262,7 +291,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     // Logged before its own start time (e.g. typed at 10:39 for "3:45 pm - 7:20 pm"): the work was done on an
     // earlier day and logged late. It is placed on the previous working day and labelled as inferred.
     if (a.enteredAt && workDate && dateSource === 'field_change_story' && startParsed.status === 'ok' && !startParsed.value.date
-      && zonedToUtc(workDate, startParsed.value.minutes, tz) > a.enteredAt) {
+      && zonedToUtc(workDate, startParsed.value.minutes, zoneS) > a.enteredAt) {
       workDate = previousWorkday(workDate); dateSource = 'previous_workday_inferred'; dateInferred = true;
     }
     // Same slip in a comment: ranges that start after the moment the comment was written describe an earlier day.
@@ -276,7 +305,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       else {
         const sd = startParsed.value.date ?? workDate; const ed = endParsed.value.date ?? workDate;
         const sm = startParsed.value.minutes; const em = endParsed.value.minutes;
-        const mk = (a1: number, b1: number) => ({ s: zonedToUtc(sd, a1, tz), e: zonedToUtc(ed, b1, tz) });
+        const mk = (a1: number, b1: number) => ({ s: zonedToUtc(sd, a1, zoneS), e: zonedToUtc(ed, b1, zoneE) });
         const len = (x: { s: number; e: number }) => Math.round((x.e - x.s) / 60000);
         let iv = mk(sm, em);
         if (!startParsed.value.date && !endParsed.value.date) {
@@ -287,9 +316,13 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
           if (sm >= 720) flips.push(['Start time read as AM', mk(sm - 720, em)]);
           if (em >= 720) flips.push(['End time read as AM', mk(sm, em - 720)]);
           if (sm < 720) flips.push(['Start time read as PM', mk(sm + 720, em)]);
+          // the two values in each other's place ("2:39 PM" → "2:33 PM", Total 6 min)
+          if (em < sm && parsed.minutes !== null && Math.abs(sm - em - parsed.minutes) <= 5) flips.unshift(['Start and End times were swapped', mk(em, sm)]);
           const ok = flips.filter(([, c]) => c.e > c.s && len(c) <= 16 * 60);
           const near = (c: { s: number; e: number }) => (parsed.minutes === null ? 0 : Math.abs(len(c) - parsed.minutes));
-          if (iv.e <= iv.s && ok.length) { const best = [...ok].sort((x, y) => near(x[1]) - near(y[1]))[0] as [string, { s: number; e: number }]; iv = best[1]; autoFix = best[0]; }
+          // equally good readings: the one nearer the middle of the working day
+          const midday = zonedToUtc(sd, 13 * 60 + 30, tz); const off = (c: { s: number; e: number }) => Math.abs((c.s + c.e) / 2 - midday);
+          if (iv.e <= iv.s && ok.length) { const best = [...ok].sort((x, y) => near(x[1]) - near(y[1]) || off(x[1]) - off(y[1]))[0] as [string, { s: number; e: number }]; iv = best[1]; autoFix = best[0]; }
           else if (iv.e > iv.s && parsed.minutes !== null && len(iv) - parsed.minutes >= 660) {
             const best = ok.find(([, c]) => Math.abs(len(c) - (parsed.minutes as number)) <= 30);
             if (best) { iv = best[1]; autoFix = best[0]; }
@@ -304,6 +337,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       if (startParsed.status === 'blank' || endParsed.status === 'blank') intervalNotes.push('start or end time is blank');
     }
     if (swapped) autoFix = ['End time and Total time were typed in each other’s fields', autoFix].filter(Boolean).join('; ');
+    if (endWasDuration) autoFix = ['End time held a duration: read as Start + duration', autoFix].filter(Boolean).join('; ');
     if (autoFix) intervalNotes.push(`${autoFix} (auto-corrected)`);
     // What the assignee's comments say about the day, read two ways:
     //  * "ranges": the from–to spans of work they listed, added up (overlaps once)
@@ -313,9 +347,11 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     const sum = (list: { start: number; end: number }[]) => list.reduce((n, x) => n + x.end - x.start, 0);
     // Ordered from the plainest reading to the most generous; with equal fit the earlier one is kept.
     const readings: Reading[] = [];
-    if (workDate && comments.length) {
+    // several spans typed straight into a time field ("2:30-2:45⏎3:45-4:30") are a work log too
+    const inFields = [a.rawStart, useEnd].flatMap((v) => (v && /\d\s*(?:-|–|to)\s*\d/i.test(v) ? parseTimeRanges(v) : []));
+    if (workDate && (comments.length || inFields.length)) {
       const maybe = comments.flatMap((c) => c.log.maybe); // meetings, waiting: in the Total for some people, not for others
-      const work = mergeRanges(comments.flatMap((c) => c.log.work));
+      const work = mergeRanges([...comments.flatMap((c) => c.log.work), ...inFields]);
       if (work.length) readings.push({ mode: 'ranges', spans: work, minutes: sum(work) });
       if (maybe.length) { const all = mergeRanges([...work, ...maybe]); readings.push({ mode: 'ranges', spans: all, minutes: sum(all) }); }
       const away = mergeRanges([...comments.flatMap((c) => c.log.pauses), ...pausesFromEvents(comments.flatMap((c) => c.log.events))]);
@@ -364,12 +400,34 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       derivedFromComment: derivedFromComment || undefined, dateFromComment: dateFromComment || undefined,
     };
     const discrepancyMinutes = intervalMinutes !== null && parsed.minutes !== null ? intervalMinutes - parsed.minutes : null;
+    // Asana keeps no change record when the person who created or duplicated the task fills in its time (about a fifth
+    // of the real week's time). The owner decided such values are accepted as typed: the task's completion dates the
+    // work — that day when Start→End ends by the completion time (or there are no times), the working day before
+    // when the times are later than the completion. Always labelled.
+    let completion: 'same_day' | 'earlier_day' | 'no_times' | undefined;
+    if (a.completedAt !== undefined && workDate) {
+      if (startAt === null || endAt === null) completion = 'no_times';
+      else if (endAt <= a.completedAt + 15 * 60000) completion = 'same_day';
+      else {
+        // the times end after the task was completed, so the work was done before that day and the task closed later
+        completion = 'earlier_day';
+        const day = previousWorkday(workDate); const shift = zonedToUtc(day, 0, tz) - zonedToUtc(workDate, 0, tz);
+        workDate = day; dateSource = 'previous_workday_inferred'; dateInferred = true;
+        startAt += shift; endAt += shift; if (intervals) intervals = intervals.map(([x, y]) => [x + shift, y + shift]);
+      }
+    }
     let reasonCode: ReasonCode = 'ok';
-    let reasonDetail = 'Counted for the task owner on the day it was entered.';
+    let reasonDetail = completion === 'same_day' ? 'Counted for the task owner on the day the task was completed (Asana kept no record of when the value was typed; Start→End ends before the completion).'
+      : completion === 'earlier_day' ? 'Counted for the task owner on the working day before the task was completed (Asana kept no record of when the value was typed; Start→End is later than the completion time, so the work was done earlier).'
+        : completion === 'no_times' ? 'Counted for the task owner on the day the task was completed (Asana kept no record of when the value was typed, and there is no readable Start and End).'
+          : 'Counted for the task owner on the day it was entered.';
     if (parsed.status === 'blank') { reasonCode = 'blank_total'; reasonDetail = `Total time (field ${a.fieldGid} in ${a.project.name}) is blank.`; }
     else if (parsed.status === 'invalid') { reasonCode = 'invalid_total'; reasonDetail = `Total time "${a.rawTotal}" could not be parsed (${parsed.notes.join('; ')}).`; }
     else if (!a.personGid) { reasonCode = 'no_attribution'; reasonDetail = 'The task has no assignee. Time is counted for the task owner only: assign the task in Asana and it will be counted.'; }
-    else if (!workDate) { reasonCode = 'no_date'; reasonDetail = 'No record of this value being entered (usually copied when the task was duplicated), so no work day can be established.'; }
+    else if (!workDate) {
+      reasonCode = 'no_date';
+      reasonDetail = 'Asana kept no record of when this value was typed and the task is still open. It is counted on the day the task is completed.';
+    }
     else if (nativeCountableFor.has(a.personGid)) { reasonCode = 'superseded_by_native_entries'; reasonDetail = 'Native Asana time entries exist for this person on this task; the custom total is kept for reference and not double-counted.'; }
     else if (parsed.status === 'zero') { reasonCode = 'zero'; reasonDetail = 'Total time is a genuine zero.'; }
     const countable = reasonCode === 'ok' || reasonCode === 'zero';
@@ -379,7 +437,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       startAt: countable ? startAt : null, endAt: countable ? endAt : null, intervalMinutes, discrepancyMinutes,
       parseStatus: parsed.status, projectGid: a.project.gid, fieldGid: a.fieldGid,
       attributionSource: a.attributionSource, dateSource, countable, reasonCode, reasonDetail, isCurrent: a.isCurrent,
-      details: { parseNotes: parsed.notes, intervalNotes, dateInferred: dateInferred || undefined, autoFix, swappedEndTotal: swapped || undefined, suspectSwap: suspectSwap || undefined, derivedFromInterval: derived || undefined,
+      details: { parseNotes: parsed.notes, intervalNotes, dateInferred: dateInferred || undefined, autoFix, dateFromCompletion: completion ? true : undefined, completionDay: completion, swappedEndTotal: swapped || undefined, suspectSwap: suspectSwap || undefined, derivedFromInterval: derived || undefined,
         intervals: countable ? intervals : undefined, ...commentDetails, ...a.details },
     };
   };
@@ -492,8 +550,9 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     return rows;
   }
 
-  // ---- no change history for the mapped fields: the current value only (blank, or a value nobody is recorded entering,
-  // typically copied when the task was duplicated). The assignee is known, but no day can be established.
+  // ---- no change history for the mapped fields: the current value only. Either blank, or a value Asana has no
+  // record of anyone typing — it logs nothing when the task's creator fills the field, and nothing for values carried
+  // over by "duplicate task". The assignee is known; the day comes from the completion (see makeRow).
   const project = total.chosen.project;
   const personGid: string | null = ownerGid;
   const attributionSource: string | null = ownerGid ? 'task_owner' : null;
@@ -501,9 +560,12 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   let dateSource: string | null = null;
   if (project.options.dateFallback === 'completed_at' && task.completed_at) { workDate = localDateOf(Date.parse(task.completed_at), tz); dateSource = 'completed_at_fallback'; }
   else if (project.options.dateFallback === 'due_on' && task.due_on) { workDate = task.due_on; dateSource = 'due_on_fallback'; }
+  const completedMs = task.completed && task.completed_at ? Date.parse(task.completed_at) : null;
+  let completedAt: number | undefined;
+  if (!workDate && completedMs !== null && ownerGid && !isBlank(total.chosen.raw)) { workDate = localDateOf(completedMs, tz); dateSource = 'completed_day'; completedAt = completedMs; }
   rows.push(makeRow({
     key: `custom:${task.gid}`, project, fieldGid: total.chosen.fieldGid, rawTotal: total.chosen.raw, rawStart: startNow?.raw ?? null, rawEnd: endNow?.raw ?? null,
-    personGid, attributionSource, workDate, dateSource, isCurrent: true,
+    personGid, attributionSource, workDate, dateSource, isCurrent: true, completedAt,
     details: { fellBackFromProject: total.fellBack ? total.candidates[0]?.project.gid : undefined, fieldConflict: total.conflict, candidates: candidateDetails, enteredByName: null, storyAt: null },
   }));
   return rows;

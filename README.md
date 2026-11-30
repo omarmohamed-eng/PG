@@ -44,3 +44,14 @@ Task comments are synced (text stored exactly as written) and the **assignee's**
 - Asana does not change a task's `modified_at` when a comment is added, so tasks worked on since yesterday get their comments re-read every 15 minutes (webhooks, once registered, deliver them at once).
 
 Also corrected automatically (raw values are kept as typed): End time and Total time typed in each other's fields (`9:15 | 35 Mins | 9:50` is 35 minutes, not 9 h 50) when the duration fills most of Start→End; otherwise it is only flagged.
+
+## What the independent audit against Asana found (30 Nov)
+
+`time_records` were compared with entries recomputed by a separate script that reads Asana directly (1,833 tasks changed in a week, 353 entries): every entry matched in raw value, minutes, owner and day, apart from the documented auto-corrections. The audit also showed that **Asana writes no change story when a task's creator fills in its time fields**, so 116 completed tasks in the week (about 4,000 minutes) had a Total but no recorded day. They are now dated by the task's completion (see rule 4 in `CLAUDE.md`).
+
+Readers were widened for what people really type: `12 :30`, `10 : 10 AM`, `12;53`, `9:7`, `10:00 am KSA time`, `4:15` with no AM/PM (hours 1–7 are the afternoon), `around 30 mins`, `2:23 Hours`; a duration typed in End time; End and Total, or Start and End, in each other's place; several spans typed into one field. A Start→End much longer than the Total is treated as a window (recorded, not verified occupancy).
+
+## The day view
+
+One bar per person from the start of the shift to midnight: each span of work is its own block (hover: task and time; click: opens the task), tasks **In Progress** are amber blocks of their estimated time from their Start, and shift time with nothing recorded is "no data". Columns: worked, **till now** (worked ÷ what was expected by now), **of 8 h** with what is left, tasks, and the last work with its time. The daily target is a setting (8 h by default).
+

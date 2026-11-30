@@ -141,11 +141,23 @@ table.inner td + td { padding-inline-start: .8rem; }
 
 /* thin segmented bar: one whole (the scheduled time) split into parts */
 .meter { display: block; width: 100%; height: 8px; border-radius: 4px; margin: .35rem 0 .1rem; direction: ltr; overflow: hidden; }
-.meter .bg { fill: var(--track); } .meter .v { fill: var(--accent); } .meter .d { fill: var(--aqua); } .meter .i { fill: var(--idle); }
-/* shift timeline: where in the day the verified work sits */
-.tl { display: block; width: 100%; height: 14px; border-radius: 4px; direction: ltr; overflow: hidden; }
-.tl .bg { fill: var(--track); } .tl .v { fill: var(--accent); } .tl .i { fill: var(--idle); } .tl .br { fill: var(--surface); opacity: .75; } .tl .fut { fill: var(--surface); opacity: .6; } .tl .now { fill: var(--ink); }
-.tlticks { display: flex; justify-content: space-between; direction: ltr; font-size: .68rem; color: var(--ink2); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.meter .bg { fill: var(--track); } .meter .v { fill: var(--accent); } .meter .e { fill: var(--accent); opacity: .28; } .meter .d { fill: var(--aqua); } .meter .i { fill: var(--idle); }
+/* day timeline: every span of work is its own block, from the start of the shift to midnight */
+.tl { display: block; width: 100%; height: 16px; border-radius: 4px; direction: ltr; overflow: hidden; }
+.tl .bg { fill: var(--track); } .tl .ah { fill: var(--surface); opacity: .55; } .tl .fut { fill: var(--surface); opacity: .55; } .tl .nd { fill: transparent; }
+.tl .v { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; vector-effect: non-scaling-stroke; } .tl .v.late { fill: var(--accent-ink); } .tl .v.loose { fill: var(--aqua); opacity: .4; }
+.tl .i { fill: var(--idle); } .tl .now { fill: var(--ink); }
+/* a task in progress: its estimated time from its Start, in amber and hatched so it never reads as done work */
+.tl .p { fill: var(--warning); stroke: var(--surface); stroke-width: 1.5; vector-effect: non-scaling-stroke; opacity: .9; } .tl a:hover .p, .tl a:focus .p { opacity: 1; fill: var(--warning-ink); }
+.legend2 .lp::before { background: var(--warning); }
+.inprog { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .3rem; } .chip.prog { border-color: var(--warning); color: var(--warning-ink); max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+.tl a { cursor: pointer; } .tl a:hover .v, .tl a:focus .v, .tl .v:hover { fill: var(--ink); } .tl .nd:hover { fill: var(--axis); opacity: .5; }
+.tlticks { position: relative; display: flex; justify-content: space-between; direction: ltr; font-size: .68rem; color: var(--ink2); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tlticks .mid { position: absolute; transform: translateX(-50%); } .tlticks .p10 { left: 10%; } .tlticks .p15 { left: 15%; } .tlticks .p20 { left: 20%; } .tlticks .p25 { left: 25%; } .tlticks .p30 { left: 30%; } .tlticks .p35 { left: 35%; } .tlticks .p40 { left: 40%; } .tlticks .p45 { left: 45%; } .tlticks .p50 { left: 50%; } .tlticks .p55 { left: 55%; } .tlticks .p60 { left: 60%; } .tlticks .p65 { left: 65%; } .tlticks .p70 { left: 70%; } .tlticks .p75 { left: 75%; } .tlticks .p80 { left: 80%; } .tlticks .p85 { left: 85%; } .tlticks .p90 { left: 90%; } 
+.teamcard .tl { margin: .35rem 0 0; } .teamcard .tlticks { font-size: .62rem; }
+.legend2 .lh::before { display: none; } .legend2 .lh { font-style: italic; }
+#tip { position: fixed; z-index: 50; max-width: 320px; padding: .4rem .6rem; border-radius: 8px; background: var(--ink); color: var(--plane); font-size: .8rem; line-height: 1.35; white-space: pre-line; pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / .25); }
+#tip[hidden] { display: none; }
 td.tlcell { min-width: 220px; width: 30%; }
 
 .teamcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: .9rem; margin: 0 0 1rem; align-items: start; }

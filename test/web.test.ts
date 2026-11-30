@@ -129,7 +129,7 @@ describe('acceptance tasks in task detail', () => {
     const r = await req('admin', 'GET', '/team/data?date=2026-11-29');
     const row = /data-person="\d+">\s*<td data-label="Person"><a[^>]*>Raha<\/a>[\s\S]*?<\/tr>/.exec(r.text)?.[0] ?? '';
     expect(row).toContain('3h 30m'); // 120 + 90
-    expect(row).toContain('45.8%'); // 220 verified of 480 (break and after-shift minutes excluded)
+    expect(row).toContain('46.9%'); // 253 verified of the 540 minute shift (no fixed break; after-shift minutes excluded)
   });
   it('historical dates work', async () => {
     const r = await req('admin', 'GET', '/team/data?date=2026-11-25');
@@ -157,8 +157,8 @@ describe('timers, sessions and idle', () => {
     const page = await req('mkt', 'GET', '/team/marketing?date=2026-11-26');
     const row = /Zeinab<\/a>[\s\S]*?<\/tr>/.exec(page.text)?.[0] ?? '';
     expect(row).toContain('1h 30m'); // recorded
-    expect(row).toContain('18.8%'); // 90 / 480
-    expect(row).toContain('1h 00m'); // idle 14:00–15:00 (13:00–14:00 is the break)
+    expect(row).toContain('16.7%'); // 90 of the 540 minute shift (no fixed break)
+    expect(row).toContain('2h 00m'); // confirmed idle 13:00–15:00, recorded by the team editor (no fixed break is taken out of it)
   });
 });
 
@@ -219,7 +219,7 @@ describe('overview, periods and sync state', () => {
     expect(r.text).toContain('Totals over the selected days');
     expect(r.text).toContain('Yesterday');
     const row = /data-person="\d+">\s*<td data-label="Person"><a[^>]*>Raha<\/a>[\s\S]*?<\/tr>/.exec(r.text)?.[0] ?? '';
-    expect(row).toContain('7h 00m'); // 210 on 25 Nov + 120 + 90 on 29 Nov
+    expect(row).toContain('7h 45m'); // 210 on 25 Nov + 45 on 26 Nov (no change record: dated by completion) + 120 + 90 on 29 Nov
   });
   it('a team viewer sees their people’s work even when it sits in a project outside the team', async () => {
     await q("update projects set team_slug = null where gid = '1203264719876738'");
@@ -296,7 +296,7 @@ describe('comments with from–to ranges', () => {
     expect(detail.text).toContain('id="task-comments"');
     expect(detail.text).toContain('&lt;b&gt;x&lt;/b&gt;'); // comment text is escaped
     expect(detail.text).toContain('data-comment-minutes="47"');
-    expect(detail.text).toContain('10:03–10:20');
+    expect(detail.text).toContain('10:03 AM–10:20 AM'); // 12-hour clock with AM/PM
     expect(detail.text).toContain('matches the Total');
     const row = async () => new RegExp(`data-task="${gid}"[\\s\\S]*?</tr>`).exec((await req('admin', 'GET', '/review?from=2026-11-29&to=2026-11-29')).text)?.[0] ?? '';
     expect(await row()).not.toContain('comment_mismatch');
@@ -311,6 +311,58 @@ describe('comments with from–to ranges', () => {
     await q("delete from field_stories where source = 'demo' and task_gid = $1", [gid]);
     await q("delete from task_comments where source = 'demo' and task_gid = $1", [gid]);
     await q("delete from asana_tasks where source = 'demo' and gid = $1", [gid]);
+  });
+});
+
+describe('task fields', () => {
+  it('only the six fields the owner asked for are shown, in his order; other Asana fields are left out', async () => {
+    const gid = '1220990000000999';
+    const cf = [{ gid: '1220770548767644', name: 'Approved actual hours', type: 'number', number_value: 2 }, { gid: '1220663920902334', name: 'Total time', type: 'text', text_value: null },
+      { gid: '1220654123082988', name: 'total time', type: 'text', text_value: '25 M' }, { gid: '1220662028593887', name: 'End time', type: 'text', text_value: '11:10' },
+      { gid: '1208071392530753', name: 'Estimated time (Drop down)', type: 'multi_enum', display_value: '1 hour' }, { gid: '1209261269888418', name: 'Start Time', type: 'text', text_value: '9:45' },
+      { gid: '1208086853596939', name: 'Status', type: 'enum', enum_value: { name: 'Completed' } }, { gid: '1208071392530748', name: 'Estimated time (Text)', type: 'text', text_value: '25 M' },
+      { gid: '1204601663373271', name: 'Importance', type: 'multi_enum', display_value: 'V Important' }, { gid: '1220770720284525', name: 'Reviewed estimated hours', type: 'number', number_value: null }];
+    await q(`insert into asana_tasks (source, gid, name, notes, assignee_gid, assignee_name, completed, modified_at, custom_fields, memberships, effective_projects)
+      values ('demo', $1, 'Fields order zz', 'desc', '1209100000000001', 'Raha', false, now(), $2, $3, $4)`, [gid, JSON.stringify(cf), JSON.stringify([{ project: { gid: '1203264719876738', name: 'Data Tasks' } }]), ['1203264719876738']]);
+    const detail = (await req('admin', 'GET', `/tasks/${gid}`)).text;
+    const table = /id="task-fields"[\s\S]*?<\/table>/.exec(detail)?.[0] ?? '';
+    expect([...table.matchAll(/data-field="(\w+)"/g)].map((m) => m[1])).toEqual(['importance', 'estimated_time', 'status', 'start_time', 'end_time', 'total_time']);
+    for (const hidden of ['Approved actual hours', 'Reviewed estimated hours', 'Drop down']) expect(detail).not.toContain(hidden);
+    const list = (await req('admin', 'GET', '/tasks?q=Fields+order+zz')).text;
+    const row = /<tr><td data-label="Task"><a href="\/tasks\/1220990000000999"[\s\S]*?<\/tr>/.exec(list)?.[0] ?? '';
+    expect([...row.matchAll(/data-field="(\w+)">(?:<bdi>([^<]*)<\/bdi>)?/g)].map((m) => `${m[1]}=${m[2] ?? ''}`)).toEqual(['importance=V Important', 'estimated_time=25 M', 'status=Completed', 'start_time=9:45', 'end_time=11:10', 'total_time=25 M']);
+    await q("delete from time_records where source = 'demo' and task_gid = $1", [gid]);
+    await q("delete from asana_tasks where source = 'demo' and gid = $1", [gid]);
+  });
+});
+
+describe('the team day view', () => {
+  it('shows worked time against "till now" and the 8 hour target, the last work on the 12-hour clock, and no fixed break', async () => {
+    const r = await req('admin', 'GET', '/team/data?date=2026-11-29');
+    expect(r.text).toContain('Till now');
+    expect(r.text).toContain('Of 8 h');
+    expect(r.text).not.toContain('Break');
+    const row = /data-person="\d+">\s*<td data-label="Person"><a[^>]*>Raha<\/a>[\s\S]*?<\/tr>/.exec(r.text)?.[0] ?? '';
+    expect(row).toContain('data-till-now="480"'); // a past day: the whole 8 hours were expected
+    expect(row).toContain('43.8%'); // 210 worked of 480
+    expect(row).toContain('data-remaining="270"');
+    expect(row).toMatch(/<b>\d{1,2}:\d{2} (AM|PM)<\/b>/); // last work, never 24-hour
+    expect(row).not.toMatch(/>\s*1[3-9]:\d{2}\s*</);
+    // every span of work is its own block that names its task and opens it
+    expect(row).toMatch(/<a href="\/tasks\/\d+" aria-label="[^"]+"><rect class="v[^"]*"[^>]*data-tip="[^"]*\d{1,2}:\d{2} (AM|PM)–\d{1,2}:\d{2} (AM|PM)/);
+  });
+  it('a task in progress today is drawn in amber for its estimated time from its Start', async () => {
+    const gid = '1220990000000888';
+    const cf = [{ gid: '1208086853596939', name: 'Status', type: 'enum', enum_value: { name: 'In Progress' }, display_value: 'In Progress' },
+      { gid: '1209261269888418', name: 'Start Time', type: 'text', text_value: '10:15 AM', display_value: '10:15 AM' }, { gid: '1208071392530748', name: 'Estimated time', type: 'text', text_value: '45 M', display_value: '45 M' }];
+    await q(`insert into asana_tasks (source, gid, name, notes, assignee_gid, assignee_name, completed, modified_at, custom_fields, memberships, effective_projects)
+      values ('demo', $1, 'Report in progress', 'desc', '1209100000000001', 'Raha', false, now(), $2, $3, $4)`, [gid, JSON.stringify(cf), JSON.stringify([{ project: { gid: '1203264719876738', name: 'Data Tasks' } }]), ['1203264719876738']]);
+    const today = (await req('admin', 'GET', '/team/data')).text;
+    const row = /data-person="\d+">\s*<td data-label="Person"><a[^>]*>Raha<\/a>[\s\S]*?<\/tr>/.exec(today)?.[0] ?? '';
+    await q("delete from asana_tasks where source = 'demo' and gid = $1", [gid]);
+    if (/class="notice"/.test(today) && !row.includes('<svg')) return; // not a working day today: no timeline to draw on
+    expect(row).toContain(`<a href="/tasks/${gid}"`);
+    expect(row).toMatch(/<rect class="p"[^>]*data-tip="In progress: Report in progress\nestimated 0h 45m · 10:15 AM–11:00 AM"/);
   });
 });
 

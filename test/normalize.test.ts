@@ -57,8 +57,9 @@ describe('record rules', () => {
     expect(r).toMatchObject({ durationMinutes: 195, personGid: '1209100000000003', ownerGid: '1209100000000003', countable: true, startAt: null, attributionSource: 'task_owner' });
     expect(r?.details).toMatchObject({ enteredByGid: '1209100000000002', enteredByOther: true });
   });
-  it('a value with no entry record (copied with the task) has no work day -> not countable, with the reason', () => {
-    expect(custom('1209200000000007')).toMatchObject({ durationMinutes: 45, countable: false, reasonCode: 'no_date', personGid: '1209100000000001' });
+  it('a value Asana has no change record for is counted for the owner on the day the task was completed, labelled', () => {
+    expect(custom('1209200000000007')).toMatchObject({ durationMinutes: 45, countable: true, reasonCode: 'ok', dateSource: 'completed_day', workDate: '2026-11-26', personGid: '1209100000000001' });
+    expect(custom('1209200000000007')?.details.dateFromCompletion).toBe(true);
   });
   it('the completed-date fallback is opt-in per project and labelled', () => {
     const projects = projectsMap();
@@ -182,6 +183,112 @@ describe('entries from the change history (real case: Modakkir | Budget Media Pl
     const c = buildTimeRecords({ ...task, assignee: null, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], stories: [], native: [], timezone: 'Africa/Cairo',
       comments: [{ gid: 'k', createdByGid: 'samaa', createdByName: 'samaa', createdAt: Date.parse('2026-11-29T10:00:00Z'), text: '10:00 - 11:00' }] });
     expect(c.filter((x) => x.countable)).toEqual([]);
+  });
+});
+
+describe('Start/End typed without AM/PM', () => {
+  const D = '1203264719876738';
+  const TT = FIELD_GIDS.dataTotalTime; const ST = FIELD_GIDS.startTime; const EN = FIELD_GIDS.endTime;
+  const projects = projectsMap();
+  const task: AsanaTaskData = { gid: 'ap1', name: 'No AM/PM', assignee: { gid: 'assem' }, completed: false, memberships: [{ project: { gid: D } }], custom_fields: [] };
+  const st = (gid: string, field: string, at: string, v: string | null) => ({ gid, fieldGid: field, createdByGid: 'assem', createdByName: 'assem', createdAt: Date.parse(at), newValue: v });
+  const run = (start: string, end: string, total: string) => buildTimeRecords(task, { projects, effectiveProjectGids: [D], native: [], timezone: 'Africa/Cairo',
+    stories: [st('a', ST, '2026-11-29T15:30:00Z', start), st('b', EN, '2026-11-29T15:30:10Z', end), st('c', TT, '2026-11-29T15:30:20Z', total)] })[0];
+  const hhmm = (ms: number | null | undefined) => new Date((ms as number) + 2 * 3600000).toISOString().slice(11, 16);
+  it('hours 1 to 7 are read as afternoon, so the work lands inside the working day', () => {
+    const r = run('4:15', '4:38', '23 M');
+    expect(r).toMatchObject({ intervalMinutes: 23, durationMinutes: 23 });
+    expect([hhmm(r?.startAt), hhmm(r?.endAt)]).toEqual(['16:15', '16:38']);
+    expect([hhmm(run('11:50', '1:05', '1h')?.startAt), hhmm(run('11:50', '1:05', '1h')?.endAt)]).toEqual(['11:50', '13:05']);
+    expect([hhmm(run('9:14', '10:10', '56 min')?.startAt), hhmm(run('9:14', '10:10', '56 min')?.endAt)]).toEqual(['09:14', '10:10']);
+    expect(hhmm(run('9 :10', '11:55', '31 M')?.startAt)).toBe('09:10'); // stray space, was unreadable
+  });
+  it('an explicit AM or a 24-hour time is never changed', () => {
+    expect(hhmm(run('7:30 am', '9:00 am', '90')?.startAt)).toBe('07:30');
+    expect(hhmm(run('14:00', '15:00', '1h')?.startAt)).toBe('14:00');
+    // an early start typed without AM is recovered by the existing AM/PM correction
+    expect([hhmm(run('7:30', '9:00', '90')?.startAt), hhmm(run('7:30', '9:00', '90')?.endAt)]).toEqual(['07:30', '09:00']);
+  });
+});
+
+describe('more recurring slips in Start/End (real values)', () => {
+  const D = '1203264719876738';
+  const TT = FIELD_GIDS.dataTotalTime; const ST = FIELD_GIDS.startTime; const EN = FIELD_GIDS.endTime;
+  const projects = projectsMap();
+  const task: AsanaTaskData = { gid: 'sl1', name: 'Slips', assignee: { gid: 'assem' }, completed: false, memberships: [{ project: { gid: D } }], custom_fields: [] };
+  const st = (gid: string, field: string, at: string, v: string | null) => ({ gid, fieldGid: field, createdByGid: 'assem', createdByName: 'assem', createdAt: Date.parse(at), newValue: v });
+  const run = (start: string, end: string, total: string) => buildTimeRecords(task, { projects, effectiveProjectGids: [D], native: [], timezone: 'Africa/Cairo',
+    stories: [st('a', ST, '2026-11-29T15:30:00Z', start), st('b', EN, '2026-11-29T15:30:10Z', end), st('c', TT, '2026-11-29T15:30:20Z', total)] })[0];
+  const iso = (ms: number | null | undefined) => new Date(ms as number).toISOString().slice(11, 16);
+  it('a duration typed in End time is read as Start + duration', () => {
+    const r = run('12:54', '30m', '30m');
+    expect(r).toMatchObject({ durationMinutes: 30, intervalMinutes: 30, rawEnd: '30m', countable: true });
+    expect([iso(r?.startAt), iso(r?.endAt)]).toEqual(['10:54', '11:24']);
+    expect(r?.details.autoFix).toContain('duration');
+    expect(run('3:01', '30 mins', '30 mins')).toMatchObject({ intervalMinutes: 30, countable: true });
+    expect(run('3:01', '30 mins', '2h')).toMatchObject({ intervalMinutes: null, durationMinutes: 120 }); // disagrees with the Total: left alone
+  });
+  it('End and Total swapped, written with a dot', () => {
+    expect(run('4.00', '5m', '4.05')).toMatchObject({ durationMinutes: 5, intervalMinutes: 5 }); // was read as 4 minutes
+  });
+  it('times given in KSA time are placed on the Cairo clock', () => {
+    const r = run('10:00 am ksa time', '11:15 ksa time', '1hr 15mins'); // KSA is one hour ahead of Cairo in winter
+    expect(r).toMatchObject({ durationMinutes: 75, intervalMinutes: 75 });
+    expect([iso(r?.startAt), iso(r?.endAt)]).toEqual(['07:00', '08:15']);
+    expect(run('1:15 ksa time', '2:00', '45 mins')).toMatchObject({ intervalMinutes: 45 }); // the zone is given once
+  });
+  it('Start and End typed in each other’s place are put back when their gap is the Total (real case)', () => {
+    const r = run('2:39 PM', '2:33 PM', '6 Mins'); // was read as a 714 minute span starting at 2:39 am
+    expect(r).toMatchObject({ durationMinutes: 6, intervalMinutes: 6, discrepancyMinutes: 0 });
+    expect([iso(r?.startAt), iso(r?.endAt)]).toEqual(['12:33', '12:39']);
+    expect(r?.details.autoFix).toContain('swapped');
+  });
+  it('several spans typed into the Start field are added up like a comment log', () => {
+    const r = run('2:30-2:45\n3:45-4:30', '4:30', '1 hour');
+    expect(r).toMatchObject({ durationMinutes: 60, countable: true });
+    expect(r?.details).toMatchObject({ commentMinutes: 60, commentDiff: 0 });
+    expect((r?.details.intervals as number[][]).length).toBe(2);
+  });
+});
+
+describe('a Total with no change record in Asana (real cases)', () => {
+  // Asana keeps no "changed Total time" story when the person who created or duplicated the task fills it in,
+  // so on real data about a fifth of the week's time had no recorded day at all.
+  const D = '1203264719876738';
+  const TT = FIELD_GIDS.dataTotalTime; const ST = FIELD_GIDS.startTime; const EN = FIELD_GIDS.endTime;
+  const projects = projectsMap();
+  const mk = (total: string, start: string | null, end: string | null, completedAt: string | null, assignee: string | null = 'karim'): AsanaTaskData => ({ gid: 'nd1', name: 'Raha | Competitor Analysis', assignee: assignee ? { gid: assignee } : null,
+    completed: !!completedAt, completed_at: completedAt, memberships: [{ project: { gid: D } }],
+    custom_fields: [{ gid: TT, type: 'text', text_value: total }, { gid: ST, type: 'text', text_value: start }, { gid: EN, type: 'text', text_value: end }] });
+  const run = (t: AsanaTaskData) => buildTimeRecords(t, { projects, effectiveProjectGids: [D], stories: [], native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4] })[0];
+  it('is counted on the day the task was completed when Start→End ends before the completion time', () => {
+    // 4:12 PM–4:20 PM, completed 16:30 Cairo on Monday 30 Nov
+    const r = run(mk('8 mins', '4:12 PM', '4:20 PM', '2026-11-30T14:30:00.000Z'));
+    expect(r).toMatchObject({ workDate: '2026-11-30', dateSource: 'completed_day', durationMinutes: 8, intervalMinutes: 8, personGid: 'karim', countable: true, reasonCode: 'ok', recordKey: 'custom:nd1' });
+    expect(r?.details.dateFromCompletion).toBe(true);
+    expect(run(mk('23 M', '4:15', '4:38', '2026-11-25T15:13:00.000Z'))).toMatchObject({ workDate: '2026-11-25', countable: true, durationMinutes: 23 }); // no AM/PM
+    expect(run(mk('3:20', '2:45', '35 Mins', '2026-11-24T13:33:00.000Z'))).toMatchObject({ workDate: '2026-11-24', countable: true, durationMinutes: 35 }); // swapped fields too
+  });
+  it('Start→End later than the completion means the work was done before that day: the previous working day, labelled', () => {
+    // 3:45 pm–4:36 pm, completed Sunday 29 Nov 09:59 -> Thursday 26 Nov
+    const r = run(mk('50 MIN', '3:45 pm', '4:36 pm', '2026-11-29T07:59:00.000Z'));
+    expect(r).toMatchObject({ workDate: '2026-11-26', dateSource: 'previous_workday_inferred', durationMinutes: 50, countable: true });
+    expect(new Date(r?.startAt as number).toISOString()).toBe('2026-11-26T13:45:00.000Z');
+    expect(r?.details).toMatchObject({ dateFromCompletion: true, dateInferred: true });
+  });
+  it('with a Total but no readable Start and End it is counted on the completion day as duration only', () => {
+    const r = run(mk('45 m', null, null, '2026-11-30T14:30:00.000Z'));
+    expect(r).toMatchObject({ workDate: '2026-11-30', dateSource: 'completed_day', durationMinutes: 45, countable: true, startAt: null });
+    expect(run(mk('30 mins', 'Across the whole day', null, '2026-11-30T14:30:00.000Z'))).toMatchObject({ countable: true, durationMinutes: 30 });
+  });
+  it('waits while the task is open, and never counts a task with no assignee', () => {
+    expect(run(mk('8 mins', '4:12 PM', '4:20 PM', null))).toMatchObject({ countable: false, reasonCode: 'no_date', workDate: null });
+    expect(run(mk('8 mins', '4:12 PM', '4:20 PM', '2026-11-30T14:30:00.000Z', null))).toMatchObject({ countable: false, reasonCode: 'no_attribution' });
+  });
+  it('a recorded change always wins over the completion day', () => {
+    const t = mk('8 mins', '4:12 PM', '4:20 PM', '2026-11-30T14:30:00.000Z');
+    const r = buildTimeRecords(t, { projects, effectiveProjectGids: [D], native: [], timezone: 'Africa/Cairo', stories: [{ gid: 's', fieldGid: TT, createdByGid: 'samaa', createdByName: 'samaa', createdAt: Date.parse('2026-11-29T14:25:00Z'), newValue: '8 mins' }] })[0];
+    expect(r).toMatchObject({ workDate: '2026-11-29', dateSource: 'field_change_story', countable: true });
   });
 });
 
