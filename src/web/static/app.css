@@ -204,4 +204,10 @@ table.team td:first-child { white-space: nowrap; }
 td.chips { white-space: nowrap; } tr.overrow td:first-child { box-shadow: inset 3px 0 0 var(--critical); } [dir=rtl] tr.overrow td:first-child { box-shadow: inset -3px 0 0 var(--critical); }
 .legend2 .lo::before { background: var(--critical); } .legend2 .lw::before { background: var(--accent); opacity: .38; }
 .legend2.chipkey span::before { display: none; } .legend2.chipkey .chip { font-size: .68rem; padding: 0 .4rem; margin: 0 .2rem 0 0; }
+/* a team lead's decision on a flagged entry */
+.decision { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin-top: .35rem; }
+.decision form.decide { display: inline-flex; gap: .25rem; margin: 0; } .decision input[name=note] { width: 9rem; padding: .15rem .4rem; font-size: .78rem; }
+.btn.small.good { background: var(--good); border-color: var(--good); color: #fff; } .btn.small.danger { background: transparent; border-color: var(--critical); color: var(--critical-ink); }
+.btn.small.ghost { background: transparent; border-color: var(--hair); color: var(--ink2); }
+.chip.okchip { border-color: color-mix(in srgb, var(--good) 55%, var(--hair)); color: var(--good-ink); }
 

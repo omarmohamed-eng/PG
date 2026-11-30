@@ -62,6 +62,7 @@ export type ReasonCode =
   | 'invalid_total'
   | 'no_attribution'
   | 'no_date'
+  | 'rejected'
   | 'superseded_by_native_entries'
   | 'native_no_duration'
   | 'native_no_attribution'

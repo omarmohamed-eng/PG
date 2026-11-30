@@ -10,7 +10,8 @@ import { HttpError, type Ctx, type Reply } from './context.js';
 import { layout, TEAMS } from './layout.js';
 import { translator, type Lang } from './i18n.js';
 import { getSettings, getSyncState } from '../services/settings.js';
-import { canEditTeam, ensureBootstrapAdmin, inviteUser, login, logout, principalFromToken, redeemInvite, visibleTeams, passwordProblems, canReadTask } from '../services/auth.js';
+import { canEditTeam, ensureBootstrapAdmin, inviteUser, login, logout, principalFromToken, redeemInvite, visibleTeams, passwordProblems, canReadTask, canApproveTeam } from '../services/auth.js';
+import { recordDecision, recordForDecision, type Decision } from '../services/approvals.js';
 import { sha256 } from '../lib/crypto.js';
 import { exportCsv, overviewPage, personPage, teamPage, todayLocal } from './pages-team.js';
 import { journeysAction, journeysPage, projectsPage, reviewPage, taskDetailPage, tasksPage, weeklyPage } from './pages-data.js';
@@ -190,6 +191,17 @@ route('POST', '/api/idle', async (ctx) => {
   const person = await actorFor(ctx, Number(ctx.body.person_id), false);
   await addIdle(ctx.source, person.id, need(ctx).id, localTs(ctx, ctx.body.date, ctx.body.start), localTs(ctx, ctx.body.date, ctx.body.end), ctx.body.reason ?? '');
   return done(ctx, '/');
+});
+// A team lead approves or rejects a flagged time entry (or undoes a decision). Enforced here, not by hiding buttons.
+route('POST', '/api/approvals', async (ctx) => {
+  const p = need(ctx);
+  const decision = ctx.body.decision as Decision;
+  if (!['approved', 'rejected', 'reset'].includes(decision)) throw new HttpError(400, 'bad decision');
+  const rec = await recordForDecision(ctx.source, String(ctx.body.record_key ?? ''));
+  if (!rec) throw new HttpError(404, 'unknown entry');
+  if (!canApproveTeam(p, rec.team)) throw new HttpError(403, 'forbidden');
+  await recordDecision(ctx.source, String(ctx.body.record_key), rec, decision, { id: p.id, name: p.name }, ctx.body.note ?? null);
+  return done(ctx, '/review');
 });
 route('GET', '/api/status', async (ctx) => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: ctx.source, ...ctx.status, today: todayLocal(ctx) }) }));
 

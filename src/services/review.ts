@@ -2,6 +2,7 @@ import { q } from '../db.js';
 import { loadProjectConfigs } from '../asana/sync.js';
 import { DEFAULT_REQUIREMENTS, type ProjectConfig } from '../asana/normalize.js';
 import { estimateVerdict, formatMinutes } from '../lib/duration.js';
+import type { Approval } from './approvals.js';
 import type { Schedule } from '../lib/schedule.js';
 import { workdaysInRange } from '../lib/schedule.js';
 import { addDays, zonedToUtc } from '../lib/time.js';
@@ -21,6 +22,11 @@ export interface ReviewTask {
   rawTotal: string | null; minutes: number | null; rawStart: string | null; rawEnd: string | null; workDate: string | null; countable: boolean; reason: string | null;
   /** True while the task has been imported but its time record has not been built yet. */
   pending?: boolean;
+  /** The entry the row is about, and a lead's decision on it (while the time is still the one decided on). */
+  recordKey?: string | null;
+  approval?: Approval | null;
+  /** Counted time that is flagged (over its estimate, or something missing) and waits for a lead to approve or reject it. */
+  awaiting?: boolean;
   issues: Issue[];
 }
 
@@ -80,7 +86,8 @@ export async function reviewData(source: DataSource, p: Principal, schedule: Sch
     const needsFix = mine.filter((t) => t.issues.some((i) => i.severity === 'error'));
     const needsApproval = mine.filter((t) => t.issues.some((i) => i.severity === 'approval')).length;
     const gaps = coverage.filter((c) => c.person.id === person.id && c.uncovered > 0);
-    return { person, tasks: mine.length, complete: mine.length - needsFix.length, needsFix: needsFix.length, needsApproval, uncoveredMinutes: gaps.reduce((s, g) => s + g.uncovered, 0), gapDays: gaps.length };
+    const awaiting = mine.filter((t) => t.awaiting);
+    return { person, tasks: mine.length, complete: mine.length - needsFix.length, needsFix: needsFix.length, needsApproval, awaiting: awaiting.length, awaitingMinutes: awaiting.reduce((a, t) => a + (t.minutes ?? 0), 0), uncoveredMinutes: gaps.reduce((s, g) => s + g.uncovered, 0), gapDays: gaps.length };
   });
   return { tasks, coverage, summary, people };
 }
@@ -182,10 +189,18 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   if (r.details?.possibleCorrection) issues.push({ code: 'not_counted', severity: 'info', detail: 'The owner entered time on this task on more than one day: each day is counted (check it is new work, not a late correction)' });
   if (r.details?.fieldConflict) issues.push({ code: 'field_conflict', severity: 'warning', detail: 'Two projects\' Total time fields hold different values' });
   if (r.countable === false && !issues.some((i) => i.severity === 'error' || i.code === 'missing_date') && r.reason_detail) issues.push({ code: 'not_counted', severity: 'warning', detail: r.reason_detail });
+  // A lead's decision settles the entry: approved time counts as it is and is no longer flagged; rejected time is out.
+  const approval = (r.details?.approval as Approval | undefined) ?? null;
+  const flagged = issues.some((i) => i.severity === 'error' || i.severity === 'approval');
+  let shown = issues;
+  if (approval?.decision === 'approved') shown = [...issues.filter((i) => i.severity !== 'error' && i.severity !== 'approval' && i.code !== 'not_counted'),
+    { code: 'not_counted', severity: 'info', detail: `Approved by ${approval.by}${approval.note ? `: ${approval.note}` : ''}`, detailAr: `وافق عليها ${approval.by}${approval.note ? `: ${approval.note}` : ''}` }];
+  else if (approval?.decision === 'rejected') shown = [{ code: 'not_counted', severity: 'info', detail: `Rejected by ${approval.by}${approval.note ? `: ${approval.note}` : ''} — not counted`, detailAr: `رفضها ${approval.by}${approval.note ? `: ${approval.note}` : ''} — مش محسوبة` }];
   return {
+    recordKey: r.record_key, approval, awaiting: !approval && !!r.countable && (r.duration_minutes ?? 0) > 0 && flagged,
     gid: r.gid, name: r.name, parentName: r.parent_name, url: r.permalink_url, completed: r.completed, projectName: project?.name ?? null, teamSlug: project?.teamSlug ?? null,
     ownerGid: r.assignee_gid, ownerName: r.assignee_gid ? names.get(r.assignee_gid) ?? r.assignee_gid : null,
     workerGid: enteredBy ?? r.person_gid, workerName: (r.details?.enteredByName as string | null | undefined) ?? (r.person_gid ? names.get(r.person_gid) ?? r.person_gid : null),
-    rawTotal: r.raw_total, minutes: r.duration_minutes, rawStart: r.raw_start, rawEnd: r.raw_end, workDate: r.work_date, countable: !!r.countable, reason: r.reason_detail, issues,
+    rawTotal: r.raw_total, minutes: r.duration_minutes, rawStart: r.raw_start, rawEnd: r.raw_end, workDate: r.work_date, countable: !!r.countable, reason: r.reason_detail, issues: shown,
   };
 }

@@ -434,6 +434,86 @@ describe('actual time against the Estimated time', () => {
   });
 });
 
+describe('approvals', () => {
+  const over = '1220990000000701'; const bare = '1220990000000702'; const techTask = '1220990000000703';
+  const key = (g: string) => `custom:${g}`;
+  const ins = async (gid: string, owner: [string, string], project: string, total: string, est: string | null, notes: string) => {
+    const cf = [{ gid: '1220654123082988', name: 'total time', type: 'text', text_value: total }, { gid: '1208071392530748', name: 'Estimated time (Text)', type: 'text', text_value: est },
+      { gid: '1209261269888418', name: 'Start Time', type: 'text', text_value: '10:00 AM' }, { gid: '1220662028593887', name: 'End time', type: 'text', text_value: '11:40 AM' }];
+    await q(`insert into asana_tasks (source, gid, name, notes, assignee_gid, assignee_name, completed, completed_at, modified_at, custom_fields, memberships, effective_projects)
+      values ('demo', $1, $2, $3, $4, $5, true, '2026-11-23T10:00:00Z', '2026-11-23T10:00:00Z', $6, $7, $8)`, [gid, `Appr ${gid}`, notes, owner[0], owner[1], JSON.stringify(cf), JSON.stringify([{ project: { gid: project } }]), [project]]);
+  };
+  const minutesOn = async (name: string) => (await q<{ m: number }>("select coalesce(sum(r.duration_minutes) filter (where r.countable), 0)::int m from time_records r join people p on p.asana_user_gid = r.person_gid where r.source = 'demo' and p.display_name = $1 and r.work_date = '2026-11-23'", [name]))[0]?.m;
+  const decide = (who: string, g: string, decision: string, note = '') => req(who, 'POST', '/api/approvals', { record_key: key(g), decision, note });
+  const reviewRow = async (who: string, g: string, team: string) => new RegExp(`<tr data-task="${g}"[\\s\\S]*?</tr>`).exec((await req(who, 'GET', `/review?from=2026-11-23&to=2026-11-23&team=${team}`)).text)?.[0] ?? '';
+
+  it('a team lead decides for the teams they lead, nobody else can', async () => {
+    await ins(over, ['1209100000000002', 'Omar'], '1203264719876738', '100 min', '1h', 'desc'); // +67% over: needs approval
+    await ins(bare, ['1209100000000002', 'Omar'], '1203264719876738', '30', '30 min', ''); // no description: needs fixing
+    await ins(techTask, ['1209100000000005', 'Islam'], '1209999000000002', '90', '30 min', 'desc');
+    const { reprocess } = await import('../src/asana/sync.js');
+    await reprocess('demo', [over, bare, techTask]);
+    // Islam leads Technical only; Mona leads every team
+    await q("update people set approves_teams = '{technical}' where display_name = 'Islam'");
+    await q("update people set approves_teams = '{marketing,technical,data}' where display_name = 'Mona'");
+    await mkUser('islam@t.test', { person: 'Islam' }); await mkUser('mona@t.test', { person: 'Mona' });
+    await loginAs('islam', 'islam@t.test'); await loginAs('mona', 'mona@t.test');
+
+    expect(await reviewRow('mona', over, 'data')).toContain('name="decision" value="approved"'); // buttons for the lead
+    expect(await reviewRow('viewer', over, 'data')).not.toContain('name="decision"'); // none for a viewer
+    expect((await decide('viewer', over, 'approved')).status).toBe(403);
+    expect((await decide('raha', over, 'approved')).status).toBe(403);
+    expect((await decide('islam', over, 'approved')).status).toBe(403); // not his team
+    expect((await decide('islam', techTask, 'approved')).status).toBe(303); // his team
+    expect((await req('islam', 'GET', '/team/technical?date=2026-11-23')).status).toBe(200); // a lead can see the team he leads
+    expect((await req('islam', 'GET', '/team/data?date=2026-11-23')).status).toBe(403);
+    expect((await decide('mona', 'custom:nope', 'approved')).status).toBe(404);
+    expect((await decide('mona', over, 'maybe')).status).toBe(400);
+  });
+
+  it('approved time counts and stops being flagged; rejected time is not counted, and stays so after reprocessing', async () => {
+    expect(await minutesOn('Omar')).toBe(130);
+    expect(await reviewRow('admin', over, 'data')).toContain('data-issue="over_estimate"');
+    expect((await decide('mona', over, 'approved', 'client asked for more')).status).toBe(303);
+    const approved = await reviewRow('admin', over, 'data');
+    expect(approved).toContain('data-approval="approved"');
+    expect(approved).toContain('Approved by mona'); // who decided is shown (the test user is named after its e-mail)
+    expect(approved).not.toContain('data-issue="over_estimate"');
+    expect(approved).toContain('class="okrow"');
+    expect(await minutesOn('Omar')).toBe(130);
+
+    expect((await decide('mona', bare, 'rejected', 'no description')).status).toBe(303);
+    expect(await minutesOn('Omar')).toBe(100); // the 30 minutes are gone
+    const rejected = await reviewRow('admin', bare, 'data');
+    expect(rejected).toContain('data-approval="rejected"');
+    expect(rejected).not.toContain('missing_description');
+    const { reprocess } = await import('../src/asana/sync.js');
+    await reprocess('demo', null);
+    expect(await minutesOn('Omar')).toBe(100);
+    expect((await q<{ reason_code: string; countable: boolean }>("select reason_code, countable from time_records where source = 'demo' and record_key = $1", [key(bare)]))[0]).toMatchObject({ reason_code: 'rejected', countable: false });
+    const day = (await req('admin', 'GET', '/team/data?date=2026-11-23')).text;
+    expect(/data-person="\d+">\s*<td data-label="Person"><a[^>]*>Omar<\/a>[\s\S]*?<\/tr>/.exec(day)?.[0]).toContain('data-over="0"'); // approved: no longer an alarm
+  });
+
+  it('a decision can be undone, every decision is kept, and a changed time in Asana makes it pending again', async () => {
+    expect((await decide('mona', bare, 'reset')).status).toBe(303);
+    expect(await minutesOn('Omar')).toBe(130);
+    expect(await reviewRow('admin', bare, 'data')).toContain('missing_description');
+    expect((await q<{ decision: string; decided_by_name: string }>("select decision, decided_by_name from approvals where source = 'demo' and record_key = $1 order by id", [key(bare)])).map((x) => x.decision)).toEqual(['rejected', 'reset']);
+    // the owner changes the time after it was approved: the approval was for 100 minutes, not for 150
+    await q(`update asana_tasks set custom_fields = jsonb_set(custom_fields, '{0,text_value}', '"150 min"') where source = 'demo' and gid = $1`, [over]);
+    const { reprocess } = await import('../src/asana/sync.js');
+    await reprocess('demo', [over]);
+    const again = await reviewRow('admin', over, 'data');
+    expect(again).toContain('data-issue="over_estimate"');
+    expect(again).not.toContain('data-approval="approved"');
+    await q("delete from approvals where source = 'demo' and task_gid = any($1)", [[over, bare, techTask]]);
+    await q("delete from time_records where source = 'demo' and task_gid = any($1)", [[over, bare, techTask]]);
+    await q("delete from asana_tasks where source = 'demo' and gid = any($1)", [[over, bare, techTask]]);
+    await q("update people set approves_teams = '{}'");
+  });
+});
+
 describe('the team day view', () => {
   it('shows worked time against "till now" and the 8 hour target, the last work on the 12-hour clock, and no fixed break', async () => {
     const r = await req('admin', 'GET', '/team/data?date=2026-11-29');

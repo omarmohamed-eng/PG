@@ -8,10 +8,10 @@ import { canViewTeam, readableProjects, type Principal } from './auth.js';
 import { sumMetrics } from '../lib/metrics.js';
 import type { DataSource } from './settings.js';
 
-export interface Person { id: number; display_name: string; team_slug: string | null; asana_user_gid: string | null; email: string | null; active: boolean; shift: Partial<Schedule> | null }
+export interface Person { id: number; display_name: string; team_slug: string | null; asana_user_gid: string | null; email: string | null; active: boolean; shift: Partial<Schedule> | null; /** teams this person leads: they approve or reject those teams' flagged time */ approves_teams: string[] }
 
 export async function listPeople(team?: string, includeInactive = false): Promise<Person[]> {
-  return q<Person>(`select id, display_name, team_slug, asana_user_gid, email, active, shift from people where ($1::text is null or team_slug = $1) and ($2 or active) order by display_name`, [team ?? null, includeInactive]);
+  return q<Person>(`select id, display_name, team_slug, asana_user_gid, email, active, shift, approves_teams from people where ($1::text is null or team_slug = $1) and ($2 or active) order by display_name`, [team ?? null, includeInactive]);
 }
 
 /** A Start→End this much longer than the Total (and by more than half of it) is treated as a window, not as verified time. */
@@ -85,7 +85,7 @@ export function dayMetricsFor(person: Person, date: string, data: Awaited<Return
     const est = typeof r.details?.estimateMinutes === 'number' ? r.details.estimateMinutes : null;
     const v = estimateVerdict(r.countable ? r.duration_minutes : null, est, s.estimateTolerancePct ?? 25, s.estimateGraceMinutes ?? 5);
     return { taskGid: r.task_gid, taskName: r.task_name, kind: r.kind, minutes: r.duration_minutes, countable: r.countable, interval: loose ? null : interval, intervals, window: loose ? (interval as { start: number; end: number }) : undefined,
-      over: v.state === 'over' ? { pct: v.overPct as number, estimate: est as number } : undefined };
+      over: v.state === 'over' && (r.details?.approval as { decision?: string } | undefined)?.decision !== 'approved' ? { pct: v.overPct as number, estimate: est as number } : undefined };
   });
   const sessions: DaySession[] = data.sessions.filter((x) => x.person_id === person.id).map((x) => ({
     taskGid: x.task_gid, taskName: x.readable ? x.task_name : '(restricted task)', kind: x.kind, start: x.started_at.getTime(), end: x.ended_at ? x.ended_at.getTime() : null,

@@ -11,6 +11,8 @@ export interface Principal extends User {
   grants: Grant[];
   /** Project GIDs the user may read (null = all, for admins). */
   projectAccess: Map<string, Role> | null;
+  /** Teams this user leads: they approve or reject those teams' flagged time (admins decide for every team). */
+  approvesTeams: string[];
 }
 
 const SESSION_DAYS = 14;
@@ -40,6 +42,9 @@ export async function principalFromToken(token: string | undefined): Promise<Pri
 
 export async function loadPrincipal(u: User): Promise<Principal> {
   const grants = await q<Grant>('select scope_type, scope_id, role from grants where user_id = $1', [u.id]);
+  // A lead sees the teams they lead without a separate grant.
+  const approvesTeams = u.person_id ? (await q1<{ approves_teams: string[] }>('select approves_teams from people where id = $1 and active', [u.person_id]))?.approves_teams ?? [] : [];
+  for (const team of approvesTeams) if (!grants.some((g) => g.scope_type === 'team' && g.scope_id === team)) grants.push({ scope_type: 'team', scope_id: team, role: 'viewer' });
   let projectAccess: Map<string, Role> | null = null;
   if (!u.is_admin) {
     projectAccess = new Map();
@@ -54,7 +59,7 @@ export async function loadPrincipal(u: User): Promise<Principal> {
       if (best) projectAccess.set(p.gid, best);
     }
   }
-  return { ...u, grants, projectAccess };
+  return { ...u, grants, projectAccess, approvesTeams };
 }
 
 export function teamRole(p: Principal, team: string): Role | null {
@@ -68,6 +73,8 @@ export const atLeast = (role: Role | null, min: Role) => role !== null && RANK[r
 export const canViewTeam = (p: Principal, team: string) => atLeast(teamRole(p, team), 'viewer');
 export const canEditTeam = (p: Principal, team: string) => atLeast(teamRole(p, team), 'editor');
 export const canExportTeam = canEditTeam;
+/** Approving or rejecting a team's flagged time: its lead(s) and admins. */
+export const canApproveTeam = (p: Principal, team: string | null) => p.is_admin || (!!team && (p.approvesTeams ?? []).includes(team));
 export const visibleTeams = (p: Principal, all: string[]) => all.filter((t) => canViewTeam(p, t));
 
 /** SQL-friendly list of readable project GIDs, or null for "all". */

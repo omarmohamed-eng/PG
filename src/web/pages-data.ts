@@ -1,8 +1,8 @@
 import { html, safeUrl } from './html.js';
 import { HttpError, type Ctx, type Reply } from './context.js';
-import { csrfField, layout, mins, pctText, selectOpts, TEAMS, coverageBanner } from './layout.js';
+import { csrfField, layout, mins, pctText, selectOpts, TEAMS, coverageBanner, dt } from './layout.js';
 import { commentsList, loadComments, dateParam, recordsTable, todayLocal } from './pages-team.js';
-import { canEditTeam, canReadTask, readableProjects } from '../services/auth.js';
+import { canApproveTeam, canEditTeam, canReadTask, readableProjects } from '../services/auth.js';
 import { reviewData } from '../services/review.js';
 import { listPeople, asanaUserNames, type RecordRow } from '../services/team.js';
 import { weeklySummary } from '../services/weekly.js';
@@ -47,9 +47,17 @@ export async function reviewPage(ctx: Ctx): Promise<Reply> {
   // "?only=fix" (the red count on the overview links here): just the tasks that need fixing, the person's own first
   const onlyFix = ctx.query.get('only') === 'fix';
   const onlyApproval = ctx.query.get('only') === 'approval';
+  const onlyPending = ctx.query.get('only') === 'pending';
+  const teamOf = new Map((await listPeople(undefined, true)).filter((x) => x.asana_user_gid).map((x) => [x.asana_user_gid as string, x.team_slug]));
+  const mayDecide = (x: { ownerGid: string | null; teamSlug: string | null }) => canApproveTeam(p, (x.ownerGid ? teamOf.get(x.ownerGid) : null) ?? x.teamSlug);
+  const back = ctx.url.pathname + ctx.url.search;
+  const decideForm = (x: { recordKey?: string | null }, decision: string, label: string, cls: string, withNote = false) => html`<form method="post" action="/api/approvals" class="inline decide">${csrfField(ctx)}
+    <input type="hidden" name="record_key" value="${x.recordKey ?? ''}"><input type="hidden" name="back" value="${back}"><input type="hidden" name="decision" value="${decision}">
+    ${withNote ? html`<input name="note" placeholder="${t('decisionNote')}" maxlength="200">` : ''}<button class="btn small ${cls}">${label}</button></form>`;
   const ownerGid = personId ? allPeople.find((x) => x.id === personId)?.asana_user_gid ?? null : null;
   const shown = onlyFix ? r.tasks.filter((x) => x.issues.some((i) => i.severity === 'error') && (!ownerGid || x.ownerGid === ownerGid))
-    : onlyApproval ? r.tasks.filter((x) => x.issues.some((i) => i.severity === 'approval') && (!ownerGid || x.ownerGid === ownerGid)) : r.tasks;
+    : onlyApproval ? r.tasks.filter((x) => x.issues.some((i) => i.severity === 'approval') && (!ownerGid || x.ownerGid === ownerGid))
+      : onlyPending ? r.tasks.filter((x) => x.awaiting && (!ownerGid || x.ownerGid === ownerGid)) : r.tasks;
   const body = html`<h1>${t('review')}</h1>
   <form class="filters" method="get">
     <label>${t('from')} <input type="date" name="from" value="${from}"></label><label>${t('to')} <input type="date" name="to" value="${to}"></label>
@@ -59,11 +67,12 @@ export async function reviewPage(ctx: Ctx): Promise<Reply> {
   ${coverageBanner(ctx)}
   <section id="review" data-live-region>
   <h2>${t('person')}</h2>
-  <table class="grid"><thead><tr><th>${t('person')}</th><th>${t('tasks')}</th><th>${t('complete')}</th><th>${t('needsFix')}</th><th>${t('overEstimate')}</th><th>${t('uncovered')}</th></tr></thead><tbody>
+  <table class="grid"><thead><tr><th>${t('person')}</th><th>${t('tasks')}</th><th>${t('complete')}</th><th>${t('needsFix')}</th><th>${t('overEstimate')}</th><th>${t('awaitingDecision')}</th><th>${t('uncovered')}</th></tr></thead><tbody>
   ${summary.map((s) => html`<tr class="${s.needsFix || s.uncoveredMinutes ? 'warnrow' : 'okrow'}"><td data-label="${t('person')}">${s.person.display_name}</td><td data-label="${t('tasks')}">${s.tasks}</td>
-    <td data-label="${t('complete')}">${s.complete}</td><td data-label="${t('needsFix')}" class="${s.needsFix ? 'bad' : 'ok'}">${s.needsFix}</td><td data-label="${t('overEstimate')}" class="${s.needsApproval ? 'bad' : 'ok'}">${s.needsApproval}</td><td data-label="${t('uncovered')}">${mins(ctx, s.uncoveredMinutes)} <small>(${s.gapDays}d)</small></td></tr>`)}
+    <td data-label="${t('complete')}">${s.complete}</td><td data-label="${t('needsFix')}" class="${s.needsFix ? 'bad' : 'ok'}">${s.needsFix}</td><td data-label="${t('overEstimate')}" class="${s.needsApproval ? 'bad' : 'ok'}">${s.needsApproval}</td><td data-label="${t('awaitingDecision')}">${s.awaiting ? html`<a href="/review?from=${from}&to=${to}&team=${s.person.team_slug ?? ''}&person=${s.person.id}&only=pending#issues">${s.awaiting}</a> <small>(${mins(ctx, s.awaitingMinutes)})</small>` : html`<span class="ok">✓</span>`}</td><td data-label="${t('uncovered')}">${mins(ctx, s.uncoveredMinutes)} <small>(${s.gapDays}d)</small></td></tr>`)}
   </tbody></table>
   <h2 id="issues">${t('issues')}</h2>
+  ${onlyPending ? html`<p class="notice">${t('onlyPending')} · <a href="/review?from=${from}&to=${to}${team ? `&team=${team}` : ''}${personId ? `&person=${personId}` : ''}">${t('showAll')}</a></p>` : ''}
   ${onlyApproval ? html`<p class="notice">${t('onlyApproval', { pct: String(ctx.settings.schedule.estimateTolerancePct ?? 25) })} · <a href="/review?from=${from}&to=${to}${team ? `&team=${team}` : ''}${personId ? `&person=${personId}` : ''}">${t('showAll')}</a></p>` : ''}
   ${onlyFix ? html`<p class="notice">${t('onlyFix')} · <a href="/review?from=${from}&to=${to}${team ? `&team=${team}` : ''}${personId ? `&person=${personId}` : ''}">${t('showAll')}</a></p>` : ''}
   ${shown.length === 0 ? html`<p>${t('noData')}</p>` : html`<table class="grid review"><thead><tr><th>${t('task')}</th><th>${t('owner')}</th><th>${t('enteredBy')}</th><th>${t('rawTotal')}</th><th>${t('parsed')}</th><th>${t('rawStart')}/${t('rawEnd')}</th><th>${t('issues')}</th></tr></thead><tbody>
@@ -74,7 +83,9 @@ export async function reviewPage(ctx: Ctx): Promise<Reply> {
     <td data-label="${t('rawTotal')}">${x.pending ? html`<small class="warnc">${t('pendingShort')}</small>` : html`<code>${x.rawTotal === null ? '∅' : JSON.stringify(x.rawTotal)}</code>`}</td>
     <td data-label="${t('parsed')}">${x.minutes === null ? '—' : mins(ctx, x.minutes)}</td>
     <td data-label="${t('rawStart')}"><code>${x.rawStart ?? '∅'}</code> → <code>${x.rawEnd ?? '∅'}</code></td>
-    <td data-label="${t('issues')}">${x.issues.length === 0 ? html`<span class="ok">✓ ${t('complete')}</span>` : x.issues.map((i) => html`<span class="chip ${sev(i.severity)}" data-issue="${i.code}">${i.code === 'not_processed' ? t('notProcessed') : ctx.lang === 'ar' && i.detailAr ? i.detailAr : i.detail}</span>`)}</td></tr>`; })}
+    <td data-label="${t('issues')}">${x.issues.length === 0 ? html`<span class="ok">✓ ${t('complete')}</span>` : x.issues.map((i) => html`<span class="chip ${sev(i.severity)}" data-issue="${i.code}">${i.code === 'not_processed' ? t('notProcessed') : ctx.lang === 'ar' && i.detailAr ? i.detailAr : i.detail}</span>`)}
+      ${x.approval ? html`<div class="decision" data-approval="${x.approval.decision}"><span class="chip ${x.approval.decision === 'approved' ? 'okchip' : 'bad'}">${x.approval.decision === 'approved' ? t('approvedBy') : t('rejectedBy')} ${x.approval.by} · ${dt(ctx, Date.parse(x.approval.at))}</span>${mayDecide(x) ? decideForm(x, 'reset', t('undoDecision'), 'ghost') : ''}</div>`
+    : x.awaiting ? html`<div class="decision" data-approval="pending"><span class="chip warnc">${t('awaitingDecision')}</span>${mayDecide(x) ? html`${decideForm(x, 'approved', `✓ ${t('approve')}`, 'good')}${decideForm(x, 'rejected', `✕ ${t('reject')}`, 'danger', true)}` : ''}</div>` : ''}</td></tr>`; })}
   </tbody></table>`}
   <h2>${t('coverageGaps')}</h2>
   ${coverage.filter((c) => c.uncovered > 0).length === 0 ? html`<p class="ok">✓</p>` : html`<table class="grid"><thead><tr><th>${t('person')}</th><th>${t('date')}</th><th>${t('tillNow')}</th><th>${t('workedTime')}</th><th>${t('idle')}</th><th>${t('uncovered')}</th></tr></thead><tbody>

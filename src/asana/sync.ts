@@ -8,6 +8,7 @@ import { getSettings, setSyncState, getSyncState, type DataSource } from '../ser
 import { getAccessToken } from './oauth.js';
 import { WORKSPACE_GID } from './defaults.js';
 import { addDays, localDateOf, zonedToUtc } from '../lib/time.js';
+import { applicable, latestDecisions } from '../services/approvals.js';
 
 export async function loadProjectConfigs(): Promise<Map<string, ProjectConfig>> {
   const rows = await q<{ gid: string; name: string; enabled: boolean; priority: number; team_slug: string | null; field_map: ProjectConfig['fieldMap']; requirements: Partial<ProjectConfig['requirements']>; options: Partial<ProjectConfig['options']> }>(
@@ -416,6 +417,7 @@ export async function reprocess(source: DataSource, gids: string[] | null): Prom
     list.push({ gid: x.gid, createdByGid: x.created_by_gid, createdByName: x.created_by_name, createdAt: x.created_at.getTime(), text: x.text });
     cBy.set(x.task_gid, list);
   }
+  const decisions = await latestDecisions(source, all);
   const sBy = new Map<string, FieldStory[]>();
   for (const s of stories) {
     const list = sBy.get(s.task_gid) ?? [];
@@ -438,6 +440,16 @@ export async function reprocess(source: DataSource, gids: string[] | null): Prom
       for (const r of rows) {
         keys.push(r.recordKey);
         count++;
+        // A team lead's decision on this entry, while the time is still the one that was decided on.
+        // Rejected time is not counted; an approval is carried along so nothing asks for it again.
+        const approval = r.kind === 'asana_custom' ? applicable(decisions.get(r.recordKey), r.durationMinutes, r.rawTotal) : null;
+        if (approval) {
+          r.details = { ...r.details, approval };
+          if (approval.decision === 'rejected' && r.countable) {
+            r.countable = false; r.reasonCode = 'rejected'; r.startAt = null; r.endAt = null;
+            r.reasonDetail = `Rejected by ${approval.by}${approval.note ? `: ${approval.note}` : ''}. Not counted.`;
+          }
+        }
         await c.query(`insert into time_records (source, record_key, kind, task_gid, person_gid, owner_gid, work_date, duration_minutes, raw_total, raw_start, raw_end, start_at, end_at,
             interval_minutes, discrepancy_minutes, parse_status, project_gid, field_gid, attribution_source, date_source, countable, reason_code, reason_detail, details, is_current, computed_at)
           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25, now())

@@ -85,7 +85,8 @@ export async function settingsPage(ctx: Ctx, flash: { invite?: string } = {}): P
       <input name="display_name" value="${x.display_name}" required><select name="team_slug"><option value="">—</option>${selectOpts(TEAMS.map((tm) => [tm, t(tm)]), x.team_slug)}</select>
       <input name="asana_user_gid" value="${x.asana_user_gid ?? ''}" pattern="\\d*" placeholder="GID"><input name="email" value="${x.email ?? ''}" placeholder="${t('email')}">
       <input name="shift_start" type="time" value="${x.shift?.shiftStart ?? ''}" title="start"><input name="shift_end" type="time" value="${x.shift?.shiftEnd ?? ''}" title="end">
-      <label><input type="checkbox" name="active" value="1" ${x.active ? 'checked' : ''}> active</label><button>${t('save')}</button></form></td></tr>`)}
+      <label><input type="checkbox" name="active" value="1" ${x.active ? 'checked' : ''}> active</label>
+      <span class="leads" title="${t('leadsHint')}">${t('approvesFor')}: ${TEAMS.map((tm) => html`<label><input type="checkbox" name="approves_${tm}" value="1" ${(x.approves_teams ?? []).includes(tm) ? 'checked' : ''}> ${t(tm)}</label>`)}</span><button>${t('save')}</button></form></td></tr>`)}
     <tr><td colspan="6"><form method="post" action="/settings/people" class="row">${csrfField(ctx)}<input name="display_name" placeholder="+ ${t('name')}" required>
       <select name="team_slug">${selectOpts(TEAMS.map((tm) => [tm, t(tm)]), 'data')}</select><input name="asana_user_gid" pattern="\\d*" placeholder="Asana GID"><input name="email" placeholder="${t('email')}">
       <input type="hidden" name="active" value="1"><button>${t('save')}</button></form></td></tr></tbody></table></section>
@@ -148,7 +149,8 @@ export async function settingsAction(ctx: Ctx, action: string, id?: number): Pro
       const team = TEAMS.includes(b.team_slug as (typeof TEAMS)[number]) ? b.team_slug : null;
       const gid = (b.asana_user_gid ?? '').trim() || null;
       if (gid && !/^\d+$/.test(gid)) throw new HttpError(400, 'Asana GID must be digits');
-      if (b.id) await q('update people set display_name=$2, team_slug=$3, asana_user_gid=$4, email=$5, active=$6, shift=$7 where id=$1', [Number(b.id), b.display_name, team, gid, b.email || null, b.active === '1', shift ? JSON.stringify(shift) : null]);
+      const approves = TEAMS.filter((tm) => b[`approves_${tm}`] === '1');
+      if (b.id) await q('update people set display_name=$2, team_slug=$3, asana_user_gid=$4, email=$5, active=$6, shift=$7, approves_teams=$8 where id=$1', [Number(b.id), b.display_name, team, gid, b.email || null, b.active === '1', shift ? JSON.stringify(shift) : null, approves]);
       else await q('insert into people (display_name, team_slug, asana_user_gid, email, active, shift) values ($1,$2,$3,$4,true,$5)', [b.display_name, team, gid, b.email || null, shift ? JSON.stringify(shift) : null]);
       await audit({ person: b.display_name }); await notifyChange('roster');
       return back();

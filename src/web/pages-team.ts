@@ -175,10 +175,11 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
     { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, completed: 0, worked: 0, durationOnly: 0, target: 0, expected: 0, remaining: 0 });
     const fix = new Map(review.summary.map((s) => [s.person.id, s.needsFix]));
     const over = new Map(review.summary.map((s) => [s.person.id, s.needsApproval]));
-    return { team, rows, sum, fix, over, needsFix: review.summary.reduce((a, s) => a + s.needsFix, 0), needsApproval: review.summary.reduce((a, s) => a + s.needsApproval, 0) };
+    return { team, rows, sum, fix, over, needsFix: review.summary.reduce((a, s) => a + s.needsFix, 0), needsApproval: review.summary.reduce((a, s) => a + s.needsApproval, 0),
+      awaiting: review.summary.reduce((a, s) => a + s.awaiting, 0), awaitingMinutes: review.summary.reduce((a, s) => a + s.awaitingMinutes, 0) };
   }));
-  const all = data.reduce((a, d) => ({ recorded: a.recorded + d.sum.recorded, target: a.target + d.sum.target, expected: a.expected + d.sum.expected, remaining: a.remaining + d.sum.remaining, completed: a.completed + d.sum.completed, needsFix: a.needsFix + d.needsFix, needsApproval: a.needsApproval + d.needsApproval }),
-    { recorded: 0, target: 0, expected: 0, remaining: 0, completed: 0, needsFix: 0, needsApproval: 0 });
+  const all = data.reduce((a, d) => ({ recorded: a.recorded + d.sum.recorded, target: a.target + d.sum.target, expected: a.expected + d.sum.expected, remaining: a.remaining + d.sum.remaining, completed: a.completed + d.sum.completed, needsFix: a.needsFix + d.needsFix, needsApproval: a.needsApproval + d.needsApproval, awaiting: a.awaiting + d.awaiting, awaitingMinutes: a.awaitingMinutes + d.awaitingMinutes }),
+    { recorded: 0, target: 0, expected: 0, remaining: 0, completed: 0, needsFix: 0, needsApproval: 0, awaiting: 0, awaitingMinutes: 0 });
   const p1 = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : null);
   const w = (n: number, d: number) => (d > 0 ? Math.min(100, Math.round((n / d) * 100)) : 0);
   // SVG attributes instead of inline styles: the page's CSP forbids style="".
@@ -201,6 +202,7 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
     <div id="kpi-of-target"><small>${t('ofTarget', { h: targetHours(ctx) })}</small><b>${pctText(p1(all.recorded, all.target))}</b><small>${t('outOf')} ${mins(ctx, all.target)}</small></div>
     <div id="kpi-remaining"><small>${t('remaining')}</small><b>${mins(ctx, all.remaining)}</b></div>
     <div id="kpi-over"><small>${t('overEstimate')}</small><b><a href="/review?${qs}&only=approval#issues">${all.needsApproval}</a></b>${all.needsApproval ? html`<span class="flag bad">⏱ ${t('needsApproval')}</span>` : html`<span class="flag ok">✓</span>`}</div>
+    <div id="kpi-awaiting"><small>${t('awaitingDecision')}</small><b><a href="/review?${qs}&only=pending#issues">${all.awaiting}</a></b><small>${mins(ctx, all.awaitingMinutes)}</small></div>
     <div><small>${t('completed')}</small><b>${all.completed}</b></div>
     <div><small>${t('needsReview')}</small><b><a href="/review?${qs}">${all.needsFix}</a></b>${all.needsFix ? html`<span class="flag bad">✕ ${t('needsFix')}</span>` : html`<span class="flag ok">✓</span>`}</div>
   </div>
@@ -303,6 +305,7 @@ export function recordsTable(ctx: Ctx, records: RecordRow[], names: Map<string, 
       <td data-label="${t('enteredBy')}">${(r.details.enteredByName as string | null | undefined) ?? (r.kind === 'asana_native' && r.person_gid ? names.get(r.person_gid) ?? r.person_gid : '—')}${r.details.correctedBy ? html`<br><small class="warnc">${t('correctedBy')}: ${r.details.correctedBy as string}</small>` : ''}</td>
       <td data-label="${t('owner')}">${r.owner_gid ? names.get(r.owner_gid) ?? r.owner_gid : '—'}</td>
       <td data-label="${t('counted')}">${r.countable ? html`<span class="ok">✓ ${t('counted')}${r.person_gid ? ` · ${names.get(r.person_gid) ?? r.person_gid}` : ''}</span>` : html`<span class="bad">✗ ${t('notCounted')}</span>`}
+${((a) => (a?.decision === 'approved' ? html`<br><small class="ok">${t('approvedBy')} ${a.by}</small>` : a?.decision === 'rejected' ? html`<br><small class="bad">${t('rejectedBy')} ${a.by}${a.note ? `: ${a.note}` : ''}</small>` : ''))(r.details.approval as { decision?: string; by?: string; note?: string | null } | undefined)}
         <br><small class="reason" data-reason="${r.reason_code}">${ctx.lang === 'ar' ? REASON_AR[r.reason_code] ?? r.reason_detail : r.reason_detail}</small></td>
     </tr>`)}</tbody></table>`;
 }

@@ -26,6 +26,8 @@ const en = {
   presence: 'Online status', presenceNA: 'not available — Asana does not provide it', verifiedTime: 'Verified time', noDataTime: 'No data',
   rangeNote: 'Totals over the selected days', dueDate: 'Due', upcoming: 'Open tasks',
   f_importance: 'Importance', f_estimated_time: 'Estimated time', f_estimated_dropdown: 'Estimated time (Drop down)', f_status: 'Status', f_start_time: 'Start Time', f_end_time: 'End time', f_total_time: 'Total time', taskFields: 'Task fields', valueAsTyped: 'Value as typed',
+  approvesFor: 'Approves for', leadsHint: 'Team lead: may approve or reject flagged time for the ticked teams (the user account must be linked to this person)',
+  approve: 'Approve', reject: 'Reject', undoDecision: 'undo', approvedBy: '✓ Approved by', rejectedBy: '✕ Rejected by', awaitingDecision: 'Waiting for a decision', decisionNote: 'reason (optional)', onlyPending: 'Showing only the entries waiting for a team lead to approve or reject',
   overEstimate: 'Over the estimate', needsApproval: 'needs approval', withinEstimate: 'within the estimate', withinAllowance: 'within the allowance', estimateMissing: 'no estimate', estimateUnreadable: 'estimate cannot be read',
   overTip: '{n} tasks took more than {pct}% over their Estimated time — they need approval. Click to see them', overKey: 'tasks that ran more than {pct}% over their Estimated time: need approval', fixKey: 'tasks with something missing or unreadable in Asana: need fixing',
   onlyApproval: 'Showing only the tasks that ran more than {pct}% over their Estimated time',
@@ -65,6 +67,8 @@ const ar: Record<Key, string> = {
   presence: 'حالة الاتصال', presenceNA: 'غير متاح — Asana مش بيوفرها', verifiedTime: 'وقت مؤكد', noDataTime: 'لا توجد بيانات',
   rangeNote: 'الإجمالي على الأيام المختارة', dueDate: 'الاستحقاق', upcoming: 'مهام مفتوحة',
   f_importance: 'Importance', f_estimated_time: 'Estimated time', f_estimated_dropdown: 'Estimated time (Drop down)', f_status: 'Status', f_start_time: 'Start Time', f_end_time: 'End time', f_total_time: 'Total time', taskFields: 'خانات التاسك', valueAsTyped: 'القيمة زي ما اتكتبت',
+  approvesFor: 'بيوافق على', leadsHint: 'تيم ليدر: يقدر يوافق أو يرفض الوقت المتعلّم للفرق المختارة (لازم حساب المستخدم يكون مربوط بالشخص ده)',
+  approve: 'موافقة', reject: 'رفض', undoDecision: 'تراجع', approvedBy: '✓ وافق عليها', rejectedBy: '✕ رفضها', awaitingDecision: 'مستني قرار', decisionNote: 'السبب (اختياري)', onlyPending: 'ظاهر بس التسجيلات اللي مستنية موافقة أو رفض من التيم ليدر',
   overEstimate: 'تجاوز المتوقع', needsApproval: 'محتاج موافقة', withinEstimate: 'في حدود المتوقع', withinAllowance: 'في حدود المسموح', estimateMissing: 'من غير Estimated time', estimateUnreadable: 'الـ Estimated time مش مقروء',
   overTip: '{n} تاسكات خدت أكتر من {pct}% زيادة عن الـ Estimated time — محتاجة موافقة. اضغط عشان تشوفها', overKey: 'تاسكات خدت أكتر من {pct}% زيادة عن الـ Estimated time: محتاجة موافقة', fixKey: 'تاسكات فيها حاجة ناقصة أو مش مقروءة في Asana: محتاجة تصليح',
   onlyApproval: 'ظاهر بس التاسكات اللي خدت أكتر من {pct}% زيادة عن الـ Estimated time',
@@ -87,6 +91,7 @@ export function translator(lang: Lang): T {
 }
 export const REASON_AR: Record<string, string> = {
   ok: 'محسوب لصاحب المهمة في يوم إدخاله.', zero: 'Total time صفر فعلاً.', blank_total: 'Total time فاضي.', invalid_total: 'Total time مكتوب بشكل مش مفهوم.',
+  rejected: 'التيم ليدر رفضها: مش محسوبة.',
   no_attribution: 'المهمة مالهاش صاحب (assignee): الوقت بيتحسب لصاحب المهمة بس — اعملها assign في Asana.',
   no_date: 'Asana مسجّلش إمتى القيمة دي اتكتبت والمهمة لسه مفتوحة. هتتحسب على يوم ما المهمة تتقفل.',
   superseded_by_native_entries: 'فيه إدخالات وقت أصلية في Asana لنفس الشخص على المهمة دي، فالـ Total time مش هيتحسب مرتين.',
