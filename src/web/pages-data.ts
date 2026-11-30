@@ -119,11 +119,13 @@ export async function tasksPage(ctx: Ctx): Promise<Reply> {
 export async function taskDetailPage(ctx: Ctx, gid: string): Promise<Reply> {
   const p = principal(ctx);
   const { t } = ctx;
-  const task = await q1<{ gid: string; name: string; notes: string | null; permalink_url: string | null; completed: boolean; completed_at: Date | null; assignee_name: string | null; parent_gid: string | null; parent_name: string | null; custom_fields: { gid: string; name?: string; type?: string; text_value?: string | null; display_value?: string | null; enum_value?: { name?: string } | null }[]; effective_projects: string[]; memberships: { project?: { gid: string; name?: string } }[] }>(
-    `select t.gid, t.name, t.notes, t.permalink_url, t.completed, t.completed_at, t.assignee_name, t.parent_gid, pt.name as parent_name, t.custom_fields, t.effective_projects, t.memberships
+  const task = await q1<{ gid: string; name: string; notes: string | null; permalink_url: string | null; completed: boolean; completed_at: Date | null; assignee_gid: string | null; assignee_name: string | null; parent_gid: string | null; parent_name: string | null; custom_fields: { gid: string; name?: string; type?: string; text_value?: string | null; display_value?: string | null; enum_value?: { name?: string } | null }[]; effective_projects: string[]; memberships: { project?: { gid: string; name?: string } }[] }>(
+    `select t.gid, t.name, t.notes, t.permalink_url, t.completed, t.completed_at, t.assignee_gid, t.assignee_name, t.parent_gid, pt.name as parent_name, t.custom_fields, t.effective_projects, t.memberships
      from asana_tasks t left join asana_tasks pt on pt.source = t.source and pt.gid = t.parent_gid where t.source = $1 and t.gid = $2`, [ctx.source, gid]);
   if (!task) throw new HttpError(404, 'not found');
-  if (!canReadTask(p, task.effective_projects)) throw new HttpError(403, 'forbidden');
+  // readable through the project, or because it is the viewer's own task
+  const own = !!p.person_id && !!task.assignee_gid && (await q1<{ ok: boolean }>('select true as ok from people where id = $1 and asana_user_gid = $2', [p.person_id, task.assignee_gid]))?.ok === true;
+  if (!own && !canReadTask(p, task.effective_projects)) throw new HttpError(403, 'forbidden');
   const records = await q<RecordRow>(`select r.*, t.name as task_name, t.parent_gid, t.effective_projects from time_records r join asana_tasks t on t.source = r.source and t.gid = r.task_gid where r.source = $1 and r.task_gid = $2 order by r.kind, r.id`, [ctx.source, gid]);
   const names = await asanaUserNames(ctx.source);
   const subs = await q<{ gid: string; name: string }>('select gid, name from asana_tasks where source = $1 and parent_gid = $2 and not deleted order by name', [ctx.source, gid]);

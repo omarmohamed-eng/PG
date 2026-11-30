@@ -311,9 +311,11 @@ ${((a) => (a?.decision === 'approved' ? html`<br><small class="ok">${t('approved
 }
 
 export async function personPage(ctx: Ctx, team: string, personId: number): Promise<Reply> {
-  requireTeam(ctx, team);
+  if (!(TEAMS as readonly string[]).includes(team)) throw new HttpError(404, 'unknown team');
   const p = ctx.principal as NonNullable<Ctx['principal']>;
   const person = (await listPeople(team)).find((x) => x.id === personId);
+  // a team member may open their own page; anyone else needs access to the team
+  if (!(p.person_id === personId && person) && !canViewTeam(p, team)) throw new HttpError(403, 'forbidden');
   if (!person) throw new HttpError(404, 'not found');
   const today = todayLocal(ctx);
   let from = dateParam(ctx, 'from', dateParam(ctx, 'date', today));

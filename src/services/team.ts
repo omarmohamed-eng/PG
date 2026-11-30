@@ -8,10 +8,10 @@ import { canViewTeam, readableProjects, type Principal } from './auth.js';
 import { sumMetrics } from '../lib/metrics.js';
 import type { DataSource } from './settings.js';
 
-export interface Person { id: number; display_name: string; team_slug: string | null; asana_user_gid: string | null; email: string | null; active: boolean; shift: Partial<Schedule> | null; /** teams this person leads: they approve or reject those teams' flagged time */ approves_teams: string[] }
+export interface Person { id: number; display_name: string; team_slug: string | null; asana_user_gid: string | null; email: string | null; active: boolean; shift: Partial<Schedule> | null; /** teams this person leads: they approve or reject those teams' flagged time */ approves_teams: string[]; /** may see every team (without being an admin) */ sees_all: boolean }
 
 export async function listPeople(team?: string, includeInactive = false): Promise<Person[]> {
-  return q<Person>(`select id, display_name, team_slug, asana_user_gid, email, active, shift, approves_teams from people where ($1::text is null or team_slug = $1) and ($2 or active) order by display_name`, [team ?? null, includeInactive]);
+  return q<Person>(`select id, display_name, team_slug, asana_user_gid, email, active, shift, approves_teams, sees_all from people where ($1::text is null or team_slug = $1) and ($2 or active) order by display_name`, [team ?? null, includeInactive]);
 }
 
 /** A Start→End this much longer than the Total (and by more than half of it) is treated as a window, not as verified time. */
@@ -38,6 +38,8 @@ const RECORD_COLS = `r.id, r.record_key, r.kind, r.task_gid, t.name as task_name
  * (client projects are shared across teams). Otherwise rows are limited to the projects granted.
  */
 export function readableFor(p: Principal, people: Person[]): string[] | null {
+  // someone looking at their own page sees their own work wherever it sits
+  if (people.length === 1 && people[0]?.id === p.person_id) return null;
   if (people.length && people.every((x) => !!x.team_slug && canViewTeam(p, x.team_slug))) return null;
   return readableProjects(p);
 }

@@ -434,6 +434,54 @@ describe('actual time against the Estimated time', () => {
   });
 });
 
+describe('accounts for the team and the personal view', () => {
+  it('adding several e-mails at once creates an account only for people on the roster, linked to them, each with a set-password link', async () => {
+    const r = await req('admin', 'POST', '/settings/users-bulk', { emails: 'Zeinab@t.test\n nour@t.test \nstranger.person@t.test\nnot-an-email\nadmin@t.test' });
+    expect(r.status).toBe(200);
+    const rows = await q<{ email: string; person: string | null; is_admin: boolean }>("select u.email, p.display_name as person, u.is_admin from users u left join people p on p.id = u.person_id where u.email in ('zeinab@t.test','nour@t.test','stranger.person@t.test','admin@t.test') order by u.email");
+    expect(rows).toEqual([{ email: 'admin@t.test', person: null, is_admin: true }, { email: 'nour@t.test', person: 'Nour', is_admin: false }, { email: 'zeinab@t.test', person: 'Zeinab', is_admin: false }]);
+    expect(r.text).toContain('id="bulk-result"');
+    expect([...r.text.matchAll(/data-invite-for="([^"]+)"/g)].map((m) => m[1]).sort()).toEqual(['nour@t.test', 'zeinab@t.test']);
+    expect([...r.text.matchAll(/<code class="copy">[^<]*\/invite\/[\w-]{20,}<\/code>/g)].length).toBe(2); // one link each, shown to the admin only
+    expect(r.text).toContain('stranger.person@t.test'); // listed as skipped: nobody on the roster by that name
+    expect(r.text).toContain('data-skipped="2"'); // the stranger and the non-e-mail; the existing admin account is left untouched, not skipped
+    // doing it again changes nothing and creates no duplicates
+    await req('admin', 'POST', '/settings/users-bulk', { emails: 'zeinab@t.test\nnour@t.test' });
+    expect((await q<{ n: number }>("select count(*)::int n from users where email in ('zeinab@t.test','nour@t.test')"))[0]?.n).toBe(2);
+    expect((await req('viewer', 'POST', '/settings/users-bulk', { emails: 'omar@t.test' })).status).toBe(403);
+  });
+
+  it('a team member signs in to their own page: their work and nobody else’s', async () => {
+    await q('update users set password_hash = $1 where email = $2', [await hashPassword(PW), 'zeinab@t.test']);
+    await loginAs('zeinab', 'zeinab@t.test');
+    const zeinab = await personId('Zeinab'); const nour = await personId('Nour'); const raha = await personId('Raha');
+    const home = await fetch(`${base}/`, { redirect: 'manual', headers: { cookie: `sid=${jar.zeinab}` } });
+    expect(home.headers.get('location')).toBe(`/team/marketing/person/${zeinab}`);
+    const mine = await req('zeinab', 'GET', `/team/marketing/person/${zeinab}?from=2026-11-29&to=2026-11-29`);
+    expect(mine.status).toBe(200);
+    expect(mine.text).toContain('article class="card task"'); // her own tasks, whatever project they are in
+    expect(mine.text).toContain('id="timer-box"'); // and she can record her own work here
+    for (const path of [`/team/marketing/person/${nour}`, `/team/data/person/${raha}`, '/team/marketing', '/overview', '/settings', '/export.csv?team=marketing']) expect((await req('zeinab', 'GET', path)).status).toBe(403);
+    const ownTask = (await q<{ gid: string }>("select gid from asana_tasks where source = 'demo' and assignee_gid = '1209100000000004' and not deleted limit 1"))[0]?.gid;
+    const othersTask = (await q<{ gid: string }>("select gid from asana_tasks where source = 'demo' and assignee_gid = '1209100000000001' and not deleted limit 1"))[0]?.gid;
+    expect((await req('zeinab', 'GET', `/tasks/${ownTask}`)).status).toBe(200);
+    expect((await req('zeinab', 'GET', `/tasks/${othersTask}`)).status).toBe(403);
+    expect(mine.text).toContain(`href="/team/marketing/person/${zeinab}"`); // "My page" in the menu
+    expect(mine.text).not.toContain('href="/overview"');
+  });
+
+  it('someone marked "sees every team" sees all of them but still decides only for the teams they lead', async () => {
+    await q("update people set sees_all = true, approves_teams = '{technical}' where display_name = 'Ahmed'");
+    await mkUser('ahmed@t.test', { person: 'Ahmed' }); await loginAs('ahmed', 'ahmed@t.test');
+    for (const path of ['/overview', '/team/data?date=2026-11-29', '/team/marketing?date=2026-11-29', '/review?from=2026-11-29&to=2026-11-29&team=data']) expect((await req('ahmed', 'GET', path)).status).toBe(200);
+    expect((await req('ahmed', 'GET', '/team/data?date=2026-11-29')).text).toContain('Raha');
+    expect((await req('ahmed', 'GET', '/settings')).status).toBe(403); // not an admin
+    const dataEntry = (await q<{ record_key: string }>("select r.record_key from time_records r join people p on p.asana_user_gid = r.person_gid where r.source = 'demo' and p.team_slug = 'data' and r.kind = 'asana_custom' limit 1"))[0]?.record_key;
+    expect((await req('ahmed', 'POST', '/api/approvals', { record_key: dataEntry ?? '', decision: 'approved' })).status).toBe(403); // sees it, does not decide it
+    await q("update people set sees_all = false, approves_teams = '{}' where display_name = 'Ahmed'");
+  });
+});
+
 describe('approvals', () => {
   const over = '1220990000000701'; const bare = '1220990000000702'; const techTask = '1220990000000703';
   const key = (g: string) => `custom:${g}`;

@@ -43,8 +43,11 @@ export async function principalFromToken(token: string | undefined): Promise<Pri
 export async function loadPrincipal(u: User): Promise<Principal> {
   const grants = await q<Grant>('select scope_type, scope_id, role from grants where user_id = $1', [u.id]);
   // A lead sees the teams they lead without a separate grant.
-  const approvesTeams = u.person_id ? (await q1<{ approves_teams: string[] }>('select approves_teams from people where id = $1 and active', [u.person_id]))?.approves_teams ?? [] : [];
-  for (const team of approvesTeams) if (!grants.some((g) => g.scope_type === 'team' && g.scope_id === team)) grants.push({ scope_type: 'team', scope_id: team, role: 'viewer' });
+  // ...and someone marked "sees every team" sees them all. Seeing is not deciding: approvals stay with approves_teams.
+  const me = u.person_id ? await q1<{ approves_teams: string[]; sees_all: boolean }>('select approves_teams, sees_all from people where id = $1 and active', [u.person_id]) : null;
+  const approvesTeams = me?.approves_teams ?? [];
+  const seen = me?.sees_all ? (await q<{ slug: string }>('select slug from teams')).map((x) => x.slug) : approvesTeams;
+  for (const team of seen) if (!grants.some((g) => g.scope_type === 'team' && g.scope_id === team)) grants.push({ scope_type: 'team', scope_id: team, role: 'viewer' });
   let projectAccess: Map<string, Role> | null = null;
   if (!u.is_admin) {
     projectAccess = new Map();
@@ -56,6 +59,7 @@ export async function loadPrincipal(u: User): Promise<Principal> {
           if (!best || RANK[g.role] > RANK[best]) best = g.role;
         }
       }
+      if (!best && me?.sees_all) best = 'viewer'; // every project, including those not tied to a team
       if (best) projectAccess.set(p.gid, best);
     }
   }
@@ -73,6 +77,8 @@ export const atLeast = (role: Role | null, min: Role) => role !== null && RANK[r
 export const canViewTeam = (p: Principal, team: string) => atLeast(teamRole(p, team), 'viewer');
 export const canEditTeam = (p: Principal, team: string) => atLeast(teamRole(p, team), 'editor');
 export const canExportTeam = canEditTeam;
+/** A person's own page is theirs to open, whatever teams they can otherwise see. */
+export const canSeePerson = (p: Principal, person: { id: number; team_slug: string | null }) => p.person_id === person.id || (!!person.team_slug && canViewTeam(p, person.team_slug));
 /** Approving or rejecting a team's flagged time: its lead(s) and admins. */
 export const canApproveTeam = (p: Principal, team: string | null) => p.is_admin || (!!team && (p.approvesTeams ?? []).includes(team));
 export const visibleTeams = (p: Principal, all: string[]) => all.filter((t) => canViewTeam(p, t));

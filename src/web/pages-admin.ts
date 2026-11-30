@@ -18,7 +18,8 @@ export function requireAdmin(ctx: Ctx) {
 
 const DAY_NAMES = { en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], ar: ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'] };
 
-export async function settingsPage(ctx: Ctx, flash: { invite?: string } = {}): Promise<Reply> {
+export interface BulkResult { created: { name: string; email: string; link: string }[]; existing: string[]; skipped: string[] }
+export async function settingsPage(ctx: Ctx, flash: { invite?: string; bulk?: BulkResult } = {}): Promise<Reply> {
   requireAdmin(ctx);
   const { t, settings } = ctx;
   const s = settings.schedule;
@@ -36,6 +37,13 @@ export async function settingsPage(ctx: Ctx, flash: { invite?: string } = {}): P
   const lastSync = await getSyncState<Record<string, unknown>>(`last_success:${ctx.source}`);
   const personOpts: [string, string][] = [['', '—'], ...people.map((x) => [String(x.id), x.display_name] as [string, string])];
   const body = html`<h1>${t('settings')}</h1>
+  ${flash.bulk ? html`<div class="card notice" id="bulk-result" data-skipped="${flash.bulk.skipped.length}">
+    <b>${t('bulkCreated', { n: String(flash.bulk.created.length) })}</b> ${t('bulkLinksNote')}
+    ${flash.bulk.created.length ? html`<table class="grid"><thead><tr><th>${t('name')}</th><th>${t('email')}</th><th>${t('setPasswordLink')}</th><th></th></tr></thead><tbody>
+      ${flash.bulk.created.map((u) => html`<tr data-invite-for="${u.email}"><td>${u.name}</td><td>${u.email}</td><td><code class="copy">${u.link}</code></td>
+        <td><a class="btn small" href="mailto:${u.email}?subject=${encodeURIComponent('DigiTell Ops')}&body=${encodeURIComponent(`${t('inviteMailBody')}\n${u.link}`)}">${t('sendByEmail')}</a></td></tr>`)}</tbody></table>` : ''}
+    ${flash.bulk.existing.length ? html`<p><small>${t('bulkExisting')}: ${flash.bulk.existing.join(', ')}</small></p>` : ''}
+    ${flash.bulk.skipped.length ? html`<p><small class="warnc">${t('bulkSkipped')}: ${flash.bulk.skipped.join(', ')}</small></p>` : ''}</div>` : ''}
   ${flash.invite ? html`<div class="card notice" id="invite-link"><b>Single-use set-password link (shown once, expires in 72h):</b><br><code class="copy">${flash.invite}</code></div>` : ''}
 
   <section class="card" id="settings-mode"><h2>${t('mode')}</h2>
@@ -86,6 +94,7 @@ export async function settingsPage(ctx: Ctx, flash: { invite?: string } = {}): P
       <input name="asana_user_gid" value="${x.asana_user_gid ?? ''}" pattern="\\d*" placeholder="GID"><input name="email" value="${x.email ?? ''}" placeholder="${t('email')}">
       <input name="shift_start" type="time" value="${x.shift?.shiftStart ?? ''}" title="start"><input name="shift_end" type="time" value="${x.shift?.shiftEnd ?? ''}" title="end">
       <label><input type="checkbox" name="active" value="1" ${x.active ? 'checked' : ''}> active</label>
+      <label title="${t('seesAllHint')}"><input type="checkbox" name="sees_all" value="1" ${x.sees_all ? 'checked' : ''}> ${t('seesAll')}</label>
       <span class="leads" title="${t('leadsHint')}">${t('approvesFor')}: ${TEAMS.map((tm) => html`<label><input type="checkbox" name="approves_${tm}" value="1" ${(x.approves_teams ?? []).includes(tm) ? 'checked' : ''}> ${t(tm)}</label>`)}</span><button>${t('save')}</button></form></td></tr>`)}
     <tr><td colspan="6"><form method="post" action="/settings/people" class="row">${csrfField(ctx)}<input name="display_name" placeholder="+ ${t('name')}" required>
       <select name="team_slug">${selectOpts(TEAMS.map((tm) => [tm, t(tm)]), 'data')}</select><input name="asana_user_gid" pattern="\\d*" placeholder="Asana GID"><input name="email" placeholder="${t('email')}">
@@ -103,7 +112,9 @@ export async function settingsPage(ctx: Ctx, flash: { invite?: string } = {}): P
       <td><form method="post" action="/settings/invite" class="inline">${csrfField(ctx)}<input type="hidden" name="user_id" value="${u.id}"><button class="link">New set-password link</button></form></td></tr>`)}
     </tbody></table>
     <form method="post" action="/settings/users" class="row">${csrfField(ctx)}<input name="name" placeholder="${t('name')}" required><input type="email" name="email" placeholder="${t('email')}" required>
-      <select name="person_id">${selectOpts(personOpts, '')}</select><label><input type="checkbox" name="is_admin" value="1"> Admin</label><button>Invite</button></form></section>`;
+      <select name="person_id">${selectOpts(personOpts, '')}</select><label><input type="checkbox" name="is_admin" value="1"> Admin</label><button>Invite</button></form>
+    <h3>${t('bulkTitle')}</h3><p class="muted">${t('bulkHint')}</p>
+    <form method="post" action="/settings/users-bulk" class="grid-form">${csrfField(ctx)}<textarea name="emails" rows="6" placeholder="name.surname@company.com" required></textarea><button>${t('bulkButton')}</button></form></section>`;
   return { body: layout(ctx, t('settings'), body) };
 }
 
@@ -150,7 +161,7 @@ export async function settingsAction(ctx: Ctx, action: string, id?: number): Pro
       const gid = (b.asana_user_gid ?? '').trim() || null;
       if (gid && !/^\d+$/.test(gid)) throw new HttpError(400, 'Asana GID must be digits');
       const approves = TEAMS.filter((tm) => b[`approves_${tm}`] === '1');
-      if (b.id) await q('update people set display_name=$2, team_slug=$3, asana_user_gid=$4, email=$5, active=$6, shift=$7, approves_teams=$8 where id=$1', [Number(b.id), b.display_name, team, gid, b.email || null, b.active === '1', shift ? JSON.stringify(shift) : null, approves]);
+      if (b.id) await q('update people set display_name=$2, team_slug=$3, asana_user_gid=$4, email=$5, active=$6, shift=$7, approves_teams=$8, sees_all=$9 where id=$1', [Number(b.id), b.display_name, team, gid, b.email || null, b.active === '1', shift ? JSON.stringify(shift) : null, approves, b.sees_all === '1']);
       else await q('insert into people (display_name, team_slug, asana_user_gid, email, active, shift) values ($1,$2,$3,$4,true,$5)', [b.display_name, team, gid, b.email || null, shift ? JSON.stringify(shift) : null]);
       await audit({ person: b.display_name }); await notifyChange('roster');
       return back();
@@ -162,6 +173,30 @@ export async function settingsAction(ctx: Ctx, action: string, id?: number): Pro
       const token = await createInvite(userId, me);
       await audit({ invited: userId });
       return settingsPage(ctx, { invite: `${config.publicUrl}/invite/${token}` });
+    }
+    case 'users-bulk': {
+      // One account per roster person, matched by name ("zeinab.aziz@…" ↔ "Zeinab Aziz"). Nobody else gets an account
+      // this way, existing accounts are left exactly as they are, and each new one gets its own set-password link.
+      const norm = (v: string) => v.toLowerCase().replace(/[^a-z\u0600-\u06FF]/g, '');
+      const roster = await q<{ id: number; display_name: string }>('select id, display_name from people where active');
+      const taken = new Set((await q<{ person_id: number }>('select person_id from users where person_id is not null')).map((x) => x.person_id));
+      const result: BulkResult = { created: [], existing: [], skipped: [] };
+      const seen = new Set<string>();
+      for (const raw of (b.emails ?? '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean).slice(0, 200)) {
+        if (seen.has(raw)) continue; seen.add(raw);
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(raw)) { result.skipped.push(raw); continue; }
+        if ((await q('select 1 from users where lower(email) = $1', [raw])).length) { result.existing.push(raw); continue; }
+        const local = norm(raw.split('@')[0] as string);
+        const matches = roster.filter((x) => norm(x.display_name) === local);
+        const person = matches.length === 1 ? matches[0] : undefined;
+        if (!person || taken.has(person.id)) { result.skipped.push(raw); continue; }
+        const userId = await upsertUser(raw, person.display_name, { personId: person.id });
+        taken.add(person.id);
+        await q('update people set email = $2 where id = $1 and (email is null or email = \'\')', [person.id, raw]);
+        result.created.push({ name: person.display_name, email: raw, link: `${config.publicUrl}/invite/${await createInvite(userId, me)}` });
+      }
+      await audit({ bulkInvited: result.created.length, skipped: result.skipped.length });
+      return settingsPage(ctx, { bulk: result });
     }
     case 'invite': {
       const token = await createInvite(Number(b.user_id), me);

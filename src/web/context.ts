@@ -17,6 +17,8 @@ export interface Ctx {
   source: DataSource;
   csrf: string;
   visibleTeams: string[];
+  /** The signed-in user's own page, when their account is linked to a person on the roster. */
+  myPage: string | null;
   status: {
     lastSync: string | null; workerHeartbeat: string | null; lastError: string | null;
     progress: { state: string; phase: string | null; mode: string; updatedAt: string; tasksSeen: number; tasksProcessed: number; message?: string } | null;

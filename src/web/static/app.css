@@ -38,7 +38,8 @@ b, strong { font-weight: 600; }
 /* ---------- app bar */
 header.top { position: sticky; top: 0; z-index: 10; background: var(--surface); border-block-end: 1px solid var(--hair); display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding: .55rem max(1rem, calc((100vw - 1320px) / 2)); }
 .brand { font-weight: 700; font-size: 1.05rem; color: var(--ink); display: inline-flex; align-items: center; gap: .5rem; letter-spacing: -.01em; }
-.brand::before { content: ""; width: 1.15rem; height: 1.15rem; border-radius: 5px; background: var(--accent); }
+/* the company's name in its own colours (cream "digi", orange "tell" on brown) */
+.brand { direction: ltr; } .brand .wm { display: inline-flex; direction: ltr; padding: .12rem .5rem .18rem; border-radius: 7px; background: #4a3028; font-weight: 700; letter-spacing: .02em; } .brand .wd { color: #f3e9dc; } .brand .wt { color: #f0692c; }
 .brand:hover { text-decoration: none; }
 .badge { font-size: .7rem; font-weight: 600; padding: .12rem .55rem; border-radius: 999px; color: #fff; white-space: nowrap; }
 .badge.demo { background: var(--demo); } .badge.live { background: var(--good-ink); }

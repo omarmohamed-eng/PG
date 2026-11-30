@@ -54,7 +54,8 @@ export function layout(ctx: Ctx, title: string, body: Safe): string {
   const nav = p ? html`<nav class="main" aria-label="main">
       ${teams.length || p.is_admin ? html`<a href="/overview" class="${ctx.url.pathname === '/overview' ? 'active' : ''}">${t('overview')}</a>` : ''}
       ${teams.map((x) => html`<a href="/team/${x}" class="${ctx.url.pathname.startsWith(`/team/${x}`) ? 'active' : ''}">${t(x)}</a>`)}
-      <a href="/review" class="${ctx.url.pathname === '/review' ? 'active' : ''}">${t('review')}</a>
+      ${ctx.myPage ? html`<a href="${ctx.myPage}" class="${ctx.url.pathname === ctx.myPage ? 'active' : ''}">${t('myPage')}</a>` : ''}
+      ${teams.length || p.is_admin || (p.projectAccess?.size ?? 0) > 0 ? html`<a href="/review" class="${ctx.url.pathname === '/review' ? 'active' : ''}">${t('review')}</a>` : ''}
       <details class="more"><summary>${t('more')}</summary><div class="menu">
         <a href="/projects">${t('projects')}</a><a href="/tasks">${t('tasks')}</a><a href="/journeys">${t('journeys')}</a><a href="/weekly">${t('weekly')}</a>
         ${p.is_admin ? html`<a href="/settings">${t('settings')}</a>` : ''}
@@ -66,7 +67,7 @@ export function layout(ctx: Ctx, title: string, body: Safe): string {
 <title>${title} · ${t('app')}</title><link rel="stylesheet" href="/static/app.css"><meta name="robots" content="noindex"></head>
 <body data-lang="${lang}">
 <header class="top">
-  <a class="brand" href="/">DigiTell Ops</a>
+  <a class="brand" href="/" aria-label="DigiTell Ops"><span class="wm"><span class="wd">digi</span><span class="wt">tell</span></span> Ops</a>
   <span class="badge ${ctx.source}">${ctx.source === 'demo' ? t('demo') : t('live')}</span>
   ${nav}
   <div class="tools">

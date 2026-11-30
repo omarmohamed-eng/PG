@@ -79,7 +79,9 @@ const need = (ctx: Ctx) => ctx.principal as NonNullable<Ctx['principal']>;
 
 route('GET', '/healthz', async () => { await q('select 1'); return { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ok: true }) }; }, { auth: false });
 route('GET', '/', async (ctx) => {
-  return redirect(TEAMS.some((x) => ctx.visibleTeams.includes(x)) ? '/overview' : '/review');
+  if (TEAMS.some((x) => ctx.visibleTeams.includes(x))) return redirect('/overview');
+  // a team member with no team-wide access lands on their own page
+  return redirect(ctx.myPage ?? '/review');
 });
 route('GET', '/lang/(ar|en)', async (ctx, m) => {
   const lang = m[1] as Lang;
@@ -138,7 +140,7 @@ route('POST', '/journeys', async (ctx) => journeysAction(ctx, 'add'));
 route('POST', '/journeys/generate', async (ctx) => journeysAction(ctx, 'generate'));
 route('POST', '/journeys/(\\d+)/complete', async (ctx, m) => journeysAction(ctx, 'complete', Number(m[1])));
 route('GET', '/settings', async (ctx) => settingsPage(ctx));
-for (const a of ['mode', 'schedule', 'owners', 'people', 'users', 'invite', 'grants', 'reprocess']) route('POST', `/settings/${a}`, async (ctx) => settingsAction(ctx, a));
+for (const a of ['mode', 'schedule', 'owners', 'people', 'users', 'users-bulk', 'invite', 'grants', 'reprocess']) route('POST', `/settings/${a}`, async (ctx) => settingsAction(ctx, a));
 for (const a of ['sync', 'verify', 'webhooks', 'disconnect']) route('POST', `/settings/asana/${a}`, async (ctx) => settingsAction(ctx, `asana-${a}`));
 route('POST', '/settings/grants/(\\d+)/delete', async (ctx, m) => settingsAction(ctx, 'grant-delete', Number(m[1])));
 
@@ -250,11 +252,13 @@ async function buildCtx(req: http.IncomingMessage, res: http.ServerResponse, url
   else if (rawBody.length && ct.includes('application/json') && !url.pathname.startsWith('/api/asana/webhook')) {
     try { const j = JSON.parse(rawBody.toString('utf8')) as Record<string, unknown>; body = Object.fromEntries(Object.entries(j).map(([k, v]) => [k, String(v ?? '')])); } catch { throw new HttpError(400, 'invalid JSON'); }
   }
+  const mine = principal?.person_id ? await q1<{ id: number; team_slug: string | null }>('select id, team_slug from people where id = $1 and active', [principal.person_id]) : null;
   const last = principal ? await getSyncState<{ at: string }>(`last_success:${settings.dataMode}`) : null;
   const hb = principal ? await getSyncState<{ at: string; lastError?: string | null }>('worker_heartbeat') : null;
   return {
     req, res, url, query: url.searchParams, body, rawBody, principal, lang, t: translator(lang), settings, source: settings.dataMode,
     csrf: c.sid ? sha256(`csrf:${c.sid}`).slice(0, 32) : '', visibleTeams: principal ? visibleTeams(principal, [...TEAMS]) : [],
+    myPage: mine?.team_slug ? `/team/${mine.team_slug}/person/${mine.id}` : null,
     status: { lastSync: last?.at ?? null, workerHeartbeat: hb?.at ?? null, lastError: hb?.lastError ?? null,
       progress: principal ? await getSyncState(`progress:${settings.dataMode}`) : null, coverage: principal ? await getSyncState(`coverage:${settings.dataMode}`) : null }, nowMs: Date.now(),
   };
