@@ -10,11 +10,16 @@ C="docker compose --env-file $ENVF -f compose.yml"
 say() { printf '\n== %s\n' "$*"; }
 cd "$DIR"
 PREV=$(git rev-parse --short HEAD)
-# A locally edited compose.yml is kept as a copy and replaced; any other local change stops the update.
-CHANGED=$(git status --porcelain | awk '{print $2}')
+# Untracked files (e.g. someone's backup copy) are left alone. A locally edited compose.yml is saved to the
+# backups folder and replaced, because its settings now come from the env file. Any other edited file stops the update.
+CHANGED=$(git status --porcelain --untracked-files=no | awk '{print $2}')
 if [ -n "$CHANGED" ]; then
-  if [ "$CHANGED" = "deploy/server/compose.yml" ]; then mkdir -p "$BK"; cp deploy/server/compose.yml "$BK/compose.local-$(date +%F-%H%M).yml"; git checkout -- deploy/server/compose.yml; echo "Local compose.yml saved to $BK and replaced (its settings now come from $ENVF)."
-  else echo "STOP: unexpected local changes:"; git status --short; exit 1; fi
+  if [ "$CHANGED" = "deploy/server/compose.yml" ]; then
+    mkdir -p "$BK"; cp deploy/server/compose.yml "$BK/compose.local-$(date +%F-%H%M).yml"
+    echo "Local compose.yml differs from the repository. Saved a copy to $BK and using the repository version. Lines that differed:"
+    git diff --unified=0 -- deploy/server/compose.yml | grep -E '^[+-][^+-]' | sed -E 's/(TOKEN|SECRET|PASSWORD|KEY)([^=:]*[=:]).*/\1\2 <hidden>/' | head -20 || true
+    git checkout -- deploy/server/compose.yml
+  else echo "STOP: unexpected local changes:"; git status --short --untracked-files=no; exit 1; fi
 fi
 
 say "Backup before update"
