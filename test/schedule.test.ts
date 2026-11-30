@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SCHEDULE, netWindows, scheduledSoFar, previousWorkday, totalMinutes, validateSchedule } from '../src/lib/schedule.js';
+import { DEFAULT_SCHEDULE, netWindows, scheduledSoFar, previousWorkday, totalMinutes, validateSchedule, breakRules } from '../src/lib/schedule.js';
 import { computePersonDay, sumMetrics } from '../src/lib/metrics.js';
 import { zonedToUtc, parseTimeOfDay, localDateOf, formatLocalTime, formatClock } from '../src/lib/time.js';
 
@@ -142,10 +142,30 @@ describe('the day timeline', () => {
     const m = computePersonDay({ date: d, schedule: NB, nowMs: at(d, '23:00'), sessions: [], idle: [], completedTaskGids: [],
       records: [{ taskGid: 'a', taskName: 'A', kind: 'asana_custom', minutes: 60, countable: true, interval: { start: at(d, '09:00'), end: at(d, '10:00') } }],
       breaks: [{ start: at(d, '10:00'), end: at(d, '11:00') }, { start: at(d, '15:30'), end: at(d, '15:45') }] });
-    expect(m).toMatchObject({ breakMinutes: 75, breakCount: 2, recordedMinutes: 60, idleMinutes: 0, targetMinutes: 480 });
-    expect(m.timeline?.breaks).toEqual([{ start: at(d, '10:00'), end: at(d, '11:00') }, { start: at(d, '15:30'), end: at(d, '15:45') }]);
+    // the day's break is one hour, in as many parts as they like: the part that takes it past the hour is marked
+    expect(m).toMatchObject({ breakMinutes: 75, breakCount: 2, breakAllowanceMinutes: 60, breakOverMinutes: 15, breakEarly: 0, breakLate: 0, recordedMinutes: 60, idleMinutes: 0, targetMinutes: 480 });
+    expect(m.timeline?.breaks).toEqual([{ start: at(d, '10:00'), end: at(d, '11:00') }, { start: at(d, '15:30'), end: at(d, '15:45'), over: true }]);
     expect(m.timeline?.gaps).toEqual([{ start: at(d, '11:00'), end: at(d, '15:30') }, { start: at(d, '15:45'), end: at(d, '18:00') }]);
-    expect(sumMetrics([m])).toMatchObject({ breakMinutes: 75, breakCount: 2 });
+    expect(sumMetrics([m])).toMatchObject({ breakMinutes: 75, breakCount: 2, breakOverMinutes: 15, breakViolations: 1 });
+  });
+  it('the break is an hour a day, not before 10:00 AM and back by 4:05 PM (all three can be changed in Settings)', () => {
+    const d = '2026-11-29';
+    expect(breakRules(NB)).toEqual({ allowance: 60, notBefore: 600, backBy: 965 });
+    const day = (breaks: [string, string][], schedule = NB) => computePersonDay({ date: d, schedule, nowMs: at(d, '23:00'), sessions: [], idle: [], completedTaskGids: [], records: [],
+      breaks: breaks.map(([a, b]) => ({ start: at(d, a), end: at(d, b) })) });
+    // three parts adding up to exactly the hour, inside the window: nothing to say
+    const fine = day([['10:00', '10:20'], ['13:00', '13:30'], ['15:55', '16:05']]);
+    expect(fine).toMatchObject({ breakMinutes: 60, breakCount: 3, breakOverMinutes: 0, breakEarly: 0, breakLate: 0 });
+    expect(fine.timeline?.breaks.some((b) => b.early || b.late || b.over)).toBe(false);
+    // out before ten, and back after 4:05
+    const bad = day([['09:40', '10:10'], ['15:50', '16:06']]);
+    expect(bad).toMatchObject({ breakMinutes: 46, breakOverMinutes: 0, breakEarly: 1, breakLate: 1 });
+    expect(bad.timeline?.breaks).toEqual([{ start: at(d, '09:40'), end: at(d, '10:10'), early: true }, { start: at(d, '15:50'), end: at(d, '16:06'), late: true }]);
+    expect(sumMetrics([bad]).breakViolations).toBe(2);
+    // another company rule: 30 minutes, from 12:00, back by 3:00 PM
+    const strict = { ...NB, breakAllowanceMinutes: 30, breakNotBefore: '12:00', breakBackBy: '15:00' };
+    expect(breakRules(strict)).toEqual({ allowance: 30, notBefore: 720, backBy: 900 });
+    expect(day([['11:50', '12:30']], strict)).toMatchObject({ breakOverMinutes: 10, breakEarly: 1, breakLate: 0 });
   });
   it('a day on leave has no target and nothing left to do; work logged anyway is still recorded', () => {
     const d = '2026-11-29';

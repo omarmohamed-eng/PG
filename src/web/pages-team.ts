@@ -48,6 +48,19 @@ function leaveControl(ctx: Ctx, person: { id: number; team_slug: string | null }
   return html`${onLeave ? html`<span class="chip leave">${t('onLeave')}</span>` : ''}${form}${may ? html` · <a class="link brkadd" href="/breaks?person=${person.id}&date=${date}#add">${t('breakMark')}</a>` : ''}`;
 }
 
+/** Under the day bar: the break taken that day against the allowance, and what was outside the rule. */
+function breakNote(ctx: Ctx, m: PersonDayMetrics): Safe {
+  const { t } = ctx;
+  if (!m.breakCount) return html``;
+  const clockOf = (min: number) => html`<bdi dir="ltr">${formatClock(min)}</bdi>`;
+  const warn: Safe[] = [
+    ...(m.breakOverMinutes ? [html`${t('breakOverShort', { m: mins(ctx, m.breakOverMinutes) })}`] : []),
+    ...(m.breakEarly ? [html`${t('breakEarlyWord')} ${clockOf(m.breakNotBeforeMinutes)}`] : []),
+    ...(m.breakLate ? [html`${t('breakLateWord')} ${clockOf(m.breakBackByMinutes)}`] : []),
+  ];
+  return html`<small class="brknote">${t('breakWord')} × ${m.breakCount}: ${mins(ctx, m.breakMinutes)} ${t('outOf')} ${mins(ctx, m.breakAllowanceMinutes)}${warn.map((w) => html` <span class="brkwarn">⚠ ${w}</span>`)}</small>`;
+}
+
 /** The earliest left edge among several people's day bars (someone may have started before the shift). */
 export const sharedAxis = (list: (PersonDayMetrics | undefined)[]): number | undefined => {
   const starts = list.map((m) => m?.timeline?.start).filter((v): v is number => typeof v === 'number');
@@ -86,7 +99,11 @@ export function timeline(ctx: Ctx, m: PersonDayMetrics | undefined, axisStart?: 
   const after = html`<rect class="ah" x="${x(shiftEnd)}" width="${1000 - x(shiftEnd)}" height="16"/>`;
   const future = tl.cutoff < shiftEnd ? html`<rect class="fut" x="${x(Math.max(tl.cutoff, tl.start))}" width="${x(shiftEnd) - x(Math.max(tl.cutoff, tl.start))}" height="16"/>` : '';
   // breaks really recorded: purple, on top of whatever the day's spans say (a Start→End often runs across a break)
-  const breaks = tl.breaks.map((b) => box('brk', b, `${t('breakWord')}\n${when(b)}`));
+  const breaks = tl.breaks.map((b) => {
+    const warn = [b.early ? `${t('breakEarlyWord')} ${formatClock(m.breakNotBeforeMinutes)}` : '', b.late ? `${t('breakLateWord')} ${formatClock(m.breakBackByMinutes)}` : '',
+      b.over ? t('breakOverTip', { a: mins(ctx, m.breakAllowanceMinutes), m: mins(ctx, m.breakMinutes) }) : ''].filter(Boolean).map((w) => `⚠ ${w}`);
+    return box(warn.length ? 'brk bad' : 'brk', b, [t('breakWord'), when(b), ...warn].join('\n'));
+  });
   const now = ctx.nowMs > tl.start && ctx.nowMs < tl.end ? html`<rect class="now" x="${x(ctx.nowMs)}" width="3" height="16"/>` : '';
   const mid = Math.round(x(shiftEnd) / 50) * 5; // position of the shift-end tick, to the nearest 5%
   return html`<svg class="tl" viewBox="0 0 1000 16" preserveAspectRatio="none" role="img" aria-label="${t('occupancy')} ${m.occupancyPct ?? 0}%">
@@ -142,13 +159,13 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
     ${kpiTiles(ctx, { ...ts.sum, needsFix: ts.needsFix, needsApproval: ts.needsApproval, awaiting: ts.awaiting, awaitingMinutes: ts.awaitingMinutes }, r, `from=${r.from}&to=${r.to}&team=${team}`)}
     ${dayNotice(ctx, team, r.from, rows[0]?.metrics)}
     ${rows.length === 0 ? html`<p>${t('noData')}</p>` : html`
-    <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="lo">${t('overEstimate')}</span><span class="lw">${t('looseSpan')}</span><span class="li">${t('idle')}</span><span class="lk">${t('breakWord')}</span><span class="ln">${t('noDataTime')}</span><span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lf">${t('inProgressFlag')}</span><span class="lh">${t('tlHint')}</span></div>
+    <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="lo">${t('overEstimate')}</span><span class="lw">${t('looseSpan')}</span><span class="li">${t('idle')}</span><span class="lk">${t('breakWord')}</span><span class="lkb">${t('breakBad')}</span><span class="ln">${t('noDataTime')}</span><span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lf">${t('inProgressFlag')}</span><span class="lh">${t('tlHint')}</span></div>
     <table class="grid team">
       <thead><tr><th>${t('person')}</th><th>${t('dayLine')}</th><th>${t('workedTime')}</th><th>${t('tillNow')}</th><th>${t('ofTarget', { h: targetHours(ctx) })}</th>
         <th>${t('worked')} / ${t('completed')}</th><th>${t('overEstimate')}</th><th>${t('lastWork')}</th></tr></thead>
       <tbody>${rows.map(({ person, metrics: m }) => html`<tr data-person="${person.id}">
         <td data-label="${t('person')}"><a class="pname" href="/team/${team}/person/${person.id}?from=${r.from}&to=${r.to}">${person.display_name}</a> ${timerCell(ctx, m)}<br><span data-leave="${m.onLeave ? '1' : '0'}">${leaveControl(ctx, person, r.from, m.onLeave)}</span></td>
-        <td data-label="${t('dayLine')}" class="tlcell" data-breaks="${m.breakCount}">${timeline(ctx, m, axis)}${m.breakCount ? html`<small class="brknote">${t('breakWord')}: ${mins(ctx, m.breakMinutes)} × ${m.breakCount}</small>` : ''}</td>
+        <td data-label="${t('dayLine')}" class="tlcell" data-breaks="${m.breakCount}" data-break-over="${m.breakOverMinutes}" data-break-flags="${[m.breakEarly ? 'early' : '', m.breakLate ? 'late' : ''].filter(Boolean).join(',')}">${timeline(ctx, m, axis)}${breakNote(ctx, m)}</td>
         <td data-label="${t('workedTime')}" class="rec">${mins(ctx, m.recordedMinutes)}${m.targetMinutes > 0 && m.recordedMinutes > m.fullShiftMinutes + 60 ? html`<br><small class="warnc">⚠ ${t('overShift')}</small>` : ''}${m.loggedRatioApplicable ? html`<br><small>${mins(ctx, m.durationOnlyMinutes)} ${t('noTimes')}</small>` : ''}</td>
         <td data-label="${t('tillNow')}" class="num" data-till-now="${m.expectedSoFarMinutes}">${m.onLeave ? html`<small>${t('onLeave')}</small>` : m.targetMinutes ? share(ctx, m.tillNowPct, m.expectedSoFarMinutes) : '—'}</td>
         <td data-label="${t('ofTarget', { h: targetHours(ctx) })}" class="num" data-remaining="${m.remainingMinutes}">${m.targetMinutes ? html`<b>${pctText(m.ofTargetPct)}</b><br><small>${t('remaining')}: ${mins(ctx, m.remainingMinutes)}</small>` : '—'}${m.idleMinutes ? html`<br><small>${t('idle')}: ${mins(ctx, m.idleMinutes)}</small>` : ''}</td>
@@ -242,7 +259,7 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
   ${coverageBanner(ctx)}
   <section id="overview" data-live-region>
   ${kpiTiles(ctx, all, r, qs)}
-  <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="ld">${t('noTimes')}</span><span class="li">${t('idle')}</span><span class="lk">${t('breakWord')}</span><span class="ln">${t('noDataTime')}</span>${r.from === r.to ? html`<span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lf">${t('inProgressFlag')}</span><span class="lh">${t('tlHint')}</span>` : ''}</div>
+  <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="ld">${t('noTimes')}</span><span class="li">${t('idle')}</span><span class="lk">${t('breakWord')}</span><span class="lkb">${t('breakBad')}</span><span class="ln">${t('noDataTime')}</span>${r.from === r.to ? html`<span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lf">${t('inProgressFlag')}</span><span class="lh">${t('tlHint')}</span>` : ''}</div>
   <div class="legend2 chipkey"><span><b class="chip over">n</b> ${t('overKey', { pct: String(ctx.settings.schedule.estimateTolerancePct ?? 25) })}</span><span><b class="chip fix">n</b> ${t('fixKey')}</span></div>
   <div class="teamcards">${data.map((d) => html`<article class="card teamcard" data-team="${d.team}">
     <h2><a href="/team/${d.team}?${qs}">${t(d.team as 'data')}</a> <small>${d.rows.length} ${t('people2')}</small></h2>

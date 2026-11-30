@@ -39,6 +39,24 @@ export async function listBreaks(source: DataSource, personIds: number[], from: 
     [source, personIds, new Date(zonedToUtc(from, 0, tz)), new Date(zonedToUtc(to, 24 * 60, tz))]);
 }
 
+export type BreakFlag = 'early' | 'late' | 'over';
+/**
+ * One person's breaks against the company rule: which started before the earliest time, which ended after the latest
+ * return, and which took their day past the daily allowance (that break and any after it that day).
+ */
+export function judgeBreaks(rows: Pick<BreakRow, 'id' | 'started_at' | 'ended_at'>[], rules: { allowance: number; notBefore: number; backBy: number }, tz: string) {
+  const flags = new Map<number, BreakFlag[]>(); const perDay = new Map<string, number>();
+  for (const r of [...rows].sort((a, b) => a.started_at.getTime() - b.started_at.getTime())) {
+    const day = localDateOf(r.started_at.getTime(), tz); const midnight = zonedToUtc(day, 0, tz);
+    const start = (r.started_at.getTime() - midnight) / 60000; const end = (r.ended_at.getTime() - midnight) / 60000;
+    const total = (perDay.get(day) ?? 0) + Math.round(end - start); perDay.set(day, total);
+    flags.set(r.id, [...(start < rules.notBefore ? ['early' as const] : []), ...(end > rules.backBy ? ['late' as const] : []), ...(total > rules.allowance ? ['over' as const] : [])]);
+  }
+  const over = [...perDay.values()].filter((m) => m > rules.allowance);
+  const count = (f: BreakFlag) => [...flags.values()].filter((x) => x.includes(f)).length;
+  return { flags, early: count('early'), late: count('late'), overDays: over.length, overMinutes: over.reduce((a, m) => a + m - rules.allowance, 0), dayTotals: perDay };
+}
+
 export interface BreakHabit {
   count: number; minutes: number; days: number; longest: number; average: number;
   /** The time of day most of this person's breaks start around (minutes after midnight, to the quarter hour), and on how many days. */

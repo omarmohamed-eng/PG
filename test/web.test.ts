@@ -621,8 +621,9 @@ describe('breaks', () => {
     const zeinab = await personId('Zeinab');
     const team = (await req('admin', 'GET', `/team/marketing?date=${day}`)).text;
     const row = new RegExp(`<tr data-person="${zeinab}"[\\s\\S]*?</tr>`).exec(team)?.[0] ?? '';
-    expect([...row.matchAll(/<rect class="brk"[^>]*data-tip="([^"]*)"/g)].map((m) => m[1]?.replace(/\n/g, ' | '))).toEqual(['Break | 10:00 AM–11:00 AM · 1h 00m', 'Break | 3:30 PM–3:45 PM · 0h 15m']);
+    expect([...row.matchAll(/<rect class="brk(?: bad)?"[^>]*data-tip="([^"]*)"/g)].map((m) => m[1]?.replace(/\n/g, ' | '))).toEqual(['Break | 10:00 AM–11:00 AM · 1h 00m', 'Break | 3:30 PM–3:45 PM · 0h 15m | ⚠ over the 1h 00m a day: 1h 15m']);
     expect(row).toContain('data-breaks="2"');
+    expect(row).toContain('data-break-over="15"'); // the hour a day, passed by a quarter
     expect(team).toContain('class="lk"'); // the purple legend entry
     const page = (await req('admin', 'GET', `/breaks?from=${day}&to=2026-11-25`)).text;
     const summary = new RegExp(`<tr data-break-person="${zeinab}"[\\s\\S]*?</tr>`).exec(page)?.[0] ?? '';
@@ -631,15 +632,33 @@ describe('breaks', () => {
     expect(summary).toContain('data-days="2"');
     expect(summary).toContain('10:00 AM'); // the usual time: two of the three start around ten
     expect(summary).toContain('data-repeats="1"');
+    expect(summary).toContain('data-violations="1"'); // one day over the hour
     expect([...page.matchAll(/<tr data-break="\d+"/g)].length).toBe(3);
     expect(page).toContain('breakfast');
     expect((await req('mkt', 'GET', '/breaks')).status).toBe(200); // the team's editor has the page too
+  });
+  it('a break before 10:00 AM, or a return after 4:05 PM, is still recorded — and marked as outside the rules', async () => {
+    const zeinab = await personId('Zeinab');
+    expect((await add('admin', { person_id: String(zeinab), date: '2026-11-26', start: '09:30', end: '09:45' })).status).toBe(303);
+    expect((await add('admin', { person_id: String(zeinab), date: '2026-11-26', start: '16:00', end: '16:10' })).status).toBe(303);
+    const team = (await req('admin', 'GET', '/team/marketing?date=2026-11-26')).text;
+    const row = new RegExp(`<tr data-person="${zeinab}"[\\s\\S]*?</tr>`).exec(team)?.[0] ?? '';
+    expect([...row.matchAll(/<rect class="brk bad"[^>]*data-tip="([^"]*)"/g)].map((m) => m[1]?.replace(/\n/g, ' | '))).toEqual(['Break | 9:30 AM–9:45 AM · 0h 15m | ⚠ before 10:00 AM', 'Break | 4:00 PM–4:10 PM · 0h 10m | ⚠ back after 4:05 PM']);
+    expect(row).toContain('data-break-flags="early,late"');
+    expect(row).toContain('data-break-over="0"');
+    const page = (await req('admin', 'GET', '/breaks?from=2026-11-24&to=2026-11-26')).text;
+    expect(new RegExp(`<tr data-break-person="${zeinab}"[\\s\\S]*?</tr>`).exec(page)?.[0]).toContain('data-violations="3"'); // a day over the hour, one early, one late
+    expect([...page.matchAll(/<tr data-break="\d+" data-flags="([^"]*)"/g)].map((m) => m[1]).sort()).toEqual(['', '', 'early', 'late', 'over']);
+    expect(page).toContain('10:00 AM'); expect(page).toContain('4:05 PM'); // the rule is spelled out on the page
+    // the three figures of the rule are in Settings
+    const settings = (await req('admin', 'GET', '/settings')).text;
+    for (const f of ['breakAllowance', 'breakNotBefore', 'breakBackBy']) expect(settings).toContain(`name="${f}"`);
   });
   it('can be removed by those who may record them', async () => {
     const id = (await q<{ id: number }>("select id from breaks where note = 'breakfast'"))[0]?.id as number;
     expect((await req('viewer', 'POST', `/api/breaks/${id}/delete`, {})).status).toBe(403);
     expect((await req('mkt', 'POST', `/api/breaks/${id}/delete`, {})).status).toBe(303);
-    expect((await q("select 1 from breaks")).length).toBe(2);
+    expect((await q("select 1 from breaks")).length).toBe(4);
     await q('delete from breaks');
   });
 });

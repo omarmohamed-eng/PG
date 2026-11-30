@@ -34,7 +34,7 @@ See **DEPLOY.md** for managed hosting and Asana OAuth/webhook setup, and **CLAUD
 
 ## Comments as a work log
 
-**Breaks** (`/breaks`, admins, team leads and team editors): record that someone took a break from a time to a time on a day. It is drawn in purple on that person's day bar (team page, overview, their own page) and the page sums up, per person over a period, how many breaks, on how many days, the total and average length, and whether the break comes back around the same time of day. Nothing is ever assumed to be a break.
+**Breaks** (`/breaks`, admins, team leads and team editors): record that someone took a break from a time to a time on a day. It is drawn in purple on that person's day bar (team page, overview, their own page) and the page sums up, per person over a period, how many breaks, on how many days, the total and average length, and whether the break comes back around the same time of day. The rule it is judged against — an hour a day in as many parts as they like, not before 10:00 AM, back by 4:05 PM (Settings → schedule) — never blocks a record: a break outside it is recorded and marked ⚠ with the reason. Nothing is ever assumed to be a break.
 
 Task comments are synced (text stored exactly as written) and the **assignee's** comments are read with fixed rules — no AI, nothing leaves the server (`src/lib/time-ranges.ts`):
 

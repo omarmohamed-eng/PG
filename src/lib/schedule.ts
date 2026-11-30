@@ -14,6 +14,17 @@ export interface Schedule {
   estimateTolerancePct?: number;
   /** ...and by at least this many minutes (5 unless set), so a couple of minutes on a short task is never flagged. */
   estimateGraceMinutes?: number;
+  /** The break a person may take in a day, in minutes (60 unless set); it may be taken in several parts. */
+  breakAllowanceMinutes?: number;
+  /** No break starts before this time of day (10:00 unless set)... */
+  breakNotBefore?: string;
+  /** ...and everyone is back from their break by this time (16:05 unless set). */
+  breakBackBy?: string;
+}
+
+/** The company's break rule, in minutes: how long a day, the earliest start and the latest return (minutes after midnight). */
+export function breakRules(s: Schedule): { allowance: number; notBefore: number; backBy: number } {
+  return { allowance: s.breakAllowanceMinutes ?? 60, notBefore: parseHHMM(s.breakNotBefore ?? '') ?? 10 * 60, backBy: parseHHMM(s.breakBackBy ?? '') ?? 16 * 60 + 5 };
 }
 
 export const DEFAULT_SCHEDULE: Schedule = {

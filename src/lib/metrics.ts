@@ -1,4 +1,4 @@
-import { intersectIntervals, mergeIntervals, netWindows, scheduledSoFar, subtractIntervals, totalMinutes, type DayState, type Interval, type Schedule } from './schedule.js';
+import { breakRules, intersectIntervals, mergeIntervals, netWindows, scheduledSoFar, subtractIntervals, totalMinutes, type DayState, type Interval, type Schedule } from './schedule.js';
 import { zonedToUtc, addDays } from './time.js';
 
 export interface DayRecord {
@@ -39,6 +39,9 @@ export interface PersonDayInput {
   breaks?: Interval[];
 }
 
+/** A recorded break, with what it breaks of the company's rule: started too early, ended too late, or took the day past its allowance. */
+export interface DayBreak extends Interval { early?: true; late?: true; over?: true }
+
 export interface PersonDayMetrics {
   date: string;
   dayState: DayState;
@@ -71,7 +74,7 @@ export interface PersonDayMetrics {
    * inside the shift that the figures use; `gaps` is shift time so far with nothing recorded ("no data" — never
    * assumed to be a break or idle).
    */
-  timeline: { start: number; end: number; shiftEnd: number; segments: TimelineSegment[]; breaks: Interval[]; planned: (Interval & { taskGid: string; taskName: string; minutes: number; missing?: string[] })[]; verified: Interval[]; idle: Interval[]; gaps: Interval[]; cutoff: number } | null;
+  timeline: { start: number; end: number; shiftEnd: number; segments: TimelineSegment[]; breaks: DayBreak[]; planned: (Interval & { taskGid: string; taskName: string; minutes: number; missing?: string[] })[]; verified: Interval[]; idle: Interval[]; gaps: Interval[]; cutoff: number } | null;
   /** Tasks in progress now, whether or not they could be placed on the timeline. */
   inProgress: PlannedTask[];
   /** A day off: no target, nothing left, not part of the team's figures. */
@@ -79,6 +82,14 @@ export interface PersonDayMetrics {
   /** Recorded breaks that day: total minutes and how many. */
   breakMinutes: number;
   breakCount: number;
+  /** The break allowed in a day, the minutes taken beyond it, and how many breaks started too early or ended too late. */
+  breakAllowanceMinutes: number;
+  /** The rule's two times of day, in minutes after midnight: no break before, everyone back by. */
+  breakNotBeforeMinutes: number;
+  breakBackByMinutes: number;
+  breakOverMinutes: number;
+  breakEarly: number;
+  breakLate: number;
   /** Entries of the day that ran over their estimate by more than the allowance: they need approval. */
   overEstimate: { taskGid: string; taskName: string; minutes: number; estimate: number; pct: number }[];
 }
@@ -137,7 +148,14 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
   const recordedMinutes = Object.values(recordedBySource).reduce((a, b) => a + b, 0);
 
   // breaks inside the day, in order; they are their own thing: not work, not idle, and not "no data"
-  const dayBreaks = mergeIntervals(intersectIntervals(input.breaks ?? [], [dayWindow]));
+  const rules = breakRules(s);
+  const notBefore = zonedToUtc(date, rules.notBefore, s.timezone); const backBy = zonedToUtc(date, rules.backBy, s.timezone);
+  let taken = 0;
+  const dayBreaks: DayBreak[] = mergeIntervals(intersectIntervals(input.breaks ?? [], [dayWindow])).map((b) => {
+    taken += Math.round((b.end - b.start) / 60000);
+    // the break that takes the day past its allowance, and any after it, is the one "over"
+    return { ...b, ...(b.start < notBefore ? { early: true as const } : {}), ...(b.end > backBy ? { late: true as const } : {}), ...(taken > rules.allowance ? { over: true as const } : {}) };
+  });
   const targetMinutes = sched.fullMinutes > 0 ? Math.min(s.targetMinutes ?? 480, sched.fullMinutes) : 0;
   const expectedSoFarMinutes = Math.min(sched.minutes, targetMinutes);
   lastCandidates.sort((a, b) => b.at - a.at);
@@ -171,6 +189,12 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
     onLeave: !!input.onLeave,
     breakMinutes: totalMinutes(dayBreaks),
     breakCount: dayBreaks.length,
+    breakAllowanceMinutes: rules.allowance,
+    breakNotBeforeMinutes: rules.notBefore,
+    breakBackByMinutes: rules.backBy,
+    breakOverMinutes: Math.max(0, totalMinutes(dayBreaks) - rules.allowance),
+    breakEarly: dayBreaks.filter((b) => b.early).length,
+    breakLate: dayBreaks.filter((b) => b.late).length,
     overEstimate: input.records.filter((r) => r.countable && r.minutes !== null && r.over).map((r) => ({ taskGid: r.taskGid, taskName: r.taskName, minutes: r.minutes as number, estimate: (r.over as { estimate: number }).estimate, pct: (r.over as { pct: number }).pct })),
     timeline: (() => {
       const w = netWindows(date, s);
@@ -188,11 +212,12 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
 }
 
 export function sumMetrics(days: PersonDayMetrics[]) {
-  const t = { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, completed: 0, worked: 0, durationOnly: 0, target: 0, expected: 0, remaining: 0, over: 0, leaveDays: 0, breakMinutes: 0, breakCount: 0 };
+  const t = { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, completed: 0, worked: 0, durationOnly: 0, target: 0, expected: 0, remaining: 0, over: 0, leaveDays: 0, breakMinutes: 0, breakCount: 0, breakOverMinutes: 0, breakViolations: 0 };
   for (const d of days) {
     t.scheduled += d.scheduledMinutes; t.recorded += d.recordedMinutes; t.verified += d.verifiedMinutes;
     t.idle += d.idleMinutes; t.uncovered += d.uncoveredMinutes; t.completed += d.tasksCompleted; t.worked += d.tasksWorkedOn;
     t.durationOnly += d.durationOnlyMinutes; t.over += d.overEstimate.length; if (d.onLeave) t.leaveDays++; t.breakMinutes += d.breakMinutes; t.breakCount += d.breakCount;
+    t.breakOverMinutes += d.breakOverMinutes; t.breakViolations += (d.breakOverMinutes > 0 ? 1 : 0) + d.breakEarly + d.breakLate;
     // days still ahead are not part of the target yet
     if (d.dayState !== 'future') { t.target += d.targetMinutes; t.expected += d.expectedSoFarMinutes; t.remaining += d.remainingMinutes; }
   }

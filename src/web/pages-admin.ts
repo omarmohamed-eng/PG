@@ -62,6 +62,10 @@ export async function settingsPage(ctx: Ctx, flash: { invite?: string; bulk?: Bu
       <label>Daily target (hours) <input type="number" name="targetHours" min="1" max="16" step="0.5" value="${(s.targetMinutes ?? 480) / 60}"></label>
       <label>Allowed over the estimate (%) <input type="number" name="estimateTolerance" min="0" max="200" value="${s.estimateTolerancePct ?? 25}"></label>
       <label>…and never flag under (minutes over) <input type="number" name="estimateGrace" min="0" max="120" value="${s.estimateGraceMinutes ?? 5}"></label>
+      <fieldset><legend>Break</legend>
+        <label>Break per day (minutes, in as many parts as they like) <input type="number" name="breakAllowance" min="0" max="240" value="${s.breakAllowanceMinutes ?? 60}"></label>
+        <label>No break before <input type="time" name="breakNotBefore" value="${s.breakNotBefore ?? '10:00'}"></label>
+        <label>Back from the break by <input type="time" name="breakBackBy" value="${s.breakBackBy ?? '16:05'}"></label></fieldset>
       <label>Discrepancy warning (min) <input type="number" name="warn" min="0" value="${settings.discrepancyWarnMinutes}"></label>
       <button>${t('save')}</button></form></section>
 
@@ -151,6 +155,10 @@ export async function settingsAction(ctx: Ctx, action: string, id?: number): Pro
         targetMinutes: Math.min(960, Math.max(60, Math.round((Number(b.targetHours) || 8) * 60))),
         estimateGraceMinutes: Math.min(120, Math.max(0, Math.round(b.estimateGrace === undefined || b.estimateGrace === '' ? 5 : Number(b.estimateGrace) || 0))),
         estimateTolerancePct: Math.min(200, Math.max(0, Math.round(b.estimateTolerance === undefined || b.estimateTolerance === '' ? 25 : Number(b.estimateTolerance) || 0))),
+        // the break rule: an hour a day, not before 10:00 AM, back by 4:05 PM, unless set otherwise
+        breakAllowanceMinutes: Math.min(240, Math.max(0, Math.round(b.breakAllowance === undefined || b.breakAllowance === '' ? 60 : Number(b.breakAllowance) || 0))),
+        breakNotBefore: parseHHMM(b.breakNotBefore ?? '') === null ? '10:00' : (b.breakNotBefore as string).trim(),
+        breakBackBy: parseHHMM(b.breakBackBy ?? '') === null ? '16:05' : (b.breakBackBy as string).trim(),
       };
       const errors = validateSchedule(sched);
       if (!isValidTimezone(sched.timezone)) errors.push('unknown timezone');
