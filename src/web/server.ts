@@ -201,11 +201,23 @@ route('POST', '/api/idle', async (ctx) => {
 route('POST', '/api/approvals', async (ctx) => {
   const p = need(ctx);
   const decision = ctx.body.decision as Decision;
-  if (!['approved', 'rejected', 'reset'].includes(decision)) throw new HttpError(400, 'bad decision');
+  if (!['approved', 'rejected', 'skipped', 'reset'].includes(decision)) throw new HttpError(400, 'bad decision');
   const rec = await recordForDecision(ctx.source, String(ctx.body.record_key ?? ''));
   if (!rec) throw new HttpError(404, 'unknown entry');
   if (!canApproveTeam(p, rec.team)) throw new HttpError(403, 'forbidden');
   await recordDecision(ctx.source, String(ctx.body.record_key), rec, decision, { id: p.id, name: p.name }, ctx.body.note ?? null);
+  return done(ctx, '/review');
+});
+// Skipping several flagged tasks at once (the list a red/amber count opens). Only skipping: approving or rejecting
+// time is done one entry at a time. Each entry is checked against the teams this user decides for.
+route('POST', '/api/approvals/bulk', async (ctx) => {
+  const p = need(ctx);
+  if (ctx.body.decision !== 'skipped') throw new HttpError(400, 'only skipping can be done in bulk');
+  const keys = [...new Set((ctx.body.record_keys ?? '').split(',').map((x) => x.trim()).filter(Boolean))].slice(0, 200);
+  const recs = [];
+  for (const k of keys) { const rec = await recordForDecision(ctx.source, k); if (!rec) continue; if (!canApproveTeam(p, rec.team)) throw new HttpError(403, 'forbidden'); recs.push([k, rec] as const); }
+  if (!recs.length && !p.is_admin && !(p.approvesTeams ?? []).length) throw new HttpError(403, 'forbidden');
+  for (const [k, rec] of recs) await recordDecision(ctx.source, k, rec, 'skipped', { id: p.id, name: p.name }, ctx.body.note ?? null);
   return done(ctx, '/review');
 });
 route('GET', '/api/status', async (ctx) => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: ctx.source, ...ctx.status, today: todayLocal(ctx) }) }));

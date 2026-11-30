@@ -610,6 +610,47 @@ describe('approvals', () => {
     expect(/data-person="\d+">\s*<td data-label="Person"><a[^>]*>Omar<\/a>[\s\S]*?<\/tr>/.exec(day)?.[0]).toContain('data-over="0"'); // approved: no longer an alarm
   });
 
+  it('a flagged task can be skipped: it leaves the "needs fixing" count and list, nothing about its time changes, and it comes back if the task changes', async () => {
+    const empty = '1220990000000704'; // completed with no Total at all: nothing to approve or reject
+    await ins(empty, ['1209100000000002', 'Omar'], '1203264719876738', '', '30 min', 'desc');
+    const { reprocess } = await import('../src/asana/sync.js');
+    await reprocess('demo', [empty]);
+    const omar = await personId('Omar');
+    const count = async () => Number(/class="chip fix" href="[^"]*person=\d+&only=fix#issues"[^>]*>(\d+)</.exec(new RegExp(`data-person="${omar}"[\\s\\S]*?</tr>`).exec((await req('admin', 'GET', '/overview?from=2026-11-23&to=2026-11-23')).text)?.[0] ?? '')?.[1] ?? 0);
+    const before = await count();
+    const row = await reviewRow('mona', empty, 'data');
+    expect(row).toContain('data-issue="missing_total"');
+    expect(row).toContain('name="decision" value="skipped"'); // a lead gets a Skip button on it
+    expect(row).not.toContain('name="decision" value="approved"'); // there is no time to approve
+    expect((await decide('viewer', empty, 'skipped')).status).toBe(403);
+    expect((await decide('mona', empty, 'skipped', 'old task')).status).toBe(303);
+    expect(await count()).toBe(before - 1);
+    const skipped = await reviewRow('admin', empty, 'data');
+    expect(skipped).toContain('data-approval="skipped"');
+    expect(skipped).toContain('class="okrow"');
+    expect(skipped).not.toContain('missing_total');
+    expect((await req('admin', 'GET', `/review?from=2026-11-23&to=2026-11-23&team=data&person=${omar}&only=fix`)).text).not.toContain(`data-task="${empty}"`);
+    expect((await q<{ countable: boolean }>("select countable from time_records where source = 'demo' and task_gid = $1", [empty]))[0]?.countable).toBe(false); // still not counted
+    // the owner then types a Total: the skip was about the empty one, so the task is looked at afresh
+    await q(`update asana_tasks set custom_fields = jsonb_set(custom_fields, '{0,text_value}', '"500 min"') where source = 'demo' and gid = $1`, [empty]);
+    await reprocess('demo', [empty]);
+    expect(await reviewRow('admin', empty, 'data')).not.toContain('data-approval="skipped"');
+    // several at once, from the filtered list
+    await q(`update asana_tasks set custom_fields = jsonb_set(custom_fields, '{0,text_value}', 'null') where source = 'demo' and gid = $1`, [empty]);
+    await reprocess('demo', [empty]);
+    const list = (await req('mona', 'GET', `/review?from=2026-11-23&to=2026-11-23&team=data&person=${omar}&only=fix`)).text;
+    const keys = /name="record_keys" value="([^"]+)"/.exec(list)?.[1] ?? '';
+    expect(keys.split(',')).toContain(key(empty));
+    expect((await req('viewer', 'POST', '/api/approvals/bulk', { record_keys: keys, decision: 'skipped' })).status).toBe(403);
+    expect((await req('mona', 'POST', '/api/approvals/bulk', { record_keys: keys, decision: 'approved' })).status).toBe(400); // only skipping is done in bulk
+    expect((await req('mona', 'POST', '/api/approvals/bulk', { record_keys: keys, decision: 'skipped' })).status).toBe(303);
+    expect(await count()).toBe(0);
+    await q("delete from approvals where source = 'demo' and decision = 'skipped'");
+    await q("delete from time_records where source = 'demo' and task_gid = $1", [empty]);
+    await q("delete from asana_tasks where source = 'demo' and gid = $1", [empty]);
+    await reprocess('demo', [over, bare, techTask]);
+  });
+
   it('a decision can be undone, every decision is kept, and a changed time in Asana makes it pending again', async () => {
     expect((await decide('mona', bare, 'reset')).status).toBe(303);
     expect(await minutesOn('Omar')).toBe(130);

@@ -27,6 +27,8 @@ export interface ReviewTask {
   approval?: Approval | null;
   /** Counted time that is flagged (over its estimate, or something missing) and waits for a lead to approve or reject it. */
   awaiting?: boolean;
+  /** Flagged, with no counted time to approve or reject: a lead may skip it. */
+  skippable?: boolean;
   issues: Issue[];
 }
 
@@ -196,9 +198,13 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   let shown = issues;
   if (approval?.decision === 'approved') shown = [...issues.filter((i) => i.severity !== 'error' && i.severity !== 'approval' && i.code !== 'not_counted'),
     { code: 'not_counted', severity: 'info', detail: `Approved by ${approval.by}${approval.note ? `: ${approval.note}` : ''}`, detailAr: `وافق عليها ${approval.by}${approval.note ? `: ${approval.note}` : ''}` }];
+  else if (approval?.decision === 'skipped') shown = [...issues.filter((i) => i.severity !== 'error' && i.severity !== 'approval'),
+    { code: 'not_counted', severity: 'info', detail: `Skipped by ${approval.by}${approval.note ? `: ${approval.note}` : ''}`, detailAr: `اتخطّاها ${approval.by}${approval.note ? `: ${approval.note}` : ''}` }];
   else if (approval?.decision === 'rejected') shown = [{ code: 'not_counted', severity: 'info', detail: `Rejected by ${approval.by}${approval.note ? `: ${approval.note}` : ''} — not counted`, detailAr: `رفضها ${approval.by}${approval.note ? `: ${approval.note}` : ''} — مش محسوبة` }];
   return {
     recordKey: r.record_key, approval, awaiting: !approval && !!r.countable && (r.duration_minutes ?? 0) > 0 && flagged,
+    // flagged with no counted time behind it: there is nothing to approve or reject, it can only be fixed or skipped
+    skippable: !approval && flagged && !(!!r.countable && (r.duration_minutes ?? 0) > 0),
     gid: r.gid, name: r.name, parentName: r.parent_name, url: r.permalink_url, completed: r.completed, projectName: project?.name ?? null, teamSlug: project?.teamSlug ?? null,
     ownerGid: r.assignee_gid, ownerName: r.assignee_gid ? names.get(r.assignee_gid) ?? r.assignee_gid : null,
     workerGid: enteredBy ?? r.person_gid, workerName: (r.details?.enteredByName as string | null | undefined) ?? (r.person_gid ? names.get(r.person_gid) ?? r.person_gid : null),

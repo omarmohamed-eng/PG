@@ -2,8 +2,9 @@ import { q, q1, notifyChange } from '../db.js';
 import type { DataSource } from './settings.js';
 
 /** The latest decision on a time entry, when it still applies. */
-export interface Approval { decision: 'approved' | 'rejected'; by: string; at: string; note: string | null }
-export type Decision = 'approved' | 'rejected' | 'reset';
+/** `skipped`: a lead dismissed the flags without anything being fixed; the time is left exactly as it was. */
+export interface Approval { decision: 'approved' | 'rejected' | 'skipped'; by: string; at: string; note: string | null }
+export type Decision = 'approved' | 'rejected' | 'skipped' | 'reset';
 
 interface Row { record_key: string; decision: Decision; minutes: number | null; raw_total: string | null; decided_by_name: string; note: string | null; decided_at: Date }
 
