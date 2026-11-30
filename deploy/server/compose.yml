@@ -42,13 +42,14 @@ services:
     restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "run", "--token", "${CF_TUNNEL_TOKEN:-missing}"]
     depends_on: [app]
-  caddy:    # HTTPS on your own domain, only when ports 80/443 are free
+  caddy:    # stable HTTPS on port 443 only; port 80 is never touched (see Caddyfile and enable-https.sh)
     image: caddy:2
     profiles: [caddy]
     restart: unless-stopped
-    command: ["caddy", "reverse-proxy", "--from", "${DOMAIN:-localhost}", "--to", "app:3000"]
-    ports: ["80:80", "443:443"]
-    volumes: [caddydata:/data]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports: ["443:443"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddydata:/data"]
     depends_on: [app]
 volumes:
   dbdata:

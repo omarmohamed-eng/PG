@@ -41,7 +41,7 @@ MODE=tunnel
 if [ -n "$DOMAIN" ]; then
   ask_secret CF_TUNNEL_TOKEN "Cloudflare tunnel token (Zero Trust > Networks > Tunnels; hidden, Enter to skip): "
   if grep -q '^CF_TUNNEL_TOKEN=.' "$ENVF"; then MODE=cftunnel; set_kv DOMAIN "$DOMAIN"; set_kv PUBLIC_URL "https://$DOMAIN"
-  elif busy 80 || busy 443; then echo "No tunnel token and ports 80/443 are in use (probably OpenClaw): using a temporary Cloudflare URL instead."
+  elif busy 443; then echo "No tunnel token and port 443 is in use: using a temporary Cloudflare URL instead."
   else MODE=caddy; set_kv DOMAIN "$DOMAIN"; set_kv PUBLIC_URL "https://$DOMAIN"; fi
 fi
 ask_secret ASANA_ACCESS_TOKEN "Asana read-only token for live sync (hidden, Enter to skip): "
