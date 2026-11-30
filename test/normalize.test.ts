@@ -168,12 +168,13 @@ describe('entries from the change history (real case: Modakkir | Budget Media Pl
     expect(run('9:00 am', '5:00 pm', '8h')).toMatchObject({ intervalMinutes: 480 }); // a real 8 h day is left alone
     expect(run('9:00 am', '5:00 pm', '8h')?.details.autoFix).toBeUndefined();
   });
-  it('Total time forgotten but Start and End filled: the span becomes the duration, labelled', () => {
+  it('Total time empty with Start and End filled: nothing is counted — the person did not state a time (real case: 9:15→5:55 was being counted as 8 h 40)', () => {
     const r = buildTimeRecords({ ...task, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], native: [], timezone: 'Africa/Cairo',
       stories: [st('a', ST, 'assem', '2026-11-29T08:00:00Z', '10:00 am'), st('b', EN, 'assem', '2026-11-29T09:40:00Z', '11:35 am')] });
     expect(r).toHaveLength(1);
-    expect(r[0]).toMatchObject({ rawTotal: null, durationMinutes: 95, intervalMinutes: 95, workDate: '2026-11-29', personGid: 'assem', countable: true, reasonCode: 'ok' });
-    expect(r[0]?.details.derivedFromInterval).toBe(true);
+    expect(r[0]).toMatchObject({ rawTotal: null, durationMinutes: null, intervalMinutes: 95, workDate: '2026-11-29', personGid: 'assem', countable: false, reasonCode: 'blank_total' });
+    expect(r[0]?.details).toMatchObject({ suggestedMinutes: 95 }); // shown as a hint for whoever fixes it, never counted
+    expect(r[0]?.details.derivedFromInterval).toBeUndefined();
   });
   it('time belongs to the task owner only: with no assignee it is not counted for whoever typed it (a reviewer often does)', () => {
     const r = buildTimeRecords({ ...task, assignee: null }, { projects, effectiveProjectGids: [D, M], stories: [st('a', TT, 'samaa', '2026-11-29T08:00:00Z', '1h')], native: [], timezone: 'Africa/Cairo' });
@@ -435,13 +436,12 @@ describe('time ranges written in comments', () => {
     expect(r).toMatchObject({ durationMinutes: 75, startAt: null });
     expect(r?.details.commentMinutes).toBeUndefined();
   });
-  it('Total forgotten, Start and End filled, pause noted: the span less the pause is the duration', () => {
+  it('Total empty, Start and End filled, pause noted: still not counted; the hint is the span less the pause', () => {
     const r = run([st('a', ST, 'assem', '2026-11-29T08:00:00Z', '10:00 am'), st('b', EN, 'assem', '2026-11-29T09:40:00Z', '11:35 am')],
       [cm('k1', 'assem', '2026-11-29T08:32:00Z', 'stopped at 10:30'), cm('k2', 'assem', '2026-11-29T08:46:00Z', 'back 10:45')]);
     expect(r).toHaveLength(1);
-    expect(r[0]).toMatchObject({ rawTotal: null, durationMinutes: 80, intervalMinutes: 95, countable: true });
-    expect(r[0]?.details).toMatchObject({ derivedFromInterval: true, commentMode: 'pauses' });
-    expect(r[0]?.details.commentDiff).toBeUndefined();
+    expect(r[0]).toMatchObject({ rawTotal: null, durationMinutes: null, intervalMinutes: 95, countable: false, reasonCode: 'blank_total' });
+    expect(r[0]?.details).toMatchObject({ suggestedMinutes: 80 });
   });
   it('meetings and waiting are read whichever way agrees with the Total (two real cases)', () => {
     // waiting left out by the person: 20 + (170 waiting) + 30 + 30, Total "80 M"

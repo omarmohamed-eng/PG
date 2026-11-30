@@ -250,7 +250,7 @@ function commentLine(ctx: Ctx, r: RecordRow): Safe | '' {
   const diff = r.details.commentDiff as number | undefined;
   const { t } = ctx;
   const pauses = r.details.commentMode === 'pauses' ? (r.details.commentPauses as [number, number][] | undefined) ?? [] : null;
-  const verdict = r.details.derivedFromComment || (r.details.derivedFromInterval && pauses) ? html`<span class="ok">${t('usedAsTotal')}</span>`
+  const verdict = r.details.derivedFromComment ? html`<span class="ok">${t('usedAsTotal')}</span>`
     : typeof diff !== 'number' ? '' : Math.abs(diff) < Math.max(1, ctx.settings.discrepancyWarnMinutes) ? html`<span class="ok">✓ ${t('matchesTotal')}${diff ? ` (${diff > 0 ? '+' : ''}${diff})` : ''}</span>`
       : html`<span class="warnc">⚠ ${t('differsFromTotal')} ${diff > 0 ? '+' : ''}${diff} ${t('minutes')}</span>`;
   return html`<br><small class="cranges" data-comment-minutes="${sum}" data-comment-mode="${pauses ? 'pauses' : 'ranges'}">${pauses ? html`${t('commentPauses')} (${clockSpans(pauses)})` : html`${t('commentRanges')}: ${clockSpans(ranges)}`} = ${sum} ${t('minutes')} ${verdict}</small>`;

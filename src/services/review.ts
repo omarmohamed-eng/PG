@@ -118,6 +118,9 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   const blankTotal = r.parse_status === 'blank' || r.parse_status === null;
   const hasNative = (r.native_minutes ?? 0) > 0;
   if (req.total_time && blankTotal && hasNative) issues.push({ code: 'missing_total', severity: 'info', detail: `Total time empty; ${r.native_minutes} min recorded as native Asana time entries` });
+  else if (req.total_time && blankTotal && typeof r.details?.suggestedMinutes === 'number') issues.push({ code: 'missing_total', severity: 'error',
+    detail: `Total time is empty — not counted. (Start→End suggests about ${r.details.suggestedMinutes} min: write the real time in Asana)`,
+    detailAr: `الـ Total time فاضي — مش محسوب. (الـ Start→End بيقول حوالي ${r.details.suggestedMinutes} دقيقة: اكتب الوقت الحقيقي في Asana)` });
   else if (req.total_time && blankTotal) issues.push({ code: 'missing_total', severity: 'error', detail: 'Total time is empty', detailAr: 'الـ Total time فاضي' });
   if (r.parse_status === 'invalid') issues.push({ code: 'invalid_total', severity: 'error', detail: `Total time "${r.raw_total}" cannot be read`, detailAr: `الـ Total time "${r.raw_total}" مش مقروء` });
   const parseNotes = (r.details?.parseNotes as string[] | undefined) ?? [];
@@ -166,8 +169,9 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   else if (commentDiff !== null && !commentAgrees) issues.push({ code: 'comment_mismatch', severity: 'warning',
     detail: `Time ranges in the comments add up to ${commentMinutes} min, more than the ${r.duration_minutes} min in Total time (${signed}); the Total is what is counted`,
     detailAr: `الفترات المكتوبة في الكومنتات مجموعها ${commentMinutes} دقيقة، أكتر من الـ Total time (${r.duration_minutes} دقيقة) بـ ${signed}؛ المحسوب هو الـ Total` });
-  if (r.details?.derivedFromComment) issues.push({ code: 'not_counted', severity: 'info', detail: `Total time was empty: ${r.duration_minutes} min taken from the time ranges in the comment`,
-    detailAr: `الـ Total time فاضي: اتحسب ${r.duration_minutes} دقيقة من الفترات المكتوبة في الكومنت` });
+  // an explicit log in the comments stood in for an empty Total: counted, but a lead has to accept it
+  if (r.details?.derivedFromComment) issues.push({ code: 'missing_total', severity: 'error', detail: `Total time is empty: ${r.duration_minutes} min taken from the time ranges in the comments — approve it, or fill the Total in Asana`,
+    detailAr: `الـ Total time فاضي: اتاخد ${r.duration_minutes} دقيقة من الفترات المكتوبة في الكومنتات — وافق عليها أو اكتب الـ Total في Asana` });
   if (r.details?.dateFromComment) issues.push({ code: 'not_counted', severity: 'info', detail: 'Total typed on a later day: counted on the day the time ranges were commented',
     detailAr: 'الـ Total اتكتب في يوم بعده: اتحسب على اليوم اللي اتكتبت فيه الفترات في الكومنت' });
   // A Start→End longer than the Total is normal (other tasks, meetings and breaks fall in between) and is not reported.
@@ -182,9 +186,6 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   if (r.details?.suspectSwap) issues.push({ code: 'discrepancy', severity: 'warning', detail: `Total time "${r.raw_total}" looks like a clock time and End time "${r.raw_end}" like a duration — the two may be in each other's fields; counted as typed`,
     detailAr: `الـ Total time "${r.raw_total}" شكله ساعة والـ End time "${r.raw_end}" شكله مدة — ممكن يكونوا مكتوبين مكان بعض؛ اتحسب زي ما هو مكتوب` });
   if (r.details?.autoFix) issues.push({ code: 'not_counted', severity: 'info', detail: `${r.details.autoFix as string} — corrected automatically` });
-  if (r.details?.derivedFromInterval) issues.push({ code: 'not_counted', severity: 'info',
-    detail: `Total time was empty: ${r.duration_minutes} min taken from Start→End${r.details.commentMode === 'pauses' ? ', less the pauses noted in the comments' : ''}`,
-    detailAr: `الـ Total time فاضي: اتحسب ${r.duration_minutes} دقيقة من البداية للنهاية${r.details.commentMode === 'pauses' ? ' ناقص التوقفات المكتوبة في الكومنتات' : ''}` });
   if (r.details?.dateInferred) issues.push({ code: 'not_counted', severity: 'info', detail: 'Logged the next day (entered before its own start time): counted on the previous working day' });
   if (r.details?.possibleCorrection) issues.push({ code: 'not_counted', severity: 'info', detail: 'The owner entered time on this task on more than one day: each day is counted (check it is new work, not a late correction)' });
   if (r.details?.fieldConflict) issues.push({ code: 'field_conflict', severity: 'warning', detail: 'Two projects\' Total time fields hold different values' });

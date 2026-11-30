@@ -378,21 +378,20 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
         }
       }
     }
-    // Total time forgotten. In order: the spans of work listed in a comment; else Start→End less any noted time away;
-    // else the whole Start→End. With nothing to compare against, meetings and waiting are not counted.
-    let derived = false; let derivedFromComment = false;
+    // Total time empty. The owner's rule: if the person did not state a time, none is invented from Start→End — the
+    // entry is not counted and must be fixed (Start→End, less any noted pauses, is kept only as a hint). The one
+    // exception is an explicit log: spans of work the assignee listed in a comment are taken as the time, labelled,
+    // and wait for a team lead's decision like any other flagged entry.
+    let derivedFromComment = false;
     let reading: Reading | undefined;
+    let suggestedMinutes: number | undefined;
     if (parsed.status === 'blank') {
       const listed = readings[0]?.mode === 'ranges' && comments.some((c) => c.log.work.length > 0) ? readings[0] : undefined;
       if (listed && listed.minutes > 0 && (a.deriveFromComments || a.deriveFromInterval)) {
         reading = listed; derivedFromComment = true;
         parsed.status = 'ok'; parsed.minutes = listed.minutes; parsed.notes.push('Total time was empty: taken from the time ranges in the comment');
       } else if (a.deriveFromInterval && intervalMinutes !== null) {
-        derived = true;
-        reading = [...readings].reverse().find((x) => x.mode === 'pauses');
-        const m = reading ? reading.minutes : intervalMinutes;
-        parsed.status = m === 0 ? 'zero' : 'ok'; parsed.minutes = m;
-        parsed.notes.push(reading ? 'Total time was empty: taken from Start to End, less the pauses noted in the comments' : 'Total time was empty: taken from Start to End');
+        suggestedMinutes = [...readings].reverse().find((x) => x.mode === 'pauses')?.minutes ?? intervalMinutes;
       }
     }
     if (!reading && parsed.minutes !== null) reading = [...readings].sort((x, y) => Math.abs(x.minutes - (parsed.minutes as number)) - Math.abs(y.minutes - (parsed.minutes as number)))[0];
@@ -403,7 +402,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       intervals = reading.spans.map((x) => [zonedToUtc(workDate as string, x.start, tz), zonedToUtc(workDate as string, x.end, tz)]);
       if (intervals.length) { startAt = (intervals[0] as [number, number])[0]; endAt = (intervals[intervals.length - 1] as [number, number])[1]; }
     }
-    const fromComment = derivedFromComment || (derived && reading?.mode === 'pauses');
+    const fromComment = derivedFromComment;
     const commentDetails = !reading ? {} : {
       commentMode: reading.mode, commentMinutes: reading.minutes, commentDiff: fromComment || parsed.minutes === null ? undefined : reading.minutes - parsed.minutes,
       commentRanges: reading.spans.map((x) => [x.start, x.end]), commentPauses: reading.pauses?.map((x) => [x.start, x.end]), commentGids: comments.map((c) => c.gid),
@@ -447,7 +446,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       startAt: countable ? startAt : null, endAt: countable ? endAt : null, intervalMinutes, discrepancyMinutes,
       parseStatus: parsed.status, projectGid: a.project.gid, fieldGid: a.fieldGid,
       attributionSource: a.attributionSource, dateSource, countable, reasonCode, reasonDetail, isCurrent: a.isCurrent,
-      details: { parseNotes: parsed.notes, intervalNotes, dateInferred: dateInferred || undefined, autoFix, dateFromCompletion: completion ? true : undefined, completionDay: completion, swappedEndTotal: swapped || undefined, suspectSwap: suspectSwap || undefined, derivedFromInterval: derived || undefined,
+      details: { parseNotes: parsed.notes, intervalNotes, dateInferred: dateInferred || undefined, autoFix, suggestedMinutes, dateFromCompletion: completion ? true : undefined, completionDay: completion, swappedEndTotal: swapped || undefined, suspectSwap: suspectSwap || undefined,
         intervals: countable ? intervals : undefined, ...commentDetails, ...estimate, ...a.details },
     };
   };
@@ -503,7 +502,8 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   const lastOnDay = (key: 'start_time' | 'end_time', date: string): string | null => timeFieldStories(key).find((x) => localDateOf(x.createdAt, tz) === date)?.newValue ?? null;
 
   if (!kept.length && isBlank(total.chosen.raw)) {
-    // Total time never filled, but Start and End were typed on the same day: one derived entry per such day
+    // Total time never filled, but Start and End were typed on a day: one row for that day, so the missing Total shows
+    // up where the work was (it is not counted — see makeRow)
     const ends = timeFieldStories('end_time');
     const fieldDays = new Set([...new Set(ends.map((x) => localDateOf(x.createdAt, tz)))].filter((d) => lastOnDay('start_time', d) !== null));
     // ... or the assignee logged from–to ranges in a comment that day
