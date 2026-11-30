@@ -1,7 +1,7 @@
 import { html, safeUrl, type Safe } from './html.js';
 import { HttpError, type Ctx, type Reply } from './context.js';
 import { csrfField, layout, mins, pctText, dt, TEAMS, coverageBanner } from './layout.js';
-import { canApproveTeam, canEditTeam, canExportTeam, canViewTeam, canReadTask } from '../services/auth.js';
+import { canEditTeam, canExportTeam, canViewTeam, canReadTask, canRecordFor } from '../services/auth.js';
 import { dayMetricsFor, listPeople, personTasks, teamDay, teamRange, asanaUserNames, scheduleFor, type Person, type RecordRow } from '../services/team.js';
 import { reviewData } from '../services/review.js';
 import { activeTimer } from '../services/sessions.js';
@@ -42,10 +42,10 @@ function dayNotice(ctx: Ctx, team: string, date: string, m: PersonDayMetrics | u
 /** "On leave" for a person's day, with the button to record it or take it back for those who may. */
 function leaveControl(ctx: Ctx, person: { id: number; team_slug: string | null }, date: string, onLeave: boolean): Safe {
   const p = ctx.principal as NonNullable<Ctx['principal']>; const { t } = ctx;
-  const may = p.is_admin || (!!person.team_slug && (canEditTeam(p, person.team_slug) || canApproveTeam(p, person.team_slug)));
+  const may = canRecordFor(p, person.team_slug);
   const form = may ? html`<form method="post" action="/api/leave" class="inline leaveform">${csrfField(ctx)}<input type="hidden" name="person_id" value="${person.id}"><input type="hidden" name="date" value="${date}">
     <input type="hidden" name="on" value="${onLeave ? '0' : '1'}"><input type="hidden" name="back" value="${ctx.url.pathname + ctx.url.search}"><button class="link">${onLeave ? t('leaveUndo') : t('leaveMark')}</button></form>` : '';
-  return html`${onLeave ? html`<span class="chip leave">${t('onLeave')}</span>` : ''}${form}`;
+  return html`${onLeave ? html`<span class="chip leave">${t('onLeave')}</span>` : ''}${form}${may ? html` · <a class="link brkadd" href="/breaks?person=${person.id}&date=${date}#add">${t('breakMark')}</a>` : ''}`;
 }
 
 /** The earliest left edge among several people's day bars (someone may have started before the shift). */
@@ -85,10 +85,12 @@ export function timeline(ctx: Ctx, m: PersonDayMetrics | undefined, axisStart?: 
   const unplaced = m.inProgress.filter((pl) => !tl.planned.some((x) => x.taskGid === pl.taskGid));
   const after = html`<rect class="ah" x="${x(shiftEnd)}" width="${1000 - x(shiftEnd)}" height="16"/>`;
   const future = tl.cutoff < shiftEnd ? html`<rect class="fut" x="${x(Math.max(tl.cutoff, tl.start))}" width="${x(shiftEnd) - x(Math.max(tl.cutoff, tl.start))}" height="16"/>` : '';
+  // breaks really recorded: purple, on top of whatever the day's spans say (a Start→End often runs across a break)
+  const breaks = tl.breaks.map((b) => box('brk', b, `${t('breakWord')}\n${when(b)}`));
   const now = ctx.nowMs > tl.start && ctx.nowMs < tl.end ? html`<rect class="now" x="${x(ctx.nowMs)}" width="3" height="16"/>` : '';
   const mid = Math.round(x(shiftEnd) / 50) * 5; // position of the shift-end tick, to the nearest 5%
   return html`<svg class="tl" viewBox="0 0 1000 16" preserveAspectRatio="none" role="img" aria-label="${t('occupancy')} ${m.occupancyPct ?? 0}%">
-    <rect class="bg" width="1000" height="16"/>${after}${future}${tl.gaps.map((g) => box('nd', g, `${t('noDataTime')}\n${when(g)}`))}${tl.idle.map((g) => box('i', g, `${t('idle')}\n${when(g)}`))}${planned}${work}${now}</svg>
+    <rect class="bg" width="1000" height="16"/>${after}${future}${tl.gaps.map((g) => box('nd', g, `${t('noDataTime')}\n${when(g)}`))}${tl.idle.map((g) => box('i', g, `${t('idle')}\n${when(g)}`))}${planned}${work}${breaks}${now}</svg>
     <div class="tlticks"><span>${hm(tl.start)}</span>${mid > 8 && mid < 92 ? html`<span class="mid p${mid}">${hm(shiftEnd)}</span>` : ''}<span>${hm(tl.end)}</span></div>
     ${unplaced.length ? html`<div class="inprog">${unplaced.map((pl) => html`<a class="chip ${pl.missing?.length ? 'progbad' : 'prog'}" href="/tasks/${pl.taskGid}" data-missing="${(pl.missing ?? []).join(',')}" data-tip="${t('inProgress')}: ${pl.taskName}\n${pl.minutes === null ? t('noEstimate') : `${t('estimated')} ${mins(ctx, pl.minutes)}`}${lacks(pl.missing)}">${pl.taskName}</a>`)}</div>` : ''}`;
 }
@@ -140,13 +142,13 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
     ${kpiTiles(ctx, { ...ts.sum, needsFix: ts.needsFix, needsApproval: ts.needsApproval, awaiting: ts.awaiting, awaitingMinutes: ts.awaitingMinutes }, r, `from=${r.from}&to=${r.to}&team=${team}`)}
     ${dayNotice(ctx, team, r.from, rows[0]?.metrics)}
     ${rows.length === 0 ? html`<p>${t('noData')}</p>` : html`
-    <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="lo">${t('overEstimate')}</span><span class="lw">${t('looseSpan')}</span><span class="li">${t('idle')}</span><span class="ln">${t('noDataTime')}</span><span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lf">${t('inProgressFlag')}</span><span class="lh">${t('tlHint')}</span></div>
+    <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="lo">${t('overEstimate')}</span><span class="lw">${t('looseSpan')}</span><span class="li">${t('idle')}</span><span class="lk">${t('breakWord')}</span><span class="ln">${t('noDataTime')}</span><span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lf">${t('inProgressFlag')}</span><span class="lh">${t('tlHint')}</span></div>
     <table class="grid team">
       <thead><tr><th>${t('person')}</th><th>${t('dayLine')}</th><th>${t('workedTime')}</th><th>${t('tillNow')}</th><th>${t('ofTarget', { h: targetHours(ctx) })}</th>
         <th>${t('worked')} / ${t('completed')}</th><th>${t('overEstimate')}</th><th>${t('lastWork')}</th></tr></thead>
       <tbody>${rows.map(({ person, metrics: m }) => html`<tr data-person="${person.id}">
         <td data-label="${t('person')}"><a class="pname" href="/team/${team}/person/${person.id}?from=${r.from}&to=${r.to}">${person.display_name}</a> ${timerCell(ctx, m)}<br><span data-leave="${m.onLeave ? '1' : '0'}">${leaveControl(ctx, person, r.from, m.onLeave)}</span></td>
-        <td data-label="${t('dayLine')}" class="tlcell">${timeline(ctx, m, axis)}</td>
+        <td data-label="${t('dayLine')}" class="tlcell" data-breaks="${m.breakCount}">${timeline(ctx, m, axis)}${m.breakCount ? html`<small class="brknote">${t('breakWord')}: ${mins(ctx, m.breakMinutes)} × ${m.breakCount}</small>` : ''}</td>
         <td data-label="${t('workedTime')}" class="rec">${mins(ctx, m.recordedMinutes)}${m.targetMinutes > 0 && m.recordedMinutes > m.fullShiftMinutes + 60 ? html`<br><small class="warnc">⚠ ${t('overShift')}</small>` : ''}${m.loggedRatioApplicable ? html`<br><small>${mins(ctx, m.durationOnlyMinutes)} ${t('noTimes')}</small>` : ''}</td>
         <td data-label="${t('tillNow')}" class="num" data-till-now="${m.expectedSoFarMinutes}">${m.onLeave ? html`<small>${t('onLeave')}</small>` : m.targetMinutes ? share(ctx, m.tillNowPct, m.expectedSoFarMinutes) : '—'}</td>
         <td data-label="${t('ofTarget', { h: targetHours(ctx) })}" class="num" data-remaining="${m.remainingMinutes}">${m.targetMinutes ? html`<b>${pctText(m.ofTargetPct)}</b><br><small>${t('remaining')}: ${mins(ctx, m.remainingMinutes)}</small>` : '—'}${m.idleMinutes ? html`<br><small>${t('idle')}: ${mins(ctx, m.idleMinutes)}</small>` : ''}</td>
@@ -240,7 +242,7 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
   ${coverageBanner(ctx)}
   <section id="overview" data-live-region>
   ${kpiTiles(ctx, all, r, qs)}
-  <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="ld">${t('noTimes')}</span><span class="li">${t('idle')}</span><span class="ln">${t('noDataTime')}</span>${r.from === r.to ? html`<span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lf">${t('inProgressFlag')}</span><span class="lh">${t('tlHint')}</span>` : ''}</div>
+  <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="ld">${t('noTimes')}</span><span class="li">${t('idle')}</span><span class="lk">${t('breakWord')}</span><span class="ln">${t('noDataTime')}</span>${r.from === r.to ? html`<span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lf">${t('inProgressFlag')}</span><span class="lh">${t('tlHint')}</span>` : ''}</div>
   <div class="legend2 chipkey"><span><b class="chip over">n</b> ${t('overKey', { pct: String(ctx.settings.schedule.estimateTolerancePct ?? 25) })}</span><span><b class="chip fix">n</b> ${t('fixKey')}</span></div>
   <div class="teamcards">${data.map((d) => html`<article class="card teamcard" data-team="${d.team}">
     <h2><a href="/team/${d.team}?${qs}">${t(d.team as 'data')}</a> <small>${d.rows.length} ${t('people2')}</small></h2>

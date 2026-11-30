@@ -84,8 +84,10 @@
     var y = e.clientY - h - 14; if (y < 8) y = e.clientY + 18;
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
   }
+  // "10:00 AM–11:00 AM" stays in that order inside an Arabic line (left-to-right isolate around each clock span)
+  function isolateClocks(s) { return String(s || '').replace(/\d{1,2}:\d{2} [AP]M(?:[–-]\d{1,2}:\d{2} [AP]M)?/g, '\u2066$&\u2069'); }
   function tipTarget(e) { return e.target && e.target.closest ? e.target.closest('[data-tip]') : null; }
-  document.addEventListener('mouseover', function (e) { var el = tipTarget(e); if (!el) return; tip.textContent = el.getAttribute('data-tip'); tip.hidden = false; place(e); });
+  document.addEventListener('mouseover', function (e) { var el = tipTarget(e); if (!el) return; tip.textContent = isolateClocks(el.getAttribute('data-tip')); tip.hidden = false; place(e); });
   document.addEventListener('mousemove', function (e) { if (!tip.hidden && tipTarget(e)) place(e); });
   document.addEventListener('mouseout', function (e) { if (tipTarget(e)) tip.hidden = true; });
   document.addEventListener('scroll', function () { tip.hidden = true; }, true);

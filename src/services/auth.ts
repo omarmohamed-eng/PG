@@ -81,6 +81,8 @@ export const canExportTeam = canEditTeam;
 export const canSeePerson = (p: Principal, person: { id: number; team_slug: string | null }) => p.person_id === person.id || (!!person.team_slug && canViewTeam(p, person.team_slug));
 /** Approving or rejecting a team's flagged time: its lead(s) and admins. */
 export const canApproveTeam = (p: Principal, team: string | null) => p.is_admin || (!!team && (p.approvesTeams ?? []).includes(team));
+/** Recording what happened in someone's day (a break, a day of leave): an admin, the team's lead or a team editor. */
+export const canRecordFor = (p: Principal, team: string | null) => p.is_admin || (!!team && (canEditTeam(p, team) || canApproveTeam(p, team)));
 export const visibleTeams = (p: Principal, all: string[]) => all.filter((t) => canViewTeam(p, t));
 
 /** SQL-friendly list of readable project GIDs, or null for "all". */

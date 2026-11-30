@@ -137,6 +137,16 @@ describe('the day timeline', () => {
     expect(friday).toMatchObject({ targetMinutes: 0, expectedSoFarMinutes: 0, remainingMinutes: 0, tillNowPct: null });
     expect(computePersonDay({ date: d, schedule: { ...NB, targetMinutes: 360 }, nowMs: at(d, '23:00'), sessions: [], idle: [], completedTaskGids: [], records: rec })).toMatchObject({ targetMinutes: 360, remainingMinutes: 210 });
   });
+  it('a recorded break is its own purple span: counted and timed, taken out of "no data", never work and never idle', () => {
+    const d = '2026-11-29';
+    const m = computePersonDay({ date: d, schedule: NB, nowMs: at(d, '23:00'), sessions: [], idle: [], completedTaskGids: [],
+      records: [{ taskGid: 'a', taskName: 'A', kind: 'asana_custom', minutes: 60, countable: true, interval: { start: at(d, '09:00'), end: at(d, '10:00') } }],
+      breaks: [{ start: at(d, '10:00'), end: at(d, '11:00') }, { start: at(d, '15:30'), end: at(d, '15:45') }] });
+    expect(m).toMatchObject({ breakMinutes: 75, breakCount: 2, recordedMinutes: 60, idleMinutes: 0, targetMinutes: 480 });
+    expect(m.timeline?.breaks).toEqual([{ start: at(d, '10:00'), end: at(d, '11:00') }, { start: at(d, '15:30'), end: at(d, '15:45') }]);
+    expect(m.timeline?.gaps).toEqual([{ start: at(d, '11:00'), end: at(d, '15:30') }, { start: at(d, '15:45'), end: at(d, '18:00') }]);
+    expect(sumMetrics([m])).toMatchObject({ breakMinutes: 75, breakCount: 2 });
+  });
   it('a day on leave has no target and nothing left to do; work logged anyway is still recorded', () => {
     const d = '2026-11-29';
     const off = computePersonDay({ date: d, schedule: NB, nowMs: at(d, '23:00'), sessions: [], idle: [], completedTaskGids: [], records: [], onLeave: true });

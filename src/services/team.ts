@@ -1,4 +1,5 @@
 import { q } from '../db.js';
+import { listBreaks } from './breaks.js';
 import { computePersonDay, type DayRecord, type DaySession, type DayIdle, type PersonDayMetrics } from '../lib/metrics.js';
 import type { Schedule } from '../lib/schedule.js';
 import { addDays, daysBetween, zonedToUtc, localDateOf } from '../lib/time.js';
@@ -55,6 +56,7 @@ export async function loadRange(source: DataSource, people: Person[], from: stri
   const startMs = zonedToUtc(from, 0, tz);
   const endMs = zonedToUtc(addDays(to, 1), 0, tz);
   const leave = await q<{ person_id: number; day: string; note: string | null }>('select person_id, day::text as day, note from leave_days where source = $1 and person_id = any($2) and day between $3 and $4', [source, ids, from, to]);
+  const breaks = await listBreaks(source, ids, from, to, tz);
   const [records, sessions, idle, completed, open] = await Promise.all([
     q<RecordRow>(`select ${RECORD_COLS} from time_records r join asana_tasks t on t.source = r.source and t.gid = r.task_gid
       where r.source = $1 and r.person_gid = any($2) and r.work_date between $3 and $4 and not t.deleted and ($5::text[] is null or t.effective_projects && $5)`, [source, gids, from, to, readable]),
@@ -91,7 +93,7 @@ export async function loadRange(source: DataSource, people: Person[], from: stri
       if (parseFieldClock(rawStart, tz).status !== 'ok') missing.push('start');
       return { gid: t.gid, name: t.name, assignee_gid: t.assignee_gid, raw_start: rawStart, raw_estimate: rawEstimate, missing };
     });
-  return { records, sessions, idle, completed, inProgress, leave };
+  return { records, sessions, idle, completed, inProgress, leave, breaks };
 }
 
 export function dayMetricsFor(person: Person, date: string, data: Awaited<ReturnType<typeof loadRange>>, schedule: Schedule, nowMs: number, asOfMs: number | null): PersonDayMetrics {
@@ -119,7 +121,8 @@ export function dayMetricsFor(person: Person, date: string, data: Awaited<Return
     const st = parseFieldClock(t.raw_start, s.timezone); const est = parseEstimate(t.raw_estimate, 'minutes');
     return { taskGid: t.gid, taskName: t.name, start: st.status === 'ok' ? zonedToUtc(st.value.date ?? date, st.value.minutes, st.value.zone ?? s.timezone) : null, minutes: est.status === 'ok' ? est.minutes : null, missing: t.missing };
   });
-  return computePersonDay({ date, schedule: s, nowMs, asOfMs, records, sessions, idle, completedTaskGids: completed, planned, onLeave: data.leave.some((l) => l.person_id === person.id && l.day === date) });
+  return computePersonDay({ date, schedule: s, nowMs, asOfMs, records, sessions, idle, completedTaskGids: completed, planned, onLeave: data.leave.some((l) => l.person_id === person.id && l.day === date),
+    breaks: data.breaks.filter((b) => b.person_id === person.id).map((b) => ({ start: b.started_at.getTime(), end: b.ended_at.getTime() })) });
 }
 
 export async function teamDay(source: DataSource, team: string, date: string, asOfMs: number | null, p: Principal, schedule: Schedule, nowMs = Date.now()) {

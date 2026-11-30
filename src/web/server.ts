@@ -11,7 +11,9 @@ import { HttpError, type Ctx, type Reply } from './context.js';
 import { csrfField, layout, TEAMS } from './layout.js';
 import { translator, type Lang } from './i18n.js';
 import { getSettings, getSyncState } from '../services/settings.js';
-import { canEditTeam, ensureBootstrapAdmin, inviteUser, login, logout, principalFromToken, redeemInvite, visibleTeams, passwordProblems, canReadTask, canApproveTeam, changeOwnPassword } from '../services/auth.js';
+import { canEditTeam, ensureBootstrapAdmin, inviteUser, login, logout, principalFromToken, redeemInvite, visibleTeams, passwordProblems, canReadTask, canApproveTeam, canRecordFor, changeOwnPassword } from '../services/auth.js';
+import { addBreak, breakOwner, deleteBreak } from '../services/breaks.js';
+import { breaksPage } from './pages-breaks.js';
 import { recordDecision, recordForDecision, type Decision } from '../services/approvals.js';
 import { sha256 } from '../lib/crypto.js';
 import { exportCsv, overviewPage, personPage, teamPage, todayLocal } from './pages-team.js';
@@ -146,6 +148,7 @@ route('GET', '/team/(marketing|technical|data)/person/(\\d+)', async (ctx, m) =>
 route('GET', '/export\\.csv', async (ctx) => exportCsv(ctx));
 route('GET', '/review', async (ctx) => reviewPage(ctx));
 route('GET', '/tasks', async (ctx) => tasksPage(ctx));
+route('GET', '/breaks', async (ctx) => breaksPage(ctx));
 route('GET', '/tasks/(\\d+)', async (ctx, m) => taskDetailPage(ctx, m[1] as string));
 route('GET', '/projects', async (ctx) => projectsPage(ctx));
 route('POST', '/projects/add', async (ctx) => projectAction(ctx, null));
@@ -239,11 +242,27 @@ route('POST', '/api/leave', async (ctx) => {
   const p = need(ctx);
   const person = await q1<{ id: number; team_slug: string | null }>('select id, team_slug from people where id = $1 and active', [Number(ctx.body.person_id)]);
   if (!person) throw new HttpError(404, 'unknown person');
-  if (!(p.is_admin || (person.team_slug && (canEditTeam(p, person.team_slug) || canApproveTeam(p, person.team_slug))))) throw new HttpError(403, 'forbidden');
+  if (!canRecordFor(p, person.team_slug)) throw new HttpError(403, 'forbidden');
   if (!isDateString(ctx.body.date)) throw new HttpError(400, 'invalid date');
   await setLeave(ctx.source, person.id, ctx.body.date as string, ctx.body.on === '1', { id: p.id, name: p.name }, ctx.body.note ?? null);
   await notifyChange('leave', { source: ctx.source, person: person.id });
   return done(ctx, '/');
+});
+// A break someone really took (from–to on a day): recorded by an admin, the team's lead or a team editor.
+route('POST', '/api/breaks', async (ctx) => {
+  const p = need(ctx);
+  const person = await q1<{ id: number; team_slug: string | null }>('select id, team_slug from people where id = $1 and active', [Number(ctx.body.person_id)]);
+  if (!person) throw new HttpError(404, 'unknown person');
+  if (!canRecordFor(p, person.team_slug)) throw new HttpError(403, 'forbidden');
+  await addBreak(ctx.source, person.id, localTs(ctx, ctx.body.date, ctx.body.start), localTs(ctx, ctx.body.date, ctx.body.end), { id: p.id, name: p.name }, ctx.body.note ?? null);
+  return done(ctx, '/breaks');
+});
+route('POST', '/api/breaks/(\\d+)/delete', async (ctx, m) => {
+  const b = await breakOwner(ctx.source, Number(m[1]));
+  if (!b) throw new HttpError(404, 'unknown break');
+  if (!canRecordFor(need(ctx), b.team_slug)) throw new HttpError(403, 'forbidden');
+  await deleteBreak(ctx.source, b.id);
+  return done(ctx, '/breaks');
 });
 route('GET', '/api/status', async (ctx) => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: ctx.source, ...ctx.status, today: todayLocal(ctx) }) }));
 

@@ -602,6 +602,48 @@ describe('editing the time and status of your own task in Asana', () => {
   });
 });
 
+describe('breaks', () => {
+  const day = '2026-11-24';
+  const add = (who: string, body: Record<string, string>) => req(who, 'POST', '/api/breaks', body);
+  it('are recorded by an admin, the team lead or a team editor — nobody else — and must make sense', async () => {
+    const zeinab = await personId('Zeinab');
+    expect((await req('viewer', 'GET', '/breaks')).status).toBe(403);
+    expect((await add('viewer', { person_id: String(zeinab), date: day, start: '10:00', end: '11:00' })).status).toBe(403);
+    expect((await add('raha', { person_id: String(zeinab), date: day, start: '10:00', end: '11:00' })).status).toBe(403);
+    expect((await add('mkt', { person_id: String(zeinab), date: day, start: '11:00', end: '10:00' })).status).toBe(400); // ends before it starts
+    expect((await add('mkt', { person_id: String(zeinab), date: day, start: '08:00', end: '20:30' })).status).toBe(400); // not a break
+    expect((await add('mkt', { person_id: String(zeinab), date: day, start: '10:00', end: '11:00', note: 'breakfast' })).status).toBe(303);
+    expect((await add('admin', { person_id: String(zeinab), date: day, start: '15:30', end: '15:45' })).status).toBe(303);
+    expect((await add('admin', { person_id: String(zeinab), date: '2026-11-25', start: '10:05', end: '10:35' })).status).toBe(303);
+    expect((await q("select 1 from breaks where person_id = $1", [zeinab])).length).toBe(3);
+  });
+  it('show in purple on the day, with their times, and the Breaks page says how often, how long and when', async () => {
+    const zeinab = await personId('Zeinab');
+    const team = (await req('admin', 'GET', `/team/marketing?date=${day}`)).text;
+    const row = new RegExp(`<tr data-person="${zeinab}"[\\s\\S]*?</tr>`).exec(team)?.[0] ?? '';
+    expect([...row.matchAll(/<rect class="brk"[^>]*data-tip="([^"]*)"/g)].map((m) => m[1]?.replace(/\n/g, ' | '))).toEqual(['Break | 10:00 AM–11:00 AM · 1h 00m', 'Break | 3:30 PM–3:45 PM · 0h 15m']);
+    expect(row).toContain('data-breaks="2"');
+    expect(team).toContain('class="lk"'); // the purple legend entry
+    const page = (await req('admin', 'GET', `/breaks?from=${day}&to=2026-11-25`)).text;
+    const summary = new RegExp(`<tr data-break-person="${zeinab}"[\\s\\S]*?</tr>`).exec(page)?.[0] ?? '';
+    expect(summary).toContain('data-count="3"');
+    expect(summary).toContain('1h 45m'); // 60 + 15 + 30
+    expect(summary).toContain('data-days="2"');
+    expect(summary).toContain('10:00 AM'); // the usual time: two of the three start around ten
+    expect(summary).toContain('data-repeats="1"');
+    expect([...page.matchAll(/<tr data-break="\d+"/g)].length).toBe(3);
+    expect(page).toContain('breakfast');
+    expect((await req('mkt', 'GET', '/breaks')).status).toBe(200); // the team's editor has the page too
+  });
+  it('can be removed by those who may record them', async () => {
+    const id = (await q<{ id: number }>("select id from breaks where note = 'breakfast'"))[0]?.id as number;
+    expect((await req('viewer', 'POST', `/api/breaks/${id}/delete`, {})).status).toBe(403);
+    expect((await req('mkt', 'POST', `/api/breaks/${id}/delete`, {})).status).toBe(303);
+    expect((await q("select 1 from breaks")).length).toBe(2);
+    await q('delete from breaks');
+  });
+});
+
 describe('a day of leave', () => {
   const day = '2026-11-25'; // a Wednesday
   const tile = (html: string, id: string) => /<small>[^<]*<\/small><b>[^<]*<\/b><small>([^<]*)<\/small>/.exec(new RegExp(`id="${id}"[\\s\\S]*?</div>`).exec(html)?.[0] ?? '')?.[1] ?? '';
@@ -763,7 +805,8 @@ describe('the team day view', () => {
     const r = await req('admin', 'GET', '/team/data?date=2026-11-29');
     expect(r.text).toContain('Till now');
     expect(r.text).toContain('Of 8 h');
-    expect(r.text).not.toContain('Break');
+    expect(r.text).not.toContain('<rect class="brk"'); // no break is drawn unless one was really recorded
+    expect(r.text).toContain('data-breaks="0"');
     const row = /data-person="\d+">\s*<td data-label="Person"><a[^>]*>Raha<\/a>[\s\S]*?<\/tr>/.exec(r.text)?.[0] ?? '';
     expect(row).toContain('data-till-now="480"'); // a past day: the whole 8 hours were expected
     expect(row).toContain('43.8%'); // 210 worked of 480

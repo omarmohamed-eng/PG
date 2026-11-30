@@ -2,6 +2,7 @@ import { html, raw, type Safe } from './html.js';
 import type { Ctx } from './context.js';
 import { formatMinutes } from '../lib/duration.js';
 import { formatLocalDateTime } from '../lib/time.js';
+import { canRecordFor } from '../services/auth.js';
 
 export const TEAMS = ['marketing', 'technical', 'data'] as const;
 
@@ -56,6 +57,7 @@ export function layout(ctx: Ctx, title: string, body: Safe): string {
       ${teams.map((x) => html`<a href="/team/${x}" class="${ctx.url.pathname.startsWith(`/team/${x}`) ? 'active' : ''}">${t(x)}</a>`)}
       ${ctx.myPage ? html`<a href="${ctx.myPage}" class="${ctx.url.pathname === ctx.myPage ? 'active' : ''}">${t('myPage')}</a>` : ''}
       ${teams.length || p.is_admin || (p.projectAccess?.size ?? 0) > 0 ? html`<a href="/review" class="${ctx.url.pathname === '/review' ? 'active' : ''}">${t('review')}</a>` : ''}
+      ${p.is_admin || TEAMS.some((x) => canRecordFor(p, x)) ? html`<a href="/breaks" class="${ctx.url.pathname === '/breaks' ? 'active' : ''}">${t('breaks')}</a>` : ''}
       <details class="more"><summary>${t('more')}</summary><div class="menu">
         <a href="/projects">${t('projects')}</a><a href="/tasks">${t('tasks')}</a><a href="/weekly">${t('weekly')}</a>
         ${p.is_admin ? html`<a href="/settings">${t('settings')}</a>` : ''}
