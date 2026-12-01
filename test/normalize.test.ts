@@ -153,6 +153,14 @@ describe('entries from the change history (real case: Modakkir | Budget Media Pl
     expect(r[0]).toMatchObject({ workDate: '2026-11-26', dateSource: 'previous_workday_inferred', durationMinutes: 215, intervalMinutes: 215, personGid: 'assem', countable: true });
     expect(new Date(r[0]?.startAt as number).toISOString()).toBe('2026-11-26T13:45:00.000Z');
     expect(r[0]?.details.dateInferred).toBe(true);
+    // "11:40 PM" → "12:15 PM", Total 35, typed at 12:46 PM: the PM on the Start is a slip for AM. Read that way the
+    // work ended before it was typed, so it belongs to that same day — not to the day before.
+    const slip = [st('a', ST, 'samaa', '2026-12-01T10:46:00Z', '11:40 PM'), st('b', EN, 'samaa', '2026-12-01T10:46:30Z', '12:15 PM'), st('c', TT, 'samaa', '2026-12-01T10:46:57Z', '35 Mins')];
+    const fixed = buildTimeRecords({ ...task, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], stories: slip, native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4] })[0];
+    expect(fixed).toMatchObject({ workDate: '2026-12-01', dateSource: 'field_change_story', durationMinutes: 35, intervalMinutes: 35, countable: true });
+    expect(new Date(fixed?.startAt as number).toISOString()).toBe('2026-12-01T09:40:00.000Z');
+    expect(fixed?.details).toMatchObject({ autoFix: 'Start time read as AM' });
+    expect(fixed?.details.dateInferred).toBeUndefined();
     // typed after the work (18:03 for 3:55 pm - 6:02 pm) stays on its own day
     const same = [st('a', ST, 'assem', '2026-11-29T13:55:00Z', '3:55 PM'), st('b', EN, 'assem', '2026-11-29T16:03:00Z', '6:02 PM'), st('c', TT, 'assem', '2026-11-29T16:03:40Z', '2h ')];
     expect(buildTimeRecords({ ...task, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], stories: same, native: [], timezone: 'Africa/Cairo' })[0]).toMatchObject({ workDate: '2026-11-29', dateSource: 'field_change_story' });

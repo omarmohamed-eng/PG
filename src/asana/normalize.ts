@@ -300,12 +300,9 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     const comments = a.comments ?? [];
     let dateFromComment = false;
     if (comments.length && a.commentDate && dateSource === 'field_change_story') { workDate = a.commentDate; dateSource = 'comment_time_ranges'; dateFromComment = true; }
-    // Logged before its own start time (e.g. typed at 10:39 for "3:45 pm - 7:20 pm"): the work was done on an
-    // earlier day and logged late. It is placed on the previous working day and labelled as inferred.
-    if (a.enteredAt && workDate && dateSource === 'field_change_story' && startParsed.status === 'ok' && !startParsed.value.date
-      && zonedToUtc(workDate, startParsed.value.minutes, zoneS) > a.enteredAt) {
-      workDate = previousWorkday(workDate); dateSource = 'previous_workday_inferred'; dateInferred = true;
-    }
+    // (Whether it was logged before its own start time — and so belongs to an earlier day — is decided further down,
+    // once an AM/PM slip in the times has been read the way it was meant.)
+    const lateCheck = !!a.enteredAt && !!workDate && dateSource === 'field_change_story' && startParsed.status === 'ok' && !startParsed.value.date;
     // Same slip in a comment: ranges that start after the moment the comment was written describe an earlier day.
     if (comments.length && workDate && !dateInferred && (dateSource === 'field_change_story' || dateSource === 'comment_time_ranges')
       && comments.every((c) => zonedToUtc(workDate as string, firstTime(c), tz) > c.createdAt)) {
@@ -347,6 +344,15 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       if (startParsed.status === 'invalid') intervalNotes.push(`start time "${a.rawStart}" could not be read`);
       if (endParsed.status === 'invalid') intervalNotes.push(`end time "${a.rawEnd}" could not be read`);
       if (startParsed.status === 'blank' || endParsed.status === 'blank') intervalNotes.push('start or end time is blank');
+    }
+    // Logged before its own start time (e.g. typed at 10:39 for "3:45 pm - 7:20 pm"): the work was done on an
+    // earlier day and logged late. It is placed on the previous working day and labelled as inferred. The start is
+    // the one actually read: "11:40 PM" → "12:15 PM" typed at 12:46 PM is 11:40 AM that same day, not last night.
+    if (lateCheck && !dateInferred && workDate && dateSource === 'field_change_story' && startParsed.status === 'ok'
+      && (startAt ?? zonedToUtc(workDate, startParsed.value.minutes, zoneS)) > (a.enteredAt as number)) {
+      const day = previousWorkday(workDate); const shift = zonedToUtc(day, 0, tz) - zonedToUtc(workDate, 0, tz);
+      workDate = day; dateSource = 'previous_workday_inferred'; dateInferred = true;
+      if (startAt !== null && endAt !== null) { startAt += shift; endAt += shift; }
     }
     if (swapped) autoFix = ['End time and Total time were typed in each other’s fields', autoFix].filter(Boolean).join('; ');
     if (endWasDuration) autoFix = ['End time held a duration: read as Start + duration', autoFix].filter(Boolean).join('; ');
