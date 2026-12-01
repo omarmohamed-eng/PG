@@ -2,7 +2,7 @@ import { q } from '../db.js';
 import { listBreaks } from './breaks.js';
 import { computePersonDay, type DayRecord, type DaySession, type DayIdle, type PersonDayMetrics } from '../lib/metrics.js';
 import type { Schedule } from '../lib/schedule.js';
-import { addDays, daysBetween, zonedToUtc, localDateOf } from '../lib/time.js';
+import { addDays, daysBetween, zonedToUtc, localDateOf, localMinutesOf } from '../lib/time.js';
 import { parseEstimate, estimateVerdict } from '../lib/duration.js';
 import { parseFieldClock, rawFieldValue, type AsanaCustomField } from '../asana/normalize.js';
 import { canViewTeam, readableProjects, type Principal } from './auth.js';
@@ -30,7 +30,9 @@ export interface RecordRow {
 }
 export interface SessionRow { id: number; timer_id: string | null; person_id: number; task_gid: string | null; task_name: string | null; kind: 'timer' | 'manual'; started_at: Date; ended_at: Date | null; note: string | null; readable: boolean }
 export interface IdleRow { id: number; person_id: number; started_at: Date; ended_at: Date; reason: string; recorded_by_name: string }
-export interface CompletedRow { gid: string; name: string; assignee_gid: string; completed_at: Date }
+export interface CompletedRow { gid: string; name: string; assignee_gid: string; completed_at: Date; /** the day the completion counts on (see loadRange) */ day: string }
+/** A task ticked complete before this hour, whose time is counted on the day before, counts as completed that day. */
+export const SMALL_HOURS_MINUTES = 6 * 60;
 /** What a task must have before work on it starts; anything missing lights the task up while it is in progress. */
 export type MissingBeforeStart = 'estimate' | 'team_board' | 'brand' | 'description' | 'importance' | 'start';
 export interface InProgressRow { gid: string; name: string; assignee_gid: string; raw_start: string | null; raw_estimate: string | null; missing: MissingBeforeStart[] }
@@ -66,8 +68,11 @@ export async function loadRange(source: DataSource, people: Person[], from: stri
     [source, ids, new Date(startMs), new Date(endMs), readable]),
     q<IdleRow>(`select i.id, i.person_id, i.started_at, i.ended_at, i.reason, u.name as recorded_by_name from idle_records i join users u on u.id = i.recorded_by
       where i.source = $1 and i.person_id = any($2) and i.started_at < $4 and i.ended_at > $3 order by i.started_at`, [source, ids, new Date(startMs), new Date(endMs)]),
-    q<CompletedRow>(`select gid, name, assignee_gid, completed_at from asana_tasks t where source = $1 and assignee_gid = any($2) and completed_at >= $3 and completed_at < $4 and not deleted
-      and ($5::text[] is null or effective_projects && $5)`, [source, gids, new Date(startMs), new Date(endMs), readable]),
+    // (one more day is read, because a task closed in the small hours can belong to the last day of the range)
+    q<CompletedRow & { counted_day: string | null }>(`select gid, name, assignee_gid, completed_at,
+        (select max(r.work_date)::text from time_records r where r.source = t.source and r.task_gid = t.gid and r.is_current and r.countable) as counted_day
+      from asana_tasks t where source = $1 and assignee_gid = any($2) and completed_at >= $3 and completed_at < $4 and not deleted
+      and ($5::text[] is null or effective_projects && $5)`, [source, gids, new Date(startMs), new Date(endMs + 86400000), readable]),
     // open tasks whose Status field (matched by the GID each project maps) says "In Progress"
     q<{ gid: string; name: string; assignee_gid: string; notes: string | null; custom_fields: AsanaCustomField[]; status_gids: string[]; start_gids: string[]; estimate_gids: string[]; dropdown_gids: string[]; importance_gids: string[]; kinds: string[] }>(`select t.gid, t.name, t.assignee_gid, t.notes, t.custom_fields,
         array(select p.field_map->>'estimated_dropdown' from projects p where p.enabled and p.gid = any(t.effective_projects) and p.field_map ? 'estimated_dropdown') as dropdown_gids,
@@ -93,7 +98,14 @@ export async function loadRange(source: DataSource, people: Person[], from: stri
       if (parseFieldClock(rawStart, tz).status !== 'ok') missing.push('start');
       return { gid: t.gid, name: t.name, assignee_gid: t.assignee_gid, raw_start: rawStart, raw_estimate: rawEstimate, missing };
     });
-  return { records, sessions, idle, completed, inProgress, leave, breaks };
+  // A task ticked complete just after midnight is the evening's work being closed: when its time is counted on the
+  // day before, the completion counts there too, so the new day does not open with "1 completed" and nothing worked.
+  const completedOn = completed.map((c) => {
+    const local = localDateOf(c.completed_at.getTime(), tz);
+    const eve = c.counted_day === addDays(local, -1) && localMinutesOf(c.completed_at.getTime(), tz) < SMALL_HOURS_MINUTES;
+    return { gid: c.gid, name: c.name, assignee_gid: c.assignee_gid, completed_at: c.completed_at, day: eve ? (c.counted_day as string) : local };
+  }).filter((c) => c.day >= from && c.day <= to);
+  return { records, sessions, idle, completed: completedOn, inProgress, leave, breaks };
 }
 
 export function dayMetricsFor(person: Person, date: string, data: Awaited<ReturnType<typeof loadRange>>, schedule: Schedule, nowMs: number, asOfMs: number | null): PersonDayMetrics {
@@ -114,7 +126,7 @@ export function dayMetricsFor(person: Person, date: string, data: Awaited<Return
     taskGid: x.task_gid, taskName: x.readable ? x.task_name : '(restricted task)', kind: x.kind, start: x.started_at.getTime(), end: x.ended_at ? x.ended_at.getTime() : null,
   }));
   const idle: DayIdle[] = data.idle.filter((x) => x.person_id === person.id).map((x) => ({ start: x.started_at.getTime(), end: x.ended_at.getTime() }));
-  const completed = data.completed.filter((c) => c.assignee_gid === person.asana_user_gid && localDateOf(c.completed_at.getTime(), s.timezone) === date).map((c) => c.gid);
+  const completed = data.completed.filter((c) => c.assignee_gid === person.asana_user_gid && c.day === date).map((c) => c.gid);
   // Tasks in progress describe the present, so they are only drawn on today's timeline: a block of the estimated
   // time starting at the Start time typed on the task.
   const planned = date !== localDateOf(nowMs, s.timezone) ? [] : data.inProgress.filter((t) => t.assignee_gid === person.asana_user_gid).map((t) => {

@@ -12,6 +12,7 @@ import { hashPassword, hmacSha256Hex } from '../src/lib/crypto.js';
 import { generateWeekDrafts } from '../src/services/journeys.js';
 import { DEFAULT_SCHEDULE } from '../src/lib/schedule.js';
 import { csvCell } from '../src/lib/csv.js';
+import { zonedToUtc } from '../src/lib/time.js';
 import { personId, resetDb } from './helpers/db.js';
 
 let base = '';
@@ -599,6 +600,32 @@ describe('editing the time and status of your own task in Asana', () => {
     expect(none.headers.get('location')).toContain('edit=nochange');
     await req('admin', 'POST', '/settings/asana-writes', { enabled: '0' });
     expect((await edit('raha', mine, form({ total_time: '3h', seen_total_time: '2h', status: 'For Review', seen_status: 'For Review' }, 'k-7'))).status).toBe(403);
+  });
+});
+
+describe('a task ticked complete just after midnight', () => {
+  it('counts as completed on the day its time is counted (the evening before), not on the new day', async () => {
+    const tz = ((await q1<{ value: { timezone: string } }>("select value from settings where key = 'schedule'"))?.value.timezone) ?? DEFAULT_SCHEDULE.timezone;
+    const raha = await personId('Raha');
+    const done = async (day: string) => Number(new RegExp(`<tr data-person="${raha}"[\\s\\S]*?data-tip="Tasks worked on / Tasks completed">\\d+ / (\\d+)<`).exec((await req('admin', 'GET', `/team/data?date=${day}`)).text)?.[1] ?? NaN);
+    const before = [await done('2026-11-25'), await done('2026-11-26')];
+    expect(before.every(Number.isInteger)).toBe(true);
+    // worked 8:00 → 8:20 PM on Wednesday the 25th, ticked complete at 12:02 AM on the 26th
+    const midnight = zonedToUtc('2026-11-26', 2, tz);
+    const gid = '1220990000000777';
+    const cf = [{ gid: '1220654123082988', name: 'total time', type: 'text', text_value: '20 mins', display_value: '20 mins' },
+      { gid: '1209261269888418', name: 'Start Time', type: 'text', text_value: '8:00 PM' }, { gid: '1220662028593887', name: 'End time', type: 'text', text_value: '8:20 PM' },
+      { gid: '1208071392530748', name: 'Estimated time (Text)', type: 'text', text_value: '20 min' }];
+    await q(`insert into asana_tasks (source, gid, name, notes, assignee_gid, assignee_name, completed, completed_at, modified_at, custom_fields, memberships, effective_projects)
+      values ('demo', $1, 'Closed after midnight', 'desc', '1209100000000001', 'Raha', true, $5, $5, $2, $3, $4)`, [gid, JSON.stringify(cf), JSON.stringify([{ project: { gid: '1203264719876738', name: 'Data Tasks' } }]), ['1203264719876738'], new Date(midnight)]);
+    const { reprocess } = await import('../src/asana/sync.js');
+    await reprocess('demo', [gid]);
+    expect((await q<{ d: string }>("select work_date::text as d from time_records where source = 'demo' and task_gid = $1 and countable", [gid])).map((x) => x.d)).toEqual(['2026-11-25']);
+    expect([await done('2026-11-25'), await done('2026-11-26')]).toEqual([(before[0] as number) + 1, before[1]]);
+    // over the two days together it is still one completed task
+    const range = (await req('admin', 'GET', '/team/data?from=2026-11-25&to=2026-11-26')).text;
+    expect(range).toContain('Closed after midnight');
+    await q("delete from time_records where task_gid = $1", [gid]); await q("delete from asana_tasks where gid = $1", [gid]);
   });
 });
 
