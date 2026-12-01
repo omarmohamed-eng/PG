@@ -193,6 +193,7 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   if (r.details?.suspectSwap) issues.push({ code: 'discrepancy', severity: 'warning', detail: `Total time "${r.raw_total}" looks like a clock time and End time "${r.raw_end}" like a duration — the two may be in each other's fields; counted as typed`,
     detailAr: `الـ Total time "${r.raw_total}" شكله ساعة والـ End time "${r.raw_end}" شكله مدة — ممكن يكونوا مكتوبين مكان بعض؛ اتحسب زي ما هو مكتوب` });
   if (r.details?.autoFix) issues.push({ code: 'not_counted', severity: 'info', detail: `${r.details.autoFix as string} — corrected automatically` });
+  if (r.details?.dateFromStart) issues.push({ code: 'not_counted', severity: 'info', detail: 'Total typed after midnight: counted on the day the Start time was entered', detailAr: 'الـTotal اتكتب بعد نص الليل: اتحسبت على اليوم اللي اتكتب فيه وقت البداية' });
   if (r.details?.dateInferred) issues.push({ code: 'not_counted', severity: 'info', detail: 'Logged the next day (entered before its own start time): counted on the previous working day' });
   if (r.details?.possibleCorrection) issues.push({ code: 'not_counted', severity: 'info', detail: 'The owner entered time on this task on more than one day: each day is counted (check it is new work, not a late correction)' });
   if (r.details?.fieldConflict) issues.push({ code: 'field_conflict', severity: 'warning', detail: 'Two projects\' Total time fields hold different values' });

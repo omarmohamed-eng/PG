@@ -550,15 +550,27 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       }
       // Start/End as they stood on that day; the newest entry may also use the task's current values
       const startThatDay = lastOnDay('start_time', e.date);
-      const rawStart = startThatDay ?? (isCurrent ? startNow?.raw ?? null : null);
+      // Typed just after midnight for the evening before ("8:35 PM" entered when the work began, End and Total at
+      // 12:06 AM): the Start time was entered the day before, within a day of the Total, and read on the Total's own
+      // day the work would still lie ahead. Such an entry belongs to the day its Start time was entered.
+      const eve = ((): { raw: string; day: string } | null => {
+        if (startThatDay) return null;
+        const s0 = timeFieldStories('start_time').find((x) => x.createdAt <= e.at);
+        if (!s0 || e.at - s0.createdAt > 24 * 3600000) return null;
+        const day = localDateOf(s0.createdAt, tz); const clock = parseFieldClock(s0.newValue, tz);
+        if (day >= e.date || clock.status !== 'ok' || clock.value.date) return null;
+        return zonedToUtc(e.date, clock.value.minutes, clock.value.zone ?? tz) > e.at ? { raw: s0.newValue as string, day } : null;
+      })();
+      const rawStart = startThatDay ?? eve?.raw ?? (isCurrent ? startNow?.raw ?? null : null);
       const rawEnd = lastOnDay('end_time', e.date) ?? (isCurrent ? endNow?.raw ?? null : null);
       const personGid = ownerGid;
       rows.push(makeRow({
         key: `custom:${task.gid}:${e.date}`, project: e.project, fieldGid: e.fieldGid, rawTotal: e.value, rawStart, rawEnd,
-        personGid, attributionSource: ownerGid ? 'task_owner' : null, workDate: e.date, dateSource: 'field_change_story', isCurrent,
+        personGid, attributionSource: ownerGid ? 'task_owner' : null, workDate: eve?.day ?? e.date, dateSource: eve ? 'start_story_day' : 'field_change_story', isCurrent,
         // a Start time left over from another day says nothing about when this entry's work happened
         enteredAt: startThatDay ? e.at : undefined, comments, commentDate,
         details: {
+          dateFromStart: eve ? true : undefined,
           fellBackFromProject: e.rank > 0 ? total.candidates[0]?.project.gid : undefined, fieldConflict: e.conflict || (isCurrent && total.conflict),
           candidates: isCurrent ? candidateDetails : undefined, enteredByGid: e.by, enteredByName: e.byName, enteredByOther: !!ownerGid && !!e.by && e.by !== ownerGid ? true : undefined,
           correctedBy: e.correctedBy ?? undefined, storyAt: new Date(e.at).toISOString(), entriesOnTask: kept.length, possibleCorrection: e.reused || undefined,

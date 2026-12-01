@@ -146,6 +146,21 @@ describe('entries from the change history (real case: Modakkir | Budget Media Pl
     expect(r.map((x) => [x.workDate, x.durationMinutes])).toEqual([['2026-11-29', 60], ['2026-11-30', 30]]);
     expect(r[1]?.details.possibleCorrection).toBe(true);
   });
+  it('a Total typed just after midnight for the evening before belongs to the day its Start time was entered', () => {
+    // Tuesday 1 Dec (Cairo): Start typed at 8:35 PM when the work began; End and Total typed at 12:06 AM on Wednesday
+    const night = [st('a', ST, 'assem', '2026-12-01T18:35:00Z', '8:35 PM'), st('b', EN, 'assem', '2026-12-01T22:05:50Z', '11:57 PM'), st('c', TT, 'assem', '2026-12-01T22:06:14Z', '202 mins')];
+    const r = buildTimeRecords({ ...task, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], stories: night, native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4] })[0];
+    expect(r).toMatchObject({ workDate: '2026-12-01', dateSource: 'start_story_day', durationMinutes: 202, intervalMinutes: 202, personGid: 'assem', countable: true });
+    expect(new Date(r?.startAt as number).toISOString()).toBe('2026-12-01T18:35:00.000Z');
+    expect(new Date(r?.endAt as number).toISOString()).toBe('2026-12-01T21:57:00.000Z');
+    expect(r?.details.dateFromStart).toBe(true);
+    // a Start time left over from days ago says nothing about this entry: it stays on the day the Total was typed
+    const stale = [st('a', ST, 'assem', '2026-11-26T18:35:00Z', '8:35 PM'), st('c', TT, 'assem', '2026-12-01T22:06:14Z', '202 mins')];
+    expect(buildTimeRecords({ ...task, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], stories: stale, native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4] })[0]).toMatchObject({ workDate: '2026-12-02', dateSource: 'field_change_story', durationMinutes: 202 });
+    // typed after midnight, but the Start is earlier in that same night (12:10 AM → 12:40 AM, typed 12:45 AM): nothing to move
+    const late = [st('a', ST, 'assem', '2026-12-01T18:35:00Z', '12:10 AM'), st('b', EN, 'assem', '2026-12-01T22:44:00Z', '12:40 AM'), st('c', TT, 'assem', '2026-12-01T22:45:00Z', '30 mins')];
+    expect(buildTimeRecords({ ...task, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], stories: late, native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4] })[0]).toMatchObject({ workDate: '2026-12-02', dateSource: 'field_change_story' });
+  });
   it('work logged the next morning (typed before its own start time) is placed on the previous working day', () => {
     // Sunday 29 Nov, typed 10:39 Cairo for "3:45 pm - 7:20 pm" -> Thursday 26 Nov (Fri/Sat are not workdays)
     const late = [st('a', ST, 'samaa', '2026-11-29T08:38:00Z', '3:45 pm'), st('b', EN, 'samaa', '2026-11-29T08:38:30Z', '7:20 pm'), st('c', TY, 'samaa', '2026-11-29T08:39:00Z', '215 m')];
