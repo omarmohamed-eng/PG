@@ -37,6 +37,7 @@ Hostinger web hosting runs one Node.js app and only offers MySQL, so this mode r
 
 ## Server operations (Hostinger OpenClaw APP plan, `/opt/digitell-ops`)
 - **Update:** `bash /opt/digitell-ops/deploy/server/update.sh` — backs up the database and checks the dump, updates the code, rebuilds, restarts only the `app` container (seconds of downtime). Database volume, tunnels, env file and OpenClaw are never touched. It prints the previous commit; `update.sh <commit>` rolls back. Migrations are additive, so the previous version runs on the newer schema.
+- **The server's own Caddyfile is kept.** Caddy is the one HTTPS entry point on port 443, so other services on the server may add their own routes to `deploy/server/Caddyfile` there. An update never puts the repository's version over an edited Caddyfile (a copy goes to the backups folder, the local file stays, Caddy is not restarted). Any other edited tracked file still stops the update before anything is touched.
 - **Status:** `bash /opt/digitell-ops/deploy/server/status.sh` — read-only report with no secrets (containers, URL, sync progress and coverage, per-person minutes for yesterday/today, webhooks, OpenClaw, ports, backups).
 
 ## How sync works (v2)
