@@ -146,6 +146,22 @@ describe('entries from the change history (real case: Modakkir | Budget Media Pl
     expect(r.map((x) => [x.workDate, x.durationMinutes])).toEqual([['2026-11-29', 60], ['2026-11-30', 30]]);
     expect(r[1]?.details.possibleCorrection).toBe(true);
   });
+  it('the same value copied into the task\'s other Total field on a later day is a copy, not new work', () => {
+    const base = { gid: '1221000000000001', name: 'Raha | Broad competitor analysis', assignee: { gid: 'assem' }, memberships: [{ project: { gid: D } }, { project: { gid: M } }] };
+    const opts = { projects, effectiveProjectGids: [D, M], native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4] };
+    // counted on 1 Dec from the team board's field; at 12:34 AM on 2 Dec the owner fills the brand project's field with the same 26 minutes
+    const copied = [st('a', ST, 'assem', '2026-12-01T08:59:00Z', '10:59 AM'), st('b', EN, 'assem', '2026-12-01T09:30:58Z', '11:25 AM'), st('c', TT, 'samaa', '2026-12-01T10:21:40Z', '26 Mins'), st('d', TY, 'assem', '2026-12-01T22:34:30Z', '26 Mins')];
+    const one = buildTimeRecords({ ...base, completed: true, completed_at: '2026-12-01T09:32:00Z', custom_fields: [] }, { ...opts, stories: copied }).filter((x) => x.countable);
+    expect(one.map((x) => [x.workDate, x.durationMinutes, x.dateSource])).toEqual([['2026-12-01', 26, 'field_change_story']]); // once, on its own day
+    // a value nobody is recorded typing (the creator filled it), completed on 30 Nov; the copy made on 2 Dec does not move it
+    const cf = [{ gid: TT, type: 'text', text_value: '8 mins' }, { gid: TY, type: 'text', text_value: '8 mins' }, { gid: ST, type: 'text', text_value: '4:12 PM' }, { gid: EN, type: 'text', text_value: '4:20 PM' }];
+    const moved = buildTimeRecords({ ...base, completed: true, completed_at: '2026-11-30T14:30:00Z', custom_fields: cf } as AsanaTaskData, { ...opts, stories: [st('d', TY, 'omar', '2026-12-01T22:34:24Z', '8 mins')] }).filter((x) => x.countable);
+    expect(moved.map((x) => [x.workDate, x.durationMinutes, x.dateSource])).toEqual([['2026-11-30', 8, 'completed_day']]);
+    expect(new Date(moved[0]?.startAt as number).toISOString()).toBe('2026-11-30T14:12:00.000Z');
+    // a different number in the other field is not a copy: it is handled as before (here: the owner writing again on a later day)
+    const other = [...copied.slice(0, 3), st('d', TY, 'assem', '2026-12-02T13:00:00Z', '40 Mins')];
+    expect(buildTimeRecords({ ...base, completed: true, completed_at: '2026-12-01T09:32:00Z', custom_fields: [] }, { ...opts, stories: other }).filter((x) => x.countable).map((x) => [x.workDate, x.durationMinutes])).toEqual([['2026-12-01', 26], ['2026-12-02', 40]]);
+  });
   it('a Total typed just after midnight for the evening before belongs to the day its Start time was entered', () => {
     // Tuesday 1 Dec (Cairo): Start typed at 8:35 PM when the work began; End and Total typed at 12:06 AM on Wednesday
     const night = [st('a', ST, 'assem', '2026-12-01T18:35:00Z', '8:35 PM'), st('b', EN, 'assem', '2026-12-01T22:05:50Z', '11:57 PM'), st('c', TT, 'assem', '2026-12-01T22:06:14Z', '202 mins')];
@@ -157,6 +173,9 @@ describe('entries from the change history (real case: Modakkir | Budget Media Pl
     // a Start time left over from days ago says nothing about this entry: it stays on the day the Total was typed
     const stale = [st('a', ST, 'assem', '2026-11-26T18:35:00Z', '8:35 PM'), st('c', TT, 'assem', '2026-12-01T22:06:14Z', '202 mins')];
     expect(buildTimeRecords({ ...task, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], stories: stale, native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4] })[0]).toMatchObject({ workDate: '2026-12-02', dateSource: 'field_change_story', durationMinutes: 202 });
+    // corrected again after midnight: still one entry on the day of the work, with the last value
+    const again = [...night, st('d', TT, 'assem', '2026-12-01T22:20:00Z', '190 mins')];
+    expect(buildTimeRecords({ ...task, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], stories: again, native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4] }).map((x) => [x.workDate, x.durationMinutes])).toEqual([['2026-12-01', 190]]);
     // typed after midnight, but the Start is earlier in that same night (12:10 AM → 12:40 AM, typed 12:45 AM): nothing to move
     const late = [st('a', ST, 'assem', '2026-12-01T18:35:00Z', '12:10 AM'), st('b', EN, 'assem', '2026-12-01T22:44:00Z', '12:40 AM'), st('c', TT, 'assem', '2026-12-01T22:45:00Z', '30 mins')];
     expect(buildTimeRecords({ ...task, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], stories: late, native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4] })[0]).toMatchObject({ workDate: '2026-12-02', dateSource: 'field_change_story' });

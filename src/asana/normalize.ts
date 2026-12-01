@@ -469,11 +469,31 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   //    (tasks are reused), so earlier days keep their own numbers
   const fieldProject = new Map<string, { project: ProjectConfig; rank: number }>();
   total.candidates.forEach((c, rank) => { if (!fieldProject.has(c.fieldGid)) fieldProject.set(c.fieldGid, { project: c.project, rank }); });
-  interface Entry { fieldGid: string; project: ProjectConfig; rank: number; date: string; at: number; value: string; by: string | null; byName: string | null; correctedBy: string | null; conflict: boolean; reused: boolean }
+  interface Entry { fieldGid: string; project: ProjectConfig; rank: number; date: string; /** the day the value was really typed, when the entry belongs to the evening before */ typedOn?: string; at: number; value: string; by: string | null; byName: string | null; correctedBy: string | null; conflict: boolean; reused: boolean }
   const kept: Entry[] = [];
   const history = ctx.stories.filter((s) => s.fieldGid && fieldProject.has(s.fieldGid)).sort((a, b) => a.createdAt - b.createdAt);
   const values = new Map<string, string | null>();
   const minutesOf = (v: string | null, p: ProjectConfig) => parseDuration(v, p.options.bareUnit ?? 'minutes').minutes;
+  // A Total field holding a value that no story ever wrote (filled by the task's creator, or carried over by
+  // "duplicate task") has held it all along.
+  const timeFieldStories = (key: 'start_time' | 'end_time') => {
+    const gids = new Set(applicable.map((p) => p.fieldMap[key]).filter(Boolean));
+    return ctx.stories.filter((x) => x.fieldGid && gids.has(x.fieldGid) && !isBlank(x.newValue)).sort((a, b) => b.createdAt - a.createdAt);
+  };
+  const lastOnDay = (key: 'start_time' | 'end_time', date: string): string | null => timeFieldStories(key).find((x) => localDateOf(x.createdAt, tz) === date)?.newValue ?? null;
+  // Typed just after midnight for the evening before ("8:35 PM" entered when the work began, End and Total at
+  // 12:06 AM): the Start time was entered the day before, within a day of the Total, and read on the Total's own day
+  // the work would still lie ahead. Such a value belongs to the day its Start time was entered.
+  const eveningBefore = (at: number, typedOn: string): string | null => {
+    if (lastOnDay('start_time', typedOn) !== null) return null;
+    const s0 = timeFieldStories('start_time').find((x) => x.createdAt <= at);
+    if (!s0 || at - s0.createdAt > 24 * 3600000) return null;
+    const day = localDateOf(s0.createdAt, tz); const clock = parseFieldClock(s0.newValue, tz);
+    if (day >= typedOn || clock.status !== 'ok' || clock.value.date) return null;
+    return zonedToUtc(typedOn, clock.value.minutes, clock.value.zone ?? tz) > at ? day : null;
+  };
+  const storied = new Set(history.map((s) => s.fieldGid as string));
+  const storyless = total.candidates.filter((c) => !storied.has(c.fieldGid) && !isBlank(c.raw));
   let open: Entry | null = null;
   for (const s of history) {
     const fieldGid = s.fieldGid as string;
@@ -487,27 +507,32 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       }
       continue;
     }
-    const date = localDateOf(s.createdAt, tz);
+    const typedOn = localDateOf(s.createdAt, tz);
+    const date = eveningBefore(s.createdAt, typedOn) ?? typedOn;
+    // The same value written into the task's other Total field on a later day (the brand project's field filled in
+    // from the team board's, or the other way round) is a copy, not new work: it makes no entry and moves none.
+    const copyOf = minutesOf(s.newValue, fp.project);
+    const sameElsewhere = copyOf !== null && (open && open.date !== typedOn
+      ? [...values.entries()].some(([g, v]) => g !== fieldGid && !isBlank(v) && minutesOf(v, (fieldProject.get(g) as { project: ProjectConfig }).project) === copyOf)
+      : !open && storyless.some((c) => c.fieldGid !== fieldGid && minutesOf(c.raw, c.project) === copyOf));
     const byOwner = !ownerGid || s.createdByGid === ownerGid;
+    // (someone else rewriting it on a later day stays what it was: a correction of the entry, see below)
+    if (sameElsewhere && (!open || byOwner)) continue;
     const differs = (e: Entry) => [...values.entries()].some(([g, v]) => g !== fieldGid && !isBlank(v) && minutesOf(v, (fieldProject.get(g) as { project: ProjectConfig }).project) !== minutesOf(s.newValue, fp.project)) || e.conflict;
     if (open && (open.date === date || !byOwner)) {
       // same-day edit, or a later correction by someone else: the entry keeps its day, the latest value stands
-      const corrected: string | null = open.date !== date ? s.createdByName ?? s.createdByGid : open.correctedBy;
+      // an edit typed on a later calendar day by someone else is a correction, also when it falls back on the entry's day
+      const sameDay = open.date === typedOn;
+      const corrected: string | null = !sameDay && !byOwner ? s.createdByName ?? s.createdByGid : open.correctedBy;
       Object.assign(open, { fieldGid, project: fp.project, rank: fp.rank, value: s.newValue as string, at: s.createdAt, correctedBy: corrected, conflict: differs(open) });
-      if (open.date === date) { open.by = s.createdByGid; open.byName = s.createdByName; }
+      if (sameDay || byOwner) { open.by = s.createdByGid; open.byName = s.createdByName; }
     } else {
-      const next: Entry = { fieldGid, project: fp.project, rank: fp.rank, date, at: s.createdAt, value: s.newValue as string, by: s.createdByGid, byName: s.createdByName, correctedBy: null, conflict: false, reused: !!open };
+      const next: Entry = { fieldGid, project: fp.project, rank: fp.rank, date, typedOn: date !== typedOn ? typedOn : undefined, at: s.createdAt, value: s.newValue as string, by: s.createdByGid, byName: s.createdByName, correctedBy: null, conflict: false, reused: !!open };
       next.conflict = open ? false : differs(next);
       kept.push(next);
       open = next;
     }
   }
-
-  const timeFieldStories = (key: 'start_time' | 'end_time') => {
-    const gids = new Set(applicable.map((p) => p.fieldMap[key]).filter(Boolean));
-    return ctx.stories.filter((x) => x.fieldGid && gids.has(x.fieldGid) && !isBlank(x.newValue)).sort((a, b) => b.createdAt - a.createdAt);
-  };
-  const lastOnDay = (key: 'start_time' | 'end_time', date: string): string | null => timeFieldStories(key).find((x) => localDateOf(x.createdAt, tz) === date)?.newValue ?? null;
 
   if (!kept.length && isBlank(total.chosen.raw)) {
     // Total time never filled, but Start and End were typed on a day: one row for that day, so the missing Total shows
@@ -550,27 +575,17 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       }
       // Start/End as they stood on that day; the newest entry may also use the task's current values
       const startThatDay = lastOnDay('start_time', e.date);
-      // Typed just after midnight for the evening before ("8:35 PM" entered when the work began, End and Total at
-      // 12:06 AM): the Start time was entered the day before, within a day of the Total, and read on the Total's own
-      // day the work would still lie ahead. Such an entry belongs to the day its Start time was entered.
-      const eve = ((): { raw: string; day: string } | null => {
-        if (startThatDay) return null;
-        const s0 = timeFieldStories('start_time').find((x) => x.createdAt <= e.at);
-        if (!s0 || e.at - s0.createdAt > 24 * 3600000) return null;
-        const day = localDateOf(s0.createdAt, tz); const clock = parseFieldClock(s0.newValue, tz);
-        if (day >= e.date || clock.status !== 'ok' || clock.value.date) return null;
-        return zonedToUtc(e.date, clock.value.minutes, clock.value.zone ?? tz) > e.at ? { raw: s0.newValue as string, day } : null;
-      })();
-      const rawStart = startThatDay ?? eve?.raw ?? (isCurrent ? startNow?.raw ?? null : null);
-      const rawEnd = lastOnDay('end_time', e.date) ?? (isCurrent ? endNow?.raw ?? null : null);
+      const rawStart = startThatDay ?? (isCurrent ? startNow?.raw ?? null : null);
+      // an entry of the evening before: its End was typed after midnight, with the Total
+      const rawEnd = (e.typedOn ? lastOnDay('end_time', e.typedOn) : null) ?? lastOnDay('end_time', e.date) ?? (isCurrent ? endNow?.raw ?? null : null);
       const personGid = ownerGid;
       rows.push(makeRow({
         key: `custom:${task.gid}:${e.date}`, project: e.project, fieldGid: e.fieldGid, rawTotal: e.value, rawStart, rawEnd,
-        personGid, attributionSource: ownerGid ? 'task_owner' : null, workDate: eve?.day ?? e.date, dateSource: eve ? 'start_story_day' : 'field_change_story', isCurrent,
+        personGid, attributionSource: ownerGid ? 'task_owner' : null, workDate: e.date, dateSource: e.typedOn ? 'start_story_day' : 'field_change_story', isCurrent,
         // a Start time left over from another day says nothing about when this entry's work happened
         enteredAt: startThatDay ? e.at : undefined, comments, commentDate,
         details: {
-          dateFromStart: eve ? true : undefined,
+          dateFromStart: e.typedOn ? true : undefined,
           fellBackFromProject: e.rank > 0 ? total.candidates[0]?.project.gid : undefined, fieldConflict: e.conflict || (isCurrent && total.conflict),
           candidates: isCurrent ? candidateDetails : undefined, enteredByGid: e.by, enteredByName: e.byName, enteredByOther: !!ownerGid && !!e.by && e.by !== ownerGid ? true : undefined,
           correctedBy: e.correctedBy ?? undefined, storyAt: new Date(e.at).toISOString(), entriesOnTask: kept.length, possibleCorrection: e.reused || undefined,
