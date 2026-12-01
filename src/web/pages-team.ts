@@ -61,6 +61,27 @@ function breakNote(ctx: Ctx, m: PersonDayMetrics): Safe {
   return html`<small class="brknote">${t('breakWord')} × ${m.breakCount}: ${mins(ctx, m.breakMinutes)} ${t('outOf')} ${mins(ctx, m.breakAllowanceMinutes)}${warn.map((w) => html` <span class="brkwarn">⚠ ${w}</span>`)}</small>`;
 }
 
+/** Idle for the day, and — today, during the shift — what the person is doing right now. */
+function idleCell(ctx: Ctx, m: PersonDayMetrics): Safe {
+  const { t } = ctx; const tz = ctx.settings.schedule.timezone;
+  if (m.onLeave || !m.fullShiftMinutes || m.dayState === 'future' || m.dayState === 'before_shift') return html`—`;
+  const clockAt = (ms: number) => html`<bdi dir="ltr">${formatLocalTime(ms, tz)}</bdi>`;
+  const n = m.idleNow;
+  // one line each, cut with "…" when long (the full text is in the tooltip), so the day bar keeps its width
+  const now = !n ? '' : n.state === 'working' ? html`<small class="idlenow ok">${t('idleWorking')}${n.taskName ? ':' : ''}</small>${n.taskName ? html`<small class="idlenow ok clip" dir="auto" data-tip="${n.taskName}">${n.taskName}</small>` : ''}`
+    : n.state === 'on_break' ? html`<small class="idlenow brk clip">${t('idleOnBreak')} ${clockAt(n.until)}</small>`
+      : html`<small class="idlenow clip${n.minutes >= 30 ? ' hot' : ''}">${t('idleNowWord')}: <b>${mins(ctx, n.minutes)}</b></small><small class="idlenow since" data-tip="${t(`idleTip_${n.after}` as 'idleTip_task')}${n.taskName ? `\n${n.taskName}` : ''}">${t(`idleAfter_${n.after}` as 'idleAfter_task')} · ${clockAt(n.since)}</small>`;
+  return html`<b>${mins(ctx, m.idleTotalMinutes)}</b>${now}`;
+}
+
+/** "8 of 10 counted", and the ones that are not as a count that opens them with what is wrong. */
+function countedCell(ctx: Ctx, c: { counted: number; notCounted: number } | undefined, link: string): Safe {
+  const { t } = ctx;
+  if (!c || c.counted + c.notCounted === 0) return html`—`;
+  return html`<span class="nw">${t('countedOf', { n: String(c.counted), of: String(c.counted + c.notCounted) })}</span>${c.notCounted
+    ? html`<br><a class="chip fix" href="${link}" data-tip="${t('notCountedTip')}">${c.notCounted} ${t('notCountedWord')}</a>` : html` <span class="ok">✓</span>`}`;
+}
+
 /** The earliest left edge among several people's day bars (someone may have started before the shift). */
 export const sharedAxis = (list: (PersonDayMetrics | undefined)[]): number | undefined => {
   const starts = list.map((m) => m?.timeline?.start).filter((v): v is number => typeof v === 'number');
@@ -161,17 +182,18 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
     ${rows.length === 0 ? html`<p>${t('noData')}</p>` : html`
     <div class="legend2"><span class="lv">${t('workedTime')}</span><span class="lo">${t('overEstimate')}</span><span class="lw">${t('looseSpan')}</span><span class="li">${t('idle')}</span><span class="lk">${t('breakWord')}</span><span class="lkb">${t('breakBad')}</span><span class="ln">${t('noDataTime')}</span><span class="lp">${t('inProgress')} · ${t('estimated')}</span><span class="lf">${t('inProgressFlag')}</span><span class="lh">${t('tlHint')}</span></div>
     <table class="grid team">
-      <thead><tr><th>${t('person')}</th><th>${t('dayLine')}</th><th>${t('workedTime')}</th><th>${t('tillNow')}</th><th>${t('ofTarget', { h: targetHours(ctx) })}</th>
-        <th>${t('worked')} / ${t('completed')}</th><th>${t('overEstimate')}</th><th>${t('lastWork')}</th></tr></thead>
+      <thead><tr><th>${t('person')}</th><th>${t('dayLine')}</th><th>${t('workedTime')}</th><th>${t('tillNow')}</th><th>${t('ofTarget', { h: targetHours(ctx) })}</th><th>${t('idleCol')}</th>
+        <th data-tip="${t('worked')} / ${t('completed')}">${t('pmTasks')}</th><th>${t('overEstimate')}</th><th>${t('lastWork')}</th></tr></thead>
       <tbody>${rows.map(({ person, metrics: m }) => html`<tr data-person="${person.id}">
         <td data-label="${t('person')}"><a class="pname" href="/team/${team}/person/${person.id}?from=${r.from}&to=${r.to}">${person.display_name}</a> ${timerCell(ctx, m)}<br><span data-leave="${m.onLeave ? '1' : '0'}">${leaveControl(ctx, person, r.from, m.onLeave)}</span></td>
         <td data-label="${t('dayLine')}" class="tlcell" data-breaks="${m.breakCount}" data-break-over="${m.breakOverMinutes}" data-break-flags="${[m.breakEarly ? 'early' : '', m.breakLate ? 'late' : ''].filter(Boolean).join(',')}">${timeline(ctx, m, axis)}${breakNote(ctx, m)}</td>
         <td data-label="${t('workedTime')}" class="rec">${mins(ctx, m.recordedMinutes)}${m.targetMinutes > 0 && m.recordedMinutes > m.fullShiftMinutes + 60 ? html`<br><small class="warnc">⚠ ${t('overShift')}</small>` : ''}${m.loggedRatioApplicable ? html`<br><small>${mins(ctx, m.durationOnlyMinutes)} ${t('noTimes')}</small>` : ''}</td>
         <td data-label="${t('tillNow')}" class="num" data-till-now="${m.expectedSoFarMinutes}">${m.onLeave ? html`<small>${t('onLeave')}</small>` : m.targetMinutes ? share(ctx, m.tillNowPct, m.expectedSoFarMinutes) : '—'}</td>
         <td data-label="${t('ofTarget', { h: targetHours(ctx) })}" class="num" data-remaining="${m.remainingMinutes}">${m.targetMinutes ? html`<b>${pctText(m.ofTargetPct)}</b><br><small>${t('remaining')}: ${mins(ctx, m.remainingMinutes)}</small>` : '—'}${m.idleMinutes ? html`<br><small>${t('idle')}: ${mins(ctx, m.idleMinutes)}</small>` : ''}</td>
-        <td data-label="${t('worked')} / ${t('completed')}" class="num">${m.tasksWorkedOn} / ${m.tasksCompleted}</td>
+        <td data-label="${t('idleCol')}" class="num" data-idle-total="${m.idleTotalMinutes}" data-idle-state="${m.idleNow?.state ?? ''}">${idleCell(ctx, m)}</td>
+        <td data-label="${t('pmTasks')}" data-counted="${ts.counts.get(person.id)?.counted ?? 0}" data-not-counted="${ts.counts.get(person.id)?.notCounted ?? 0}"><span class="nw muted" data-tip="${t('worked')} / ${t('completed')}">${m.tasksWorkedOn} / ${m.tasksCompleted}</span><br>${countedCell(ctx, ts.counts.get(person.id), `/review?from=${r.from}&to=${r.to}&team=${team}&person=${person.id}&only=notcounted#issues`)}</td>
         <td data-label="${t('overEstimate')}" data-over="${m.overEstimate.length}">${m.overEstimate.length ? html`<a class="chip over" href="/review?from=${r.from}&to=${r.to}&team=${team}&person=${person.id}&only=approval#issues" data-tip="${m.overEstimate.map((o) => `${o.taskName}: ${mins(ctx, o.minutes)} / ${mins(ctx, o.estimate)} (+${o.pct}%)`).join('\n')}">${m.overEstimate.length}</a>` : html`<span class="ok">✓</span>`}</td>
-        <td data-label="${t('lastWork')}">${m.lastVerifiedAt ? html`<b><bdi dir="ltr">${formatLocalTime(m.lastVerifiedAt, tz)}</bdi></b>` : '—'}${m.lastTask ? html`<br><small>${m.lastTask}</small>` : ''}</td>
+        <td data-label="${t('lastWork')}">${m.lastVerifiedAt ? html`<b><bdi dir="ltr">${formatLocalTime(m.lastVerifiedAt, tz)}</bdi></b>` : '—'}${m.lastTask ? html`<small class="clip" dir="auto" data-tip="${m.lastTask}">${m.lastTask}</small>` : ''}</td>
       </tr>`)}</tbody>
     </table>`}
     </section>`;
@@ -186,14 +208,16 @@ export async function teamPage(ctx: Ctx, team: string): Promise<Reply> {
   ${rows.length === 0 ? html`<p>${t('noData')}</p>` : html`
   <table class="grid team">
     <thead><tr><th>${t('person')}</th><th>${t('workedTime')}</th><th>${t('tillNow')}</th><th>${t('ofTarget', { h: targetHours(ctx) })}</th>
-      <th>${t('worked')}</th><th>${t('completed')}</th><th>${t('overEstimate')}</th><th>${t('lastWork')}</th><th>${t('lastTask')}</th></tr></thead>
+      <th>${t('idleCol')}</th><th>${t('worked')}</th><th>${t('completed')}</th><th>${t('countedCol')}</th><th>${t('overEstimate')}</th><th>${t('lastWork')}</th><th>${t('lastTask')}</th></tr></thead>
     <tbody>${rows.map((x) => html`<tr data-person="${x.person.id}">
       <td data-label="${t('person')}"><a href="/team/${team}/person/${x.person.id}?from=${r.from}&to=${r.to}">${x.person.display_name}</a>${x.total.leaveDays ? html`<br><span class="chip leave">${t('onLeave')} × ${x.total.leaveDays}</span>` : ''}</td>
       <td data-label="${t('workedTime')}" class="rec">${mins(ctx, x.total.recorded)}</td>
       <td data-label="${t('tillNow')}" class="num">${x.total.expected ? share(ctx, x.total.tillNowPct, x.total.expected) : '—'}</td>
       <td data-label="${t('ofTarget', { h: targetHours(ctx) })}" class="num">${x.total.target ? html`<b>${pctText(x.total.ofTargetPct)}</b><br><small>${t('outOf')} ${mins(ctx, x.total.target)} · ${t('remaining')}: ${mins(ctx, x.total.remaining)}</small>` : '—'}</td>
+      <td data-label="${t('idleCol')}" class="num" data-idle-total="${x.total.idleTotal}"><b>${mins(ctx, x.total.idleTotal)}</b></td>
       <td data-label="${t('worked')}">${x.tasksWorked}</td>
       <td data-label="${t('completed')}">${x.tasksCompleted}</td>
+      <td data-label="${t('countedCol')}" data-counted="${rs.counts.get(x.person.id)?.counted ?? 0}" data-not-counted="${rs.counts.get(x.person.id)?.notCounted ?? 0}">${countedCell(ctx, rs.counts.get(x.person.id), `/review?from=${r.from}&to=${r.to}&team=${team}&person=${x.person.id}&only=notcounted#issues`)}</td>
       <td data-label="${t('overEstimate')}">${x.total.over ? html`<a class="chip over" href="/review?from=${r.from}&to=${r.to}&team=${team}&person=${x.person.id}&only=approval#issues">${x.total.over}</a>` : html`<span class="ok">✓</span>`}</td>
       <td data-label="${t('lastWork')}">${x.lastVerifiedAt ? dt(ctx, x.lastVerifiedAt) : '—'}</td>
       <td data-label="${t('lastTask')}">${x.lastTask ?? '—'}</td>
@@ -209,17 +233,18 @@ async function teamSummary(ctx: Ctx, team: string, r: { from: string; to: string
   const p = ctx.principal as NonNullable<Ctx['principal']>;
   const rows = await teamRange(ctx.source, team, r.from, r.to, p, ctx.settings.schedule, ctx.nowMs);
   const review = await reviewData(ctx.source, p, ctx.settings.schedule, { from: r.from, to: r.to, team, nowMs: ctx.nowMs, warnMinutes: ctx.settings.discrepancyWarnMinutes });
-  const sum = rows.reduce((a, x) => ({ scheduled: a.scheduled + x.total.scheduled, recorded: a.recorded + x.total.recorded, verified: a.verified + x.total.verified, idle: a.idle + x.total.idle, uncovered: a.uncovered + x.total.uncovered,
+  const sum = rows.reduce((a, x) => ({ scheduled: a.scheduled + x.total.scheduled, recorded: a.recorded + x.total.recorded, verified: a.verified + x.total.verified, idle: a.idle + x.total.idle, uncovered: a.uncovered + x.total.uncovered, idleTotal: a.idleTotal + x.total.idleTotal,
     completed: a.completed + x.tasksCompleted, worked: a.worked + x.tasksWorked, durationOnly: a.durationOnly + x.total.durationOnly, target: a.target + x.total.target, expected: a.expected + x.total.expected, remaining: a.remaining + x.total.remaining }),
-  { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, completed: 0, worked: 0, durationOnly: 0, target: 0, expected: 0, remaining: 0 });
+  { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, idleTotal: 0, completed: 0, worked: 0, durationOnly: 0, target: 0, expected: 0, remaining: 0 });
   const fix = new Map(review.summary.map((s) => [s.person.id, s.needsFix]));
   const over = new Map(review.summary.map((s) => [s.person.id, s.needsApproval]));
-  return { team, rows, sum, fix, over, needsFix: review.summary.reduce((a, s) => a + s.needsFix, 0), needsApproval: review.summary.reduce((a, s) => a + s.needsApproval, 0),
+  const counts = new Map(review.summary.map((s) => [s.person.id, { counted: s.counted, notCounted: s.notCounted }]));
+  return { team, rows, sum, fix, over, counts, needsFix: review.summary.reduce((a, s) => a + s.needsFix, 0), needsApproval: review.summary.reduce((a, s) => a + s.needsApproval, 0),
     awaiting: review.summary.reduce((a, s) => a + s.awaiting, 0), awaitingMinutes: review.summary.reduce((a, s) => a + s.awaitingMinutes, 0) };
 }
 
 /** The headline figures, for the whole company on the overview and for one team on its own page. */
-function kpiTiles(ctx: Ctx, a: { recorded: number; target: number; expected: number; remaining: number; completed: number; needsFix: number; needsApproval: number; awaiting: number; awaitingMinutes: number }, r: { from: string; to: string }, qs: string): Safe {
+function kpiTiles(ctx: Ctx, a: { recorded: number; target: number; expected: number; remaining: number; idleTotal: number; completed: number; needsFix: number; needsApproval: number; awaiting: number; awaitingMinutes: number }, r: { from: string; to: string }, qs: string): Safe {
   const { t } = ctx;
   const p1 = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : null);
   return html`<div class="kpis">
@@ -227,6 +252,7 @@ function kpiTiles(ctx: Ctx, a: { recorded: number; target: number; expected: num
     <div id="kpi-till-now"><small>${t('tillNow')}</small><b>${pctText(p1(a.recorded, a.expected))}</b><small>${t('outOf')} ${mins(ctx, a.expected)}</small></div>
     <div id="kpi-of-target"><small>${t('ofTarget', { h: targetHours(ctx) })}</small><b>${pctText(p1(a.recorded, a.target))}</b><small>${t('outOf')} ${mins(ctx, a.target)}</small></div>
     <div id="kpi-remaining"><small>${t('remaining')}</small><b>${mins(ctx, a.remaining)}</b></div>
+    <div id="kpi-idle" data-tip="${t('idleKey')}"><small>${t('idleCol')}</small><b>${mins(ctx, a.idleTotal)}</b><small>${t('idleKeyShort')}</small></div>
     <div id="kpi-over"><small>${t('overEstimate')}</small><b><a href="/review?${qs}&only=approval#issues">${a.needsApproval}</a></b>${a.needsApproval ? html`<span class="flag bad">⏱ ${t('needsApproval')}</span>` : html`<span class="flag ok">✓</span>`}</div>
     <div id="kpi-awaiting"><small>${t('awaitingDecision')}</small><b><a href="/review?${qs}&only=pending#issues">${a.awaiting}</a></b><small>${mins(ctx, a.awaitingMinutes)}</small></div>
     <div><small>${t('completed')}</small><b>${a.completed}</b></div>
@@ -240,8 +266,8 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
   const r = rangeParams(ctx);
   const { t } = ctx;
   const data = await Promise.all(teams.map((team) => teamSummary(ctx, team, r)));
-  const all = data.reduce((a, d) => ({ recorded: a.recorded + d.sum.recorded, target: a.target + d.sum.target, expected: a.expected + d.sum.expected, remaining: a.remaining + d.sum.remaining, completed: a.completed + d.sum.completed, needsFix: a.needsFix + d.needsFix, needsApproval: a.needsApproval + d.needsApproval, awaiting: a.awaiting + d.awaiting, awaitingMinutes: a.awaitingMinutes + d.awaitingMinutes }),
-    { recorded: 0, target: 0, expected: 0, remaining: 0, completed: 0, needsFix: 0, needsApproval: 0, awaiting: 0, awaitingMinutes: 0 });
+  const all = data.reduce((a, d) => ({ recorded: a.recorded + d.sum.recorded, target: a.target + d.sum.target, expected: a.expected + d.sum.expected, remaining: a.remaining + d.sum.remaining, idleTotal: a.idleTotal + d.sum.idleTotal, completed: a.completed + d.sum.completed, needsFix: a.needsFix + d.needsFix, needsApproval: a.needsApproval + d.needsApproval, awaiting: a.awaiting + d.awaiting, awaitingMinutes: a.awaitingMinutes + d.awaitingMinutes }),
+    { recorded: 0, target: 0, expected: 0, remaining: 0, idleTotal: 0, completed: 0, needsFix: 0, needsApproval: 0, awaiting: 0, awaitingMinutes: 0 });
   const p1 = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : null);
   const w = (n: number, d: number) => (d > 0 ? Math.min(100, Math.round((n / d) * 100)) : 0);
   // SVG attributes instead of inline styles: the page's CSP forbids style="".
@@ -271,7 +297,7 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
       <div><small>${t('needsReview')}</small><b><a href="/review?${qs}&team=${d.team}">${d.needsFix}</a></b></div>
     </div>
     <table class="grid inner"><tbody>${d.rows.map((x) => html`<tr data-person="${x.person.id}"><td><a class="pname" href="/team/${d.team}/person/${x.person.id}?${qs}">${x.person.display_name}</a>${x.total.leaveDays ? html` <span class="chip leave">${t('onLeave')}${r.from === r.to ? '' : ` × ${x.total.leaveDays}`}</span>` : ''}${r.from === r.to ? timeline(ctx, x.days[0], axis) : meter(x.total)}</td>
-      <td class="rec nw">${mins(ctx, x.total.recorded)}<br><small>${pctText(x.total.tillNowPct)}</small></td><td class="nw"><small>${x.tasksWorked} / ${x.tasksCompleted}</small></td>
+      <td class="rec nw">${mins(ctx, x.total.recorded)}<br><small>${pctText(x.total.tillNowPct)}</small><br><small class="idlenow" data-idle-total="${x.total.idleTotal}">${t('idleCol')}: ${mins(ctx, x.total.idleTotal)}</small></td><td class="nw"><small>${x.tasksWorked} / ${x.tasksCompleted}</small></td>
       <td class="chips">${(d.over.get(x.person.id) ?? 0) > 0 ? html`<a class="chip over" href="/review?${qs}&team=${d.team}&person=${x.person.id}&only=approval#issues" data-tip="${t('overTip', { n: String(d.over.get(x.person.id)), pct: String(ctx.settings.schedule.estimateTolerancePct ?? 25) })}">${d.over.get(x.person.id)}</a>` : ''}${(d.fix.get(x.person.id) ?? 0) > 0 ? html`<a class="chip fix" href="/review?${qs}&team=${d.team}&person=${x.person.id}&only=fix#issues" data-tip="${t('fixTip', { n: String(d.fix.get(x.person.id)) })}">${d.fix.get(x.person.id)}</a>` : ''}</td></tr>`)}</tbody></table>
   </article>`)}</div>
   ${attention.length ? html`<h2>${t('needsReview')}</h2><table class="grid"><thead><tr><th>${t('person')}</th><th>${t('team')}</th><th>${t('needsFix')}</th><th>${t('completed')}</th><th>${t('recorded')}</th></tr></thead><tbody>
@@ -454,11 +480,12 @@ export async function personPage(ctx: Ctx, team: string, personId: number): Prom
   </form>
   ${editBox}${timerBox}${idleBox}
   <section id="person-${person.id}" data-live-region>
-  <table class="grid"><thead><tr><th>${t('date')}</th><th>${t('dayLine')}</th><th>${t('workedTime')}</th><th>${t('tillNow')}</th><th>${t('ofTarget', { h: targetHours(ctx) })}</th><th>${t('remaining')}</th><th>${t('lastWork')}</th></tr></thead>
+  <table class="grid"><thead><tr><th>${t('date')}</th><th>${t('dayLine')}</th><th>${t('workedTime')}</th><th>${t('tillNow')}</th><th>${t('ofTarget', { h: targetHours(ctx) })}</th><th>${t('remaining')}</th><th>${t('idleCol')}</th><th>${t('lastWork')}</th></tr></thead>
   <tbody>${days.map((m) => html`<tr><td data-label="${t('date')}">${m.date}<br>${leaveControl(ctx, person, m.date, m.onLeave)}</td><td data-label="${t('dayLine')}" class="tlcell">${timeline(ctx, m)}</td><td data-label="${t('workedTime')}" class="rec">${mins(ctx, m.recordedMinutes)}</td>
     <td data-label="${t('tillNow')}" class="num">${m.targetMinutes && m.dayState !== 'future' ? share(ctx, m.tillNowPct, m.expectedSoFarMinutes) : '—'}</td><td data-label="${t('ofTarget', { h: targetHours(ctx) })}" class="num">${m.targetMinutes ? pctText(m.ofTargetPct) : '—'}</td>
     <td data-label="${t('remaining')}" class="num">${m.targetMinutes ? mins(ctx, m.remainingMinutes) : '—'}${m.idleMinutes ? html`<br><small>${t('idle')}: ${mins(ctx, m.idleMinutes)}</small>` : ''}</td>
-    <td data-label="${t('lastWork')}">${m.lastVerifiedAt ? html`<b><bdi dir="ltr">${formatLocalTime(m.lastVerifiedAt, tz)}</bdi></b>` : '—'}${m.lastTask ? html`<br><small>${m.lastTask}</small>` : ''}</td></tr>`)}</tbody></table>
+    <td data-label="${t('idleCol')}" class="num" data-idle-total="${m.idleTotalMinutes}">${idleCell(ctx, m)}</td>
+    <td data-label="${t('lastWork')}">${m.lastVerifiedAt ? html`<b><bdi dir="ltr">${formatLocalTime(m.lastVerifiedAt, tz)}</bdi></b>` : '—'}${m.lastTask ? html`<small class="clip" dir="auto" data-tip="${m.lastTask}">${m.lastTask}</small>` : ''}</td></tr>`)}</tbody></table>
   <p class="counts"><span class="pill">${t('completed')}: <b id="count-completed">${completedCount}</b></span> <span class="pill">${t('recordedWork')}: <b id="count-worked">${workedGids.size}</b></span></p>
   ${tasks.length === 0 ? html`<p>${t('noData')}</p>` : tasks.map((task) => {
     const recs = allRecords.filter((r) => r.task_gid === task.gid);

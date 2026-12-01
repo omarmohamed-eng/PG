@@ -602,6 +602,44 @@ describe('editing the time and status of your own task in Asana', () => {
   });
 });
 
+describe('idle time and counted / not counted, per person', () => {
+  const range = 'from=2026-11-23&to=2026-11-30';
+  const rowsOf = (html: string) => [...html.matchAll(/<tr data-person="(\d+)"[\s\S]*?<\/tr>/g)].map((m) => ({ id: Number(m[1]), html: m[0] }));
+  const num = (html: string, attr: string) => Number(new RegExp(`${attr}="(\\d+)"`).exec(html)?.[1] ?? NaN);
+  it('the team page shows each person\'s idle time: the day\'s total, and it shrinks by exactly a recorded break', async () => {
+    const day = '2026-11-25'; const omar = await personId('Omar');
+    const idle = async () => num(rowsOf((await req('admin', 'GET', `/team/data?date=${day}`)).text).find((r) => r.id === omar)?.html ?? '', 'data-idle-total');
+    const before = await idle();
+    expect(before).toBeGreaterThan(0); // nothing of his is recorded all day that Wednesday
+    expect(before).toBeLessThanOrEqual(540);
+    expect((await req('admin', 'POST', '/api/breaks', { person_id: String(omar), date: day, start: '13:00', end: '13:45' })).status).toBe(303);
+    expect(await idle()).toBe(before - 45);
+    await q('delete from breaks');
+    const team = (await req('admin', 'GET', `/team/data?date=${day}`)).text;
+    expect(team).toContain('id="kpi-idle"');
+    expect(team).not.toContain('No data\n'); // a gap in the shift is called idle now
+  });
+  it('says how many of a person\'s tasks are counted and how many are not, and the count opens exactly those', async () => {
+    const team = (await req('admin', 'GET', `/team/data?${range}`)).text;
+    const rows = rowsOf(team).map((r) => ({ id: r.id, counted: num(r.html, 'data-counted'), not: num(r.html, 'data-not-counted'), html: r.html }));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => Number.isInteger(r.counted) && Number.isInteger(r.not))).toBe(true);
+    expect(rows.reduce((a, r) => a + r.counted, 0)).toBeGreaterThan(0);
+    const withProblem = rows.filter((r) => r.not > 0);
+    expect(withProblem.length).toBeGreaterThan(0); // the fixture has tasks with a blank or unreadable Total
+    for (const r of withProblem) {
+      expect(r.html).toContain(`href="/review?${range.replace('&', '&amp;')}&amp;team=data&amp;person=${r.id}&amp;only=notcounted#issues"`);
+      const page = (await req('admin', 'GET', `/review?${range}&team=data&person=${r.id}&only=notcounted`)).text;
+      const listed = [...page.matchAll(/<tr data-task="\d+"[^>]*>\s*<td[^>]*>/g)];
+      expect(listed.length).toBe(r.not);
+      expect(listed.every((m) => m[0].includes('data-counted="0"'))).toBe(true);
+    }
+    // the same figures for the project manager, on the Project Management page
+    const pm = (await req('admin', 'GET', `/pm?${range}`)).text;
+    for (const r of rows) expect(pm).toContain(`data-pm-person="${r.id}" data-counted="${r.counted}" data-not-counted="${r.not}"`);
+  });
+});
+
 describe('project management: what waits in "For Review"', () => {
   it('counts the tasks in each team board\'s For Review section, per team, with who they belong to', async () => {
     const page = (await req('admin', 'GET', '/pm')).text;

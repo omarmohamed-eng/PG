@@ -90,9 +90,23 @@ export interface PersonDayMetrics {
   breakOverMinutes: number;
   breakEarly: number;
   breakLate: number;
+  /**
+   * Idle time (the owner's rule): what has passed of the shift with no task and no recorded break. Work with a Total
+   * but no usable Start and End comes off it too. This is what is *recorded*: time on a task nobody has logged yet
+   * shows as idle until it is logged, except a task In Progress, which counts as work from its Start time for its
+   * estimate plus the allowance.
+   */
+  idleTotalMinutes: number;
+  /** Right now (today, during the shift): idle for how long and since what — or working, or on a break. Null otherwise. */
+  idleNow: IdleNow | null;
   /** Entries of the day that ran over their estimate by more than the allowance: they need approval. */
   overEstimate: { taskGid: string; taskName: string; minutes: number; estimate: number; pct: number }[];
 }
+
+export type IdleNow =
+  | { state: 'idle'; minutes: number; since: number; after: 'task' | 'break' | 'shift_start' | 'estimate_end'; taskName: string | null }
+  | { state: 'working'; taskName: string | null; since: number }
+  | { state: 'on_break'; since: number; until: number };
 
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : null);
 
@@ -156,6 +170,31 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
     // the break that takes the day past its allowance, and any after it, is the one "over"
     return { ...b, ...(b.start < notBefore ? { early: true as const } : {}), ...(b.end > backBy ? { late: true as const } : {}), ...(taken > rules.allowance ? { over: true as const } : {}) };
   });
+  // ---- idle: the elapsed shift, less work placed in time, breaks, and tasks in progress (for their estimate plus
+  // the allowance from their Start time); work with no usable times then comes off as a lump.
+  const tolerance = 1 + (s.estimateTolerancePct ?? 25) / 100;
+  const assumed = (input.planned ?? []).filter((x) => x.start !== null && x.minutes !== null && x.minutes > 0 && (x.start as number) < cutoff)
+    .map((x) => ({ start: x.start as number, end: (x.start as number) + Math.round((x.minutes as number) * tolerance) * 60000, taskName: x.taskName }));
+  const busy = mergeIntervals([...verified, ...dayBreaks, ...assumed.map((x) => ({ start: x.start, end: Math.min(x.end, cutoff) }))]);
+  const idleTotalMinutes = Math.max(0, totalMinutes(subtractIntervals(sched.elapsed, busy)) - durationOnly);
+  const idleNow = ((): IdleNow | null => {
+    const shiftStart = sched.elapsed[0]?.start;
+    if (sched.state !== 'in_progress' || shiftStart === undefined) return null;
+    const onBreak = dayBreaks.find((b) => b.start <= cutoff && b.end > cutoff);
+    if (onBreak) return { state: 'on_break', since: onBreak.start, until: onBreak.end };
+    const current = assumed.filter((x) => x.end >= cutoff).sort((a, b) => b.start - a.start)[0];
+    if (current) return { state: 'working', taskName: current.taskName, since: current.start };
+    // the latest thing that ended: a task, a break, an in-progress task running out of its estimate — or the shift's start
+    const ends: { at: number; after: 'task' | 'break' | 'shift_start' | 'estimate_end'; taskName: string | null }[] = [
+      { at: shiftStart, after: 'shift_start' as const, taskName: null },
+      ...lastCandidates.map((c) => ({ at: c.at, after: 'task' as const, taskName: c.task })),
+      ...dayBreaks.filter((b) => b.end <= cutoff).map((b) => ({ at: b.end, after: 'break' as const, taskName: null })),
+      ...assumed.map((x) => ({ at: x.end, after: 'estimate_end' as const, taskName: x.taskName })),
+    ].filter((e) => e.at <= cutoff);
+    const last = ends.sort((a, b) => b.at - a.at)[0] as (typeof ends)[number];
+    if (last.after === 'task' && last.at >= cutoff) return { state: 'working', taskName: last.taskName, since: last.at };
+    return { state: 'idle', minutes: Math.round((cutoff - Math.max(last.at, shiftStart)) / 60000), since: Math.max(last.at, shiftStart), after: last.at < shiftStart ? 'shift_start' : last.after, taskName: last.at < shiftStart ? null : last.taskName };
+  })();
   const targetMinutes = sched.fullMinutes > 0 ? Math.min(s.targetMinutes ?? 480, sched.fullMinutes) : 0;
   const expectedSoFarMinutes = Math.min(sched.minutes, targetMinutes);
   lastCandidates.sort((a, b) => b.at - a.at);
@@ -195,6 +234,8 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
     breakOverMinutes: Math.max(0, totalMinutes(dayBreaks) - rules.allowance),
     breakEarly: dayBreaks.filter((b) => b.early).length,
     breakLate: dayBreaks.filter((b) => b.late).length,
+    idleTotalMinutes,
+    idleNow,
     overEstimate: input.records.filter((r) => r.countable && r.minutes !== null && r.over).map((r) => ({ taskGid: r.taskGid, taskName: r.taskName, minutes: r.minutes as number, estimate: (r.over as { estimate: number }).estimate, pct: (r.over as { pct: number }).pct })),
     timeline: (() => {
       const w = netWindows(date, s);
@@ -212,11 +253,12 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
 }
 
 export function sumMetrics(days: PersonDayMetrics[]) {
-  const t = { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, completed: 0, worked: 0, durationOnly: 0, target: 0, expected: 0, remaining: 0, over: 0, leaveDays: 0, breakMinutes: 0, breakCount: 0, breakOverMinutes: 0, breakViolations: 0 };
+  const t = { scheduled: 0, recorded: 0, verified: 0, idle: 0, uncovered: 0, completed: 0, worked: 0, durationOnly: 0, target: 0, expected: 0, remaining: 0, over: 0, leaveDays: 0, breakMinutes: 0, breakCount: 0, breakOverMinutes: 0, breakViolations: 0, idleTotal: 0 };
   for (const d of days) {
     t.scheduled += d.scheduledMinutes; t.recorded += d.recordedMinutes; t.verified += d.verifiedMinutes;
     t.idle += d.idleMinutes; t.uncovered += d.uncoveredMinutes; t.completed += d.tasksCompleted; t.worked += d.tasksWorkedOn;
     t.durationOnly += d.durationOnlyMinutes; t.over += d.overEstimate.length; if (d.onLeave) t.leaveDays++; t.breakMinutes += d.breakMinutes; t.breakCount += d.breakCount;
+    t.idleTotal += d.idleTotalMinutes;
     t.breakOverMinutes += d.breakOverMinutes; t.breakViolations += (d.breakOverMinutes > 0 ? 1 : 0) + d.breakEarly + d.breakLate;
     // days still ahead are not part of the target yet
     if (d.dayState !== 'future') { t.target += d.targetMinutes; t.expected += d.expectedSoFarMinutes; t.remaining += d.remainingMinutes; }

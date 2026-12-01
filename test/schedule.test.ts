@@ -167,6 +167,47 @@ describe('the day timeline', () => {
     expect(breakRules(strict)).toEqual({ allowance: 30, notBefore: 720, backBy: 900 });
     expect(day([['11:50', '12:30']], strict)).toMatchObject({ breakOverMinutes: 10, breakEarly: 1, breakLate: 0 });
   });
+  describe('idle time: shift time with no task and no break', () => {
+    const d = '2026-11-29';
+    const rec = (gid: string, a: string, b: string) => ({ taskGid: gid, taskName: `Task ${gid}`, kind: 'asana_custom' as const, minutes: Math.round((at(d, b) - at(d, a)) / 60000), countable: true, interval: { start: at(d, a), end: at(d, b) } });
+    const day = (now: string, o: Partial<Parameters<typeof computePersonDay>[0]> = {}) => computePersonDay({ date: d, schedule: NB, nowMs: at(d, now), sessions: [], idle: [], completedTaskGids: [], records: [], ...o });
+    it('the total is what has passed of the shift, less the work and less the recorded breaks', () => {
+      // 9:00 → 3:00 PM is six hours; two hours of tasks and an hour of break leave three
+      const m = day('15:00', { records: [rec('a', '09:00', '10:00'), rec('b', '11:00', '12:00')], breaks: [{ start: at(d, '12:00'), end: at(d, '13:00') }] });
+      expect(m.idleTotalMinutes).toBe(180);
+      // back from the break at 1:00 PM and nothing since: idle for two hours, counted from the break — not from the last task
+      expect(m.idleNow).toEqual({ state: 'idle', minutes: 120, since: at(d, '13:00'), after: 'break', taskName: null });
+      expect(sumMetrics([m]).idleTotal).toBe(180);
+    });
+    it('right now: counted from the end of the last task, to the minute', () => {
+      const m = day('15:00', { records: [rec('a', '14:00', '14:50')] });
+      expect(m.idleNow).toEqual({ state: 'idle', minutes: 10, since: at(d, '14:50'), after: 'task', taskName: 'Task a' });
+      expect(m.idleTotalMinutes).toBe(310); // six hours less the fifty minutes
+      // nothing at all yet: idle since the shift began
+      expect(day('09:40').idleNow).toEqual({ state: 'idle', minutes: 40, since: at(d, '09:00'), after: 'shift_start', taskName: null });
+    });
+    it('someone on a break, or on a task that is in progress, is not idle', () => {
+      expect(day('12:30', { breaks: [{ start: at(d, '12:00'), end: at(d, '13:00') }] }).idleNow).toEqual({ state: 'on_break', since: at(d, '12:00'), until: at(d, '13:00') });
+      const working = day('15:00', { records: [rec('a', '09:00', '10:00')], planned: [{ taskGid: 'p', taskName: 'In progress', start: at(d, '14:30'), minutes: 60 }] });
+      expect(working.idleNow).toEqual({ state: 'working', taskName: 'In progress', since: at(d, '14:30') });
+      expect(working.idleTotalMinutes).toBe(270); // 10:00 → 2:30 PM; the half hour on the task in progress is not idle
+      // in progress, but long past its estimate and the allowance (60 min + 25 %): idle again from there
+      const stale = day('15:00', { planned: [{ taskGid: 'p', taskName: 'In progress', start: at(d, '12:00'), minutes: 60 }] });
+      expect(stale.idleNow).toEqual({ state: 'idle', minutes: 105, since: at(d, '13:15'), after: 'estimate_end', taskName: 'In progress' });
+    });
+    it('time with a Total but no usable Start and End is work too: it comes off the total', () => {
+      const m = day('15:00', { records: [rec('a', '09:00', '10:00'), { taskGid: 'x', taskName: 'No times', kind: 'asana_custom', minutes: 90, countable: true, interval: null }] });
+      expect(m.idleTotalMinutes).toBe(210); // five hours with nothing placed, less the ninety minutes
+    });
+    it('a finished day is the whole shift; after hours, before the shift, on leave and on days off nobody is idle', () => {
+      const full = [rec('a', '09:00', '13:00'), rec('b', '14:00', '18:00')];
+      expect(day('23:00', { records: full })).toMatchObject({ idleTotalMinutes: 60, idleNow: null }); // nine hours, eight worked, no break recorded
+      expect(day('23:00', { records: full, breaks: [{ start: at(d, '13:00'), end: at(d, '14:00') }] }).idleTotalMinutes).toBe(0);
+      expect(day('08:00')).toMatchObject({ idleTotalMinutes: 0, idleNow: null });
+      expect(day('15:00', { onLeave: true })).toMatchObject({ idleTotalMinutes: 0, idleNow: null });
+      expect(computePersonDay({ date: '2026-11-28', schedule: NB, nowMs: at('2026-11-28', '15:00'), sessions: [], idle: [], completedTaskGids: [], records: [] })).toMatchObject({ idleTotalMinutes: 0, idleNow: null }); // a Saturday
+    });
+  });
   it('a day on leave has no target and nothing left to do; work logged anyway is still recorded', () => {
     const d = '2026-11-29';
     const off = computePersonDay({ date: d, schedule: NB, nowMs: at(d, '23:00'), sessions: [], idle: [], completedTaskGids: [], records: [], onLeave: true });

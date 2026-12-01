@@ -22,6 +22,11 @@ export interface ReviewTask {
   rawTotal: string | null; minutes: number | null; rawStart: string | null; rawEnd: string | null; workDate: string | null; countable: boolean; reason: string | null;
   /** True while the task has been imported but its time record has not been built yet. */
   pending?: boolean;
+  /**
+   * Work that exists but is not in anyone's hours: no usable Total, no date, no owner… A Total of 0 (not done), a task
+   * still being imported, and time a lead rejected or skipped are not part of it.
+   */
+  notCounted?: boolean;
   /** The entry the row is about, and a lead's decision on it (while the time is still the one decided on). */
   recordKey?: string | null;
   approval?: Approval | null;
@@ -89,7 +94,7 @@ export async function reviewData(source: DataSource, p: Principal, schedule: Sch
     const needsApproval = mine.filter((t) => t.issues.some((i) => i.severity === 'approval')).length;
     const gaps = coverage.filter((c) => c.person.id === person.id && c.uncovered > 0);
     const awaiting = mine.filter((t) => t.awaiting);
-    return { person, tasks: mine.length, complete: mine.length - needsFix.length, needsFix: needsFix.length, needsApproval, awaiting: awaiting.length, awaitingMinutes: awaiting.reduce((a, t) => a + (t.minutes ?? 0), 0), uncoveredMinutes: gaps.reduce((s, g) => s + g.uncovered, 0), gapDays: gaps.length };
+    return { person, tasks: mine.length, counted: mine.filter((t) => t.countable && (t.minutes ?? 0) > 0).length, notCounted: mine.filter((t) => t.notCounted).length, complete: mine.length - needsFix.length, needsFix: needsFix.length, needsApproval, awaiting: awaiting.length, awaitingMinutes: awaiting.reduce((a, t) => a + (t.minutes ?? 0), 0), uncoveredMinutes: gaps.reduce((s, g) => s + g.uncovered, 0), gapDays: gaps.length };
   });
   return { tasks, coverage, summary, people };
 }
@@ -203,6 +208,7 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   else if (approval?.decision === 'rejected') shown = [{ code: 'not_counted', severity: 'info', detail: `Rejected by ${approval.by}${approval.note ? `: ${approval.note}` : ''} — not counted`, detailAr: `رفضها ${approval.by}${approval.note ? `: ${approval.note}` : ''} — مش محسوبة` }];
   return {
     recordKey: r.record_key, approval, awaiting: !approval && !!r.countable && (r.duration_minutes ?? 0) > 0 && flagged,
+    notCounted: !r.countable && !['rejected', 'skipped'].includes(approval?.decision ?? ''),
     // flagged with no counted time behind it: there is nothing to approve or reject, it can only be fixed or skipped
     skippable: !approval && flagged && !(!!r.countable && (r.duration_minutes ?? 0) > 0),
     gid: r.gid, name: r.name, parentName: r.parent_name, url: r.permalink_url, completed: r.completed, projectName: project?.name ?? null, teamSlug: project?.teamSlug ?? null,

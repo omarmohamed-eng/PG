@@ -34,6 +34,10 @@ See **DEPLOY.md** for managed hosting and Asana OAuth/webhook setup, and **CLAUD
 
 ## Comments as a work log
 
+**Idle time** (team, person and overview pages): for each person the day's idle total — what has passed of the shift with no task and no recorded break — and, today, what they are doing right now: idle for how long and since what (the last task, the break, the start of the shift), working on a task In Progress, or on a break.
+
+**Counted / not counted**: each person's tasks with work in the period, "n of m counted"; the not-counted count opens exactly those entries with what is wrong, so they can be fixed in Asana and counted on the next sync.
+
 **Project Management** (`/pm`, anyone who may see a team): how many tasks each team has in the "For Review" section of its board in Asana, and which ones (owner, brand, when it was completed, how long it has waited). The list is read from the section itself on every sync (`review_queue`), not from a task field, so a task dragged in or out shows on the next sync and old tasks still waiting are counted.
 
 **Breaks** (`/breaks`, admins, team leads and team editors): record that someone took a break from a time to a time on a day. It is drawn in purple on that person's day bar (team page, overview, their own page) and the page sums up, per person over a period, how many breaks, on how many days, the total and average length, and whether the break comes back around the same time of day. The rule it is judged against — an hour a day in as many parts as they like, not before 10:00 AM, back by 4:05 PM (Settings → schedule) — never blocks a record: a break outside it is recorded and marked ⚠ with the reason. Nothing is ever assumed to be a break.

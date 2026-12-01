@@ -3,6 +3,8 @@ import { HttpError, type Ctx, type Reply } from './context.js';
 import { dt, layout, mins, TEAMS } from './layout.js';
 import { canViewTeam } from '../services/auth.js';
 import { reviewQueue, type ReviewItem } from '../services/review-queue.js';
+import { reviewData } from '../services/review.js';
+import { addDays, isDateString, localDateOf } from '../lib/time.js';
 
 /**
  * Project management: how many tasks each team has waiting in the "For Review" section of its board in Asana, and
@@ -41,8 +43,29 @@ export async function pmPage(ctx: Ctx): Promise<Reply> {
         <td data-label="${t('pmWaiting')}" class="nw">${waiting(x)}</td>
       </tr>`)}</tbody></table>`}</section>`;
   };
+  // counted / not counted, per person, for a period (today unless another is chosen)
+  const today = localDateOf(ctx.nowMs, ctx.settings.schedule.timezone);
+  const get = (k: string, fallback: string) => { const v = ctx.query.get(k); return isDateString(v) ? v : fallback; };
+  let from = get('from', today); let to = get('to', from);
+  if (to < from) [from, to] = [to, from];
+  if (from < addDays(to, -61)) from = addDays(to, -61);
+  const reviews = await Promise.all(teams.map(async (team) => ({ team, summary: (await reviewData(ctx.source, p, ctx.settings.schedule, { from, to, team, nowMs: ctx.nowMs, warnMinutes: ctx.settings.discrepancyWarnMinutes })).summary })));
+  const all = reviews.flatMap((x) => x.summary);
+  const totalNot = all.reduce((a, s) => a + s.notCounted, 0); const totalCounted = all.reduce((a, s) => a + s.counted, 0);
+  const counted = html`<section id="pm-counted"><h2>${t('pmCounted')}</h2><p class="muted">${t('pmCountedIntro')}</p>
+    <form class="filters" method="get"><label>${t('from')} <input type="date" name="from" value="${from}"></label><label>${t('to')} <input type="date" name="to" value="${to}"></label><button>${t('apply')}</button></form>
+    <div class="kpis"><div data-pm-counted="${totalCounted}"><small>${t('countedCol')}</small><b>${totalCounted}</b><small>${t('outOf')} ${totalCounted + totalNot}</small></div>
+      <div data-pm-not-counted="${totalNot}"><small>${t('notCountedWord')}</small><b>${totalNot}</b>${totalNot ? html`<span class="flag bad">✕ ${t('needsFix')}</span>` : html`<span class="flag ok">✓</span>`}</div></div>
+    <table class="grid"><thead><tr><th>${t('person')}</th><th>${t('team')}</th><th>${t('pmTasks')}</th><th>${t('countedCol')}</th><th>${t('notCountedWord')}</th></tr></thead>
+    <tbody>${reviews.flatMap(({ team, summary }) => summary.map((s) => html`<tr data-pm-person="${s.person.id}" data-counted="${s.counted}" data-not-counted="${s.notCounted}">
+      <td data-label="${t('person')}"><a class="pname" href="/team/${team}/person/${s.person.id}?from=${from}&to=${to}">${s.person.display_name}</a></td>
+      <td data-label="${t('team')}">${t(team as 'data')}</td>
+      <td data-label="${t('pmTasks')}" class="num">${s.counted + s.notCounted}</td>
+      <td data-label="${t('countedCol')}" class="num">${s.counted + s.notCounted ? t('countedOf', { n: String(s.counted), of: String(s.counted + s.notCounted) }) : '—'}</td>
+      <td data-label="${t('notCountedWord')}" class="num">${s.notCounted ? html`<a class="chip fix" href="/review?from=${from}&to=${to}&team=${team}&person=${s.person.id}&only=notcounted#issues" data-tip="${t('notCountedTip')}">${s.notCounted}</a>` : html`<span class="ok">✓</span>`}</td>
+    </tr>`))}</tbody></table></section>`;
   const body = html`<h1>${t('pm')}</h1>
     <p class="muted">${t('pmIntro')}</p>
-    <section id="pm" data-live-region>${tiles}${teams.map(block)}</section>`;
+    <section id="pm" data-live-region>${tiles}${teams.map(block)}${counted}</section>`;
   return { body: layout(ctx, t('pm'), body) };
 }
