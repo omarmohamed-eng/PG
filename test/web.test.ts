@@ -970,6 +970,26 @@ describe('the team day view', () => {
     expect(team).toContain('/review?from=2026-11-29&amp;to=2026-11-29&amp;team=data&only=approval');
     expect((await req('admin', 'GET', '/team/data?from=2026-11-25&to=2026-11-29')).text).toContain('id="kpi-of-target"');
   });
+  it('a task left In Progress from an earlier day is not drawn on today\'s bar: it is listed under it, saying since when', async () => {
+    const cf = [{ gid: '1208086853596939', name: 'Status', type: 'enum', enum_value: { name: 'In Progress' }, display_value: 'In Progress' },
+      { gid: '1209261269888418', name: 'Start Time', type: 'text', text_value: '5:15 PM', display_value: '5:15 PM' }, { gid: '1208071392530748', name: 'Estimated time', type: 'text', text_value: '1 hours', display_value: '1 hours' },
+      { gid: '1204601663373271', name: 'Importance', type: 'multi_enum', display_value: 'Important' }];
+    const mk = (gid: string, modified: string) => q(`insert into asana_tasks (source, gid, name, notes, assignee_gid, assignee_name, completed, modified_at, custom_fields, memberships, effective_projects)
+      values ('demo', $1, $2, 'desc', '1209100000000001', 'Raha', false, ${modified}, $3, $4, $5)`, [gid, `Left open ${gid}`, JSON.stringify(cf), JSON.stringify([{ project: { gid: '1203264719876738', name: 'Data Tasks' } }, { project: { gid: '1210182543396088', name: 'Yammak' } }]), ['1203264719876738', '1210182543396088']]);
+    const untouched = '1220990000000891'; const typedEarlier = '1220990000000892';
+    await mk(untouched, "now() - interval '2 days'"); // nobody has touched it for two days, and Asana kept no record of the Start being typed
+    await mk(typedEarlier, 'now()'); // touched today, but its Start time was typed two days ago
+    await q(`insert into field_stories (source, gid, task_gid, field_gid, created_by_gid, created_by_name, created_at, new_value) values ('demo', 'fs-left-1', $1, '1209261269888418', '1209100000000001', 'Raha', now() - interval '2 days', '5:15 PM')`, [typedEarlier]);
+    const today = (await req('admin', 'GET', '/team/data')).text;
+    const row = /data-person="\d+">\s*<td data-label="Person"><a[^>]*>Raha<\/a>[\s\S]*?<\/tr>/.exec(today)?.[0] ?? '';
+    await q("delete from field_stories where gid = 'fs-left-1'"); await q("delete from asana_tasks where source = 'demo' and gid = any($1)", [[untouched, typedEarlier]]);
+    if (!row.includes('<svg')) return; // not a working day today
+    for (const gid of [untouched, typedEarlier]) {
+      expect(new RegExp(`<a href="/tasks/${gid}"[^>]*><rect`).test(row)).toBe(false); // no block on today's bar
+      const chip = new RegExp(`<a class="chip prog[^"]*" href="/tasks/${gid}"[^>]*data-tip="([^"]*)"`).exec(row)?.[1] ?? '';
+      expect(chip).toContain('In progress since'); // and the day it was started
+    }
+  });
   it('a task in progress today is drawn in amber for its estimated time from its Start', async () => {
     const gid = '1220990000000888';
     const cf = [{ gid: '1208086853596939', name: 'Status', type: 'enum', enum_value: { name: 'In Progress' }, display_value: 'In Progress' },

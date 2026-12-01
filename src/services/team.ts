@@ -35,7 +35,7 @@ export interface CompletedRow { gid: string; name: string; assignee_gid: string;
 export const SMALL_HOURS_MINUTES = 6 * 60;
 /** What a task must have before work on it starts; anything missing lights the task up while it is in progress. */
 export type MissingBeforeStart = 'estimate' | 'team_board' | 'brand' | 'description' | 'importance' | 'start';
-export interface InProgressRow { gid: string; name: string; assignee_gid: string; raw_start: string | null; raw_estimate: string | null; missing: MissingBeforeStart[] }
+export interface InProgressRow { gid: string; name: string; assignee_gid: string; raw_start: string | null; raw_estimate: string | null; missing: MissingBeforeStart[]; /** the day it was started (Start time typed, or last touched) */ started_day: string | null }
 
 const RECORD_COLS = `r.id, r.record_key, r.kind, r.task_gid, t.name as task_name, t.parent_gid, r.person_gid, r.owner_gid, r.work_date, r.duration_minutes, r.raw_total, r.raw_start, r.raw_end,
   r.start_at, r.end_at, r.interval_minutes, r.discrepancy_minutes, r.parse_status, r.project_gid, r.field_gid, r.attribution_source, r.date_source, r.countable, r.reason_code, r.reason_detail, r.details, t.effective_projects`;
@@ -74,7 +74,9 @@ export async function loadRange(source: DataSource, people: Person[], from: stri
       from asana_tasks t where source = $1 and assignee_gid = any($2) and completed_at >= $3 and completed_at < $4 and not deleted
       and ($5::text[] is null or effective_projects && $5)`, [source, gids, new Date(startMs), new Date(endMs + 86400000), readable]),
     // open tasks whose Status field (matched by the GID each project maps) says "In Progress"
-    q<{ gid: string; name: string; assignee_gid: string; notes: string | null; custom_fields: AsanaCustomField[]; status_gids: string[]; start_gids: string[]; estimate_gids: string[]; dropdown_gids: string[]; importance_gids: string[]; kinds: string[] }>(`select t.gid, t.name, t.assignee_gid, t.notes, t.custom_fields,
+    q<{ gid: string; name: string; assignee_gid: string; notes: string | null; modified_at: Date | null; start_typed_at: Date | null; custom_fields: AsanaCustomField[]; status_gids: string[]; start_gids: string[]; estimate_gids: string[]; dropdown_gids: string[]; importance_gids: string[]; kinds: string[] }>(`select t.gid, t.name, t.assignee_gid, t.notes, t.custom_fields, t.modified_at,
+        (select max(s.created_at) from field_stories s where s.source = t.source and s.task_gid = t.gid and s.new_value is not null
+           and s.field_gid in (select p.field_map->>'start_time' from projects p where p.enabled and p.gid = any(t.effective_projects) and p.field_map ? 'start_time')) as start_typed_at,
         array(select p.field_map->>'estimated_dropdown' from projects p where p.enabled and p.gid = any(t.effective_projects) and p.field_map ? 'estimated_dropdown') as dropdown_gids,
         array(select p.field_map->>'importance' from projects p where p.enabled and p.gid = any(t.effective_projects) and p.field_map ? 'importance') as importance_gids,
         array(select p.kind from projects p where p.gid = any(t.effective_projects)) as kinds,
@@ -96,7 +98,10 @@ export async function loadRange(source: DataSource, people: Person[], from: stri
       if (!(t.notes ?? '').trim()) missing.push('description');
       if (value(t.custom_fields, t.importance_gids) === null) missing.push('importance');
       if (parseFieldClock(rawStart, tz).status !== 'ok') missing.push('start');
-      return { gid: t.gid, name: t.name, assignee_gid: t.assignee_gid, raw_start: rawStart, raw_estimate: rawEstimate, missing };
+      // The day it was started: the day its Start time was typed, or — when Asana kept no record of that — the day the
+      // task was last touched. A task nobody has touched since yesterday was not started today.
+      const started = t.start_typed_at ?? t.modified_at;
+      return { gid: t.gid, name: t.name, assignee_gid: t.assignee_gid, raw_start: rawStart, raw_estimate: rawEstimate, missing, started_day: started ? localDateOf(started.getTime(), tz) : null };
     });
   // A task ticked complete just after midnight is the evening's work being closed: when its time is counted on the
   // day before, the completion counts there too, so the new day does not open with "1 completed" and nothing worked.
@@ -131,7 +136,9 @@ export function dayMetricsFor(person: Person, date: string, data: Awaited<Return
   // time starting at the Start time typed on the task.
   const planned = date !== localDateOf(nowMs, s.timezone) ? [] : data.inProgress.filter((t) => t.assignee_gid === person.asana_user_gid).map((t) => {
     const st = parseFieldClock(t.raw_start, s.timezone); const est = parseEstimate(t.raw_estimate, 'minutes');
-    return { taskGid: t.gid, taskName: t.name, start: st.status === 'ok' ? zonedToUtc(st.value.date ?? date, st.value.minutes, st.value.zone ?? s.timezone) : null, minutes: est.status === 'ok' ? est.minutes : null, missing: t.missing };
+    // left In Progress from an earlier day: its Start belongs to that day, so it is not a block on today's bar
+    const since = t.started_day && t.started_day < date ? t.started_day : undefined;
+    return { taskGid: t.gid, taskName: t.name, start: st.status === 'ok' ? zonedToUtc(st.value.date ?? since ?? date, st.value.minutes, st.value.zone ?? s.timezone) : null, minutes: est.status === 'ok' ? est.minutes : null, missing: t.missing, ...(since ? { since } : {}) };
   });
   return computePersonDay({ date, schedule: s, nowMs, asOfMs, records, sessions, idle, completedTaskGids: completed, planned, onLeave: data.leave.some((l) => l.person_id === person.id && l.day === date),
     breaks: data.breaks.filter((b) => b.person_id === person.id).map((b) => ({ start: b.started_at.getTime(), end: b.ended_at.getTime() })) });

@@ -21,7 +21,7 @@ export interface DaySession { taskGid: string | null; taskName: string | null; k
 export interface DayIdle { start: number; end: number }
 
 /** A task its owner is working on now: Status "In Progress", with the Start time and estimate typed in Asana. */
-export interface PlannedTask { taskGid: string; taskName: string; start: number | null; minutes: number | null; /** what the task should have had before it was started and does not */ missing?: string[] }
+export interface PlannedTask { taskGid: string; taskName: string; start: number | null; minutes: number | null; /** what the task should have had before it was started and does not */ missing?: string[]; /** the earlier day it was started on, when it has been left In Progress since then */ since?: string }
 export interface PersonDayInput {
   date: string;
   schedule: Schedule;
