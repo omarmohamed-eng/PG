@@ -107,6 +107,8 @@ describe('sync v2', () => {
     const real = api.stories.bind(api);
     (api as unknown as { stories: (g: string) => unknown }).stories = (g: string) => { if (g === gone) throw new AsanaError(`not found: /tasks/${g}/stories`, 404); return real(g); };
     await setSyncState('comments_refresh:demo', { at: new Date(Date.now() - 16 * 60000).toISOString() });
+    // comments are re-read for tasks active since yesterday: make this one recent whatever day the test runs on
+    await q("update asana_tasks set modified_at = now() where source='demo' and gid=$1", [gone]);
     const r = await syncProjects(api, 'demo', 'incremental');
     expect(r.notes.join(' ')).toContain(`${gone} no longer exists`);
     expect((await getSyncState<{ state: string }>('progress:demo'))?.state).toBe('complete');
