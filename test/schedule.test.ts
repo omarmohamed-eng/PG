@@ -120,7 +120,7 @@ describe('the day timeline', () => {
     const m = computePersonDay({ date: d, schedule: NB, nowMs: at(d, '23:30'), sessions: [], idle: [], completedTaskGids: [],
       records: [{ taskGid: 'a', taskName: 'A', kind: 'asana_custom', minutes: 30, countable: true, interval: { start: at(d, '10:00'), end: at(d, '10:30') } },
         { taskGid: 'b', taskName: 'B', kind: 'asana_custom', minutes: 60, countable: true, interval: { start: at(d, '21:00'), end: at(d, '22:00') } }] });
-    expect(m.timeline).toMatchObject({ start: at(d, '09:00'), shiftEnd: at(d, '18:00') });
+    expect(m.timeline).toMatchObject({ start: at(d, '08:00'), shiftEnd: at(d, '18:00') });
     expect(m.timeline?.end).toBe(at('2026-11-30', '00:00'));
     expect(m.timeline?.segments.map((x) => [x.taskGid, x.taskName, x.start, x.end])).toEqual([['a', 'A', at(d, '10:00'), at(d, '10:30')], ['b', 'B', at(d, '21:00'), at(d, '22:00')]]);
     expect(m.verifiedMinutes).toBe(30); // occupancy stays a share of the shift
@@ -166,6 +166,20 @@ describe('the day timeline', () => {
     const strict = { ...NB, breakAllowanceMinutes: 30, breakNotBefore: '12:00', breakBackBy: '15:00' };
     expect(breakRules(strict)).toEqual({ allowance: 30, notBefore: 720, backBy: 900 });
     expect(day([['11:50', '12:30']], strict)).toMatchObject({ breakOverMinutes: 10, breakEarly: 1, breakLate: 0 });
+  });
+  it('the day bar always runs from 8:00 AM to midnight; work before that is counted, kept off the bar and named under it', () => {
+    const d = '2026-11-29';
+    const rec = (gid: string, a: string, b: string) => ({ taskGid: gid, taskName: gid, kind: 'asana_custom' as const, minutes: Math.round((at(d, b) - at(d, a)) / 60000), countable: true, interval: { start: at(d, a), end: at(d, b) } });
+    const day = (records: ReturnType<typeof rec>[]) => computePersonDay({ date: d, schedule: NB, nowMs: at(d, '23:00'), sessions: [], idle: [], completedTaskGids: [], records });
+    // nothing early: 8:00 AM, an hour before the shift
+    expect(day([rec('a', '10:00', '11:00')]).timeline).toMatchObject({ start: at(d, '08:00'), end: at(d, '24:00'), beforeStartMinutes: 0 });
+    // logged at 12:10 AM, and from 7:30: the bar does not stretch back to midnight for it
+    const m = day([rec('n', '00:10', '00:40'), rec('e', '07:30', '08:30'), rec('a', '10:00', '11:00')]);
+    expect(m.timeline).toMatchObject({ start: at(d, '08:00'), beforeStartMinutes: 60 });
+    expect(m.timeline?.segments.map((x) => x.taskGid)).toEqual(['e', 'a']); // the one wholly before 8:00 is not on the bar
+    expect(m.recordedMinutes).toBe(150); // and all of it is still counted
+    // a shift that itself starts earlier is shown from its own start
+    expect(computePersonDay({ date: d, schedule: { ...NB, shiftStart: '07:00' }, nowMs: at(d, '23:00'), sessions: [], idle: [], completedTaskGids: [], records: [] }).timeline?.start).toBe(at(d, '07:00'));
   });
   describe('idle time: shift time with no task and no break', () => {
     const d = '2026-11-29';

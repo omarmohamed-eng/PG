@@ -130,6 +130,7 @@ export function timeline(ctx: Ctx, m: PersonDayMetrics | undefined, axisStart?: 
   return html`<svg class="tl" viewBox="0 0 1000 16" preserveAspectRatio="none" role="img" aria-label="${t('occupancy')} ${m.occupancyPct ?? 0}%">
     <rect class="bg" width="1000" height="16"/>${after}${future}${tl.gaps.map((g) => box('nd', g, `${t('noDataTime')}\n${when(g)}`))}${tl.idle.map((g) => box('i', g, `${t('idle')}\n${when(g)}`))}${planned}${work}${breaks}${now}</svg>
     <div class="tlticks"><span>${hm(tl.start)}</span>${mid > 8 && mid < 92 ? html`<span class="mid p${mid}">${hm(shiftEnd)}</span>` : ''}<span>${hm(tl.end)}</span></div>
+    ${tl.beforeStartMinutes ? html`<small class="tlearly" data-before-start="${tl.beforeStartMinutes}">${t('beforeAxis')} <bdi dir="ltr">${hm(tl.start)}</bdi>: <b>${mins(ctx, tl.beforeStartMinutes)}</b></small>` : ''}
     ${unplaced.length ? html`<div class="inprog">${unplaced.map((pl) => html`<a class="chip ${pl.missing?.length ? 'progbad' : 'prog'}" href="/tasks/${pl.taskGid}" data-missing="${(pl.missing ?? []).join(',')}" data-tip="${t('inProgress')}: ${pl.taskName}\n${pl.minutes === null ? t('noEstimate') : `${t('estimated')} ${mins(ctx, pl.minutes)}`}${pl.since ? `\n⚠ ${t('inProgressSince', { d: pl.since })}` : ''}${lacks(pl.missing)}">${pl.since ? '⏳ ' : ''}${pl.taskName}</a>`)}</div>` : ''}`;
 }
 

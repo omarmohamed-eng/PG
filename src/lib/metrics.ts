@@ -74,7 +74,7 @@ export interface PersonDayMetrics {
    * inside the shift that the figures use; `gaps` is shift time so far with nothing recorded ("no data" — never
    * assumed to be a break or idle).
    */
-  timeline: { start: number; end: number; shiftEnd: number; segments: TimelineSegment[]; breaks: DayBreak[]; planned: (Interval & { taskGid: string; taskName: string; minutes: number; missing?: string[] })[]; verified: Interval[]; idle: Interval[]; gaps: Interval[]; cutoff: number } | null;
+  timeline: { start: number; end: number; shiftEnd: number; /** minutes of work before the bar's start: counted, not drawn */ beforeStartMinutes: number; segments: TimelineSegment[]; breaks: DayBreak[]; planned: (Interval & { taskGid: string; taskName: string; minutes: number; missing?: string[] })[]; verified: Interval[]; idle: Interval[]; gaps: Interval[]; cutoff: number } | null;
   /** Tasks in progress now, whether or not they could be placed on the timeline. */
   inProgress: PlannedTask[];
   /** A day off: no target, nothing left, not part of the team's figures. */
@@ -102,6 +102,9 @@ export interface PersonDayMetrics {
   /** Entries of the day that ran over their estimate by more than the allowance: they need approval. */
   overEstimate: { taskGid: string; taskName: string; minutes: number; estimate: number; pct: number }[];
 }
+
+/** Where every day bar starts: 8:00 AM (minutes after midnight). */
+export const TIMELINE_START_MINUTES = 8 * 60;
 
 export type IdleNow =
   | { state: 'idle'; minutes: number; since: number; after: 'task' | 'break' | 'shift_start' | 'estimate_end'; taskName: string | null }
@@ -242,12 +245,16 @@ export function computePersonDay(input: PersonDayInput): PersonDayMetrics {
       const first = w[0]; const lastW = w[w.length - 1];
       if (!first || !lastW) return null;
       const inDay = segments.map((x) => ({ ...x, start: Math.max(x.start, dayWindow.start), end: Math.min(x.end, dayWindow.end) })).filter((x) => x.end > x.start).sort((a, b) => a.start - b.start);
-      const earliest = inDay[0]?.start ?? first.start;
-      const start = Math.min(first.start, earliest - ((earliest - dayWindow.start) % 3600000)); // whole hour at or before the first work
+      // The bar always starts at 8:00 AM (or at the shift's start when that is earlier), so the same hour sits in the
+      // same place for everyone, every day. Work before that is counted as always; it is kept off the bar and its
+      // minutes are named under it.
+      const start = Math.min(first.start, zonedToUtc(date, TIMELINE_START_MINUTES, s.timezone));
+      const beforeStartMinutes = totalMinutes(mergeIntervals(inDay.filter((x) => x.start < start).map((x) => ({ start: x.start, end: Math.min(x.end, start) }))));
       const gaps = subtractIntervals(subtractIntervals(subtractIntervals(sched.elapsed, verifiedInShift), idleInShift), dayBreaks);
       const planned = (input.planned ?? []).filter((x) => x.start !== null && x.minutes !== null && x.minutes > 0)
         .map((x) => ({ taskGid: x.taskGid, taskName: x.taskName, minutes: x.minutes as number, ...(x.missing?.length ? { missing: x.missing } : {}), start: Math.max(x.start as number, dayWindow.start), end: Math.min((x.start as number) + (x.minutes as number) * 60000, dayWindow.end) })).filter((x) => x.end > x.start);
-      return { start: Math.min(start, ...planned.map((x) => x.start - ((x.start - dayWindow.start) % 3600000))), end: dayWindow.end, shiftEnd: lastW.end, segments: inDay, breaks: dayBreaks, planned, verified: verifiedInShift, idle: idleInShift, gaps, cutoff: Math.min(cutoff, dayWindow.end) };
+      const onBar = <T extends Interval>(list: T[]) => list.filter((x) => x.end > start);
+      return { start, end: dayWindow.end, shiftEnd: lastW.end, beforeStartMinutes, segments: onBar(inDay), breaks: onBar(dayBreaks), planned: onBar(planned), verified: verifiedInShift, idle: idleInShift, gaps, cutoff: Math.min(cutoff, dayWindow.end) };
     })(),
   };
 }

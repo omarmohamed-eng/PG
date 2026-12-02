@@ -920,13 +920,14 @@ describe('the team day view', () => {
     // every span of work is its own block that names its task and opens it
     expect(row).toMatch(/<a href="\/tasks\/\d+" aria-label="[^"]+"><rect class="v[^"]*"[^>]*data-tip="[^"]*\d{1,2}:\d{2} (AM|PM)–\d{1,2}:\d{2} (AM|PM)/);
   });
-  it('all day bars in a table share one left edge, even when one person started before the shift', async () => {
+  it('every day bar starts at 8:00 AM, even when one person started earlier; the early work is named under their bar', async () => {
     const z = await personId('Omar');
     expect((await req('admin', 'POST', '/api/sessions', { person_id: String(z), date: '2026-11-25', start: '07:30', end: '08:30', note: 'early' })).status).toBe(303);
     const page = (await req('admin', 'GET', '/team/data?date=2026-11-25')).text;
     const firstTicks = [...page.matchAll(/<div class="tlticks"><span>([^<]+)<\/span>/g)].map((m) => m[1]);
     expect(firstTicks.length).toBeGreaterThan(1);
-    expect(new Set(firstTicks)).toEqual(new Set(['7:00 AM']));
+    expect(new Set(firstTicks)).toEqual(new Set(['8:00 AM']));
+    expect(new RegExp(`<tr data-person="${z}"[\\s\\S]*?</tr>`).exec(page)?.[0]).toContain('data-before-start="30"'); // 7:30 → 8:00
     await q("delete from work_sessions where person_id = $1 and note = 'early'", [z]);
   });
   it('a task in progress that lacks what it should have had before starting is flagged in bright orange, saying what is missing', async () => {
