@@ -271,3 +271,6 @@ small.clip { display: block; max-width: 8rem; overflow: hidden; text-overflow: e
 table.team td.tlcell { min-width: 11rem; } table.team td, table.team th { padding-inline: .55rem; } .chip.fix { white-space: nowrap; }
 small.idlenow { display: block; } small.idlenow.since { white-space: nowrap; } small.clip[dir="auto"] { text-align: start; } html[dir="rtl"] td small.clip { text-align: right; } html[dir="ltr"] td small.clip { text-align: left; }
 .tlearly { display: block; margin-block-start: .15rem; color: var(--ink2); }
+/* a lead's "count this instead": a small time box beside the note */
+.decision form.adjust input[name=minutes] { width: 6.5rem; padding: .15rem .4rem; font-size: .78rem; }
+details.more-decide { margin-top: .3rem; } details.more-decide > summary { cursor: pointer; font-size: .78rem; color: var(--ink2); width: fit-content; }

@@ -603,6 +603,67 @@ describe('editing the time and status of your own task in Asana', () => {
   });
 });
 
+describe('a lead counts a different time than the one typed in Asana', () => {
+  const rec = async (key: string) => (await q<{ m: number; countable: boolean; start_at: Date | null; end_at: Date | null; details: Record<string, unknown>; raw_total: string }>('select duration_minutes as m, countable, start_at, end_at, details, raw_total from time_records where source = $1 and record_key = $2', ['demo', key]))[0];
+  let key = ''; let gid = ''; let orig = 0; let day = ''; let ownerName = ''; let ownerId = 0; let team = '';
+  const decide = (who: string, body: Record<string, string>) => req(who, 'POST', '/api/approvals', { record_key: key, ...body });
+  it('only those who decide for the team may adjust; the time must make sense', async () => {
+    // an entry with a Start and End, at least an hour long, of someone on a team
+    const pick = (await q<{ record_key: string; task_gid: string; m: number; d: string; name: string; id: number; team: string }>(`select r.record_key, r.task_gid, r.duration_minutes as m, r.work_date::text as d, p.display_name as name, p.id, p.team_slug as team
+      from time_records r join people p on p.asana_user_gid = r.person_gid where r.source = 'demo' and r.kind = 'asana_custom' and r.countable and r.is_current and r.start_at is not null and r.end_at is not null
+        and r.duration_minutes >= 60 and r.end_at - r.start_at >= r.duration_minutes * interval '1 minute' and p.team_slug = 'data' and not (r.details ? 'approval') order by r.duration_minutes desc limit 1`))[0];
+    expect(pick).toBeTruthy();
+    ({ record_key: key, task_gid: gid, m: orig, d: day, name: ownerName, id: ownerId, team } = pick as NonNullable<typeof pick>);
+    expect((await decide('viewer', { decision: 'adjusted', minutes: '30' })).status).toBe(403);
+    for (const bad of ['', 'abc', '0', '2000']) expect((await decide('admin', { decision: 'adjusted', minutes: bad })).status).toBe(400);
+    expect((await rec(key))?.m).toBe(orig); // nothing changed
+  });
+  it('the adjusted time is what counts, from the same Start; Asana\'s values are kept beside it', async () => {
+    const before = await rec(key);
+    expect((await decide('admin', { decision: 'adjusted', minutes: '45m', note: 'part of it was a meeting' })).status).toBe(303);
+    const r = await rec(key);
+    expect(r).toMatchObject({ m: 45, countable: true, raw_total: before?.raw_total });
+    expect(r?.details).toMatchObject({ originalMinutes: orig, approval: { decision: 'adjusted', minutes: 45, by: 'admin' } });
+    expect(r?.start_at?.getTime()).toBe(before?.start_at?.getTime());
+    expect(r?.end_at?.getTime()).toBe((before?.start_at?.getTime() as number) + 45 * 60000); // "2:00 → 2:45", not the typed End
+    expect((await q<{ adjusted_minutes: number; minutes: number }>("select adjusted_minutes, minutes from approvals where record_key = $1 order by id desc limit 1", [key]))[0]).toEqual({ adjusted_minutes: 45, minutes: orig });
+    // it is a decision like any other: listed, not flagged, and it survives a rebuild of the records
+    const { reprocess } = await import('../src/asana/sync.js'); await reprocess('demo', [gid]);
+    expect((await rec(key))?.m).toBe(45);
+    const review = (await req('admin', 'GET', `/review?from=${day}&to=${day}&team=${team}&person=${ownerId}`)).text;
+    const row = new RegExp(`<tr data-task="${gid}"[\\s\\S]*?</tr>`).exec(review)?.[0] ?? '';
+    expect(row).toContain('data-approval="adjusted"');
+    expect(row).toContain(`data-original-minutes="${orig}"`);
+    expect(row).toContain('part of it was a meeting');
+  });
+  it('can be adjusted again or rejected, always from the time as typed; undo puts Asana\'s time back', async () => {
+    expect((await decide('admin', { decision: 'adjusted', minutes: '1h' })).status).toBe(303);
+    expect(await rec(key)).toMatchObject({ m: 60, details: { originalMinutes: orig } });
+    expect((await decide('admin', { decision: 'rejected' })).status).toBe(303);
+    expect(await rec(key)).toMatchObject({ countable: false });
+    expect((await decide('admin', { decision: 'adjusted', minutes: '50' })).status).toBe(303);
+    expect(await rec(key)).toMatchObject({ m: 50, countable: true });
+  });
+  it('the person whose time it is sees their own page as they logged it; their team\'s lead sees what is counted', async () => {
+    await mkUser('member@t.test', { person: ownerName }); // their own account: their own page, no team
+    await loginAs('member', 'member@t.test');
+    const worked = async (who: string) => { const page = (await req(who, 'GET', `/team/${team}/person/${ownerId}?from=${day}&to=${day}`)); expect(page.status).toBe(200);
+      const m = /data-label="Worked" class="rec">(\d+)h (\d+)m/.exec(page.text); return { minutes: Number(m?.[1]) * 60 + Number(m?.[2]), text: page.text }; };
+    const lead = await worked('admin'); const own = await worked('member');
+    expect(own.minutes - lead.minutes).toBe(orig - 50);
+    expect(own.text).not.toContain('Adjusted by');
+    expect(lead.text).toContain('Adjusted by');
+    const task = (await req('member', 'GET', `/tasks/${gid}`)).text;
+    expect(task).not.toContain('originalMinutes'); expect(task).not.toContain('Adjusted by');
+    expect((await req('admin', 'GET', `/tasks/${gid}`)).text).toContain('Adjusted by');
+    // undo: back to what Asana says, for everyone
+    expect((await decide('admin', { decision: 'reset' })).status).toBe(303);
+    const back = await rec(key);
+    expect(back?.m).toBe(orig); expect(back?.details.originalMinutes).toBeUndefined(); expect(back?.details.approval).toBeUndefined();
+    expect((await worked('admin')).minutes).toBe(own.minutes);
+  });
+});
+
 describe('a task ticked complete just after midnight', () => {
   it('counts as completed on the day its time is counted (the evening before), not on the new day', async () => {
     const tz = ((await q1<{ value: { timezone: string } }>("select value from settings where key = 'schedule'"))?.value.timezone) ?? DEFAULT_SCHEDULE.timezone;

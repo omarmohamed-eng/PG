@@ -27,6 +27,10 @@ export interface ReviewTask {
    * still being imported, and time a lead rejected or skipped are not part of it.
    */
   notCounted?: boolean;
+  /** The time typed in Asana, when a lead has adjusted what is counted (`minutes` is then the adjusted time). */
+  originalMinutes?: number | null;
+  /** The entry has a time a lead may adjust or reject (flagged or not). */
+  adjustable?: boolean;
   /** The entry the row is about, and a lead's decision on it (while the time is still the one decided on). */
   recordKey?: string | null;
   approval?: Approval | null;
@@ -204,11 +208,16 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   let shown = issues;
   if (approval?.decision === 'approved') shown = [...issues.filter((i) => i.severity !== 'error' && i.severity !== 'approval' && i.code !== 'not_counted'),
     { code: 'not_counted', severity: 'info', detail: `Approved by ${approval.by}${approval.note ? `: ${approval.note}` : ''}`, detailAr: `وافق عليها ${approval.by}${approval.note ? `: ${approval.note}` : ''}` }];
+  else if (approval?.decision === 'adjusted') shown = [...issues.filter((i) => i.severity !== 'error' && i.severity !== 'approval' && i.code !== 'not_counted'),
+    { code: 'not_counted', severity: 'info', detail: `Adjusted by ${approval.by}: ${formatMinutes(approval.minutes ?? 0)} counted instead of ${formatMinutes(Number(r.details?.originalMinutes ?? 0))}${approval.note ? ` — ${approval.note}` : ''}`,
+      detailAr: `عدّلها ${approval.by}: اتحسب ${formatMinutes(approval.minutes ?? 0, 'ar')} بدل ${formatMinutes(Number(r.details?.originalMinutes ?? 0), 'ar')}${approval.note ? ` — ${approval.note}` : ''}` }];
   else if (approval?.decision === 'skipped') shown = [...issues.filter((i) => i.severity !== 'error' && i.severity !== 'approval'),
     { code: 'not_counted', severity: 'info', detail: `Skipped by ${approval.by}${approval.note ? `: ${approval.note}` : ''}`, detailAr: `اتخطّاها ${approval.by}${approval.note ? `: ${approval.note}` : ''}` }];
   else if (approval?.decision === 'rejected') shown = [{ code: 'not_counted', severity: 'info', detail: `Rejected by ${approval.by}${approval.note ? `: ${approval.note}` : ''} — not counted`, detailAr: `رفضها ${approval.by}${approval.note ? `: ${approval.note}` : ''} — مش محسوبة` }];
   return {
     recordKey: r.record_key, approval, awaiting: !approval && !!r.countable && (r.duration_minutes ?? 0) > 0 && flagged,
+    originalMinutes: typeof r.details?.originalMinutes === 'number' ? r.details.originalMinutes : null,
+    adjustable: r.parse_status === 'ok' && Number(r.details?.originalMinutes ?? r.duration_minutes ?? 0) > 0,
     notCounted: !r.countable && !['rejected', 'skipped'].includes(approval?.decision ?? ''),
     // flagged with no counted time behind it: there is nothing to approve or reject, it can only be fixed or skipped
     skippable: !approval && flagged && !(!!r.countable && (r.duration_minutes ?? 0) > 0),

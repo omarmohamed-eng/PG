@@ -2,7 +2,8 @@ import { html, safeUrl } from './html.js';
 import { HttpError, type Ctx, type Reply } from './context.js';
 import { csrfField, layout, mins, pctText, selectOpts, TEAMS, coverageBanner, dt } from './layout.js';
 import { commentsList, loadComments, dateParam, recordsTable, todayLocal } from './pages-team.js';
-import { canApproveTeam, canEditTeam, canReadTask, readableProjects } from '../services/auth.js';
+import { canApproveTeam, canEditTeam, canReadTask, readableProjects, seesDecisions } from '../services/auth.js';
+import { asLogged } from '../services/approvals.js';
 import { reviewData } from '../services/review.js';
 import { listPeople, asanaUserNames, type RecordRow } from '../services/team.js';
 import { weeklySummary } from '../services/weekly.js';
@@ -55,6 +56,10 @@ export async function reviewPage(ctx: Ctx): Promise<Reply> {
   const decideForm = (x: { recordKey?: string | null }, decision: string, label: string, cls: string, withNote = false) => html`<form method="post" action="/api/approvals" class="inline decide">${csrfField(ctx)}
     <input type="hidden" name="record_key" value="${x.recordKey ?? ''}"><input type="hidden" name="back" value="${back}"><input type="hidden" name="decision" value="${decision}">
     ${withNote ? html`<input name="note" placeholder="${t('decisionNote')}" maxlength="200">` : ''}<button class="btn small ${cls}">${label}</button></form>`;
+  // "count this much instead": the time is typed the way it is typed in Asana (1h 30m, 90, 1:30); Asana is not touched
+  const adjustForm = (x: { recordKey?: string | null }) => html`<form method="post" action="/api/approvals" class="inline decide adjust">${csrfField(ctx)}
+    <input type="hidden" name="record_key" value="${x.recordKey ?? ''}"><input type="hidden" name="back" value="${back}"><input type="hidden" name="decision" value="adjusted">
+    <input name="minutes" required maxlength="20" placeholder="${t('adjustPlaceholder')}" aria-label="${t('adjust')}"><input name="note" placeholder="${t('decisionNote')}" maxlength="200"><button class="btn small ghost">✎ ${t('adjust')}</button></form>`;
   const ownerGid = personId ? allPeople.find((x) => x.id === personId)?.asana_user_gid ?? null : null;
   const shown = onlyFix ? r.tasks.filter((x) => x.issues.some((i) => i.severity === 'error') && (!ownerGid || x.ownerGid === ownerGid))
     : onlyApproval ? r.tasks.filter((x) => x.issues.some((i) => i.severity === 'approval') && (!ownerGid || x.ownerGid === ownerGid))
@@ -87,12 +92,15 @@ export async function reviewPage(ctx: Ctx): Promise<Reply> {
     <td data-label="${t('owner')}">${x.ownerName ?? '—'}</td>
     <td data-label="${t('enteredBy')}">${x.workerName ?? (x.pending ? html`<span class="muted">…</span>` : html`<span class="bad">?</span>`)}</td>
     <td data-label="${t('rawTotal')}">${x.pending ? html`<small class="warnc">${t('pendingShort')}</small>` : html`<code>${x.rawTotal === null ? '∅' : JSON.stringify(x.rawTotal)}</code>`}</td>
-    <td data-label="${t('parsed')}">${x.minutes === null ? '—' : mins(ctx, x.minutes)}</td>
+    <td data-label="${t('parsed')}">${x.minutes === null ? '—' : x.originalMinutes ? html`<s class="muted">${mins(ctx, x.originalMinutes)}</s><br><b>${mins(ctx, x.minutes)}</b>` : mins(ctx, x.minutes)}</td>
     <td data-label="${t('rawStart')}"><code>${x.rawStart ?? '∅'}</code> → <code>${x.rawEnd ?? '∅'}</code></td>
     <td data-label="${t('issues')}">${x.issues.length === 0 ? html`<span class="ok">✓ ${t('complete')}</span>` : x.issues.map((i) => html`<span class="chip ${sev(i.severity)}" data-issue="${i.code}">${i.code === 'not_processed' ? t('notProcessed') : ctx.lang === 'ar' && i.detailAr ? i.detailAr : i.detail}</span>`)}
-      ${x.approval ? html`<div class="decision" data-approval="${x.approval.decision}"><span class="chip ${x.approval.decision === 'rejected' ? 'bad' : 'okchip'}">${x.approval.decision === 'approved' ? t('approvedBy') : x.approval.decision === 'skipped' ? t('skippedBy') : t('rejectedBy')} ${x.approval.by} · ${dt(ctx, Date.parse(x.approval.at))}</span>${mayDecide(x) ? decideForm(x, 'reset', t('undoDecision'), 'ghost') : ''}</div>`
-    : x.awaiting ? html`<div class="decision" data-approval="pending"><span class="chip warnc">${t('awaitingDecision')}</span>${mayDecide(x) ? html`${decideForm(x, 'approved', `✓ ${t('approve')}`, 'good')}${decideForm(x, 'rejected', `✕ ${t('reject')}`, 'danger', true)}` : ''}</div>`
-    : x.skippable && mayDecide(x) ? html`<div class="decision" data-approval="none">${decideForm(x, 'skipped', t('skip'), 'ghost', true)}</div>` : ''}</td></tr>`; })}
+      ${x.approval ? html`<div class="decision" data-approval="${x.approval.decision}"${x.originalMinutes ? html` data-original-minutes="${x.originalMinutes}"` : ''}><span class="chip ${x.approval.decision === 'rejected' ? 'bad' : 'okchip'}">${x.approval.decision === 'approved' ? t('approvedBy') : x.approval.decision === 'skipped' ? t('skippedBy') : x.approval.decision === 'adjusted' ? t('adjustedBy') : t('rejectedBy')} ${x.approval.by} · ${dt(ctx, Date.parse(x.approval.at))}</span>${mayDecide(x) ? decideForm(x, 'reset', t('undoDecision'), 'ghost') : ''}
+        ${mayDecide(x) && x.adjustable ? html`<details class="more-decide"><summary>${t('changeDecision')}</summary><div class="decision">${adjustForm(x)}${x.approval.decision !== 'rejected' ? decideForm(x, 'rejected', `✕ ${t('reject')}`, 'danger', true) : ''}</div></details>` : ''}</div>`
+    : x.awaiting ? html`<div class="decision" data-approval="pending"><span class="chip warnc">${t('awaitingDecision')}</span>${mayDecide(x) ? html`${decideForm(x, 'approved', `✓ ${t('approve')}`, 'good')}${adjustForm(x)}${decideForm(x, 'rejected', `✕ ${t('reject')}`, 'danger', true)}` : ''}</div>`
+    : x.skippable && mayDecide(x) ? html`<div class="decision" data-approval="none">${decideForm(x, 'skipped', t('skip'), 'ghost', true)}</div>`
+    // counted and not flagged: it simply counts; a lead may still count another time for it, or take it out
+    : mayDecide(x) && x.adjustable && x.recordKey ? html`<details class="more-decide" data-approval="counted"><summary>${t('adjustOrReject')}</summary><div class="decision">${adjustForm(x)}${decideForm(x, 'rejected', `✕ ${t('reject')}`, 'danger', true)}</div></details>` : ''}</td></tr>`; })}
   </tbody></table>`}
   <h2>${t('coverageGaps')}</h2>
   ${coverage.filter((c) => c.uncovered > 0).length === 0 ? html`<p class="ok">✓</p>` : html`<table class="grid"><thead><tr><th>${t('person')}</th><th>${t('date')}</th><th>${t('tillNow')}</th><th>${t('workedTime')}</th><th>${t('idle')}</th><th>${t('uncovered')}</th></tr></thead><tbody>
@@ -135,6 +143,9 @@ export async function taskDetailPage(ctx: Ctx, gid: string): Promise<Reply> {
   if (!own && !canReadTask(p, task.effective_projects)) throw new HttpError(403, 'forbidden');
   const records = await q<RecordRow>(`select r.*, t.name as task_name, t.parent_gid, t.effective_projects from time_records r join asana_tasks t on t.source = r.source and t.gid = r.task_gid where r.source = $1 and r.task_gid = $2 order by r.kind, r.id`, [ctx.source, gid]);
   const names = await asanaUserNames(ctx.source);
+  // their own task, seen from their own account: the time as they logged it (a lead's adjustment is for those who see the team)
+  const ownTeam = own ? (await q1<{ team_slug: string | null }>('select team_slug from people where id = $1', [p.person_id]))?.team_slug ?? null : null;
+  if (own && !seesDecisions(p, ownTeam)) records.splice(0, records.length, ...records.map(asLogged));
   const subs = await q<{ gid: string; name: string }>('select gid, name from asana_tasks where source = $1 and parent_gid = $2 and not deleted order by name', [ctx.source, gid]);
   const comments = await loadComments(ctx.source, [gid]);
   const url = safeUrl(task.permalink_url);

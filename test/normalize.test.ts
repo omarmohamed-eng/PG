@@ -162,6 +162,19 @@ describe('entries from the change history (real case: Modakkir | Budget Media Pl
     const other = [...copied.slice(0, 3), st('d', TY, 'assem', '2026-12-02T13:00:00Z', '40 Mins')];
     expect(buildTimeRecords({ ...base, completed: true, completed_at: '2026-12-01T09:32:00Z', custom_fields: [] }, { ...opts, stories: other }).filter((x) => x.countable).map((x) => [x.workDate, x.durationMinutes])).toEqual([['2026-12-01', 26], ['2026-12-02', 40]]);
   });
+  it('one entry per task per day: a value cleared and typed again the next day, landing back on the day of the work, replaces the first', () => {
+    // real case: 50 mins logged on 1 Dec at 7:10 PM; next day at 12:11 PM the fields were emptied and three minutes later
+    // typed again (3:00 PM → 7:09 PM, 50 mins). Typed before its own Start, the second entry is placed on 1 Dec too.
+    const again = [
+      st('a', EN, 'assem', '2026-12-01T17:10:13Z', '7:09 PM'), st('b', TT, 'assem', '2026-12-01T17:10:35Z', '50 mins'), st('c', TY, 'assem', '2026-12-01T17:10:56Z', '50 mins'),
+      st('d', ST, 'assem', '2026-12-02T10:11:25Z', '9:00 AM'), st('e', EN, 'assem', '2026-12-02T10:11:25Z', null), st('f', TT, 'assem', '2026-12-02T10:11:25Z', null), st('g', TY, 'assem', '2026-12-02T10:11:25Z', null),
+      st('h', ST, 'assem', '2026-12-02T10:14:19Z', '3:00 PM'), st('i', EN, 'assem', '2026-12-02T10:14:20Z', '7:09 PM'), st('j', TT, 'assem', '2026-12-02T10:14:20Z', '50 mins'), st('k', TY, 'assem', '2026-12-02T10:14:20Z', '50 mins'),
+    ];
+    const r = buildTimeRecords({ ...task, custom_fields: [] }, { projects, effectiveProjectGids: [D, M], stories: again, native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4] });
+    expect(r.filter((x) => x.countable).map((x) => [x.workDate, x.durationMinutes])).toEqual([['2026-12-01', 50]]); // once, not twice
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ rawStart: '3:00 PM', rawEnd: '7:09 PM', isCurrent: true });
+  });
   it('a Total typed just after midnight for the evening before belongs to the day its Start time was entered', () => {
     // Tuesday 1 Dec (Cairo): Start typed at 8:35 PM when the work began; End and Total typed at 12:06 AM on Wednesday
     const night = [st('a', ST, 'assem', '2026-12-01T18:35:00Z', '8:35 PM'), st('b', EN, 'assem', '2026-12-01T22:05:50Z', '11:57 PM'), st('c', TT, 'assem', '2026-12-01T22:06:14Z', '202 mins')];

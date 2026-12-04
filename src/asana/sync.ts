@@ -482,6 +482,16 @@ export async function reprocess(source: DataSource, gids: string[] | null): Prom
             r.countable = false; r.reasonCode = 'rejected'; r.startAt = null; r.endAt = null;
             r.reasonDetail = `Rejected by ${approval.by}${approval.note ? `: ${approval.note}` : ''}. Not counted.`;
           }
+          // A lead counts another time than the one typed: that time is what counts, from the same Start ("2:00 → 4:00"
+          // becomes "2:00 → 3:30"). What Asana holds stays in the raw values and beside it in the details.
+          if (approval.decision === 'adjusted' && r.countable && approval.minutes !== undefined && r.durationMinutes !== null) {
+            const spans = Array.isArray(r.details.intervals) ? (r.details.intervals as [number, number][]) : null;
+            r.details = { ...r.details, originalMinutes: r.durationMinutes, originalEndAt: r.endAt, ...(spans ? { originalIntervals: spans } : {}) };
+            r.durationMinutes = approval.minutes;
+            const limit = approval.minutes * 60000;
+            if (spans) { let left = limit; r.details.intervals = spans.map(([a, b]) => { const take = Math.max(0, Math.min(b - a, left)); left -= take; return [a, a + take] as [number, number]; }).filter(([a, b]) => b > a); }
+            if (r.startAt !== null && r.endAt !== null && r.endAt - r.startAt > limit) r.endAt = r.startAt + limit;
+          }
         }
         await c.query(`insert into time_records (source, record_key, kind, task_gid, person_gid, owner_gid, work_date, duration_minutes, raw_total, raw_start, raw_end, start_at, end_at,
             interval_minutes, discrepancy_minutes, parse_status, project_gid, field_gid, attribution_source, date_source, countable, reason_code, reason_detail, details, is_current, computed_at)

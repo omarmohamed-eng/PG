@@ -385,7 +385,8 @@ export function recordsTable(ctx: Ctx, records: RecordRow[], names: Map<string, 
       <td data-label="${t('enteredBy')}">${(r.details.enteredByName as string | null | undefined) ?? (r.kind === 'asana_native' && r.person_gid ? names.get(r.person_gid) ?? r.person_gid : '—')}${r.details.correctedBy ? html`<br><small class="warnc">${t('correctedBy')}: ${r.details.correctedBy as string}</small>` : ''}</td>
       <td data-label="${t('owner')}">${r.owner_gid ? names.get(r.owner_gid) ?? r.owner_gid : '—'}</td>
       <td data-label="${t('counted')}">${r.countable ? html`<span class="ok">✓ ${t('counted')}${r.person_gid ? ` · ${names.get(r.person_gid) ?? r.person_gid}` : ''}</span>` : html`<span class="bad">✗ ${t('notCounted')}</span>`}
-${((a) => (a?.decision === 'approved' ? html`<br><small class="ok">${t('approvedBy')} ${a.by}</small>` : a?.decision === 'rejected' ? html`<br><small class="bad">${t('rejectedBy')} ${a.by}${a.note ? `: ${a.note}` : ''}</small>` : ''))(r.details.approval as { decision?: string; by?: string; note?: string | null } | undefined)}
+${((a) => (a?.decision === 'approved' ? html`<br><small class="ok">${t('approvedBy')} ${a.by}</small>` : a?.decision === 'rejected' ? html`<br><small class="bad">${t('rejectedBy')} ${a.by}${a.note ? `: ${a.note}` : ''}</small>`
+  : a?.decision === 'adjusted' ? html`<br><small class="ok">${t('adjustedBy')} ${a.by}: ${mins(ctx, a.minutes)} ${t('insteadOf')} ${mins(ctx, r.details.originalMinutes as number)}${a.note ? ` — ${a.note}` : ''}</small>` : ''))(r.details.approval as { decision?: string; by?: string; note?: string | null; minutes?: number } | undefined)}
         <br><small class="reason" data-reason="${r.reason_code}">${ctx.lang === 'ar' ? REASON_AR[r.reason_code] ?? r.reason_detail : r.reason_detail}</small></td>
     </tr>`)}</tbody></table>`;
 }

@@ -15,7 +15,8 @@ import { canEditTeam, ensureBootstrapAdmin, inviteUser, login, logout, principal
 import { addBreak, breakOwner, deleteBreak } from '../services/breaks.js';
 import { breaksPage } from './pages-breaks.js';
 import { pmPage } from './pages-pm.js';
-import { recordDecision, recordForDecision, type Decision } from '../services/approvals.js';
+import { MAX_ADJUSTED_MINUTES, recordDecision, recordForDecision, type Decision } from '../services/approvals.js';
+import { parseDuration } from '../lib/duration.js';
 import { sha256 } from '../lib/crypto.js';
 import { exportCsv, overviewPage, personPage, teamPage, todayLocal } from './pages-team.js';
 import { journeysAction, journeysPage, projectsPage, reviewPage, taskDetailPage, tasksPage, weeklyPage } from './pages-data.js';
@@ -220,11 +221,19 @@ route('POST', '/api/idle', async (ctx) => {
 route('POST', '/api/approvals', async (ctx) => {
   const p = need(ctx);
   const decision = ctx.body.decision as Decision;
-  if (!['approved', 'rejected', 'skipped', 'reset'].includes(decision)) throw new HttpError(400, 'bad decision');
+  if (!['approved', 'rejected', 'skipped', 'adjusted', 'reset'].includes(decision)) throw new HttpError(400, 'bad decision');
   const rec = await recordForDecision(ctx.source, String(ctx.body.record_key ?? ''));
   if (!rec) throw new HttpError(404, 'unknown entry');
   if (!canApproveTeam(p, rec.team)) throw new HttpError(403, 'forbidden');
-  await recordDecision(ctx.source, String(ctx.body.record_key), rec, decision, { id: p.id, name: p.name }, ctx.body.note ?? null);
+  // "Count this much instead": only for an entry that has a time, and the new time must be a readable duration
+  let adjusted: number | null = null;
+  if (decision === 'adjusted') {
+    const d = parseDuration(ctx.body.minutes ?? '', 'minutes');
+    if (d.status !== 'ok' || d.minutes === null || d.minutes < 1 || d.minutes > MAX_ADJUSTED_MINUTES) throw new HttpError(400, 'the time to count must be a duration between 1 minute and 24 hours');
+    if (!(rec.parse_status === 'ok' && (rec.duration_minutes ?? 0) > 0)) throw new HttpError(400, 'this entry has no time to adjust');
+    adjusted = d.minutes;
+  }
+  await recordDecision(ctx.source, String(ctx.body.record_key), rec, decision, { id: p.id, name: p.name }, ctx.body.note ?? null, adjusted);
   return done(ctx, '/review');
 });
 // Skipping several flagged tasks at once (the list a red/amber count opens). Only skipping: approving or rejecting

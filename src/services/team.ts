@@ -1,11 +1,12 @@
 import { q } from '../db.js';
+import { asLogged } from './approvals.js';
 import { listBreaks } from './breaks.js';
 import { computePersonDay, type DayRecord, type DaySession, type DayIdle, type PersonDayMetrics } from '../lib/metrics.js';
 import type { Schedule } from '../lib/schedule.js';
 import { addDays, daysBetween, zonedToUtc, localDateOf, localMinutesOf } from '../lib/time.js';
 import { parseEstimate, estimateVerdict } from '../lib/duration.js';
 import { parseFieldClock, rawFieldValue, type AsanaCustomField } from '../asana/normalize.js';
-import { canViewTeam, readableProjects, type Principal } from './auth.js';
+import { canViewTeam, readableProjects, seesDecisions, type Principal } from './auth.js';
 import { sumMetrics } from '../lib/metrics.js';
 import type { DataSource } from './settings.js';
 
@@ -110,7 +111,10 @@ export async function loadRange(source: DataSource, people: Person[], from: stri
     const eve = c.counted_day === addDays(local, -1) && localMinutesOf(c.completed_at.getTime(), tz) < SMALL_HOURS_MINUTES;
     return { gid: c.gid, name: c.name, assignee_gid: c.assignee_gid, completed_at: c.completed_at, day: eve ? (c.counted_day as string) : local };
   }).filter((c) => c.day >= from && c.day <= to);
-  return { records, sessions, idle, completed: completedOn, inProgress, leave, breaks };
+  // Someone looking at their own page from their own account sees their time as they logged it; what a lead counted
+  // instead is for those who may see the team.
+  const own = people.length === 1 && people[0]?.id === p.person_id && !seesDecisions(p, people[0]?.team_slug ?? null);
+  return { records: own ? records.map(asLogged) : records, sessions, idle, completed: completedOn, inProgress, leave, breaks, asLogged: own };
 }
 
 export function dayMetricsFor(person: Person, date: string, data: Awaited<ReturnType<typeof loadRange>>, schedule: Schedule, nowMs: number, asOfMs: number | null): PersonDayMetrics {
@@ -125,7 +129,7 @@ export function dayMetricsFor(person: Person, date: string, data: Awaited<Return
     const est = typeof r.details?.estimateMinutes === 'number' ? r.details.estimateMinutes : null;
     const v = estimateVerdict(r.countable ? r.duration_minutes : null, est, s.estimateTolerancePct ?? 25, s.estimateGraceMinutes ?? 5);
     return { taskGid: r.task_gid, taskName: r.task_name, kind: r.kind, minutes: r.duration_minutes, countable: r.countable, interval: loose ? null : interval, intervals, window: loose ? (interval as { start: number; end: number }) : undefined,
-      over: v.state === 'over' && !['approved', 'skipped'].includes((r.details?.approval as { decision?: string } | undefined)?.decision ?? '') ? { pct: v.overPct as number, estimate: est as number } : undefined };
+      over: v.state === 'over' && !['approved', 'skipped', 'adjusted'].includes((r.details?.approval as { decision?: string } | undefined)?.decision ?? '') ? { pct: v.overPct as number, estimate: est as number } : undefined };
   });
   const sessions: DaySession[] = data.sessions.filter((x) => x.person_id === person.id).map((x) => ({
     taskGid: x.task_gid, taskName: x.readable ? x.task_name : '(restricted task)', kind: x.kind, start: x.started_at.getTime(), end: x.ended_at ? x.ended_at.getTime() : null,
@@ -163,7 +167,7 @@ export async function personTasks(source: DataSource, person: Person, from: stri
       from asana_tasks t left join asana_tasks pt on pt.source = t.source and pt.gid = t.parent_gid
       where t.source = $1 and t.gid = any($2) and ($3::text[] is null or t.effective_projects && $3) order by coalesce(pt.name, t.name), t.parent_gid nulls first, t.name`, [source, [...gids], readable]) : [];
   const allRecords = tasks.length ? await q<RecordRow>(`select ${RECORD_COLS} from time_records r join asana_tasks t on t.source = r.source and t.gid = r.task_gid where r.source = $1 and r.task_gid = any($2) order by r.kind, r.id`, [source, tasks.map((t) => t.gid)]) : [];
-  return { data, tasks, allRecords };
+  return { data, tasks, allRecords: data.asLogged ? allRecords.map(asLogged) : allRecords };
 }
 
 export function rangeDays(from: string, to: string) { return daysBetween(from, to); }

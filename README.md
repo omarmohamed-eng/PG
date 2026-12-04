@@ -34,6 +34,8 @@ See **DEPLOY.md** for managed hosting and Asana OAuth/webhook setup, and **CLAUD
 
 ## Comments as a work log
 
+**Adjusting counted time** (Data Review, for those who decide for the team): every entry with a time counts as typed unless a lead acts on it — approve (when flagged), reject (not counted), or count another time for it ("1h 30m" instead of the 2 h typed; the bar then runs from the same Start for that long). This happens in DigiTell Ops only: nothing is written to Asana. The person whose time it is sees their own page as they logged it.
+
 **Idle time** (team, person and overview pages): for each person the day's idle total — what has passed of the shift with no task and no recorded break — and, today, what they are doing right now: idle for how long and since what (the last task, the break, the start of the shift), working on a task In Progress, or on a break.
 
 **Counted / not counted**: each person's tasks with work in the period, "n of m counted"; the not-counted count opens exactly those entries with what is wrong, so they can be fixed in Asana and counted on the next sync.

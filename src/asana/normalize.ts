@@ -592,7 +592,11 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
         },
       }));
     });
-    return rows;
+    // One entry per task per day. An entry can be placed on a day that already has one — a value emptied and typed again
+    // the next morning lands back on the day of the work. The later one stands; the earlier is the same work.
+    const lastOn = new Map<string, TimeRecordRow>();
+    for (const r of rows) if (r.kind === 'asana_custom' && r.workDate) lastOn.set(r.workDate, r);
+    return rows.filter((r) => r.kind !== 'asana_custom' || !r.workDate || lastOn.get(r.workDate) === r);
   }
 
   // ---- no change history for the mapped fields: the current value only. Either blank, or a value Asana has no
