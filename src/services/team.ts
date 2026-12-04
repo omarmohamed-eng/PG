@@ -3,7 +3,7 @@ import { asLogged } from './approvals.js';
 import { listBreaks } from './breaks.js';
 import { computePersonDay, type DayRecord, type DaySession, type DayIdle, type PersonDayMetrics } from '../lib/metrics.js';
 import type { Schedule } from '../lib/schedule.js';
-import { addDays, daysBetween, zonedToUtc, localDateOf, localMinutesOf } from '../lib/time.js';
+import { addDays, daysBetween, zonedToUtc, localDateOf } from '../lib/time.js';
 import { parseEstimate, estimateVerdict } from '../lib/duration.js';
 import { parseFieldClock, rawFieldValue, type AsanaCustomField } from '../asana/normalize.js';
 import { canViewTeam, readableProjects, seesDecisions, type Principal } from './auth.js';
@@ -32,11 +32,10 @@ export interface RecordRow {
 export interface SessionRow { id: number; timer_id: string | null; person_id: number; task_gid: string | null; task_name: string | null; kind: 'timer' | 'manual'; started_at: Date; ended_at: Date | null; note: string | null; readable: boolean }
 export interface IdleRow { id: number; person_id: number; started_at: Date; ended_at: Date; reason: string; recorded_by_name: string }
 export interface CompletedRow { gid: string; name: string; assignee_gid: string; completed_at: Date; /** the day the completion counts on (see loadRange) */ day: string }
-/** A task ticked complete before this hour, whose time is counted on the day before, counts as completed that day. */
-export const SMALL_HOURS_MINUTES = 6 * 60;
+
 /** What a task must have before work on it starts; anything missing lights the task up while it is in progress. */
 export type MissingBeforeStart = 'estimate' | 'team_board' | 'brand' | 'description' | 'importance' | 'start';
-export interface InProgressRow { gid: string; name: string; assignee_gid: string; raw_start: string | null; raw_estimate: string | null; missing: MissingBeforeStart[]; /** the day it was started (Start time typed, or last touched) */ started_day: string | null }
+export interface InProgressRow { gid: string; name: string; assignee_gid: string; raw_start: string | null; raw_estimate: string | null; missing: MissingBeforeStart[]; /** the day it was started (Start time typed, or last touched) */ started_day: string | null; /** the task's due date: a task due on a coming day is that day's, not today's */ due_on: string | null }
 
 const RECORD_COLS = `r.id, r.record_key, r.kind, r.task_gid, t.name as task_name, t.parent_gid, r.person_gid, r.owner_gid, r.work_date, r.duration_minutes, r.raw_total, r.raw_start, r.raw_end,
   r.start_at, r.end_at, r.interval_minutes, r.discrepancy_minutes, r.parse_status, r.project_gid, r.field_gid, r.attribution_source, r.date_source, r.countable, r.reason_code, r.reason_detail, r.details, t.effective_projects`;
@@ -69,13 +68,14 @@ export async function loadRange(source: DataSource, people: Person[], from: stri
     [source, ids, new Date(startMs), new Date(endMs), readable]),
     q<IdleRow>(`select i.id, i.person_id, i.started_at, i.ended_at, i.reason, u.name as recorded_by_name from idle_records i join users u on u.id = i.recorded_by
       where i.source = $1 and i.person_id = any($2) and i.started_at < $4 and i.ended_at > $3 order by i.started_at`, [source, ids, new Date(startMs), new Date(endMs)]),
-    // (one more day is read, because a task closed in the small hours can belong to the last day of the range)
+    // Finished tasks, with the day their time is counted on. A finished task belongs to that day (see below), which can be
+    // before or after the day it was ticked, so two weeks either side of the period are read.
     q<CompletedRow & { counted_day: string | null }>(`select gid, name, assignee_gid, completed_at,
-        (select max(r.work_date)::text from time_records r where r.source = t.source and r.task_gid = t.gid and r.is_current and r.countable) as counted_day
+        (select max(r.work_date)::text from time_records r where r.source = t.source and r.task_gid = t.gid and r.is_current and r.countable and r.work_date is not null) as counted_day
       from asana_tasks t where source = $1 and assignee_gid = any($2) and completed_at >= $3 and completed_at < $4 and not deleted
-      and ($5::text[] is null or effective_projects && $5)`, [source, gids, new Date(startMs), new Date(endMs + 86400000), readable]),
+      and ($5::text[] is null or effective_projects && $5)`, [source, gids, new Date(startMs - 14 * 86400000), new Date(endMs + 14 * 86400000), readable]),
     // open tasks whose Status field (matched by the GID each project maps) says "In Progress"
-    q<{ gid: string; name: string; assignee_gid: string; notes: string | null; modified_at: Date | null; start_typed_at: Date | null; custom_fields: AsanaCustomField[]; status_gids: string[]; start_gids: string[]; estimate_gids: string[]; dropdown_gids: string[]; importance_gids: string[]; kinds: string[] }>(`select t.gid, t.name, t.assignee_gid, t.notes, t.custom_fields, t.modified_at,
+    q<{ gid: string; name: string; assignee_gid: string; notes: string | null; modified_at: Date | null; due_on: string | null; start_typed_at: Date | null; custom_fields: AsanaCustomField[]; status_gids: string[]; start_gids: string[]; estimate_gids: string[]; dropdown_gids: string[]; importance_gids: string[]; kinds: string[] }>(`select t.gid, t.name, t.assignee_gid, t.notes, t.custom_fields, t.modified_at, t.due_on::text as due_on,
         (select max(s.created_at) from field_stories s where s.source = t.source and s.task_gid = t.gid and s.new_value is not null
            and s.field_gid in (select p.field_map->>'start_time' from projects p where p.enabled and p.gid = any(t.effective_projects) and p.field_map ? 'start_time')) as start_typed_at,
         array(select p.field_map->>'estimated_dropdown' from projects p where p.enabled and p.gid = any(t.effective_projects) and p.field_map ? 'estimated_dropdown') as dropdown_gids,
@@ -102,15 +102,13 @@ export async function loadRange(source: DataSource, people: Person[], from: stri
       // The day it was started: the day its Start time was typed, or — when Asana kept no record of that — the day the
       // task was last touched. A task nobody has touched since yesterday was not started today.
       const started = t.start_typed_at ?? t.modified_at;
-      return { gid: t.gid, name: t.name, assignee_gid: t.assignee_gid, raw_start: rawStart, raw_estimate: rawEstimate, missing, started_day: started ? localDateOf(started.getTime(), tz) : null };
+      return { gid: t.gid, name: t.name, assignee_gid: t.assignee_gid, raw_start: rawStart, raw_estimate: rawEstimate, missing, started_day: started ? localDateOf(started.getTime(), tz) : null, due_on: t.due_on };
     });
-  // A task ticked complete just after midnight is the evening's work being closed: when its time is counted on the
-  // day before, the completion counts there too, so the new day does not open with "1 completed" and nothing worked.
-  const completedOn = completed.map((c) => {
-    const local = localDateOf(c.completed_at.getTime(), tz);
-    const eve = c.counted_day === addDays(local, -1) && localMinutesOf(c.completed_at.getTime(), tz) < SMALL_HOURS_MINUTES;
-    return { gid: c.gid, name: c.name, assignee_gid: c.assignee_gid, completed_at: c.completed_at, day: eve ? (c.counted_day as string) : local };
-  }).filter((c) => c.day >= from && c.day <= to);
+  // A finished task shows on the day its work is counted on, not on the day someone got round to ticking it: an evening's
+  // task closed after midnight, or one forgotten open and closed the next day, is not "1 completed" on a day with no work.
+  // One with no counted time shows on the day it was ticked.
+  const completedOn = completed.map((c) => ({ gid: c.gid, name: c.name, assignee_gid: c.assignee_gid, completed_at: c.completed_at, day: c.counted_day ?? localDateOf(c.completed_at.getTime(), tz) }))
+    .filter((c) => c.day >= from && c.day <= to);
   // Someone looking at their own page from their own account sees their time as they logged it; what a lead counted
   // instead is for those who may see the team.
   const own = people.length === 1 && people[0]?.id === p.person_id && !seesDecisions(p, people[0]?.team_slug ?? null);
@@ -138,7 +136,7 @@ export function dayMetricsFor(person: Person, date: string, data: Awaited<Return
   const completed = data.completed.filter((c) => c.assignee_gid === person.asana_user_gid && c.day === date).map((c) => c.gid);
   // Tasks in progress describe the present, so they are only drawn on today's timeline: a block of the estimated
   // time starting at the Start time typed on the task.
-  const planned = date !== localDateOf(nowMs, s.timezone) ? [] : data.inProgress.filter((t) => t.assignee_gid === person.asana_user_gid).map((t) => {
+  const planned = date !== localDateOf(nowMs, s.timezone) ? [] : data.inProgress.filter((t) => t.assignee_gid === person.asana_user_gid && !(t.due_on && t.due_on > date)).map((t) => {
     const st = parseFieldClock(t.raw_start, s.timezone); const est = parseEstimate(t.raw_estimate, 'minutes');
     // left In Progress from an earlier day: its Start belongs to that day, so it is not a block on today's bar
     const since = t.started_day && t.started_day < date ? t.started_day : undefined;
