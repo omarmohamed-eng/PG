@@ -297,9 +297,17 @@ export async function overviewPage(ctx: Ctx): Promise<Reply> {
       <div><small>${t('worked')} / ${t('completed')}</small><b>${d.sum.worked} / ${d.sum.completed}</b></div>
       <div><small>${t('needsReview')}</small><b><a href="/review?${qs}&team=${d.team}">${d.needsFix}</a></b></div>
     </div>
-    <table class="grid inner"><tbody>${d.rows.map((x) => html`<tr data-person="${x.person.id}"><td><a class="pname" href="/team/${d.team}/person/${x.person.id}?${qs}">${x.person.display_name}</a>${x.total.leaveDays ? html` <span class="chip leave">${t('onLeave')}${r.from === r.to ? '' : ` × ${x.total.leaveDays}`}</span>` : ''}${r.from === r.to ? timeline(ctx, x.days[0], axis) : meter(x.total)}</td>
-      <td class="rec nw">${mins(ctx, x.total.recorded)}<br><small>${pctText(x.total.tillNowPct)}</small><br><small class="idlenow" data-idle-total="${x.total.idleTotal}">${t('idleCol')}: ${mins(ctx, x.total.idleTotal)}</small></td><td class="nw"><small>${x.tasksWorked} / ${x.tasksCompleted}</small></td>
-      <td class="chips">${(d.over.get(x.person.id) ?? 0) > 0 ? html`<a class="chip over" href="/review?${qs}&team=${d.team}&person=${x.person.id}&only=approval#issues" data-tip="${t('overTip', { n: String(d.over.get(x.person.id)), pct: String(ctx.settings.schedule.estimateTolerancePct ?? 25) })}">${d.over.get(x.person.id)}</a>` : ''}${(d.fix.get(x.person.id) ?? 0) > 0 ? html`<a class="chip fix" href="/review?${qs}&team=${d.team}&person=${x.person.id}&only=fix#issues" data-tip="${t('fixTip', { n: String(d.fix.get(x.person.id)) })}">${d.fix.get(x.person.id)}</a>` : ''}</td></tr>`)}</tbody></table>
+    <table class="grid inner"><tbody>${d.rows.map((x) => { const over = d.over.get(x.person.id) ?? 0; const fix = d.fix.get(x.person.id) ?? 0; const link = `/review?${qs}&team=${d.team}&person=${x.person.id}`;
+      // One block per person, everything inside the card: name and worked time, the bar, then the figures with two
+      // fixed places at the end — over the estimate (red) and needs fixing (amber) — so they line up down the card.
+      return html`<tr data-person="${x.person.id}"><td class="prow">
+        <div class="phead"><span class="pwho"><a class="pname" href="/team/${d.team}/person/${x.person.id}?${qs}">${x.person.display_name}</a>${x.total.leaveDays ? html` <span class="chip leave">${t('onLeave')}${r.from === r.to ? '' : ` × ${x.total.leaveDays}`}</span>` : ''}</span>
+          <span class="pwork"><b class="rec">${mins(ctx, x.total.recorded)}</b> <small data-tip="${t('worked')} / ${t('completed')}">${x.tasksWorked} / ${x.tasksCompleted}</small></span></div>
+        ${r.from === r.to ? timeline(ctx, x.days[0], axis) : meter(x.total)}
+        <div class="pfoot"><span class="pstats"><small>${t('tillNow')}: <b>${pctText(x.total.tillNowPct)}</b></small><small class="idlenow" data-idle-total="${x.total.idleTotal}">${t('idleCol')}: <b>${mins(ctx, x.total.idleTotal)}</b></small></span>
+          <span class="pflags">${over > 0 ? html`<a class="chip over" href="${link}&only=approval#issues" data-tip="${t('overTip', { n: String(over), pct: String(ctx.settings.schedule.estimateTolerancePct ?? 25) })}">${over}</a>` : html`<span class="chip over zero" data-tip="${t('overNone')}">0</span>`}${fix > 0
+            ? html`<a class="chip fix" href="${link}&only=fix#issues" data-tip="${t('fixTip', { n: String(fix) })}">${fix}</a>` : html`<span class="chip fix zero" data-tip="${t('fixNone')}">0</span>`}</span></div>
+      </td></tr>`; })}</tbody></table>
   </article>`)}</div>
   ${attention.length ? html`<h2>${t('needsReview')}</h2><table class="grid"><thead><tr><th>${t('person')}</th><th>${t('team')}</th><th>${t('needsFix')}</th><th>${t('completed')}</th><th>${t('recorded')}</th></tr></thead><tbody>
     ${attention.map((a) => html`<tr><td data-label="${t('person')}"><a href="/review?${qs}&team=${a.team}&person=${a.x.person.id}">${a.x.person.display_name}</a></td><td data-label="${t('team')}">${t(a.team as 'data')}</td>

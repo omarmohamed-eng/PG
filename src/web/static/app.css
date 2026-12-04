@@ -281,3 +281,13 @@ table.records details.pencil .decision { flex-direction: column; align-items: st
 table.records details.pencil form.decide { display: flex; flex-wrap: wrap; gap: .25rem; }
 table.records details.pencil form.decide input { flex: 1 1 6rem; width: auto; min-width: 0; }
 table.records td:last-child { min-width: 12rem; }
+/* overview cards: one block per person, all of it inside the card */
+.teamcard td.prow { padding: .7rem 0 .6rem; }
+.prow .phead { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; }
+.prow .pwho { min-width: 0; display: inline-flex; align-items: center; flex-wrap: wrap; gap: .1rem .35rem; }
+.prow .pwork { white-space: nowrap; font-variant-numeric: tabular-nums; } .prow .pwork b { font-size: 1rem; } .prow .pwork small { margin-inline-start: .35rem; color: var(--ink2); }
+.prow .pfoot { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-top: .4rem; }
+.prow .pstats { display: inline-flex; flex-wrap: wrap; gap: .1rem .9rem; min-width: 0; } .prow .pstats small { white-space: nowrap; } .prow .pstats small.idlenow { display: inline; }
+.prow .pflags { display: inline-flex; gap: .35rem; flex: none; }
+.prow .pflags .chip { margin: 0; min-width: 2.9rem; min-height: 1.7rem; justify-content: center; font-variant-numeric: tabular-nums; }
+.chip.zero { background: transparent; border-color: var(--hair); color: var(--ink2); font-weight: 400; opacity: .55; }

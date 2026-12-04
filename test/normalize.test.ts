@@ -162,6 +162,45 @@ describe('entries from the change history (real case: Modakkir | Budget Media Pl
     const other = [...copied.slice(0, 3), st('d', TY, 'assem', '2026-12-02T13:00:00Z', '40 Mins')];
     expect(buildTimeRecords({ ...base, completed: true, completed_at: '2026-12-01T09:32:00Z', custom_fields: [] }, { ...opts, stories: other }).filter((x) => x.countable).map((x) => [x.workDate, x.durationMinutes])).toEqual([['2026-12-01', 26], ['2026-12-02', 40]]);
   });
+  it('a task closed the day after (its End would lie ahead of when it was typed) is counted on the day it was done', () => {
+    // real case: Start 11:39 AM filled in when the task was created on Thursday 3 Dec, worked until 7:10 that evening, and
+    // forgotten open; on Friday at 5:49 PM the Total (180) and the End "7:10 AM" were typed. It is Thursday's work:
+    // 11:39 AM → 7:10 PM on the 3rd — not today, and not a night shift into Friday morning.
+    const base = { gid: '1221131769128894', name: 'Yammak | Photobucket Account Issue', assignee: { gid: 'assem' }, memberships: [{ project: { gid: D } }, { project: { gid: M } }], completed: true, completed_at: '2026-12-04T15:50:00Z',
+      custom_fields: [{ gid: ST, type: 'text', text_value: '11:39 AM' }, { gid: EN, type: 'text', text_value: '7:10 AM' }, { gid: TT, type: 'text', text_value: '180' }] } as AsanaTaskData;
+    const typed = [st('a', TT, 'assem', '2026-12-04T15:49:50Z', '180'), st('b', EN, 'assem', '2026-12-04T15:49:56Z', '7:10 AM')];
+    const opts = { projects, effectiveProjectGids: [D, M], native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4] };
+    const r = buildTimeRecords({ ...base, created_at: '2026-12-03T09:39:00Z' }, { ...opts, stories: typed })[0];
+    expect(r).toMatchObject({ workDate: '2026-12-03', dateSource: 'task_start_day', durationMinutes: 180, countable: true });
+    expect([new Date(r?.startAt as number).toISOString(), new Date(r?.endAt as number).toISOString()]).toEqual(['2026-12-03T09:39:00.000Z', '2026-12-03T17:10:00.000Z']);
+    expect(r?.details).toMatchObject({ autoFix: 'End time read as PM', closedLate: true });
+    // nothing says it started on an earlier day (not known when the task was created): it is not moved
+    expect(buildTimeRecords(base, { ...opts, stories: typed })[0]).toMatchObject({ workDate: '2026-12-04', dateSource: 'field_change_story' });
+    // real case: "10:47 AM" / "10:20 AM" and a Total of 25 filled in at 10:21 while starting the task — swapped fields, the
+    // same day, even though 10:47 was still ahead
+    const ahead = [st('a', ST, 'assem', '2026-12-01T08:21:40Z', '10:47 AM'), st('b', EN, 'assem', '2026-12-01T08:21:50Z', '10:20 AM'), st('c', TT, 'assem', '2026-12-01T08:21:57Z', '25')];
+    expect(buildTimeRecords({ ...task, custom_fields: [], created_at: '2026-11-30T08:00:00Z' }, { ...opts, stories: ahead })[0]).toMatchObject({ workDate: '2026-12-01', dateSource: 'field_change_story', durationMinutes: 25 });
+    // created, with its Start, two days before it was closed: that day
+    expect(buildTimeRecords({ ...base, created_at: '2026-12-02T09:39:00Z' }, { ...opts, stories: typed })[0]).toMatchObject({ workDate: '2026-12-02' });
+    // typed after its own End the same day, an AM/PM slip stays on its day: "9:00 PM → 11:30 AM" for 150 min, typed at 1 PM
+    const sameDay = [st('a', ST, 'assem', '2026-12-01T07:00:00Z', '9:00 PM'), st('b', EN, 'assem', '2026-12-01T11:00:00Z', '11:30 AM'), st('c', TT, 'assem', '2026-12-01T11:00:10Z', '150')];
+    expect(buildTimeRecords({ ...task, custom_fields: [] }, { ...opts, stories: sameDay })[0]).toMatchObject({ workDate: '2026-12-01', intervalMinutes: 150, details: { autoFix: 'Start time read as AM' } });
+  });
+  it('work that really ran past midnight is counted on the day it started, with its real span', () => {
+    const opts = { projects, effectiveProjectGids: [D, M], native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4] };
+    // Start typed at 11:00 PM on Wednesday 2 Dec; End "1:10 AM" and Total typed at 1:15 AM on Thursday
+    const night = [st('a', ST, 'assem', '2026-12-02T21:00:00Z', '11:00 PM'), st('b', EN, 'assem', '2026-12-02T23:15:00Z', '1:10 AM'), st('c', TT, 'assem', '2026-12-02T23:15:10Z', '2h')];
+    const r = buildTimeRecords({ ...task, custom_fields: [] }, { ...opts, stories: night })[0];
+    expect(r).toMatchObject({ workDate: '2026-12-02', durationMinutes: 120, intervalMinutes: 130, countable: true });
+    expect([new Date(r?.startAt as number).toISOString(), new Date(r?.endAt as number).toISOString()]).toEqual(['2026-12-02T21:00:00.000Z', '2026-12-02T23:10:00.000Z']);
+    // the same night, but the Start was filled in when the task was created (no story) and everything else typed in the morning
+    const base = { gid: '1221000000000009', name: 'Night job', assignee: { gid: 'assem' }, memberships: [{ project: { gid: D } }, { project: { gid: M } }], created_at: '2026-12-02T20:55:00Z',
+      custom_fields: [{ gid: ST, type: 'text', text_value: '11:00 PM' }, { gid: EN, type: 'text', text_value: '1:10 AM' }, { gid: TT, type: 'text', text_value: '2h' }] } as AsanaTaskData;
+    const morning = [st('b', EN, 'assem', '2026-12-03T07:00:00Z', '1:10 AM'), st('c', TT, 'assem', '2026-12-03T07:00:10Z', '2h')];
+    const m = buildTimeRecords(base, { ...opts, stories: morning })[0];
+    expect(m).toMatchObject({ workDate: '2026-12-02', dateSource: 'start_day_overnight', durationMinutes: 120, details: { overnight: true } });
+    expect([new Date(m?.startAt as number).toISOString(), new Date(m?.endAt as number).toISOString()]).toEqual(['2026-12-02T21:00:00.000Z', '2026-12-02T23:10:00.000Z']);
+  });
   it('one entry per task per day: a value cleared and typed again the next day, landing back on the day of the work, replaces the first', () => {
     // real case: 50 mins logged on 1 Dec at 7:10 PM; next day at 12:11 PM the fields were emptied and three minutes later
     // typed again (3:00 PM → 7:09 PM, 50 mins). Typed before its own Start, the second entry is placed on 1 Dec too.

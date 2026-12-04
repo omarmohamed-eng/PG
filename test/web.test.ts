@@ -1042,6 +1042,20 @@ describe('the team day view', () => {
     expect(order((await req('admin', 'GET', '/overview?from=2026-11-29&to=2026-11-29')).text, dataCard)).toEqual(['Raha', 'Mona', 'Omar']);
     await q("update people set approves_teams = '{}' where display_name = 'Raha'");
   });
+  it('on the overview each person has the same two places, always there: over the estimate (red) and needs fixing (amber)', async () => {
+    const page = (await req('admin', 'GET', '/overview?from=2026-11-23&to=2026-11-30')).text;
+    const rows = [...page.matchAll(/<tr data-person="(\d+)">[\s\S]*?<\/tr>/g)].map((m) => m[0]);
+    expect(rows.length).toBeGreaterThan(3);
+    for (const row of rows) {
+      // one cell per person, so nothing is pushed out of the card; both places inside it, in the same order
+      expect([...row.matchAll(/<td/g)].length).toBe(1);
+      const slots = /<span class="pflags">([\s\S]*?)<\/span>\s*<\/div>/.exec(row)?.[1] ?? '';
+      expect([...slots.matchAll(/class="chip (over|fix)( zero)?"/g)].map((m) => m[1])).toEqual(['over', 'fix']);
+    }
+    // a place with nothing in it is shown empty (no link); one with something links to exactly those tasks
+    expect(rows.some((r) => /<span class="chip fix zero"[^>]*>0<\/span>/.test(r))).toBe(true);
+    expect(rows.some((r) => /<a class="chip fix" href="\/review\?[^"]*only=fix#issues"[^>]*>[1-9]\d*<\/a>/.test(r))).toBe(true);
+  });
   it('each team page opens with the same headline figures as the overview, for that team alone', async () => {
     const team = (await req('admin', 'GET', '/team/data?date=2026-11-29')).text;
     for (const id of ['hero-recorded', 'kpi-till-now', 'kpi-of-target', 'kpi-remaining', 'kpi-over', 'kpi-awaiting']) expect(team).toContain(`id="${id}"`);

@@ -20,6 +20,8 @@ export interface AsanaTaskData {
   assignee?: { gid: string; name?: string } | null;
   completed?: boolean;
   completed_at?: string | null;
+  /** When the task was created in Asana (a Start time no story wrote was filled in then). */
+  created_at?: string | null;
   due_on?: string | null;
   parent?: { gid: string; name?: string } | null;
   permalink_url?: string | null;
@@ -245,6 +247,12 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     personGid: string | null; attributionSource: string | null; workDate: string | null; dateSource: string | null; isCurrent: boolean; details: Record<string, unknown>;
     /** When the value was last typed that day; only set when the Start time was also typed that same day. */
     enteredAt?: number;
+    /** When the Total was typed (always, for an entry from the change history). */
+    typedAt?: number;
+    /** The day the work is known to have started: its Start time was typed then, or the task was created then with it. */
+    startedDay?: string;
+    /** The day the End was typed, when that is later than the entry's day (an evening's work closed after midnight). */
+    endDay?: string;
     /** Total time is empty but Start and End were filled that day: use their difference. */
     deriveFromInterval?: boolean;
     /** The assignee's comments holding from–to ranges for this entry. */
@@ -309,6 +317,8 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       workDate = previousWorkday(workDate); dateSource = 'previous_workday_inferred'; dateInferred = true;
     }
     let autoFix: string | undefined;
+    let overnightDay: string | undefined;
+    let closedLate = false; let movedToStartDay = false;
     if (startParsed.status === 'ok' && endParsed.status === 'ok') {
       if (!workDate) intervalNotes.push('start/end are time-only and no date could be established');
       else {
@@ -331,7 +341,21 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
           const near = (c: { s: number; e: number }) => (parsed.minutes === null ? 0 : Math.abs(len(c) - parsed.minutes));
           // equally good readings: the one nearer the middle of the working day
           const midday = zonedToUtc(sd, 13 * 60 + 30, tz); const off = (c: { s: number; e: number }) => Math.abs((c.s + c.e) / 2 - midday);
-          if (iv.e <= iv.s && ok.length) { const best = [...ok].sort((x, y) => near(x[1]) - near(y[1]) || off(x[1]) - off(y[1]))[0] as [string, { s: number; e: number }]; iv = best[1]; autoFix = best[0]; }
+          const typedAt = a.typedAt; const real = (parsed.minutes ?? 0) > 0;
+          // an evening's work closed after midnight: an End that is not after the Start on the entry's own day is on
+          // the day it was typed ("11:00 PM → 1:10 AM")
+          if (iv.e <= iv.s && a.endDay && a.endDay > ed) { const next = { s: iv.s, e: zonedToUtc(a.endDay, em, zoneE) }; if (next.e > next.s && len(next) <= 16 * 60) iv = next; }
+          if (iv.e <= iv.s && ok.length) {
+            const best = [...ok].sort((x, y) => near(x[1]) - near(y[1]) || off(x[1]) - off(y[1]))[0] as [string, { s: number; e: number }]; iv = best[1]; autoFix = best[0];
+            // Read that way it would end after the moment it was typed: the work was done on an earlier day and the
+            // task was closed late ("11:39 AM → 7:10 AM" typed at 5:49 PM the next day is yesterday, 11:39 AM → 7:10 PM).
+            if (real && typedAt !== undefined && iv.e > typedAt + 15 * 60000) closedLate = true;
+          } else if (iv.e <= iv.s && real && typedAt !== undefined && em < sm && zonedToUtc(ed, em, zoneE) <= typedAt + 15 * 60000) {
+            // End earlier in the day than Start, no AM/PM reading possible ("11:00 PM → 1:10 AM"), and already past when it
+            // was typed: the work ran past midnight. It is counted on the day it started.
+            overnightDay = a.startedDay && a.startedDay < ed && a.startedDay >= addDays(ed, -7) ? a.startedDay : addDays(ed, -1);
+            iv = { s: zonedToUtc(overnightDay, sm, zoneS), e: zonedToUtc(ed, em, zoneE) };
+          }
           else if (iv.e > iv.s && parsed.minutes !== null && len(iv) - parsed.minutes >= 660) {
             const best = ok.find(([, c]) => Math.abs(len(c) - (parsed.minutes as number)) <= 30);
             if (best) { iv = best[1]; autoFix = best[0]; }
@@ -339,6 +363,13 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
         }
         if (iv.e <= iv.s) intervalNotes.push('end time is not after start time');
         else { startAt = iv.s; endAt = iv.e; intervalMinutes = len(iv); }
+        if (overnightDay && startAt !== null) { workDate = overnightDay; dateSource = 'start_day_overnight'; intervalNotes.push('ran past midnight: counted on the day it started'); }
+        // ...which is only concluded when the work is known to have started on an earlier, recent day (its Start time was
+        // entered then). Times filled in ahead while the task is being started are common and prove nothing.
+        if (closedLate && startAt !== null && endAt !== null && workDate && a.startedDay && a.startedDay < workDate && a.startedDay >= addDays(workDate, -7)) {
+          const shift = zonedToUtc(a.startedDay, 0, tz) - zonedToUtc(workDate, 0, tz);
+          workDate = a.startedDay; dateSource = 'task_start_day'; startAt += shift; endAt += shift; movedToStartDay = true;
+        }
       }
     } else {
       if (startParsed.status === 'invalid') intervalNotes.push(`start time "${a.rawStart}" could not be read`);
@@ -454,7 +485,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       startAt: countable ? startAt : null, endAt: countable ? endAt : null, intervalMinutes, discrepancyMinutes,
       parseStatus: parsed.status, projectGid: a.project.gid, fieldGid: a.fieldGid,
       attributionSource: a.attributionSource, dateSource, countable, reasonCode, reasonDetail, isCurrent: a.isCurrent,
-      details: { parseNotes: parsed.notes, intervalNotes, dateInferred: dateInferred || undefined, autoFix, suggestedMinutes, dateFromCompletion: completion ? true : undefined, completionDay: completion, swappedEndTotal: swapped || undefined, suspectSwap: suspectSwap || undefined,
+      details: { parseNotes: parsed.notes, intervalNotes, dateInferred: dateInferred || undefined, overnight: overnightDay ? true : undefined, closedLate: movedToStartDay || undefined, autoFix, suggestedMinutes, dateFromCompletion: completion ? true : undefined, completionDay: completion, swappedEndTotal: swapped || undefined, suspectSwap: suspectSwap || undefined,
         intervals: countable ? intervals : undefined, ...commentDetails, ...estimate, ...a.details },
     };
   };
@@ -576,6 +607,10 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       // Start/End as they stood on that day; the newest entry may also use the task's current values
       const startThatDay = lastOnDay('start_time', e.date);
       const rawStart = startThatDay ?? (isCurrent ? startNow?.raw ?? null : null);
+      // the day this entry's work is known to have started: its Start time was typed since the task's previous entry, or —
+      // for a Start no story ever wrote — the task was created with it
+      const startTyped = timeFieldStories('start_time').find((x) => x.createdAt <= e.at && x.createdAt > (kept[idx - 1]?.at ?? -Infinity));
+      const startedDay = startTyped ? localDateOf(startTyped.createdAt, tz) : idx === 0 && !timeFieldStories('start_time').length && task.created_at ? localDateOf(Date.parse(task.created_at), tz) : undefined;
       // an entry of the evening before: its End was typed after midnight, with the Total
       const rawEnd = (e.typedOn ? lastOnDay('end_time', e.typedOn) : null) ?? lastOnDay('end_time', e.date) ?? (isCurrent ? endNow?.raw ?? null : null);
       const personGid = ownerGid;
@@ -583,7 +618,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
         key: `custom:${task.gid}:${e.date}`, project: e.project, fieldGid: e.fieldGid, rawTotal: e.value, rawStart, rawEnd,
         personGid, attributionSource: ownerGid ? 'task_owner' : null, workDate: e.date, dateSource: e.typedOn ? 'start_story_day' : 'field_change_story', isCurrent,
         // a Start time left over from another day says nothing about when this entry's work happened
-        enteredAt: startThatDay ? e.at : undefined, comments, commentDate,
+        enteredAt: startThatDay ? e.at : undefined, typedAt: e.at, startedDay, endDay: e.typedOn && lastOnDay('end_time', e.typedOn) !== null ? e.typedOn : undefined, comments, commentDate,
         details: {
           dateFromStart: e.typedOn ? true : undefined,
           fellBackFromProject: e.rank > 0 ? total.candidates[0]?.project.gid : undefined, fieldConflict: e.conflict || (isCurrent && total.conflict),
