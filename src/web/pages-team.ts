@@ -1,7 +1,7 @@
 import { html, safeUrl, type Safe } from './html.js';
 import { HttpError, type Ctx, type Reply } from './context.js';
 import { csrfField, layout, mins, pctText, dt, TEAMS, coverageBanner } from './layout.js';
-import { canEditTeam, canExportTeam, canViewTeam, canReadTask, canRecordFor } from '../services/auth.js';
+import { canApproveTeam, canEditTeam, canExportTeam, canViewTeam, canReadTask, canRecordFor } from '../services/auth.js';
 import { dayMetricsFor, listPeople, personTasks, teamDay, teamRange, asanaUserNames, scheduleFor, type Person, type RecordRow } from '../services/team.js';
 import { reviewData } from '../services/review.js';
 import { activeTimer } from '../services/sessions.js';
@@ -353,6 +353,20 @@ export function commentsList(ctx: Ctx, comments: CommentRow[], names: Map<string
 }
 
 /** The task's estimate as typed and how the time taken compares with it. */
+/**
+ * The pencil on an entry that has a time, for those who decide for its team: count another time for it in this system
+ * (typed like in Asana: "1h 30m", "90"), or take it out. Nothing is written to Asana. `undo` adds "undo" when there
+ * already is a decision.
+ */
+export function pencil(ctx: Ctx, recordKey: string, opts: { reject?: boolean; undo?: boolean } = {}): Safe {
+  const { t } = ctx; const back = ctx.url.pathname + ctx.url.search;
+  const hidden = (decision: string) => html`${csrfField(ctx)}<input type="hidden" name="record_key" value="${recordKey}"><input type="hidden" name="back" value="${back}"><input type="hidden" name="decision" value="${decision}">`;
+  return html`<details class="more-decide pencil"><summary data-tip="${t('pencilTip')}"><span aria-hidden="true">✎</span> ${t('pencil')}</summary><div class="decision">
+    <form method="post" action="/api/approvals" class="inline decide adjust">${hidden('adjusted')}<input name="minutes" required maxlength="20" placeholder="${t('adjustPlaceholder')}" aria-label="${t('adjust')}"><input name="note" placeholder="${t('decisionNote')}" maxlength="200"><button class="btn small ghost">✎ ${t('adjust')}</button></form>
+    ${opts.reject === false ? '' : html`<form method="post" action="/api/approvals" class="inline decide">${hidden('rejected')}<input name="note" placeholder="${t('decisionNote')}" maxlength="200"><button class="btn small danger">✕ ${t('reject')}</button></form>`}
+    ${opts.undo ? html`<form method="post" action="/api/approvals" class="inline decide">${hidden('reset')}<button class="btn small ghost">${t('undoDecision')}</button></form>` : ''}</div></details>`;
+}
+
 function estimateCell(ctx: Ctx, r: RecordRow): { state: string; view: Safe } {
   const { t } = ctx;
   if (r.kind !== 'asana_custom') return { state: 'na', view: html`—` };
@@ -367,8 +381,10 @@ function estimateCell(ctx: Ctx, r: RecordRow): { state: string; view: Safe } {
   return { state: v.state, view: html`${shown}${verdict ? html`<br><small>${verdict}</small>` : ''}` };
 }
 
-export function recordsTable(ctx: Ctx, records: RecordRow[], names: Map<string, string>): Safe {
+export function recordsTable(ctx: Ctx, records: RecordRow[], names: Map<string, string>, mayDecide = false): Safe {
   const { t } = ctx;
+  // an entry with a readable time (counted, adjusted or rejected) can be adjusted by those who decide for the team
+  const adjustable = (r: RecordRow) => mayDecide && r.kind === 'asana_custom' && r.parse_status === 'ok' && Number(r.details.originalMinutes ?? r.duration_minutes ?? 0) > 0;
   if (!records.length) return html`<p class="muted">${t('noData')}</p>`;
   return html`<table class="grid records"><thead><tr><th>${t('source')}</th><th>${t('rawTotal')}</th><th>${t('parsed')}</th><th>${t('f_estimated_time')}</th><th>${t('rawStart')}</th><th>${t('rawEnd')}</th>
     <th>${t('interval')}</th><th>${t('discrepancy')}</th><th>${t('date')}</th><th>${t('enteredBy')}</th><th>${t('owner')}</th><th>${t('counted')}</th></tr></thead><tbody>
@@ -387,7 +403,8 @@ export function recordsTable(ctx: Ctx, records: RecordRow[], names: Map<string, 
       <td data-label="${t('counted')}">${r.countable ? html`<span class="ok">✓ ${t('counted')}${r.person_gid ? ` · ${names.get(r.person_gid) ?? r.person_gid}` : ''}</span>` : html`<span class="bad">✗ ${t('notCounted')}</span>`}
 ${((a) => (a?.decision === 'approved' ? html`<br><small class="ok">${t('approvedBy')} ${a.by}</small>` : a?.decision === 'rejected' ? html`<br><small class="bad">${t('rejectedBy')} ${a.by}${a.note ? `: ${a.note}` : ''}</small>`
   : a?.decision === 'adjusted' ? html`<br><small class="ok">${t('adjustedBy')} ${a.by}: ${mins(ctx, a.minutes)} ${t('insteadOf')} ${mins(ctx, r.details.originalMinutes as number)}${a.note ? ` — ${a.note}` : ''}</small>` : ''))(r.details.approval as { decision?: string; by?: string; note?: string | null; minutes?: number } | undefined)}
-        <br><small class="reason" data-reason="${r.reason_code}">${ctx.lang === 'ar' ? REASON_AR[r.reason_code] ?? r.reason_detail : r.reason_detail}</small></td>
+        <br><small class="reason" data-reason="${r.reason_code}">${ctx.lang === 'ar' ? REASON_AR[r.reason_code] ?? r.reason_detail : r.reason_detail}</small>
+        ${adjustable(r) ? pencil(ctx, r.record_key, { reject: (r.details.approval as { decision?: string } | undefined)?.decision !== 'rejected', undo: !!r.details.approval }) : ''}</td>
     </tr>`)}</tbody></table>`;
 }
 
@@ -504,7 +521,7 @@ export async function personPage(ctx: Ctx, team: string, personId: number): Prom
         <span class="pill">${t('timeInRange')}: <b>${mins(ctx, inRange)}</b></span>
         <span class="pill">${t('owner')}: ${task.assignee_name ?? '—'}</span>
         ${url ? html`<a href="${url}" target="_blank" rel="noopener noreferrer">${t('openAsana')} ↗</a>` : ''}</p>
-      ${recordsTable(ctx, recs, names)}
+      ${recordsTable(ctx, recs, names, canApproveTeam(p, team))}
       ${editForms.get(task.gid) ?? ''}
       <details><summary>${t('description')}</summary><div class="notes" dir="auto">${task.notes?.trim() ? task.notes : '∅'}</div></details>
       ${((list) => (list.length ? html`<details${list.some((c) => { const l = parseWorkLog(c.text); return l.work.length + l.pauses.length + l.maybe.length + l.events.length > 0; }) ? ' open' : ''}><summary>${t('comments')} (${list.length})</summary>${commentsList(ctx, list, names)}</details>` : ''))(comments.filter((c) => c.task_gid === task.gid))}

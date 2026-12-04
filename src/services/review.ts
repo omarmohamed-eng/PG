@@ -27,6 +27,8 @@ export interface ReviewTask {
    * still being imported, and time a lead rejected or skipped are not part of it.
    */
   notCounted?: boolean;
+  /** The Estimated time, and by how much the counted time passed it (0 when it did not; null without an estimate or a time). */
+  estimateRaw?: string | null; estimateMinutes?: number | null; overMinutes?: number | null; overPct?: number | null;
   /** The time typed in Asana, when a lead has adjusted what is counted (`minutes` is then the adjusted time). */
   originalMinutes?: number | null;
   /** The entry has a time a lead may adjust or reject (flagged or not). */
@@ -217,6 +219,9 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   return {
     recordKey: r.record_key, approval, awaiting: !approval && !!r.countable && (r.duration_minutes ?? 0) > 0 && flagged,
     originalMinutes: typeof r.details?.originalMinutes === 'number' ? r.details.originalMinutes : null,
+    estimateRaw: estRaw, estimateMinutes: estimate,
+    overMinutes: estimate !== null && r.countable && r.duration_minutes !== null ? Math.max(0, r.duration_minutes - estimate) : null,
+    overPct: estimate !== null && estimate > 0 && r.countable && r.duration_minutes !== null && r.duration_minutes > estimate ? Math.round(((r.duration_minutes - estimate) / estimate) * 100) : null,
     adjustable: r.parse_status === 'ok' && Number(r.details?.originalMinutes ?? r.duration_minutes ?? 0) > 0,
     notCounted: !r.countable && !['rejected', 'skipped'].includes(approval?.decision ?? ''),
     // flagged with no counted time behind it: there is nothing to approve or reject, it can only be fixed or skipped

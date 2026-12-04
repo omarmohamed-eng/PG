@@ -414,6 +414,10 @@ describe('actual time against the Estimated time', () => {
     const review = (await req('admin', 'GET', `/review?from=2026-11-24&to=2026-11-24&team=data&person=${omar}`)).text;
     const row = (g: string) => new RegExp(`<tr data-task="${g}"[\\s\\S]*?</tr>`).exec(review)?.[0] ?? '';
     expect(row(gids[0] as string)).toContain('data-issue="over_estimate"');
+    // the estimate has its own column, with by how much it was passed: 88 min against 1h = 28 min over (+47%)
+    expect(row(gids[0] as string)).toMatch(/<td data-label="Estimated time" data-estimate-minutes="60" data-over-minutes="28">[\s\S]*?1h 00m[\s\S]*?\+0h 28m[\s\S]*?\+47%/);
+    expect(row(gids[1] as string)).toContain('data-over-minutes="10"'); // ten minutes over, inside the allowance: shown, not flagged
+    expect(row(gids[3] as string)).toContain('data-estimate-minutes=""'); // no estimate to compare with
     expect(row(gids[0] as string)).toContain('+47%');
     expect(row(gids[0] as string)).toContain('overrow');
     for (const g of [gids[1], gids[2]] as string[]) { expect(row(g)).not.toContain('over_estimate'); expect(row(g)).toContain('class="okrow"'); }
@@ -643,6 +647,24 @@ describe('a lead counts a different time than the one typed in Asana', () => {
     expect(await rec(key)).toMatchObject({ countable: false });
     expect((await decide('admin', { decision: 'adjusted', minutes: '50' })).status).toBe(303);
     expect(await rec(key)).toMatchObject({ m: 50, countable: true });
+  });
+  it('every counted entry has a pencil for those who decide — also one already approved — on Data Review and on the person\'s page', async () => {
+    expect((await decide('admin', { decision: 'approved' })).status).toBe(303);
+    const review = (await req('admin', 'GET', `/review?from=${day}&to=${day}&team=${team}&person=${ownerId}`)).text;
+    const row = new RegExp(`<tr data-task="${gid}"[\\s\\S]*?</tr>`).exec(review)?.[0] ?? '';
+    expect(row).toContain('data-approval="approved"');
+    expect(row).toMatch(/<details class="more-decide pencil"[\s\S]*?name="decision" value="adjusted"/); // approved, and still adjustable
+    expect((await decide('admin', { decision: 'reset' })).status).toBe(303);
+    const pencilFor = async (who: string) => new RegExp(`<tr[^>]*data-record="${key}"[\\s\\S]*?</tr>`).exec((await req(who, 'GET', `/team/${team}/person/${ownerId}?from=${day}&to=${day}`)).text)?.[0] ?? '';
+    const lead = await pencilFor('admin');
+    expect(lead).toMatch(/<details class="more-decide pencil"[\s\S]*?action="\/api\/approvals"[\s\S]*?name="decision" value="adjusted"[\s\S]*?name="decision" value="rejected"/);
+    expect(lead).toContain(`name="record_key" value="${key}"`);
+    expect(await pencilFor('viewer')).not.toContain('more-decide'); // may look at the team, may not decide
+    // and it works from there: back to the same page
+    const r = await req('admin', 'POST', '/api/approvals', { record_key: key, decision: 'adjusted', minutes: '55', back: `/team/${team}/person/${ownerId}?from=${day}&to=${day}` });
+    expect(r.status).toBe(303); expect(r.headers.get('location')).toBe(`/team/${team}/person/${ownerId}?from=${day}&to=${day}`);
+    expect((await rec(key))?.m).toBe(55);
+    expect((await decide('admin', { decision: 'adjusted', minutes: '50' })).status).toBe(303); // as the next test expects
   });
   it('the person whose time it is sees their own page as they logged it; their team\'s lead sees what is counted', async () => {
     await mkUser('member@t.test', { person: ownerName }); // their own account: their own page, no team

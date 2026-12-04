@@ -1,7 +1,7 @@
 import { html, safeUrl } from './html.js';
 import { HttpError, type Ctx, type Reply } from './context.js';
 import { csrfField, layout, mins, pctText, selectOpts, TEAMS, coverageBanner, dt } from './layout.js';
-import { commentsList, loadComments, dateParam, recordsTable, todayLocal } from './pages-team.js';
+import { commentsList, loadComments, dateParam, pencil, recordsTable, todayLocal } from './pages-team.js';
 import { canApproveTeam, canEditTeam, canReadTask, readableProjects, seesDecisions } from '../services/auth.js';
 import { asLogged } from '../services/approvals.js';
 import { reviewData } from '../services/review.js';
@@ -86,21 +86,23 @@ export async function reviewPage(ctx: Ctx): Promise<Reply> {
     <input type="hidden" name="record_keys" value="${shown.filter((x) => x.skippable && mayDecide(x) && x.recordKey).map((x) => x.recordKey as string).join(',')}"><input name="note" placeholder="${t('decisionNote')}" maxlength="200">
     <button class="btn small ghost">${t('skipAll', { n: String(shown.filter((x) => x.skippable && mayDecide(x) && x.recordKey).length) })}</button></form>` : ''}
   ${onlyFix ? html`<p class="notice">${t('onlyFix')} · <a href="/review?from=${from}&to=${to}${team ? `&team=${team}` : ''}${personId ? `&person=${personId}` : ''}">${t('showAll')}</a></p>` : ''}
-  ${shown.length === 0 ? html`<p>${t('noData')}</p>` : html`<table class="grid review"><thead><tr><th>${t('task')}</th><th>${t('owner')}</th><th>${t('enteredBy')}</th><th>${t('rawTotal')}</th><th>${t('parsed')}</th><th>${t('rawStart')}/${t('rawEnd')}</th><th>${t('issues')}</th></tr></thead><tbody>
+  ${shown.length === 0 ? html`<p>${t('noData')}</p>` : html`<table class="grid review"><thead><tr><th>${t('task')}</th><th>${t('owner')}</th><th>${t('enteredBy')}</th><th>${t('rawTotal')}</th><th>${t('parsed')}</th><th>${t('f_estimated_time')}</th><th>${t('rawStart')}/${t('rawEnd')}</th><th>${t('issues')}</th></tr></thead><tbody>
   ${shown.map((x) => { const url = safeUrl(x.url); return html`<tr data-task="${x.gid}" class="${x.issues.some((i) => i.severity === 'error') ? 'warnrow' : 'okrow'}${x.issues.some((i) => i.severity === 'approval') ? ' overrow' : ''}">
     <td data-label="${t('task')}" data-counted="${x.countable && (x.minutes ?? 0) > 0 ? '1' : '0'}">${x.parentName ? html`<small>${x.parentName} ›</small> ` : ''}<a href="/tasks/${x.gid}">${x.name}</a>${x.completed ? ' ✓' : ''} ${url ? html`<a href="${url}" target="_blank" rel="noopener noreferrer">↗</a>` : ''}<br><small>${x.projectName ?? ''}</small></td>
     <td data-label="${t('owner')}">${x.ownerName ?? '—'}</td>
     <td data-label="${t('enteredBy')}">${x.workerName ?? (x.pending ? html`<span class="muted">…</span>` : html`<span class="bad">?</span>`)}</td>
     <td data-label="${t('rawTotal')}">${x.pending ? html`<small class="warnc">${t('pendingShort')}</small>` : html`<code>${x.rawTotal === null ? '∅' : JSON.stringify(x.rawTotal)}</code>`}</td>
     <td data-label="${t('parsed')}">${x.minutes === null ? '—' : x.originalMinutes ? html`<s class="muted">${mins(ctx, x.originalMinutes)}</s><br><b>${mins(ctx, x.minutes)}</b>` : mins(ctx, x.minutes)}</td>
+    <td data-label="${t('f_estimated_time')}" data-estimate-minutes="${x.estimateMinutes ?? ''}" data-over-minutes="${x.overMinutes ?? ''}">${x.estimateMinutes === null || x.estimateMinutes === undefined ? html`<code>${x.estimateRaw ?? '∅'}</code>` : html`<b>${mins(ctx, x.estimateMinutes)}</b>`}${x.overMinutes
+      ? html`<br><small class="${x.issues.some((i) => i.code === 'over_estimate') ? 'bad' : 'muted'}">${t('overBy')} <b>+${mins(ctx, x.overMinutes)}</b>${x.overPct ? ` (+${x.overPct}%)` : ''}</small>` : ''}</td>
     <td data-label="${t('rawStart')}"><code>${x.rawStart ?? '∅'}</code> → <code>${x.rawEnd ?? '∅'}</code></td>
     <td data-label="${t('issues')}">${x.issues.length === 0 ? html`<span class="ok">✓ ${t('complete')}</span>` : x.issues.map((i) => html`<span class="chip ${sev(i.severity)}" data-issue="${i.code}">${i.code === 'not_processed' ? t('notProcessed') : ctx.lang === 'ar' && i.detailAr ? i.detailAr : i.detail}</span>`)}
       ${x.approval ? html`<div class="decision" data-approval="${x.approval.decision}"${x.originalMinutes ? html` data-original-minutes="${x.originalMinutes}"` : ''}><span class="chip ${x.approval.decision === 'rejected' ? 'bad' : 'okchip'}">${x.approval.decision === 'approved' ? t('approvedBy') : x.approval.decision === 'skipped' ? t('skippedBy') : x.approval.decision === 'adjusted' ? t('adjustedBy') : t('rejectedBy')} ${x.approval.by} · ${dt(ctx, Date.parse(x.approval.at))}</span>${mayDecide(x) ? decideForm(x, 'reset', t('undoDecision'), 'ghost') : ''}
-        ${mayDecide(x) && x.adjustable ? html`<details class="more-decide"><summary>${t('changeDecision')}</summary><div class="decision">${adjustForm(x)}${x.approval.decision !== 'rejected' ? decideForm(x, 'rejected', `✕ ${t('reject')}`, 'danger', true) : ''}</div></details>` : ''}</div>`
+        ${mayDecide(x) && x.adjustable && x.recordKey ? pencil(ctx, x.recordKey, { reject: x.approval.decision !== 'rejected' }) : ''}</div>`
     : x.awaiting ? html`<div class="decision" data-approval="pending"><span class="chip warnc">${t('awaitingDecision')}</span>${mayDecide(x) ? html`${decideForm(x, 'approved', `✓ ${t('approve')}`, 'good')}${adjustForm(x)}${decideForm(x, 'rejected', `✕ ${t('reject')}`, 'danger', true)}` : ''}</div>`
     : x.skippable && mayDecide(x) ? html`<div class="decision" data-approval="none">${decideForm(x, 'skipped', t('skip'), 'ghost', true)}</div>`
     // counted and not flagged: it simply counts; a lead may still count another time for it, or take it out
-    : mayDecide(x) && x.adjustable && x.recordKey ? html`<details class="more-decide" data-approval="counted"><summary>${t('adjustOrReject')}</summary><div class="decision">${adjustForm(x)}${decideForm(x, 'rejected', `✕ ${t('reject')}`, 'danger', true)}</div></details>` : ''}</td></tr>`; })}
+    : mayDecide(x) && x.adjustable && x.recordKey ? html`<div data-approval="counted">${pencil(ctx, x.recordKey)}</div>` : ''}</td></tr>`; })}
   </tbody></table>`}
   <h2>${t('coverageGaps')}</h2>
   ${coverage.filter((c) => c.uncovered > 0).length === 0 ? html`<p class="ok">✓</p>` : html`<table class="grid"><thead><tr><th>${t('person')}</th><th>${t('date')}</th><th>${t('tillNow')}</th><th>${t('workedTime')}</th><th>${t('idle')}</th><th>${t('uncovered')}</th></tr></thead><tbody>
@@ -143,6 +145,8 @@ export async function taskDetailPage(ctx: Ctx, gid: string): Promise<Reply> {
   if (!own && !canReadTask(p, task.effective_projects)) throw new HttpError(403, 'forbidden');
   const records = await q<RecordRow>(`select r.*, t.name as task_name, t.parent_gid, t.effective_projects from time_records r join asana_tasks t on t.source = r.source and t.gid = r.task_gid where r.source = $1 and r.task_gid = $2 order by r.kind, r.id`, [ctx.source, gid]);
   const names = await asanaUserNames(ctx.source);
+  // whoever decides for the owner's team may adjust the time from here too
+  const taskTeam = task.assignee_gid ? (await q1<{ team_slug: string | null }>('select team_slug from people where asana_user_gid = $1 and active', [task.assignee_gid]))?.team_slug ?? null : null;
   // their own task, seen from their own account: the time as they logged it (a lead's adjustment is for those who see the team)
   const ownTeam = own ? (await q1<{ team_slug: string | null }>('select team_slug from people where id = $1', [p.person_id]))?.team_slug ?? null : null;
   if (own && !seesDecisions(p, ownTeam)) records.splice(0, records.length, ...records.map(asLogged));
@@ -155,7 +159,7 @@ export async function taskDetailPage(ctx: Ctx, gid: string): Promise<Reply> {
     <span class="pill">${t('projects')}: ${task.memberships.map((m) => m.project?.name ?? m.project?.gid).join(', ') || `(inherited: ${task.effective_projects.join(', ')})`}</span>
     ${url ? html`<a href="${url}" target="_blank" rel="noopener noreferrer">${t('openAsana')} ↗</a>` : ''}</p>
   <section id="task-records" data-live-region>
-  <h2>${t('recorded')}</h2>${records.length ? recordsTable(ctx, records, names) : html`<p class="notice" id="pending-note">${t('notProcessed')}</p>`}
+  <h2>${t('recorded')}</h2>${records.length ? recordsTable(ctx, records, names, canApproveTeam(p, taskTeam)) : html`<p class="notice" id="pending-note">${t('notProcessed')}</p>`}
   ${records.filter((r) => r.kind === 'asana_custom').map((r) => html`<details><summary>Field resolution</summary><pre class="json">${JSON.stringify(r.details, null, 2)}</pre></details>`)}
   <h2>${t('taskFields')}</h2>
   <table class="grid" id="task-fields"><thead><tr><th>${t('name')}</th><th>${t('valueAsTyped')}</th><th>GID</th></tr></thead><tbody>
