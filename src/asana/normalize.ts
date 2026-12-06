@@ -468,7 +468,8 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     let reasonDetail = completion === 'same_day' ? 'Counted for the task owner on the day the task was completed (Asana kept no record of when the value was typed; Start→End ends before the completion).'
       : completion === 'earlier_day' ? 'Counted for the task owner on the working day before the task was completed (Asana kept no record of when the value was typed; Start→End is later than the completion time, so the work was done earlier).'
         : completion === 'no_times' ? 'Counted for the task owner on the day the task was completed (Asana kept no record of when the value was typed, and there is no readable Start and End).'
-          : 'Counted for the task owner on the day it was entered.';
+          : a.dateSource === 'due_date' ? 'Counted for the task owner on the task\'s due date (the time was typed, or the task ticked, on a later day).'
+            : 'Counted for the task owner on the day it was entered.';
     if (parsed.status === 'blank') { reasonCode = 'blank_total'; reasonDetail = `Total time (field ${a.fieldGid} in ${a.project.name}) is blank.`; }
     else if (parsed.status === 'invalid') { reasonCode = 'invalid_total'; reasonDetail = `Total time "${a.rawTotal}" could not be parsed (${parsed.notes.join('; ')}).`; }
     else if (!a.personGid) { reasonCode = 'no_attribution'; reasonDetail = 'The task has no assignee. Time is counted for the task owner only: assign the task in Asana and it will be counted.'; }
@@ -507,6 +508,12 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   const minutesOf = (v: string | null, p: ProjectConfig) => parseDuration(v, p.options.bareUnit ?? 'minutes').minutes;
   // A Total field holding a value that no story ever wrote (filled by the task's creator, or carried over by
   // "duplicate task") has held it all along.
+  /**
+   * The task's due date as the day of its work: when it is earlier than the day the evidence gives (`day`) and at most a
+   * week before the time was typed or the task ticked (`seenOn`). A due date still ahead is a deadline or a copy prepared
+   * for a coming day; one long past is an old overdue task being done now. Neither says when the work was.
+   */
+  const dueDayFor = (day: string, seenOn: string): string | undefined => (task.due_on && task.due_on < day && task.due_on >= addDays(seenOn, -7) ? task.due_on : undefined);
   const timeFieldStories = (key: 'start_time' | 'end_time') => {
     const gids = new Set(applicable.map((p) => p.fieldMap[key]).filter(Boolean));
     return ctx.stories.filter((x) => x.fieldGid && gids.has(x.fieldGid) && !isBlank(x.newValue)).sort((a, b) => b.createdAt - a.createdAt);
@@ -614,13 +621,18 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       // an entry of the evening before: its End was typed after midnight, with the Total
       const rawEnd = (e.typedOn ? lastOnDay('end_time', e.typedOn) : null) ?? lastOnDay('end_time', e.date) ?? (isCurrent ? endNow?.raw ?? null : null);
       const personGid = ownerGid;
+      // The owner's rule: the date on the task decides. Time typed after the task's due date — by a reviewer days later, or
+      // when a forgotten task is finally closed — is counted on the due date (see dueDayFor). Only the task's current entry:
+      // an earlier use of a reused task keeps its own day.
+      const dueDay = isCurrent ? dueDayFor(e.date, e.typedOn ?? e.date) : undefined;
       rows.push(makeRow({
         key: `custom:${task.gid}:${e.date}`, project: e.project, fieldGid: e.fieldGid, rawTotal: e.value, rawStart, rawEnd,
-        personGid, attributionSource: ownerGid ? 'task_owner' : null, workDate: e.date, dateSource: e.typedOn ? 'start_story_day' : 'field_change_story', isCurrent,
+        personGid, attributionSource: ownerGid ? 'task_owner' : null, workDate: dueDay ?? e.date, dateSource: dueDay ? 'due_date' : e.typedOn ? 'start_story_day' : 'field_change_story', isCurrent,
         // a Start time left over from another day says nothing about when this entry's work happened
-        enteredAt: startThatDay ? e.at : undefined, typedAt: e.at, startedDay, endDay: e.typedOn && lastOnDay('end_time', e.typedOn) !== null ? e.typedOn : undefined, comments, commentDate,
+        enteredAt: startThatDay && !dueDay ? e.at : undefined, typedAt: e.at, startedDay, endDay: !dueDay && e.typedOn && lastOnDay('end_time', e.typedOn) !== null ? e.typedOn : undefined, comments, commentDate,
         details: {
-          dateFromStart: e.typedOn ? true : undefined,
+          dateFromDue: dueDay ? true : undefined,
+          dateFromStart: e.typedOn && !dueDay ? true : undefined,
           fellBackFromProject: e.rank > 0 ? total.candidates[0]?.project.gid : undefined, fieldConflict: e.conflict || (isCurrent && total.conflict),
           candidates: isCurrent ? candidateDetails : undefined, enteredByGid: e.by, enteredByName: e.byName, enteredByOther: !!ownerGid && !!e.by && e.by !== ownerGid ? true : undefined,
           correctedBy: e.correctedBy ?? undefined, storyAt: new Date(e.at).toISOString(), entriesOnTask: kept.length, possibleCorrection: e.reused || undefined,
@@ -646,11 +658,15 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   else if (project.options.dateFallback === 'due_on' && task.due_on) { workDate = task.due_on; dateSource = 'due_on_fallback'; }
   const completedMs = task.completed && task.completed_at ? Date.parse(task.completed_at) : null;
   let completedAt: number | undefined;
-  if (!workDate && completedMs !== null && ownerGid && !isBlank(total.chosen.raw)) { workDate = localDateOf(completedMs, tz); dateSource = 'completed_day'; completedAt = completedMs; }
+  if (!workDate && completedMs !== null && ownerGid && !isBlank(total.chosen.raw)) {
+    // dated by the task: its due date when that is before the day it was ticked (within a week), else the day it was ticked
+    const ticked = localDateOf(completedMs, tz); const due = dueDayFor(ticked, ticked);
+    if (due) { workDate = due; dateSource = 'due_date'; } else { workDate = ticked; dateSource = 'completed_day'; completedAt = completedMs; }
+  }
   rows.push(makeRow({
     key: `custom:${task.gid}`, project, fieldGid: total.chosen.fieldGid, rawTotal: total.chosen.raw, rawStart: startNow?.raw ?? null, rawEnd: endNow?.raw ?? null,
     personGid, attributionSource, workDate, dateSource, isCurrent: true, completedAt,
-    details: { fellBackFromProject: total.fellBack ? total.candidates[0]?.project.gid : undefined, fieldConflict: total.conflict, candidates: candidateDetails, enteredByName: null, storyAt: null },
+    details: { dateFromDue: dateSource === 'due_date' ? true : undefined, fellBackFromProject: total.fellBack ? total.candidates[0]?.project.gid : undefined, fieldConflict: total.conflict, candidates: candidateDetails, enteredByName: null, storyAt: null },
   }));
   return rows;
 }

@@ -199,6 +199,7 @@ function buildReviewTask(r: Row, projects: Map<string, ProjectConfig>, names: Ma
   if (r.details?.suspectSwap) issues.push({ code: 'discrepancy', severity: 'warning', detail: `Total time "${r.raw_total}" looks like a clock time and End time "${r.raw_end}" like a duration — the two may be in each other's fields; counted as typed`,
     detailAr: `الـ Total time "${r.raw_total}" شكله ساعة والـ End time "${r.raw_end}" شكله مدة — ممكن يكونوا مكتوبين مكان بعض؛ اتحسب زي ما هو مكتوب` });
   if (r.details?.autoFix) issues.push({ code: 'not_counted', severity: 'info', detail: `${r.details.autoFix as string} — corrected automatically` });
+  if (r.details?.dateFromDue) issues.push({ code: 'not_counted', severity: 'info', detail: 'Typed or ticked on a later day: counted on the task\'s due date', detailAr: 'الوقت اتكتب أو التاسك اتقفلت في يوم بعدها: اتحسبت على تاريخ التاسك (Due date)' });
   if (r.details?.closedLate) issues.push({ code: 'not_counted', severity: 'info', detail: 'Closed on a later day: counted on the day the task was started', detailAr: 'اتقفلت في يوم بعدها: اتحسبت على اليوم اللي التاسك بدأت فيه' });
   if (r.details?.overnight) issues.push({ code: 'not_counted', severity: 'info', detail: 'Ran past midnight: counted on the day it started', detailAr: 'عدّت نص الليل: اتحسبت على يوم بدايتها' });
   if (r.details?.dateFromStart) issues.push({ code: 'not_counted', severity: 'info', detail: 'Total typed after midnight: counted on the day the Start time was entered', detailAr: 'الـTotal اتكتب بعد نص الليل: اتحسبت على اليوم اللي اتكتب فيه وقت البداية' });

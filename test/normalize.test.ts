@@ -162,6 +162,30 @@ describe('entries from the change history (real case: Modakkir | Budget Media Pl
     const other = [...copied.slice(0, 3), st('d', TY, 'assem', '2026-12-02T13:00:00Z', '40 Mins')];
     expect(buildTimeRecords({ ...base, completed: true, completed_at: '2026-12-01T09:32:00Z', custom_fields: [] }, { ...opts, stories: other }).filter((x) => x.countable).map((x) => [x.workDate, x.durationMinutes])).toEqual([['2026-12-01', 26], ['2026-12-02', 40]]);
   });
+  it('the date on the task decides: time typed days later is counted on the task\'s due date', () => {
+    // real case: due and done on Thursday 3 Dec (Start 9:20 AM and End 6:28 PM typed that day, task completed at 6:26 PM);
+    // the reviewer typed the Total on Sunday morning. It is Thursday's work, not Sunday's.
+    const base = { gid: '1221101031572837', name: 'Yammak l 3rd booking AR content', assignee: { gid: 'assem' }, memberships: [{ project: { gid: D } }, { project: { gid: M } }], completed: true, completed_at: '2026-12-03T16:26:00Z',
+      custom_fields: [{ gid: ST, type: 'text', text_value: '9:20 AM' }, { gid: EN, type: 'text', text_value: '6:28 PM' }, { gid: TY, type: 'text', text_value: '120 Mins' }] } as AsanaTaskData;
+    const typed = [st('a', ST, 'assem', '2026-12-03T15:16:02Z', '9:20 AM'), st('b', EN, 'assem', '2026-12-03T16:26:21Z', '6:28 PM '), st('c', EN, 'samaa', '2026-12-06T07:18:28Z', '6:28 PM'), st('d', TY, 'samaa', '2026-12-06T07:33:59Z', '120 Mins')];
+    const opts = { projects, effectiveProjectGids: [D, M], native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4], stories: typed };
+    const r = buildTimeRecords({ ...base, due_on: '2026-12-03' }, opts);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ workDate: '2026-12-03', dateSource: 'due_date', durationMinutes: 120, countable: true, personGid: 'assem' });
+    expect([new Date(r[0]?.startAt as number).toISOString(), new Date(r[0]?.endAt as number).toISOString()]).toEqual(['2026-12-03T07:20:00.000Z', '2026-12-03T16:28:00.000Z']);
+    expect(r[0]?.details.dateFromDue).toBe(true);
+    // no due date on the task: the day the time was typed, as before
+    expect(buildTimeRecords(base, opts)[0]).toMatchObject({ workDate: '2026-12-06', dateSource: 'field_change_story' });
+    // a due date still ahead when the time was typed (a deadline, or a copy prepared for a coming day) cannot be the day of the work
+    expect(buildTimeRecords({ ...base, due_on: '2026-12-08' }, opts)[0]).toMatchObject({ workDate: '2026-12-06', dateSource: 'field_change_story' });
+    // nor one long past (more than a week): an old overdue task done now is counted now
+    expect(buildTimeRecords({ ...base, due_on: '2026-11-20' }, opts)[0]).toMatchObject({ workDate: '2026-12-06', dateSource: 'field_change_story' });
+    // a value Asana has no story for (filled in by the task's creator), task ticked on Sunday, due Thursday: Thursday too
+    const cf = [{ gid: ST, type: 'text', text_value: '7:20 AM' }, { gid: EN, type: 'text', text_value: '9:20 AM' }, { gid: TT, type: 'text', text_value: '120 Mins' }];
+    const quiet = { ...base, custom_fields: cf, completed_at: '2026-12-06T07:30:00Z' } as AsanaTaskData;
+    expect(buildTimeRecords({ ...quiet, due_on: '2026-12-03' }, { ...opts, stories: [] })[0]).toMatchObject({ workDate: '2026-12-03', dateSource: 'due_date', durationMinutes: 120, countable: true });
+    expect(buildTimeRecords(quiet, { ...opts, stories: [] })[0]).toMatchObject({ workDate: '2026-12-06', dateSource: 'completed_day' });
+  });
   it('a task closed the day after (its End would lie ahead of when it was typed) is counted on the day it was done', () => {
     // real case: Start 11:39 AM filled in when the task was created on Thursday 3 Dec, worked until 7:10 that evening, and
     // forgotten open; on Friday at 5:49 PM the Total (180) and the End "7:10 AM" were typed. It is Thursday's work:
