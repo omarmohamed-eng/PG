@@ -32,10 +32,16 @@ set_kv() { grep -v "^$1=" "$ENVF" > "$ENVF.tmp" || true; echo "$1=$2" >> "$ENVF.
 cd "$DIR/deploy/server"
 C="docker compose --env-file $ENVF -f compose.yml"
 busy() { ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$1\$"; }
+TTY=${DIGITELL_TTY:-/dev/tty}
 ask_secret() { # $1 key, $2 prompt — read hidden from the terminal, never from arguments or chat
   if ! grep -q "^$1=." "$ENVF"; then
-    if [ -r /dev/tty ]; then printf '%s' "$2" > /dev/tty; read -r -s v < /dev/tty || v=""; echo > /dev/tty; [ -n "$v" ] && set_kv "$1" "$v"; fi
+    if [ -r "$TTY" ]; then
+      local v=""
+      printf '%s' "$2" > "$TTY"; read -r -s v < "$TTY" || v=""; echo > "$TTY"
+      if [ -n "$v" ]; then set_kv "$1" "$v"; fi
+    fi
   fi
+  return 0   # Enter (nothing typed) skips the question; it must never stop the installer
 }
 MODE=tunnel
 if [ -n "$DOMAIN" ]; then
