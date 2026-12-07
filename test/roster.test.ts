@@ -21,7 +21,7 @@ describe('real roster seed', () => {
     const flags = async () => (await q<{ display_name: string; approves_teams: string[]; sees_all: boolean }>("select display_name, approves_teams, sees_all from people where approves_teams <> '{}' or sees_all order by display_name"))
       .map((x) => [x.display_name, [...x.approves_teams].sort().join(','), x.sees_all]);
     expect(await flags()).toEqual([['Eslam Embaby', 'technical', true], ['Omar Mohamed', 'data,marketing,technical', true], ['Samaa Ahmed', 'data,marketing,technical', true]]);
-    expect((await q<{ value: { timezone: string } }>("select value from settings where key = 'schedule'"))[0]?.value.timezone).toBe('Africa/Cairo');
+    expect((await q<{ value: { timezone: string; workdays: number[] } }>("select value from settings where key = 'schedule'"))[0]?.value).toMatchObject({ timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4, 5, 6] }); // the company works every day
     // an admin changes both in Settings; seeding again (re-running the installer) leaves them alone
     await q("update people set approves_teams = '{data}', sees_all = false where display_name = 'Omar Mohamed'");
     await q(`update settings set value = jsonb_set(value, '{timezone}', '"Asia/Riyadh"') where key = 'schedule'`);
