@@ -162,6 +162,21 @@ describe('entries from the change history (real case: Modakkir | Budget Media Pl
     const other = [...copied.slice(0, 3), st('d', TY, 'assem', '2026-12-02T13:00:00Z', '40 Mins')];
     expect(buildTimeRecords({ ...base, completed: true, completed_at: '2026-12-01T09:32:00Z', custom_fields: [] }, { ...opts, stories: other }).filter((x) => x.countable).map((x) => [x.workDate, x.durationMinutes])).toEqual([['2026-12-01', 26], ['2026-12-02', 40]]);
   });
+  it('a copy prepared for the next day, filled in by mistake and emptied again the same day, has nothing to report', () => {
+    // real case: tomorrow's copy of a daily task got today's Start, End and Total in a bulk edit at 9:26, and was emptied
+    // at 10:01. It showed up as "Total time is empty — write the real time in Asana" for today, with the erased times.
+    const copy = { gid: '1221231675178278', name: 'Moddakir | Check The Daily Spend', assignee: { gid: 'assem' }, memberships: [{ project: { gid: D } }, { project: { gid: M } }], completed: false,
+      due_on: '2026-12-08', created_at: '2026-12-07T07:21:00Z', custom_fields: [{ gid: ST, type: 'text', text_value: null }, { gid: EN, type: 'text', text_value: null }, { gid: TT, type: 'text', text_value: null }] } as AsanaTaskData;
+    const history = [st('a', ST, 'samaa', '2026-12-07T07:26:47Z', '9:20 AM'), st('b', EN, 'samaa', '2026-12-07T07:26:47Z', '9:21 AM'), st('c', TT, 'samaa', '2026-12-07T07:26:47Z', '1 Mins'),
+      st('d', ST, 'samaa', '2026-12-07T08:01:22Z', null), st('e', TT, 'samaa', '2026-12-07T08:01:28Z', null), st('f', EN, 'samaa', '2026-12-07T08:01:32Z', null)];
+    const r = buildTimeRecords(copy, { projects, effectiveProjectGids: [D, M], native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4, 5, 6], stories: history });
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ workDate: null, rawStart: null, rawEnd: null, rawTotal: null, countable: false, reasonCode: 'blank_total' }); // just an empty open task
+    // Start and End typed and left there, Total never filled: that day is still reported, as before
+    const left = history.slice(0, 2);
+    expect(buildTimeRecords({ ...copy, due_on: '2026-12-07', custom_fields: [{ gid: ST, type: 'text', text_value: '9:20 AM' }, { gid: EN, type: 'text', text_value: '9:21 AM' }, { gid: TT, type: 'text', text_value: null }] } as AsanaTaskData,
+      { projects, effectiveProjectGids: [D, M], native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4, 5, 6], stories: left })[0]).toMatchObject({ workDate: '2026-12-07', rawStart: '9:20 AM', rawEnd: '9:21 AM', countable: false });
+  });
   it('the date on the task decides: time typed days later is counted on the task\'s due date', () => {
     // real case: due and done on Thursday 3 Dec (Start 9:20 AM and End 6:28 PM typed that day, task completed at 6:26 PM);
     // the reviewer typed the Total on Sunday morning. It is Thursday's work, not Sunday's.

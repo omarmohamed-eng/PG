@@ -518,7 +518,13 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     const gids = new Set(applicable.map((p) => p.fieldMap[key]).filter(Boolean));
     return ctx.stories.filter((x) => x.fieldGid && gids.has(x.fieldGid) && !isBlank(x.newValue)).sort((a, b) => b.createdAt - a.createdAt);
   };
-  const lastOnDay = (key: 'start_time' | 'end_time', date: string): string | null => timeFieldStories(key).find((x) => localDateOf(x.createdAt, tz) === date)?.newValue ?? null;
+  // The Start / End as it stood at the end of that day: the last thing written to the field that day. A value typed
+  // and emptied again the same day (a copy for tomorrow filled in by mistake) was withdrawn and is not that day's time.
+  const lastOnDay = (key: 'start_time' | 'end_time', date: string): string | null => {
+    const gids = new Set(applicable.map((p) => p.fieldMap[key]).filter(Boolean));
+    const last = ctx.stories.filter((x) => x.fieldGid && gids.has(x.fieldGid) && localDateOf(x.createdAt, tz) === date).sort((a, b) => b.createdAt - a.createdAt)[0];
+    return last && !isBlank(last.newValue) ? last.newValue : null;
+  };
   // Typed just after midnight for the evening before ("8:35 PM" entered when the work began, End and Total at
   // 12:06 AM): the Start time was entered the day before, within a day of the Total, and read on the Total's own day
   // the work would still lie ahead. Such a value belongs to the day its Start time was entered.
@@ -576,7 +582,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     // Total time never filled, but Start and End were typed on a day: one row for that day, so the missing Total shows
     // up where the work was (it is not counted — see makeRow)
     const ends = timeFieldStories('end_time');
-    const fieldDays = new Set([...new Set(ends.map((x) => localDateOf(x.createdAt, tz)))].filter((d) => lastOnDay('start_time', d) !== null));
+    const fieldDays = new Set([...new Set(ends.map((x) => localDateOf(x.createdAt, tz)))].filter((d) => lastOnDay('start_time', d) !== null && lastOnDay('end_time', d) !== null));
     // ... or the assignee logged from–to ranges in a comment that day
     const logs = ranged.filter((c) => !!ownerGid && c.createdByGid === ownerGid);
     // a day is created by Start+End, or by listed spans of work; pauses and stop/back notes alone never create time
