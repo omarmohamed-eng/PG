@@ -1,5 +1,5 @@
 {
-  "_comment": "Team roster: Asana user GIDs in workspace 1202318242154269 (digi-tell.co). 'managers' are on no team (they log no task time). Edit in the app later under Settings.",
+  "_comment": "Team roster: Asana user GIDs in workspace 1202318242154269 (digi-tell.co). 'managers' are on no team (they log no task time). 'approves' = the teams each lead decides flagged time for; 'seesAll' = who sees every team; 'timezone' = the company's. These last three are applied only when a person / the schedule is first created (a fresh install); afterwards they are edited in the app under Settings.",
   "marketing": [
     [
       "Lina Elkholy",
@@ -63,5 +63,26 @@
       "Samaa Ahmed",
       "1220564934354294"
     ]
-  ]
+  ],
+  "approves": {
+    "1220564934354294": [
+      "marketing",
+      "technical",
+      "data"
+    ],
+    "1212288171585208": [
+      "marketing",
+      "technical",
+      "data"
+    ],
+    "1208996174096629": [
+      "technical"
+    ]
+  },
+  "seesAll": [
+    "1220564934354294",
+    "1212288171585208",
+    "1208996174096629"
+  ],
+  "timezone": "Africa/Cairo"
 }

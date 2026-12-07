@@ -17,6 +17,18 @@ describe('real roster seed', () => {
     expect((await q<{ display_name: string }>('select display_name from people where team_slug is null order by 1')).map((x) => x.display_name)).toEqual(['Samaa Ahmed']);
     expect((await q('select 1 from people where asana_user_gid = $1', ['1218730817522838'])).length).toBe(1); // Assem Ayman
   });
+  it('a fresh install gets who decides and who sees every team, and the company\'s timezone — once; later changes made in Settings are kept', async () => {
+    const flags = async () => (await q<{ display_name: string; approves_teams: string[]; sees_all: boolean }>("select display_name, approves_teams, sees_all from people where approves_teams <> '{}' or sees_all order by display_name"))
+      .map((x) => [x.display_name, [...x.approves_teams].sort().join(','), x.sees_all]);
+    expect(await flags()).toEqual([['Eslam Embaby', 'technical', true], ['Omar Mohamed', 'data,marketing,technical', true], ['Samaa Ahmed', 'data,marketing,technical', true]]);
+    expect((await q<{ value: { timezone: string } }>("select value from settings where key = 'schedule'"))[0]?.value.timezone).toBe('Africa/Cairo');
+    // an admin changes both in Settings; seeding again (re-running the installer) leaves them alone
+    await q("update people set approves_teams = '{data}', sees_all = false where display_name = 'Omar Mohamed'");
+    await q(`update settings set value = jsonb_set(value, '{timezone}', '"Asia/Riyadh"') where key = 'schedule'`);
+    await seedRoster();
+    expect((await flags()).find((x) => x[0] === 'Omar Mohamed')).toEqual(['Omar Mohamed', 'data', false]);
+    expect((await q<{ value: { timezone: string } }>("select value from settings where key = 'schedule'"))[0]?.value.timezone).toBe('Asia/Riyadh');
+  });
   it('someone who left is off the roster and cannot sign in; their namesake in another team is untouched', async () => {
     await q("insert into people (display_name, team_slug, asana_user_gid) values ('Eslam Osama', 'marketing', '1221008830478917')");
     const left = (await q<{ id: number }>("select id from people where display_name = 'Eslam Osama'"))[0]?.id as number;
