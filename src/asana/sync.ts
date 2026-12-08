@@ -39,14 +39,14 @@ async function effectiveProjectsFor(c: pg.PoolClient, source: DataSource, task: 
 
 export async function upsertTask(c: pg.PoolClient, source: DataSource, t: AsanaTaskData): Promise<string[]> {
   const eff = await effectiveProjectsFor(c, source, t);
-  await c.query(`insert into asana_tasks (source, gid, name, notes, assignee_gid, assignee_name, completed, completed_at, due_on, parent_gid, permalink_url, modified_at, custom_fields, memberships, effective_projects, deleted, synced_at, created_at_asana)
-    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,false,now(),$16)
+  await c.query(`insert into asana_tasks (source, gid, name, notes, assignee_gid, assignee_name, completed, completed_at, due_on, parent_gid, permalink_url, modified_at, custom_fields, memberships, effective_projects, deleted, synced_at, created_at_asana, start_on)
+    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,false,now(),$16,$17)
     on conflict (source, gid) do update set name=excluded.name, notes=excluded.notes, assignee_gid=excluded.assignee_gid, assignee_name=excluded.assignee_name,
-      completed=excluded.completed, completed_at=excluded.completed_at, due_on=excluded.due_on, parent_gid=excluded.parent_gid, permalink_url=excluded.permalink_url,
+      completed=excluded.completed, completed_at=excluded.completed_at, due_on=excluded.due_on, start_on=excluded.start_on, parent_gid=excluded.parent_gid, permalink_url=excluded.permalink_url,
       modified_at=excluded.modified_at, custom_fields=excluded.custom_fields, memberships=excluded.memberships, effective_projects=excluded.effective_projects, deleted=false, synced_at=now(),
       created_at_asana=coalesce(excluded.created_at_asana, asana_tasks.created_at_asana)`,
   [source, t.gid, t.name, t.notes ?? null, t.assignee?.gid ?? null, t.assignee?.name ?? null, !!t.completed, t.completed_at ?? null, t.due_on ?? null, t.parent?.gid ?? null,
-    t.permalink_url ?? null, t.modified_at ?? null, JSON.stringify(t.custom_fields ?? []), JSON.stringify(t.memberships ?? []), eff, t.created_at ?? null]);
+    t.permalink_url ?? null, t.modified_at ?? null, JSON.stringify(t.custom_fields ?? []), JSON.stringify(t.memberships ?? []), eff, t.created_at ?? null, t.start_on ?? null]);
   if (t.assignee?.gid) {
     await c.query('insert into asana_users (source, gid, name) values ($1,$2,$3) on conflict (source, gid) do update set name = coalesce(excluded.name, asana_users.name)', [source, t.assignee.gid, t.assignee.name ?? null]);
   }
@@ -435,8 +435,8 @@ export async function reprocess(source: DataSource, gids: string[] | null): Prom
       update asana_tasks a set effective_projects = tree.effective_projects from tree where a.source = $1 and a.gid = tree.gid and a.effective_projects is distinct from tree.effective_projects`, [source]);
   const projects = await loadProjectConfigs();
   const { schedule } = await getSettings();
-  const tasks = await q<{ gid: string; name: string; notes: string | null; assignee_gid: string | null; completed: boolean; completed_at: Date | null; created_at_asana: Date | null; due_on: string | null; parent_gid: string | null; custom_fields: AsanaTaskData['custom_fields']; memberships: AsanaTaskData['memberships']; effective_projects: string[] }>(
-    `select gid, name, notes, assignee_gid, completed, completed_at, created_at_asana, due_on, parent_gid, custom_fields, memberships, effective_projects from asana_tasks
+  const tasks = await q<{ gid: string; name: string; notes: string | null; assignee_gid: string | null; completed: boolean; completed_at: Date | null; created_at_asana: Date | null; due_on: string | null; start_on: string | null; parent_gid: string | null; custom_fields: AsanaTaskData['custom_fields']; memberships: AsanaTaskData['memberships']; effective_projects: string[] }>(
+    `select gid, name, notes, assignee_gid, completed, completed_at, created_at_asana, due_on, start_on, parent_gid, custom_fields, memberships, effective_projects from asana_tasks
      where source = $1 and not deleted ${gids ? 'and gid = any($2)' : ''}`, gids ? [source, gids] : [source]);
   const all = gids ?? tasks.map((t) => t.gid);
   const stories = await q<{ task_gid: string; gid: string; field_gid: string | null; created_by_gid: string | null; created_by_name: string | null; created_at: Date; new_value: string | null }>(
@@ -469,7 +469,7 @@ export async function reprocess(source: DataSource, gids: string[] | null): Prom
     const keys: string[] = [];
     for (const t of tasks) {
       const task: AsanaTaskData = { gid: t.gid, name: t.name, notes: t.notes, assignee: t.assignee_gid ? { gid: t.assignee_gid } : null, completed: t.completed,
-        completed_at: t.completed_at ? t.completed_at.toISOString() : null, created_at: t.created_at_asana ? t.created_at_asana.toISOString() : null, due_on: t.due_on, parent: t.parent_gid ? { gid: t.parent_gid } : null, custom_fields: t.custom_fields, memberships: t.memberships };
+        completed_at: t.completed_at ? t.completed_at.toISOString() : null, created_at: t.created_at_asana ? t.created_at_asana.toISOString() : null, due_on: t.due_on, start_on: t.start_on, parent: t.parent_gid ? { gid: t.parent_gid } : null, custom_fields: t.custom_fields, memberships: t.memberships };
       const rows = buildTimeRecords(task, { projects, effectiveProjectGids: t.effective_projects, stories: sBy.get(t.gid) ?? [], comments: cBy.get(t.gid) ?? [], native: eBy.get(t.gid) ?? [], timezone: schedule.timezone, workdays: schedule.workdays });
       for (const r of rows) {
         keys.push(r.recordKey);

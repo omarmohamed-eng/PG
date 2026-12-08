@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseTimeRanges, parseWorkLog, pausesFromEvents, rangesTotalMinutes } from '../src/lib/time-ranges.js';
+import { parseDatedWorkLog, parseTimeRanges, parseWorkLog, pausesFromEvents, rangesTotalMinutes, statedDay } from '../src/lib/time-ranges.js';
 
 const mins = (t: string) => parseTimeRanges(t).map((r) => [r.start, r.end]);
 const hm = (h: number, m = 0) => h * 60 + m;
@@ -80,5 +80,23 @@ describe('parseWorkLog: work ranges, pauses and stop/back notes (wording taken f
     expect(pausesFromEvents([...ev('stopped at 9:10'), ...ev('back 9:40'), ...ev('stopped at 11:00'), ...ev('back at 11:15 am')])).toEqual([{ start: hm(9, 10), end: hm(9, 40) }, { start: hm(11), end: hm(11, 15) }]);
     expect(pausesFromEvents(ev('stopped at 12:15'))).toEqual([]);
     expect(pausesFromEvents(ev('back at 10:55'))).toEqual([]);
+  });
+});
+
+describe('the day a comment is about', () => {
+  const sent = '2026-12-08'; // a Tuesday
+  it('reads the ways a day is written', () => {
+    for (const [text, day] of [['7/12 من 9 ل 10', '2026-12-07'], ['30/11', '2026-11-30'], ['2026-12-05', '2026-12-05'], ['7 Dec 9:00-10:00', '2026-12-07'], ['Dec 6th', '2026-12-06'],
+      ['7 ديسمبر', '2026-12-07'], ['ديسمبر 6', '2026-12-06'], ['امبارح من 2 ل 3', '2026-12-07'], ['yesterday 9-10', '2026-12-07'], ['أمس', '2026-12-07'], ['الأحد من 10 ل 11', '2026-12-06'],
+      ['Sunday', '2026-12-06'], ['الخميس', '2026-12-03'], ['النهاردة', '2026-12-08'], ['today', '2026-12-08'], ['12/7', '2026-12-07']] as const) expect([text, statedDay(text, sent)]).toEqual([text, day]);
+  });
+  it('ignores numbers that are not a day, days still ahead, and words that only look like a day', () => {
+    for (const text of ['9/12', '1/2 hour', '6-12', 'https://mail.google.com/mail/u/0/#inbox', 'واحد', 'تلات ساعات', 'اربع ساعات', 'اتنين', 'I may 5', 'decided 5', '1/10'])
+      expect([text, statedDay(text, sent)]).toEqual([text, null]);
+  });
+  it('a day applies to its line and the lines after it, up to the next day named', () => {
+    const parts = parseDatedWorkLog('امبارح:\n9:00 - 10:00\n11-12\nالنهارده\n1:00-2:00 pm\n7/12 3:00-3:30', sent);
+    expect(parts.map((p) => [p.date, p.stated, rangesTotalMinutes(p.log.work)])).toEqual([['2026-12-07', true, 150], ['2026-12-08', false, 60]]);
+    expect(parseDatedWorkLog('9:05 AM-9:38 there is an issue', sent).map((p) => [p.date, p.stated])).toEqual([['2026-12-08', false]]);
   });
 });

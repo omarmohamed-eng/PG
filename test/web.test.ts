@@ -719,6 +719,13 @@ describe('a task ticked complete just after midnight', () => {
     const range = (await req('admin', 'GET', '/team/data?from=2026-11-25&to=2026-11-26')).text;
     expect(range).toContain('Closed after midnight');
     await q("delete from time_records where task_gid = $1", [gid]); await q("delete from asana_tasks where gid = $1", [gid]);
+    // a finished task with no time counted is on its due date, not on the day it was ticked
+    const nothing = '1220990000000779';
+    const b3 = [await done('2026-11-23'), await done('2026-11-27')];
+    await q(`insert into asana_tasks (source, gid, name, notes, assignee_gid, assignee_name, completed, completed_at, modified_at, due_on, custom_fields, memberships, effective_projects)
+      values ('demo', $1, 'No time, ticked later', 'desc', '1209100000000001', 'Raha', true, '2026-11-27T10:00:00Z', '2026-11-27T10:00:00Z', '2026-11-23', '[]', $2, $3)`, [nothing, JSON.stringify([{ project: { gid: '1203264719876738', name: 'Data Tasks' } }]), ['1203264719876738']]);
+    expect([await done('2026-11-23'), await done('2026-11-27')]).toEqual([(b3[0] as number) + 1, b3[1]]);
+    await q("delete from asana_tasks where gid = $1", [nothing]);
   });
 });
 
@@ -1089,13 +1096,19 @@ describe('the team day view', () => {
     await mk(forLater, 'now()'); await q("update asana_tasks set due_on = (now() + interval '2 days')::date where gid = $1", [forLater]);
     await mk(untouched, "now() - interval '2 days'"); // nobody has touched it for two days, and Asana kept no record of the Start being typed
     await mk(typedEarlier, 'now()'); // touched today, but its Start time was typed two days ago
+    // the date on the task decides: due yesterday, so it is yesterday's work left open, even though it was touched today
+    const overdue = '1220990000000894'; const spanning = '1220990000000895';
+    await mk(overdue, 'now()'); await q("update asana_tasks set due_on = (now() - interval '1 day')::date where gid = $1", [overdue]);
+    // a task that runs over several days (started yesterday, due tomorrow) is today's too
+    await mk(spanning, 'now()'); await q("update asana_tasks set start_on = (now() - interval '1 day')::date, due_on = (now() + interval '1 day')::date where gid = $1", [spanning]);
     await q(`insert into field_stories (source, gid, task_gid, field_gid, created_by_gid, created_by_name, created_at, new_value) values ('demo', 'fs-left-1', $1, '1209261269888418', '1209100000000001', 'Raha', now() - interval '2 days', '5:15 PM')`, [typedEarlier]);
     const today = (await req('admin', 'GET', '/team/data')).text;
     const row = /data-person="\d+">\s*<td data-label="Person"><a[^>]*>Raha<\/a>[\s\S]*?<\/tr>/.exec(today)?.[0] ?? '';
-    await q("delete from field_stories where gid = 'fs-left-1'"); await q("delete from asana_tasks where source = 'demo' and gid = any($1)", [[untouched, typedEarlier, forLater]]);
+    await q("delete from field_stories where gid = 'fs-left-1'"); await q("delete from asana_tasks where source = 'demo' and gid = any($1)", [[untouched, typedEarlier, forLater, overdue, spanning]]);
     if (!row.includes('<svg')) return; // not a working day today
     expect(row).not.toContain(`/tasks/${forLater}`); // neither a block nor a line under the bar
-    for (const gid of [untouched, typedEarlier]) {
+    expect(new RegExp(`<a href="/tasks/${spanning}"[^>]*><rect`).test(row)).toBe(true);
+    for (const gid of [untouched, typedEarlier, overdue]) {
       expect(new RegExp(`<a href="/tasks/${gid}"[^>]*><rect`).test(row)).toBe(false); // no block on today's bar
       const chip = new RegExp(`<a class="chip prog[^"]*" href="/tasks/${gid}"[^>]*data-tip="([^"]*)"`).exec(row)?.[1] ?? '';
       expect(chip).toContain('In progress since'); // and the day it was started

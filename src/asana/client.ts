@@ -7,7 +7,7 @@ export class AsanaError extends Error {
 }
 
 export const TASK_FIELDS = [
-  'name', 'notes', 'assignee.name', 'assignee.email', 'completed', 'completed_at', 'created_at', 'due_on', 'parent.name', 'permalink_url', 'modified_at',
+  'name', 'notes', 'assignee.name', 'assignee.email', 'completed', 'completed_at', 'created_at', 'due_on', 'start_on', 'parent.name', 'permalink_url', 'modified_at',
   'memberships.project.name', 'custom_fields.name', 'custom_fields.type', 'custom_fields.resource_subtype', 'custom_fields.display_value',
   'custom_fields.text_value', 'custom_fields.number_value', 'custom_fields.enum_value.name', 'num_subtasks', 'actual_time_minutes',
 ].join(',');

@@ -191,10 +191,10 @@ describe('entries from the change history (real case: Modakkir | Budget Media Pl
     expect(r[0]?.details.dateFromDue).toBe(true);
     // no due date on the task: the day the time was typed, as before
     expect(buildTimeRecords(base, opts)[0]).toMatchObject({ workDate: '2026-12-06', dateSource: 'field_change_story' });
-    // a due date still ahead when the time was typed (a deadline, or a copy prepared for a coming day) cannot be the day of the work
-    expect(buildTimeRecords({ ...base, due_on: '2026-12-08' }, opts)[0]).toMatchObject({ workDate: '2026-12-06', dateSource: 'field_change_story' });
-    // nor one long past (more than a week): an old overdue task done now is counted now
-    expect(buildTimeRecords({ ...base, due_on: '2026-11-20' }, opts)[0]).toMatchObject({ workDate: '2026-12-06', dateSource: 'field_change_story' });
+    // the owner's rule has no exceptions: a due date still ahead puts the work on that coming day (it is not today's) …
+    expect(buildTimeRecords({ ...base, due_on: '2026-12-08' }, opts)[0]).toMatchObject({ workDate: '2026-12-08', dateSource: 'due_date', details: { evidenceDay: '2026-12-06' } });
+    // … and one long past puts it on that old day (a task really done later must have its due date changed in Asana)
+    expect(buildTimeRecords({ ...base, due_on: '2026-11-20' }, opts)[0]).toMatchObject({ workDate: '2026-11-20', dateSource: 'due_date' });
     // a value Asana has no story for (filled in by the task's creator), task ticked on Sunday, due Thursday: Thursday too
     const cf = [{ gid: ST, type: 'text', text_value: '7:20 AM' }, { gid: EN, type: 'text', text_value: '9:20 AM' }, { gid: TT, type: 'text', text_value: '120 Mins' }];
     const quiet = { ...base, custom_fields: cf, completed_at: '2026-12-06T07:30:00Z' } as AsanaTaskData;
@@ -613,5 +613,73 @@ describe('field verification per project', () => {
     }
     const wrong = verifyProjectFields({ total_time: FIELD_GIDS.dataTotalTime }, doc.projects.find((p) => p.gid === '1210182543396088')?.custom_field_settings ?? []);
     expect(wrong[0]).toMatchObject({ key: 'total_time', ok: false, note: 'field is not attached to this project' });
+  });
+});
+
+describe('the date on the task decides (owner’s rule, no exceptions)', () => {
+  const D = '1203264719876738';
+  const TT = FIELD_GIDS.dataTotalTime; const ST = FIELD_GIDS.startTime; const EN = FIELD_GIDS.endTime;
+  const projects = projectsMap();
+  const st = (gid: string, field: string, by: string, at: string, v: string | null) => ({ gid, fieldGid: field, createdByGid: by, createdByName: by, createdAt: Date.parse(at), newValue: v });
+  const cm = (gid: string, by: string, at: string, text: string) => ({ gid, createdByGid: by, createdByName: by, createdAt: Date.parse(at), text });
+  const task = (extra: Partial<AsanaTaskData>): AsanaTaskData => ({ gid: 't1', name: 'Task', assignee: { gid: 'zeinab' }, completed: true, completed_at: '2026-12-08T16:10:00Z', memberships: [{ project: { gid: D } }],
+    custom_fields: [{ gid: ST, type: 'text', text_value: '4:00 PM' }, { gid: EN, type: 'text', text_value: '4:40 PM' }, { gid: TT, type: 'text', text_value: '40' }], ...extra } as AsanaTaskData);
+  const run = (t: AsanaTaskData, stories: ReturnType<typeof st>[], comments: ReturnType<typeof cm>[] = []) =>
+    buildTimeRecords(t, { projects, effectiveProjectGids: [D], stories, comments, native: [], timezone: 'Africa/Cairo', workdays: [0, 1, 2, 3, 4, 5, 6] });
+  const typedToday = [st('a', ST, 'zeinab', '2026-12-08T15:59:00Z', '4:00 PM'), st('b', EN, 'zeinab', '2026-12-08T16:00:00Z', '4:40 PM'), st('c', TT, 'zeinab', '2026-12-08T16:01:00Z', '40')];
+  const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+
+  it('a task due yesterday, closed this morning, is yesterday’s — with its times on yesterday', () => {
+    const r = run(task({ due_on: '2026-12-07' }), typedToday);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ workDate: '2026-12-07', dateSource: 'due_date', durationMinutes: 40, countable: true, details: { dateFromDue: true, evidenceDay: '2026-12-08' } });
+    expect([iso(r[0]?.startAt ?? null), iso(r[0]?.endAt ?? null)]).toEqual(['2026-12-07T14:00:00.000Z', '2026-12-07T14:40:00.000Z']);
+  });
+  it('a task due today whose time was typed yesterday is today’s; one due on a coming day is that day’s, not today’s', () => {
+    const yesterday = typedToday.map((x) => ({ ...x, createdAt: x.createdAt - 86400000 }));
+    expect(run(task({ due_on: '2026-12-08' }), yesterday)[0]).toMatchObject({ workDate: '2026-12-08', dateSource: 'due_date' });
+    expect(run(task({ due_on: '2026-12-30' }), typedToday)[0]).toMatchObject({ workDate: '2026-12-30', dateSource: 'due_date' });
+    // on its own due date nothing moves and nothing is labelled
+    expect(run(task({ due_on: '2026-12-08' }), typedToday)[0]).toMatchObject({ workDate: '2026-12-08', dateSource: 'field_change_story' });
+    // no due date: the day the evidence gives
+    expect(run(task({}), typedToday)[0]).toMatchObject({ workDate: '2026-12-08', dateSource: 'field_change_story' });
+  });
+  it('a value Asana has no record of, task ticked on another day: its due date', () => {
+    expect(run(task({ due_on: '2026-12-03' }), [])[0]).toMatchObject({ workDate: '2026-12-03', dateSource: 'due_date', countable: true });
+    expect(run(task({ due_on: '2026-12-10' }), [])[0]).toMatchObject({ workDate: '2026-12-10', dateSource: 'due_date', countable: true });
+    // still open: it waits for completion (a copy prepared for a coming day carries values nobody worked yet)
+    expect(run(task({ due_on: '2026-12-03', completed: false, completed_at: null }), [])[0]).toMatchObject({ workDate: null, reasonCode: 'no_date' });
+  });
+  it('an earlier use of a reused task keeps its own day; only the current entry goes to the due date', () => {
+    const r = run(task({ due_on: '2026-12-08' }), [st('a', TT, 'zeinab', '2026-12-01T10:00:00Z', '30'), st('b', TT, 'zeinab', '2026-12-02T08:00:00Z', null), st('c', TT, 'zeinab', '2026-12-07T10:00:00Z', '40')]);
+    expect(r.map((x) => [x.workDate, x.durationMinutes])).toEqual([['2026-12-01', 30], ['2026-12-08', 40]]);
+  });
+
+  describe('a task that runs over several days (start date before due date)', () => {
+    const ranged = (extra: Partial<AsanaTaskData> = {}) => task({ start_on: '2026-12-02', due_on: '2026-12-08', completed: false, completed_at: null, ...extra });
+    it('time typed on a day inside its dates stays on that day', () => {
+      const r = run(ranged(), [st('a', TT, 'zeinab', '2026-12-03T10:00:00Z', '30'), st('b', TT, 'zeinab', '2026-12-05T10:00:00Z', '45')]);
+      expect(r.map((x) => [x.workDate, x.durationMinutes, x.dateSource])).toEqual([['2026-12-03', 30, 'field_change_story'], ['2026-12-05', 45, 'field_change_story']]);
+      // typed after the due date: the due date; before the start date: the start date
+      expect(run(ranged(), [st('a', TT, 'zeinab', '2026-12-10T10:00:00Z', '30')])[0]).toMatchObject({ workDate: '2026-12-08', dateSource: 'due_date' });
+      expect(run(ranged(), [st('a', TT, 'zeinab', '2026-11-30T10:00:00Z', '30')])[0]).toMatchObject({ workDate: '2026-12-02', dateSource: 'start_date' });
+    });
+    it('real case: work logged in a comment on Dec 2, the Total typed by the reviewer on Dec 8 — it is Dec 2’s work', () => {
+      const r = run(ranged({ custom_fields: [{ gid: TT, type: 'text', text_value: '35 Mins' }] }), [st('a', TT, 'samaa', '2026-12-08T07:17:00Z', '35 Mins')],
+        [cm('k', 'zeinab', '2026-12-02T13:06:00Z', 'journey 1 about 10:25 AM to 10:40 AM (15 mins). Journeys 2 and 3 about 11:04 AM to 11:24 AM (20 mins together). Total 35 mins.')]);
+      expect(r.map((x) => [x.workDate, x.durationMinutes, x.countable])).toEqual([['2026-12-02', 35, true]]);
+      expect(r[0]?.details).toMatchObject({ splitFromDay: '2026-12-08' });
+    });
+    it('several days logged in comments: each day gets its logged time out of the Total, the rest stays where the Total was typed', () => {
+      const r = run(ranged({ custom_fields: [{ gid: TT, type: 'text', text_value: '3h' }] }), [st('a', TT, 'zeinab', '2026-12-06T15:00:00Z', '3h')],
+        [cm('k1', 'zeinab', '2026-12-03T12:00:00Z', 'من 10 ل 11'), cm('k2', 'zeinab', '2026-12-06T12:00:00Z', 'امبارح من 1:00 ل 1:30 pm')]);
+      expect(r.map((x) => [x.workDate, x.durationMinutes])).toEqual([['2026-12-03', 60], ['2026-12-05', 30], ['2026-12-06', 90]]);
+      expect(r.reduce((n, x) => n + (x.durationMinutes ?? 0), 0)).toBe(180);
+    });
+    it('a day logged only in a comment, with no Total after it: counted on that day (or the day the comment names), waiting for a lead', () => {
+      const r = run(ranged({ custom_fields: [] }), [], [cm('k1', 'zeinab', '2026-12-04T12:00:00Z', '9:00 - 10:00'), cm('k2', 'zeinab', '2026-12-06T08:00:00Z', '5/12\n2:00 - 2:45 pm')]);
+      expect(r.map((x) => [x.workDate, x.durationMinutes, x.countable])).toEqual([['2026-12-04', 60, true], ['2026-12-05', 45, true]]);
+      expect(r.every((x) => x.details.derivedFromComment === true)).toBe(true);
+    });
   });
 });

@@ -1,6 +1,6 @@
 import { parseDuration, parseEstimate, type DurationResult } from '../lib/duration.js';
 import { parseTimeOfDay as parseClock, zonedToUtc, localDateOf, localMinutesOf, addDays, weekdayOf } from '../lib/time.js';
-import { parseWorkLog, parseTimeRanges, pausesFromEvents, mergeRanges, type WorkLog } from '../lib/time-ranges.js';
+import { parseDatedWorkLog, parseTimeRanges, pausesFromEvents, mergeRanges, type WorkLog } from '../lib/time-ranges.js';
 
 export interface AsanaCustomField {
   gid: string;
@@ -23,6 +23,8 @@ export interface AsanaTaskData {
   /** When the task was created in Asana (a Start time no story wrote was filled in then). */
   created_at?: string | null;
   due_on?: string | null;
+  /** The task's start date: earlier than the due date, the task runs over several days. */
+  start_on?: string | null;
   parent?: { gid: string; name?: string } | null;
   permalink_url?: string | null;
   modified_at?: string | null;
@@ -235,11 +237,19 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     for (let i = 0; i < 7 && !days.includes(weekdayOf(d)); i++) d = addDays(d, -1);
     return d;
   };
-  interface RangedComment extends TaskComment { log: WorkLog; date: string }
+  interface RangedComment extends TaskComment { log: WorkLog; date: string; /** the comment named the day ("7/12", "امبارح") */ dateStated?: boolean }
   // Comments that say something about time on the task: from–to spans of work, pauses, "stopped at"/"back at" notes.
-  // Only the assignee's own comments are used.
-  const ranged: RangedComment[] = (ctx.comments ?? []).map((c) => ({ ...c, log: parseWorkLog(c.text), date: localDateOf(c.createdAt, tz) }))
+  // Only the assignee's own comments are used. A comment is about the day it names, or else the day it was written;
+  // one that names several days is read as one part per day.
+  const ranged: RangedComment[] = (ctx.comments ?? []).flatMap((c) => parseDatedWorkLog(c.text, localDateOf(c.createdAt, tz)).map((x) => ({ ...c, log: x.log, date: x.date, dateStated: x.stated || undefined })))
     .filter((c) => c.log.work.length + c.log.pauses.length + c.log.maybe.length + c.log.events.length > 0).sort((x, y) => x.createdAt - y.createdAt);
+  // The owner's rule: the date on the task decides. A task with a due date is counted on that day — whenever the time
+  // was typed or the task ticked, before or after. A task whose start date is earlier than its due date runs over
+  // several days: its work stays on the day it was done (the day it was logged, or the day a comment names), kept
+  // inside start → due.
+  const dueOn = task.due_on ?? null;
+  const startOn = dueOn && task.start_on && task.start_on < dueOn ? task.start_on : null;
+  const taskDay = (day: string): string => (!dueOn ? day : !startOn ? dueOn : day < startOn ? startOn : day > dueOn ? dueOn : day);
   const firstTime = (c: RangedComment) => Math.min(...[...c.log.work, ...c.log.pauses, ...c.log.maybe].map((x) => x.start), ...c.log.events.map((x) => x.at));
 
   const makeRow = (a: {
@@ -263,6 +273,11 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     deriveFromComments?: boolean;
     /** No change record exists for the value: the day is the completion day, if Start→End ends by this moment. */
     completedAt?: number;
+    /** Put the entry on the day the task's dates give (see `taskDay`), whatever day the evidence gives. */
+    placeOnTaskDate?: boolean;
+    /** Part of a Total typed on another day: the minutes the comments log on this entry's day. */
+    minutesOverride?: number;
+    splitNote?: string;
   }): TimeRecordRow => {
     const bare = a.project.options.bareUnit ?? 'minutes';
     // Recurring slip: the End time typed into Total time and the duration into End time ("9:15 | 35 Mins | 9:50",
@@ -284,6 +299,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       }
     }
     const parsed = parseDuration(useTotal, bare);
+    if (a.minutesOverride !== undefined && parsed.status === 'ok') { parsed.minutes = a.minutesOverride; if (a.splitNote) parsed.notes.push(a.splitNote); }
     const startParsed = parseTimeOfDay(a.rawStart, tz);
     let endParsed = parseTimeOfDay(useEnd, tz);
     // Recurring slip: the duration typed again in End time ("12:54 | 30m | 30m"). When it agrees with the Total (or
@@ -464,11 +480,22 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
         startAt += shift; endAt += shift; if (intervals) intervals = intervals.map(([x, y]) => [x + shift, y + shift]);
       }
     }
+    // the date on the task decides (see taskDay); the times keep their clock, moved to that day
+    let evidenceDay: string | undefined;
+    if (a.placeOnTaskDate && workDate && dueOn && taskDay(workDate) !== workDate) {
+      const day = taskDay(workDate); const shift = zonedToUtc(day, 0, tz) - zonedToUtc(workDate, 0, tz);
+      evidenceDay = workDate; workDate = day; dateSource = day === dueOn ? 'due_date' : 'start_date';
+      if (startAt !== null) startAt += shift;
+      if (endAt !== null) endAt += shift;
+      if (intervals) intervals = intervals.map(([x, y]) => [x + shift, y + shift]);
+      dateInferred = false; overnightDay = undefined; movedToStartDay = false; completion = undefined;
+    }
     let reasonCode: ReasonCode = 'ok';
     let reasonDetail = completion === 'same_day' ? 'Counted for the task owner on the day the task was completed (Asana kept no record of when the value was typed; Start→End ends before the completion).'
       : completion === 'earlier_day' ? 'Counted for the task owner on the working day before the task was completed (Asana kept no record of when the value was typed; Start→End is later than the completion time, so the work was done earlier).'
         : completion === 'no_times' ? 'Counted for the task owner on the day the task was completed (Asana kept no record of when the value was typed, and there is no readable Start and End).'
-          : a.dateSource === 'due_date' ? 'Counted for the task owner on the task\'s due date (the time was typed, or the task ticked, on a later day).'
+          : dateSource === 'due_date' ? `Counted for the task owner on the task's due date: the date on the task decides${evidenceDay ? ` (the time was typed, or the task ticked, on ${evidenceDay})` : ''}.`
+            : dateSource === 'start_date' ? `Counted for the task owner on the task's start date: the date on the task decides${evidenceDay ? ` (the time was typed on ${evidenceDay}, before the task's dates)` : ''}.`
             : 'Counted for the task owner on the day it was entered.';
     if (parsed.status === 'blank') { reasonCode = 'blank_total'; reasonDetail = `Total time (field ${a.fieldGid} in ${a.project.name}) is blank.`; }
     else if (parsed.status === 'invalid') { reasonCode = 'invalid_total'; reasonDetail = `Total time "${a.rawTotal}" could not be parsed (${parsed.notes.join('; ')}).`; }
@@ -486,7 +513,7 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       startAt: countable ? startAt : null, endAt: countable ? endAt : null, intervalMinutes, discrepancyMinutes,
       parseStatus: parsed.status, projectGid: a.project.gid, fieldGid: a.fieldGid,
       attributionSource: a.attributionSource, dateSource, countable, reasonCode, reasonDetail, isCurrent: a.isCurrent,
-      details: { parseNotes: parsed.notes, intervalNotes, dateInferred: dateInferred || undefined, overnight: overnightDay ? true : undefined, closedLate: movedToStartDay || undefined, autoFix, suggestedMinutes, dateFromCompletion: completion ? true : undefined, completionDay: completion, swappedEndTotal: swapped || undefined, suspectSwap: suspectSwap || undefined,
+      details: { parseNotes: parsed.notes, intervalNotes, dateFromDue: dateSource === 'due_date' && evidenceDay ? true : undefined, evidenceDay, dateFromStartOn: dateSource === 'start_date' ? true : undefined, dateInferred: dateInferred || undefined, overnight: overnightDay ? true : undefined, closedLate: movedToStartDay || undefined, autoFix, suggestedMinutes, dateFromCompletion: completion ? true : undefined, completionDay: completion, swappedEndTotal: swapped || undefined, suspectSwap: suspectSwap || undefined,
         intervals: countable ? intervals : undefined, ...commentDetails, ...estimate, ...a.details },
     };
   };
@@ -508,12 +535,6 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   const minutesOf = (v: string | null, p: ProjectConfig) => parseDuration(v, p.options.bareUnit ?? 'minutes').minutes;
   // A Total field holding a value that no story ever wrote (filled by the task's creator, or carried over by
   // "duplicate task") has held it all along.
-  /**
-   * The task's due date as the day of its work: when it is earlier than the day the evidence gives (`day`) and at most a
-   * week before the time was typed or the task ticked (`seenOn`). A due date still ahead is a deadline or a copy prepared
-   * for a coming day; one long past is an old overdue task being done now. Neither says when the work was.
-   */
-  const dueDayFor = (day: string, seenOn: string): string | undefined => (task.due_on && task.due_on < day && task.due_on >= addDays(seenOn, -7) ? task.due_on : undefined);
   const timeFieldStories = (key: 'start_time' | 'end_time') => {
     const gids = new Set(applicable.map((p) => p.fieldMap[key]).filter(Boolean));
     return ctx.stories.filter((x) => x.fieldGid && gids.has(x.fieldGid) && !isBlank(x.newValue)).sort((a, b) => b.createdAt - a.createdAt);
@@ -586,16 +607,20 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
     // ... or the assignee logged from–to ranges in a comment that day
     const logs = ranged.filter((c) => !!ownerGid && c.createdByGid === ownerGid);
     // a day is created by Start+End, or by listed spans of work; pauses and stop/back notes alone never create time
-    const days = [...new Set([...fieldDays, ...logs.filter((c) => c.log.work.length > 0).map((c) => c.date)])].sort();
+    let days = [...new Set([...fieldDays, ...logs.filter((c) => c.log.work.length > 0).map((c) => c.date)])].sort();
+    // a one-day task is all on its due date: one row, with every day's logs
+    const oneDay = !!dueOn && !startOn;
+    if (oneDay) days = days.slice(-1);
     days.forEach((date, idx) => {
       const endStory = fieldDays.has(date) ? ends.find((x) => localDateOf(x.createdAt, tz) === date) as FieldStory : null;
-      const dayLogs = logs.filter((c) => c.date === date);
+      const dayLogs = logs.filter((c) => oneDay || c.date === date);
       const by = endStory ? { gid: endStory.createdByGid, name: endStory.createdByName, at: endStory.createdAt } : { gid: (dayLogs[0] as RangedComment).createdByGid, name: (dayLogs[0] as RangedComment).createdByName, at: (dayLogs[dayLogs.length - 1] as RangedComment).createdAt };
       rows.push(makeRow({
         key: `custom:${task.gid}:${date}`, project: total.chosen?.project as ProjectConfig, fieldGid: total.chosen?.fieldGid as string, rawTotal: total.chosen?.raw ?? null,
         rawStart: endStory ? lastOnDay('start_time', date) : null, rawEnd: endStory?.newValue ?? null, personGid: ownerGid, attributionSource: ownerGid ? 'task_owner' : null,
         workDate: date, dateSource: 'field_change_story', isCurrent: idx === days.length - 1, enteredAt: endStory?.createdAt, deriveFromInterval: !!endStory,
-        comments: dayLogs, deriveFromComments: true,
+        // the date on the task decides; days of a several-day task before it was planned keep their own day
+        comments: dayLogs, deriveFromComments: true, placeOnTaskDate: oneDay || idx === days.length - 1,
         details: { candidates: candidateDetails, enteredByGid: by.gid, enteredByName: by.name, enteredByOther: !!ownerGid && by.gid !== ownerGid ? true : undefined, storyAt: new Date(by.at).toISOString() },
       }));
     });
@@ -603,16 +628,50 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   }
 
   if (kept.length) {
-    // Comments belong to the entry of the day they were written. An entry with none of its own takes the comments
+    // Comments belong to the entry of the day they are about. An entry with none of its own takes the comments
     // written since the previous entry (within 4 days): the Total was typed late and they say when the work was done.
     const mine = ranged.filter((c) => !!ownerGid && c.createdByGid === ownerGid);
     const sameDay = kept.map((e) => mine.filter((c) => c.date === e.date));
     const entryDates = new Set(kept.map((e) => e.date));
+    // A task running over several days: days inside start → due on which the assignee's comments log work and no Total
+    // was typed. The next Total typed covers them and stays the counted value: each such day gets its logged minutes out
+    // of it, in order, and what is left stays on the Total's own day. When no Total follows, each such day is counted
+    // from its comment alone, flagged for a lead like any comment log.
+    const logDays = startOn ? [...new Set(mine.filter((c) => c.log.work.length > 0 && !entryDates.has(c.date) && c.date >= (startOn as string) && c.date <= (dueOn as string)).map((c) => c.date))].sort() : [];
+    const logged = (date: string) => mergeRanges(mine.filter((c) => c.date === date).flatMap((c) => c.log.work)).reduce((n, x) => n + x.end - x.start, 0);
+    const covers = new Map<number, string[]>();
+    const alone: string[] = [];
+    for (const d of logDays) {
+      const idx = kept.findIndex((e) => e.date > d);
+      const prev = idx > 0 ? (kept[idx - 1] as Entry).date : '';
+      if (idx >= 0 && d > prev) covers.set(idx, [...(covers.get(idx) ?? []), d]); else alone.push(d);
+    }
+    const splitRows: TimeRecordRow[] = [];
     kept.forEach((e, idx) => {
       const isCurrent = idx === kept.length - 1;
       let comments = sameDay[idx] as RangedComment[];
       let commentDate: string | undefined;
-      if (!comments.length) {
+      let minutesOverride: number | undefined;
+      let splitNote: string | undefined;
+      const covered = covers.get(idx) ?? [];
+      if (covered.length) {
+        const total = minutesOf(e.value, e.project);
+        if (total !== null) {
+          let left = total;
+          for (const d of covered) {
+            const part = Math.min(logged(d), left); left -= part;
+            if (part <= 0) continue;
+            splitRows.push(makeRow({
+              key: `custom:${task.gid}:${d}`, project: e.project, fieldGid: e.fieldGid, rawTotal: e.value, rawStart: null, rawEnd: null, personGid: ownerGid, attributionSource: ownerGid ? 'task_owner' : null,
+              workDate: d, dateSource: 'comment_time_ranges', isCurrent: false, comments: mine.filter((c) => c.date === d), minutesOverride: part,
+              splitNote: `Part of the Total typed on ${e.date} ("${e.value}"): the minutes the comment logs on this day`,
+              details: { splitFromDay: e.date, enteredByGid: e.by, enteredByName: e.byName, storyAt: new Date(e.at).toISOString() },
+            }));
+          }
+          minutesOverride = left;
+          splitNote = `The Total "${e.value}" less ${total - left} min the comments log on ${covered.join(', ')}`;
+        } else alone.push(...covered);
+      } else if (!comments.length && !startOn) {
         const prev = kept[idx - 1]?.date ?? '';
         const earlier = mine.filter((c) => c.log.work.length > 0 && c.date < e.date && c.date > prev && c.date >= addDays(e.date, -4) && !entryDates.has(c.date));
         if (new Set(earlier.map((c) => c.date)).size === 1) { comments = earlier; commentDate = (earlier[0] as RangedComment).date; }
@@ -627,29 +686,46 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
       // an entry of the evening before: its End was typed after midnight, with the Total
       const rawEnd = (e.typedOn ? lastOnDay('end_time', e.typedOn) : null) ?? lastOnDay('end_time', e.date) ?? (isCurrent ? endNow?.raw ?? null : null);
       const personGid = ownerGid;
-      // The owner's rule: the date on the task decides. Time typed after the task's due date — by a reviewer days later, or
-      // when a forgotten task is finally closed — is counted on the due date (see dueDayFor). Only the task's current entry:
-      // an earlier use of a reused task keeps its own day.
-      const dueDay = isCurrent ? dueDayFor(e.date, e.typedOn ?? e.date) : undefined;
+      if (minutesOverride === 0 && !comments.length) return; // the whole Total was the work of the days its comments name
       rows.push(makeRow({
         key: `custom:${task.gid}:${e.date}`, project: e.project, fieldGid: e.fieldGid, rawTotal: e.value, rawStart, rawEnd,
-        personGid, attributionSource: ownerGid ? 'task_owner' : null, workDate: dueDay ?? e.date, dateSource: dueDay ? 'due_date' : e.typedOn ? 'start_story_day' : 'field_change_story', isCurrent,
+        personGid, attributionSource: ownerGid ? 'task_owner' : null, workDate: e.date, dateSource: e.typedOn ? 'start_story_day' : 'field_change_story', isCurrent,
         // a Start time left over from another day says nothing about when this entry's work happened
-        enteredAt: startThatDay && !dueDay ? e.at : undefined, typedAt: e.at, startedDay, endDay: !dueDay && e.typedOn && lastOnDay('end_time', e.typedOn) !== null ? e.typedOn : undefined, comments, commentDate,
+        enteredAt: startThatDay ? e.at : undefined, typedAt: e.at, startedDay, endDay: e.typedOn && lastOnDay('end_time', e.typedOn) !== null ? e.typedOn : undefined, comments, commentDate,
+        // The owner's rule: the date on the task decides (see taskDay). Only the task's current entry: an earlier use of a
+        // reused task keeps its own day.
+        placeOnTaskDate: isCurrent, minutesOverride, splitNote,
         details: {
-          dateFromDue: dueDay ? true : undefined,
-          dateFromStart: e.typedOn && !dueDay ? true : undefined,
+          dateFromStart: e.typedOn ? true : undefined,
           fellBackFromProject: e.rank > 0 ? total.candidates[0]?.project.gid : undefined, fieldConflict: e.conflict || (isCurrent && total.conflict),
           candidates: isCurrent ? candidateDetails : undefined, enteredByGid: e.by, enteredByName: e.byName, enteredByOther: !!ownerGid && !!e.by && e.by !== ownerGid ? true : undefined,
           correctedBy: e.correctedBy ?? undefined, storyAt: new Date(e.at).toISOString(), entriesOnTask: kept.length, possibleCorrection: e.reused || undefined,
         },
       }));
     });
+    rows.push(...splitRows);
+    // days of a several-day task logged only in comments, with no Total that covers them: counted from the comment
+    for (const d of [...new Set(alone)].sort()) {
+      const dayLogs = mine.filter((c) => c.date === d);
+      const first = dayLogs[0] as RangedComment;
+      rows.push(makeRow({
+        key: `custom:${task.gid}:${d}`, project: total.chosen?.project as ProjectConfig, fieldGid: total.chosen?.fieldGid as string, rawTotal: null, rawStart: null, rawEnd: null,
+        personGid: ownerGid, attributionSource: ownerGid ? 'task_owner' : null, workDate: d, dateSource: 'comment_time_ranges', isCurrent: false, comments: dayLogs, deriveFromComments: true,
+        details: { enteredByGid: first.createdByGid, enteredByName: first.createdByName, storyAt: new Date(first.createdAt).toISOString() },
+      }));
+    }
+    rows.sort((x, y) => (x.workDate ?? '').localeCompare(y.workDate ?? ''));
     // One entry per task per day. An entry can be placed on a day that already has one — a value emptied and typed again
-    // the next morning lands back on the day of the work. The later one stands; the earlier is the same work.
-    const lastOn = new Map<string, TimeRecordRow>();
-    for (const r of rows) if (r.kind === 'asana_custom' && r.workDate) lastOn.set(r.workDate, r);
-    return rows.filter((r) => r.kind !== 'asana_custom' || !r.workDate || lastOn.get(r.workDate) === r);
+    // the next morning lands back on the day of the work, or the current entry is placed on the due date. The newest one
+    // stands; the earlier is the same work.
+    const newest = new Map<string, TimeRecordRow>();
+    for (const r of rows) {
+      if (r.kind !== 'asana_custom' || !r.workDate) continue;
+      const had = newest.get(r.workDate);
+      const at = (x: TimeRecordRow) => (x.isCurrent ? Infinity : Date.parse(String(x.details.storyAt ?? 0)) || 0);
+      if (!had || at(r) >= at(had)) newest.set(r.workDate, r);
+    }
+    return rows.filter((r) => r.kind !== 'asana_custom' || !r.workDate || newest.get(r.workDate) === r);
   }
 
   // ---- no change history for the mapped fields: the current value only. Either blank, or a value Asana has no
@@ -665,14 +741,13 @@ export function buildTimeRecords(task: AsanaTaskData, ctx: BuildContext): TimeRe
   const completedMs = task.completed && task.completed_at ? Date.parse(task.completed_at) : null;
   let completedAt: number | undefined;
   if (!workDate && completedMs !== null && ownerGid && !isBlank(total.chosen.raw)) {
-    // dated by the task: its due date when that is before the day it was ticked (within a week), else the day it was ticked
-    const ticked = localDateOf(completedMs, tz); const due = dueDayFor(ticked, ticked);
-    if (due) { workDate = due; dateSource = 'due_date'; } else { workDate = ticked; dateSource = 'completed_day'; completedAt = completedMs; }
+    // dated by the completion, then put on the day the task's dates give (its due date for a one-day task)
+    workDate = localDateOf(completedMs, tz); dateSource = 'completed_day'; completedAt = completedMs;
   }
   rows.push(makeRow({
     key: `custom:${task.gid}`, project, fieldGid: total.chosen.fieldGid, rawTotal: total.chosen.raw, rawStart: startNow?.raw ?? null, rawEnd: endNow?.raw ?? null,
-    personGid, attributionSource, workDate, dateSource, isCurrent: true, completedAt,
-    details: { dateFromDue: dateSource === 'due_date' ? true : undefined, fellBackFromProject: total.fellBack ? total.candidates[0]?.project.gid : undefined, fieldConflict: total.conflict, candidates: candidateDetails, enteredByName: null, storyAt: null },
+    personGid, attributionSource, workDate, dateSource, isCurrent: true, completedAt, placeOnTaskDate: dateSource === 'completed_day',
+    details: { fellBackFromProject: total.fellBack ? total.candidates[0]?.project.gid : undefined, fieldConflict: total.conflict, candidates: candidateDetails, enteredByName: null, storyAt: null },
   }));
   return rows;
 }
