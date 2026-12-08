@@ -1,0 +1,43 @@
+{
+  "name": "digitell-ops",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch src/web/server.ts",
+    "dev:worker": "tsx watch src/worker.ts",
+    "start": "node dist/src/main.js",
+    "start:worker": "node dist/src/worker.js",
+    "migrate": "tsx src/scripts/migrate.ts",
+    "migrate:prod": "node dist/src/scripts/migrate.js",
+    "seed:demo": "tsx src/scripts/seed-demo.ts",
+    "create-admin": "tsx src/scripts/create-admin.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "tsx test/e2e/run-e2e.ts",
+    "build": "tsc -p tsconfig.build.json && node -e \"require('fs').cpSync('src/web/static','dist/src/web/static',{recursive:true})\"",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "db:local": "docker compose up -d db",
+    "start:web": "node dist/src/web/server.js",
+    "dev:all": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@fontsource/ibm-plex-sans-arabic": "^5.3.0",
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "eslint": "^9.39.5",
+    "playwright-core": "^1.65.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^3.2.7"
+  }
+}

@@ -1,0 +1,34 @@
+# Render Blueprint — FREE setup ($0): one free web service running web + worker in one process,
+# with the database on Supabase (free). Secrets (sync: false) are typed into the Render dashboard only.
+# Free web services sleep after 15 min without traffic: point a free uptime monitor at /healthz every 5 min.
+services:
+  - type: web
+    name: digitell-ops
+    runtime: docker
+    plan: free
+    branch: digitell-ops
+    healthCheckPath: /healthz
+    dockerCommand: node dist/src/main.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false   # Supabase → Connect → Session pooler URI (port 5432)
+      - key: DATABASE_SSL
+        value: "true"
+      - key: DB_SCHEMA
+        value: digitell
+      - key: DB_POOL_MAX
+        value: "5"
+      - key: SYNC_INTERVAL_SEC
+        value: "300"
+      - key: PUBLIC_URL
+        sync: false   # https://ops.<your-domain> (or the onrender.com URL until DNS is set)
+      - key: APP_ENCRYPTION_KEY
+        generateValue: true
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false   # the first admin; a single-use set-password link appears in the logs
+      - key: ASANA_CLIENT_ID
+        sync: false
+      - key: ASANA_CLIENT_SECRET
+        sync: false

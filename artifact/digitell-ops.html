@@ -1,0 +1,773 @@
+<title>DigiTell Ops</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an operations ledger for team leads
+   IDEA a planning-office time ledger: ruled sheets, a shift bar per person, a brick stamp for what needs fixing
+   PICTURE the team shift board: one ruled row per employee with a 09:00–18:00 bar showing verified, idle and uncovered time
+   COLOUR stone ground, black ink, white panels, brick #c8371e for problems, deep green for verified time
+   TYPE Schibsted Grotesk (Latin) + IBM Plex Sans Arabic
+   LAYOUT laptop: header, tabs, filters row, board full width; phone: stacked cards, bar under each name */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#ffffff,#211f1c);--ink:light-dark(#141210,#efebe5);--mute:light-dark(#5b564f,#a9a39a);--line:light-dark(#d3cec6,#38342f);--brick:light-dark(#c8371e,#ff7a5c);--ok:light-dark(#1f6b45,#6fd19d);--idle:light-dark(#8a8378,#8f887d);--gap:light-dark(#f3d3c9,#4a2a22);--tint:light-dark(#f4f2ee,#2a2724)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Schibsted Grotesk","IBM Plex Sans Arabic",system-ui,sans-serif;overflow-x:clip}
+[dir=rtl] body,[dir=rtl] input,[dir=rtl] select,[dir=rtl] button{font-family:"IBM Plex Sans Arabic","Schibsted Grotesk",system-ui,sans-serif}
+.wrap{padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+header{background:var(--ink);color:var(--bg);padding-block:12px}
+header .row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.brand{font-weight:700;font-size:18px;letter-spacing:-.01em}
+.badge{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--brick);color:#fff;font-weight:600}
+.badge.live{background:var(--ok)}
+.spacer{flex:1}
+header button{background:transparent;color:var(--bg);border:1px solid color-mix(in srgb,var(--bg) 40%,transparent)}
+nav{display:flex;gap:4px;flex-wrap:wrap;padding-block:10px;border-bottom:2px solid var(--ink)}
+nav a{padding:8px 12px;border-radius:6px;color:var(--ink);text-decoration:none;font-weight:600}
+nav a.on{background:var(--ink);color:var(--bg)}
+nav details{position:relative}
+nav summary{list-style:none;cursor:pointer;padding:8px 12px;font-weight:600}
+nav summary::-webkit-details-marker{display:none}
+nav .menu{position:absolute;inset-inline-start:0;top:100%;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px;display:grid;min-width:12rem;z-index:5}
+main{padding-block:18px 40px}
+h1{font-size:clamp(26px,3.4vw,36px);line-height:1.1;letter-spacing:-.02em;margin:4px 0 12px}
+h2{font-size:18px;margin:22px 0 8px}
+.lead{color:var(--mute);margin:0 0 14px;max-width:70ch}
+.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:14px}
+label{display:grid;gap:3px;font-size:13px;color:var(--mute)}
+input,select,textarea{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+button,.btn{font:inherit;font-weight:600;padding:8px 14px;border-radius:6px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer;min-height:40px}
+button.ghost{background:transparent;color:var(--ink)}
+button.small{min-height:32px;padding:4px 10px;font-size:13px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.notice{background:color-mix(in srgb,var(--brick) 12%,var(--panel));border:1px solid var(--brick);border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--panel)}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+th{font-size:12px;color:var(--mute);font-weight:600;background:var(--tint)}
+td.num,th.num{white-space:nowrap}
+.board{display:grid;gap:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.prow{display:grid;grid-template-columns:minmax(150px,1.1fr) minmax(0,2.4fr) repeat(4,minmax(78px,.55fr));gap:12px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+.prow:hover{background:var(--tint)}
+.prow.head{cursor:default;background:var(--tint);font-size:12px;color:var(--mute);font-weight:600}
+.pname{font-weight:700;font-size:16px}
+.psub{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+.big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cap{font-size:12px;color:var(--mute)}
+.bar{direction:ltr;position:relative;height:26px;background:var(--gap);border-radius:4px;overflow:hidden}
+.bar i{position:absolute;top:0;bottom:0}
+.bar i.v{background:var(--ok)}
+.bar i.d{background:var(--idle)}
+.bar i.b{background:repeating-linear-gradient(45deg,var(--tint) 0 4px,var(--line) 4px 8px)}
+.bar i.f{background:var(--tint);opacity:.85}
+.bar i.now{width:2px;background:var(--ink)}
+.ticks{display:flex;justify-content:space-between;font-size:11px;color:var(--mute);margin-top:2px;direction:ltr}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin:8px 0 14px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:2px;margin-inline-end:6px;vertical-align:-2px;background:var(--c)}
+.chip{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);margin:2px 2px 2px 0}
+.chip.err{border-color:var(--brick);color:var(--brick)}
+.chip.warn{border-color:var(--idle)}
+.chip.ok{border-color:var(--ok);color:var(--ok)}
+.run{color:var(--ok);font-weight:700;font-size:13px;white-space:nowrap}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:var(--tint);padding:1px 5px;border-radius:4px;unicode-bidi:plaintext;white-space:pre}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}
+.stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px;margin-bottom:14px}
+.stat>div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.task{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.task h3{margin:0 0 6px;font-size:16px}
+.muted{color:var(--mute)}
+.bad{color:var(--brick);font-weight:600}
+.okc{color:var(--ok);font-weight:600}
+.drawer{position:fixed;inset:0;background:color-mix(in srgb,#000 45%,transparent);display:flex;justify-content:flex-end;z-index:20}
+.drawer>div{background:var(--bg);width:min(980px,100%);height:100%;overflow:auto;padding:16px max(3vw,16px) 40px;padding-top:calc(16px + env(safe-area-inset-top,0px))}
+.toast{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom,0px));inset-inline-start:16px;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:8px;z-index:30;max-width:calc(100% - 32px)}
+details.fold summary{cursor:pointer;color:var(--mute);font-size:13px}
+.notes{white-space:pre-wrap;font-size:14px;max-height:240px;overflow:auto}
+footer{color:var(--mute);font-size:12px;padding-block:10px 30px}
+@media(max-width:760px){.prow{grid-template-columns:1fr 1fr;gap:8px}.prow .barcell{grid-column:1/-1;order:2}.prow.head{display:none}.prow>div:nth-child(n+3){order:3}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 5px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:none;padding:3px 6px}.stack td::before{content:attr(data-l);color:var(--mute);font-size:12px}}
+@media(prefers-reduced-motion:no-preference){.prow{transition:background .15s}}
+</style>
+
+<header class="wrap"><div class="row">
+  <span class="brand">DigiTell Ops</span>
+  <span id="modeBadge" class="badge">DEMO</span>
+  <span class="spacer"></span>
+  <span id="who" class="cap" style="color:inherit"></span>
+  <button id="langBtn" class="small">English</button>
+</div></header>
+<div class="wrap"><nav id="nav"></nav></div>
+<main class="wrap" id="main"></main>
+<footer class="wrap" id="foot"></footer>
+<div id="drawer"></div>
+
+<script>
+{
+/* ================= i18n ================= */
+const I = {
+ar:{marketing:'التسويق',technical:'الفريق التقني',data:'البيانات',review:'مراجعة البيانات',more:'المزيد',tasks:'المهام',journeys:'الرحلات',weekly:'الملخص الأسبوعي',settings:'الإعدادات',
+date:'التاريخ',asof:'لحد الساعة (اختياري)',today:'النهارده',prev:'يوم الشغل اللي قبله',from:'من',to:'إلى',team:'الفريق',person:'الموظف',all:'الكل',
+scheduled:'المجدول لحد دلوقتي',recorded:'المسجل',occupancy:'الإشغال المؤكد',ratio:'نسبة الوقت المسجل',worked:'اشتغل على',completed:'خلّص',lastv:'آخر شغل مؤكد',lasttask:'آخر مهمة',idle:'خمول مؤكد',uncovered:'غير مغطى',
+legV:'شغل مؤكد',legI:'خمول مؤكد',legU:'غير مغطى',legB:'استراحة',beforeShift:'الوردية لسه ما بدأتش ({s})، فالوقت المجدول صفر.',nonWork:'اليوم ده مش يوم شغل.',future:'التاريخ ده لسه ماجاش.',
+running:'شغال',none:'—',tasksDone:'مهام خلصت',tasksWorked:'مهام عليها وقت',desc:'الوصف الأصلي',notesW:'ملاحظات الشغل',rawTotal:'Total time الخام',parsed:'بعد التحويل',rawStart:'Start',rawEnd:'End',interval:'من البداية للنهاية',diff:'الفرق',enteredBy:'اتنسب لـ',owner:'صاحب المهمة',counted:'محسوب',notCounted:'مش محسوب',estimate:'التقدير',status:'الحالة',source:'المصدر',openAsana:'افتح في Asana',timeRange:'الوقت في الأيام المختارة',
+timer:'المؤقت',start:'ابدأ',pause:'وقّف مؤقتًا',resume:'كمّل',stop:'إنهاء',addSession:'إضافة جلسة شغل',save:'حفظ',note:'ملاحظة',task:'المهمة',recordIdle:'تسجيل خمول مؤكد',reason:'السبب',exportCsv:'تصدير CSV',close:'إغلاق',
+thisIsMe:'ده أنا',claimed:'إنت مسجّل كـ {n}',needsFix:'محتاج تصليح',complete:'مكتمل',issues:'المشاكل',gaps:'فجوات التغطية',week:'الأسبوع',highlights:'أهم الملاحظات',
+generate:'اعمل مسودات الأسبوع',addJourney:'إضافة رحلة',name:'الاسم',language:'اللغة',priority:'الأولوية',done:'خلصت',queued:'في الانتظار',drafted:'ليها مسودة',
+noPeople:'لسه مافيش موظفين في الفريق ده. ضيفهم من الإعدادات.',noData:'مافيش بيانات للاختيار ده.',readOnly:'إنت بتشوف بس — التعديل للمحررين.',search:'دوّر على مهمة',
+demoNote:'بيانات تجريبية للعرض — مش بيانات حقيقية.',liveNote:'بيانات حقيقية من ملفات Asana المستوردة.',saved:'اتحفظ',failed:'ماتحفظش',sampleOnly:'في وضع التجربة التعديلات مش بتتحفظ.'},
+en:{marketing:'Marketing',technical:'Technical',data:'Data',review:'Data Review',more:'More',tasks:'Tasks',journeys:'Journeys',weekly:'Weekly Summary',settings:'Settings',
+date:'Date',asof:'As of (optional)',today:'Today',prev:'Previous workday',from:'From',to:'To',team:'Team',person:'Person',all:'All',
+scheduled:'Scheduled so far',recorded:'Recorded',occupancy:'Verified occupancy',ratio:'Logged-time ratio',worked:'Worked on',completed:'Completed',lastv:'Last verified work',lasttask:'Last task',idle:'Confirmed idle',uncovered:'Uncovered',
+legV:'Verified work',legI:'Confirmed idle',legU:'Uncovered',legB:'Break',beforeShift:'The shift has not started yet ({s}), so scheduled time is 0.',nonWork:'Not a scheduled workday.',future:'This date is in the future.',
+running:'Running',none:'—',tasksDone:'Tasks completed',tasksWorked:'Tasks with recorded work',desc:'Original description',notesW:'Work notes',rawTotal:'Raw Total time',parsed:'Parsed',rawStart:'Start',rawEnd:'End',interval:'Start→End',diff:'Difference',enteredBy:'Attributed to',owner:'Task owner',counted:'Counted',notCounted:'Not counted',estimate:'Estimate',status:'Status',source:'Source',openAsana:'Open in Asana',timeRange:'Time on selected dates',
+timer:'Timer',start:'Start',pause:'Pause',resume:'Resume',stop:'Stop',addSession:'Add work session',save:'Save',note:'Note',task:'Task',recordIdle:'Record confirmed idle',reason:'Reason',exportCsv:'Export CSV',close:'Close',
+thisIsMe:'This is me',claimed:'You are linked as {n}',needsFix:'Needs fixing',complete:'Complete',issues:'Issues',gaps:'Coverage gaps',week:'Week',highlights:'Highlights',
+generate:'Generate this week’s drafts',addJourney:'Add journey',name:'Name',language:'Language',priority:'Priority',done:'Done',queued:'Queued',drafted:'Drafted',
+noPeople:'No employees in this team yet. Add them in Settings.',noData:'No data for this selection.',readOnly:'View only — editors can change this.',search:'Search tasks',
+demoNote:'Sample data for demonstration — not real data.',liveNote:'Real data from imported Asana exports.',saved:'Saved',failed:'Not saved',sampleOnly:'In demo mode changes are not saved.'}
+};
+let lang = 'ar';
+try { lang = localStorage.getItem('dt-lang') || 'ar'; } catch {}
+const t = (k, v) => { let s = (I[lang][k] ?? I.en[k] ?? k); for (const [a, b] of Object.entries(v || {})) s = s.replace('{' + a + '}', b); return s; };
+const e = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const pad = (n) => String(n).padStart(2, '0');
+
+/* ================= durations (Arabic + English) ================= */
+const AD = { '٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9','۰':'0','۱':'1','۲':'2','۳':'3','۴':'4','۵':'5','۶':'6','۷':'7','۸':'8','۹':'9' };
+const normAr = (s) => s.replace(/[ً-ٰٟـ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي');
+const normDig = (s) => s.replace(/[٠-٩۰-۹]/g, (d) => AD[d] || d).replace(/٫/g, '.').replace(/٬/g, '');
+const NUM = { 'صفر':0,zero:0,'واحد':1,'واحده':1,one:1,an:1,a:1,'اتنين':2,'اثنين':2,'اثنان':2,two:2,'تلاته':3,'ثلاثه':3,'تلات':3,'ثلاث':3,three:3,'اربعه':4,'اربع':4,four:4,'خمسه':5,'خمس':5,five:5,'سته':6,'ست':6,six:6,'سبعه':7,'سبع':7,seven:7,'تمانيه':8,'ثمانيه':8,'تمن':8,'ثمان':8,'ثماني':8,eight:8,'تسعه':9,'تسع':9,nine:9,'عشره':10,'عشر':10,ten:10,'حداشر':11,'اتناشر':12,'خمستاشر':15,fifteen:15,'عشرين':20,'عشرون':20,twenty:20,'تلاتين':30,'ثلاثين':30,'ثلاثون':30,thirty:30,'اربعين':40,'اربعون':40,forty:40,'خمسين':50,'خمسون':50,fifty:50,'ستين':60,'ستون':60,sixty:60,'سبعين':70,seventy:70,'تمانين':80,'ثمانين':80,eighty:80,'تسعين':90,'تسعون':90,ninety:90,'ميه':100,'مايه':100,'مئه':100 };
+const FRAC = { 'ربع':.25,quarter:.25,'نص':.5,'نصف':.5,half:.5,'تلت':1/3,'ثلث':1/3,third:1/3 };
+const UNIT = { h:[60,null],hr:[60,null],hrs:[60,null],hour:[60,null],hours:[60,null],'س':[60,null],'ساعه':[60,null],'ساعات':[60,null],'ساعتين':[60,2],'ساعتان':[60,2],m:[1,null],min:[1,null],mins:[1,null],minute:[1,null],minutes:[1,null],'د':[1,null],'دقيقه':[1,null],'دقايق':[1,null],'دقائق':[1,null],'دقيقتين':[1,2] };
+const CONN = new Set(['و','and','&','+',',','،']); const MINUS = new Set(['الا','غير','less']);
+const known = (w) => w in NUM || w in FRAC || w in UNIT || MINUS.has(w);
+function tokenize(input) {
+  let s = normAr(normDig(input)).toLowerCase().replace(/(\d),(\d)/g, '$1.$2').replace(/[()]/g, ' ');
+  s = s.replace(/(\d)([^\d\s.])/g, '$1 $2').replace(/([^\d\s.])(\d)/g, '$1 $2').replace(/[،,&+]/g, ' , ');
+  const out = [];
+  for (const tk of s.split(/\s+/).filter(Boolean)) {
+    if (tk.length > 1 && tk[0] === 'و' && !known(tk) && known(tk.slice(1))) out.push('و', tk.slice(1));
+    else if (tk.length > 1 && tk[0] === 'ب' && tk.slice(1) in UNIT) out.push(tk.slice(1));
+    else out.push(tk.replace(/\.$/, ''));
+  }
+  return out.filter(Boolean);
+}
+function parseDuration(raw, bare = 'auto') {
+  if (raw == null || String(raw).trim() === '') return { status: 'blank', minutes: null, notes: [] };
+  raw = String(raw); const notes = []; const c = normDig(raw).trim();
+  const hm = /^(\d{1,3}):(\d{2})$/.exec(c);
+  const fin = (m) => { m = Math.round(m); if (m > 1440) notes.push('> 24h'); return { status: m === 0 ? 'zero' : 'ok', minutes: m, notes }; };
+  if (hm) return fin(+hm[1] * 60 + +hm[2]);
+  const tk = tokenize(raw); let total = 0, pend = null, last = null, saw = false, minus = false;
+  for (let i = 0; i < tk.length; i++) {
+    const w = tk[i], nx = tk[i + 1];
+    if (CONN.has(w)) continue;
+    if (MINUS.has(w)) { minus = true; continue; }
+    if (/^\d+(\.\d+)?$/.test(w) || /^\.\d+$/.test(w)) { pend = (pend ?? 0) + Number(w); continue; }
+    if (w in NUM) { pend = (pend ?? 0) + NUM[w]; continue; }
+    if (w in FRAC) { const f = FRAC[w]; const nu = nx !== undefined && nx in UNIT; if (pend === null && last !== null && !nu) { total += (minus ? -f : f) * last; minus = false; } else pend = (pend ?? 0) + f; continue; }
+    if (w in UNIT) { const [per, imp] = UNIT[w]; total += (imp ?? pend ?? 1) * per; pend = null; last = per; saw = true; continue; }
+    return { status: 'invalid', minutes: null, notes: [`"${w}"`] };
+  }
+  if (pend !== null) {
+    if (!saw) { if (bare === 'minutes' || (bare === 'auto' && pend > 24)) { total += pend; notes.push('assumed minutes'); } else { total += pend * 60; notes.push('assumed hours'); } }
+    else if (last === 60) { total += pend; notes.push('assumed minutes'); }
+    else return { status: 'invalid', minutes: null, notes: ['number without unit'] };
+  } else if (!saw) return { status: 'invalid', minutes: null, notes: ['no number or unit'] };
+  if (total < 0) return { status: 'invalid', minutes: null, notes: ['negative'] };
+  return fin(total);
+}
+const fmtM = (m) => { if (m == null) return '—'; const s = m < 0 ? '-' : ''; m = Math.abs(Math.round(m)); return lang === 'ar' ? `${s}${Math.floor(m / 60)}س ${pad(m % 60)}د` : `${s}${Math.floor(m / 60)}h ${pad(m % 60)}m`; };
+
+/* ================= time zone + schedule ================= */
+const dtfC = {};
+function parts(ms, tz) { const f = dtfC[tz] || (dtfC[tz] = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })); const p = {}; for (const x of f.formatToParts(new Date(ms))) if (x.type !== 'literal') p[x.type] = +x.value; return p; }
+const offset = (ms, tz) => { const p = parts(ms, tz); return Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second) - (ms - (((ms % 1000) + 1000) % 1000)); };
+function z2u(d, min, tz) { const [y, m, dd] = d.split('-').map(Number); const g = Date.UTC(y, m - 1, dd, 0, min); const u = g - offset(g, tz); return g - offset(u, tz); }
+const ldate = (ms, tz) => { const p = parts(ms, tz); return `${p.year}-${pad(p.month)}-${pad(p.day)}`; };
+const lmin = (ms, tz) => { const p = parts(ms, tz); return (p.hour % 24) * 60 + p.minute; };
+const hhmm = (ms, tz) => { if (ms == null) return '—'; const m = lmin(ms, tz); return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
+const pHM = (s) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '').trim()); return m ? +m[1] * 60 + +m[2] : null; };
+const addD = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const wday = (d) => new Date(d + 'T00:00:00Z').getUTCDay();
+const weekStart = (d) => addD(d, -wday(d));
+const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+function parseTOD(raw, tz) {
+  if (raw == null || String(raw).trim() === '') return { status: 'blank' };
+  const s = normAr(normDig(String(raw))).trim().toLowerCase().replace(/\s+/g, ' ');
+  if (/^\d{4}-\d{2}-\d{2}[t ]\d{2}:\d{2}/.test(s)) { const ms = Date.parse(String(raw).trim()); if (isNaN(ms)) return { status: 'invalid' }; return { status: 'ok', min: lmin(ms, tz), date: ldate(ms, tz) }; }
+  const m = /^(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.|ص|م|صباحا|مساء|مساءا)?$/.exec(s);
+  if (!m) return { status: 'invalid' };
+  let h = +m[1]; const mi = m[2] ? +m[2] : 0; const mer = m[3];
+  if (mi > 59) return { status: 'invalid' };
+  if (mer) { if (h < 1 || h > 12) return { status: 'invalid' }; const pm = ['pm', 'p.m.', 'م', 'مساء', 'مساءا'].includes(mer); if (h === 12) h = pm ? 12 : 0; else if (pm) h += 12; }
+  else if (h > 23) return { status: 'invalid' };
+  return { status: 'ok', min: h * 60 + mi, date: null };
+}
+const merge = (l) => { const s = l.filter((i) => i.e > i.s).sort((a, b) => a.s - b.s); const o = []; for (const i of s) { const z = o[o.length - 1]; if (z && i.s <= z.e) z.e = Math.max(z.e, i.e); else o.push({ ...i }); } return o; };
+const inter = (a, b) => { const A = merge(a), B = merge(b), o = []; let i = 0, j = 0; while (i < A.length && j < B.length) { const s = Math.max(A[i].s, B[j].s), x = Math.min(A[i].e, B[j].e); if (x > s) o.push({ s, e: x }); if (A[i].e < B[j].e) i++; else j++; } return o; };
+const sub = (a, b) => { let r = merge(a); for (const c of merge(b)) { const n = []; for (const x of r) { if (c.e <= x.s || c.s >= x.e) { n.push(x); continue; } if (c.s > x.s) n.push({ s: x.s, e: c.s }); if (c.e < x.e) n.push({ s: c.e, e: x.e }); } r = n; } return r; };
+const tot = (l) => Math.round(merge(l).reduce((a, i) => a + i.e - i.s, 0) / 60000);
+const DEFAULT_SCHED = { tz: 'Asia/Riyadh', days: [0, 1, 2, 3, 4], start: '09:00', end: '18:00', brk: '13:00', brkMin: 60 };
+const schedFor = (p) => ({ ...cfg().schedule, ...(p?.shift || {}) });
+function windows(d, s) {
+  if (!s.days.includes(wday(d))) return [];
+  const shift = [{ s: z2u(d, pHM(s.start) ?? 540, s.tz), e: z2u(d, pHM(s.end) ?? 1080, s.tz) }];
+  const b = pHM(s.brk); return b == null || !s.brkMin ? shift : sub(shift, [{ s: z2u(d, b, s.tz), e: z2u(d, b + s.brkMin, s.tz) }]);
+}
+function soFar(d, s, now, asOf) {
+  const w = windows(d, s); const full = tot(w); const cut = Math.min(asOf ?? Infinity, now);
+  if (!w.length) return { state: 'non', min: 0, full: 0, el: [], cut, w };
+  if (cut <= w[0].s) return { state: d > ldate(now, s.tz) ? 'future' : 'before', min: 0, full, el: [], cut, w };
+  const el = inter(w, [{ s: w[0].s, e: cut }]);
+  return { state: cut >= w[w.length - 1].e ? 'complete' : 'progress', min: tot(el), full, el, cut, w };
+}
+const prevWork = (d, s) => { let x = addD(d, -1); for (let i = 0; i < 14 && !s.days.includes(wday(x)); i++) x = addD(x, -1); return x; };
+
+/* ================= state ================= */
+const NOW = () => Date.now();
+const DEFAULT_PROJECTS = [
+  { id: 'yammak', name: 'Yammak', gid: '1210182543396088', team: 'marketing', priority: 10, enabled: true, map: { total: 'Total time', start: 'Start Time', end: 'End time', est: 'Estimated time (Text)', status: 'Status' }, req: { total: true, desc: true, startEnd: false, date: true }, opt: { attr: 'assignee', date: 'completed', bare: 'minutes' } },
+  { id: 'data', name: 'Data Tasks', gid: '1203264719876738', team: 'data', priority: 20, enabled: true, map: { total: 'total time', start: 'Start Time', end: 'End time', est: 'Estimated time (Text)', status: 'Status' }, req: { total: true, desc: true, startEnd: true, date: true }, opt: { attr: 'assignee', date: 'completed', bare: 'minutes' } },
+];
+const TEAMS = ['marketing', 'technical', 'data'];
+const S = { view: 'data', date: null, asof: '', from: null, to: null, rteam: '', rperson: '', q: '', week: null, drawer: null, taskOpen: null, live: { config: null, chunks: {}, users: {}, months: {}, log: {} }, demoTimer: null };
+let db = null, user = null, me = { id: null, canEdit: false, isOwner: false }, canWrite = null, downloads = null;
+
+/* ---- demo dataset (labelled DEMO; never written to the database) ---- */
+const DEMO = (() => {
+  const roster = [['Assem Ayman','data'],['Omar','data'],['Mona','data'],['Zeinab','marketing'],['Nour','marketing'],['Islam','technical'],['Ahmed','technical']].map(([n, tm], i) => ({ id: 'p' + (i + 1), name: n, team: tm, asana: n }));
+  const T = (id, name, proj, who, done, f, notes, parent, ent) => ({ id, name, projects: proj, assignee: who, email: '', completedAt: done, notes: notes ?? 'Task description.', parent: parent || '', f, ent: ent || {} });
+  const tasks = [
+    T('1220718539442545', 'Raha | Update Journey Steps', ['data'], 'Assem Ayman', '2026-11-29T16:04:19Z', { 'Total time': '', 'total time': '2h ', 'Start Time': '3:55 PM', 'End time': '6:02 PM', 'Estimated time (Text)': '2h', Status: 'Done' }, 'Update the Yammak journey steps document with the new onboarding flow.', '', { 'total time': { by: 'Assem Ayman', at: '2026-11-29T16:03:42Z' } }),
+    T('1220774158083277', 'Raha | Weekly Report', ['data'], 'Assem Ayman', '2026-11-29T14:25:01Z', { 'Total time': '', 'total time': '1h 30m', 'Start Time': '1:27 PM', 'End time': '3:35 PM', 'Estimated time (Text)': '1.5h', Status: 'Done' }, 'Prepare the weekly data report for management.', '', { 'total time': { by: 'Assem Ayman', at: '2026-11-29T14:23:13Z' } }),
+    T('d-3', 'Omar | Clean CRM export', ['data'], 'Omar', '2026-11-29T08:40:00Z', { 'total time': 'ساعة ونص', 'Start Time': '10:00 AM', 'End time': '11:30 AM', Status: 'Done' }, 'Deduplicate CRM export rows.'),
+    T('d-4', 'Mona | Dashboard QA', ['data'], 'Mona', '2026-11-29T10:00:00Z', { 'total time': '', Status: 'Done' }, ''),
+    T('d-5', 'Mona | Survey coding', ['data'], 'Mona', '2026-11-29T11:00:00Z', { 'total time': 'تلاتة وربع H', Status: 'Done' }, 'Code open-ended answers.'),
+    T('d-6', 'Omar | Ad-hoc pull', ['data'], 'Omar', '2026-11-29T11:30:00Z', { 'total time': 'a while', Status: 'Done' }, 'Quick data pull for sales.'),
+    T('d-9', 'Raha | Monthly KPIs', ['data'], 'Assem Ayman', '2026-11-25T11:00:00Z', { 'total time': '3,5 h', 'Start Time': '10:00 AM', 'End time': '1:30 PM', Status: 'Done' }, 'Monthly KPI pack.'),
+    T('d-11', 'Content', ['yammak'], 'Zeinab', '2026-11-29T06:45:00Z', { 'Total time': '30 دقيقة', 'Start Time': '9:10 AM', 'End time': '9:40 AM', Status: 'Done' }, 'Write the journey content.', 'Journey: Onboarding EN'),
+    T('d-12', 'Yammak | Campaign brief', ['yammak', 'data'], 'Nour', '2026-11-29T09:00:00Z', { 'Total time': '1h', 'total time': '2h', Status: 'Done' }, 'Brief for the December campaign.'),
+    T('d-21', 'Content review', ['yammak'], 'Zeinab', '2026-11-29T08:05:00Z', { 'Total time': 'ستين دقيقة', 'Start Time': '10:00', 'End time': '11:00', Status: 'Done' }, 'Review content with stakeholders.', 'Journey: Onboarding EN'),
+  ];
+  const tz = 'Asia/Riyadh', at = (d, h) => z2u(d, pHM(h), tz);
+  const sessions = [['p4', '2026-11-29', '11:00', '12:30', 'd-11', 'Content', 'Drafted journey copy'], ['p6', '2026-11-29', '09:15', '12:45', '', '', 'Deploy pipeline review'], ['p5', '2026-11-29', '14:00', '16:30', 'd-12', 'Yammak | Campaign brief', 'Brief with client']]
+    .map(([pid, d, a, b, tg, tn, note], i) => ({ id: 'ds' + i, personId: pid, start: at(d, a), end: at(d, b), task: tg, taskName: tn, kind: 'manual', note }));
+  const idle = [{ id: 'di1', personId: 'p2', start: at('2026-11-29', '14:00'), end: at('2026-11-29', '15:00'), reason: 'No task assigned — waiting for client data', by: 'Team lead' }];
+  const journeys = [['Onboarding EN', 'en', 10], ['Payments EN', 'en', 20], ['Referral AR', 'ar', 5], ['Loyalty EN', 'en', 30], ['Win-back AR', 'ar', 15]].map(([n, l, p], i) => ({ id: 'j' + i, name: n, lang: l, priority: p, done: false }));
+  return { roster, tasks, sessions, idle, journeys, date: '2026-11-29' };
+})();
+
+const demoDrafts = [];
+const cfg = () => {
+  const c = S.live.config || {};
+  return { mode: c.mode || 'demo', schedule: { ...DEFAULT_SCHED, ...(c.schedule || {}) }, projects: c.projects?.length ? c.projects : DEFAULT_PROJECTS, roster: c.roster || [], journeys: c.journeys || [], drafts: c.drafts || [], owners: c.owners || {} };
+};
+const isDemo = () => cfg().mode !== 'live';
+const roster = () => isDemo() ? DEMO.roster : cfg().roster;
+const tasksAll = () => isDemo() ? DEMO.tasks : Object.values(S.live.chunks).flatMap((c) => c.rows || []);
+const journeysAll = () => isDemo() ? DEMO.journeys : cfg().journeys;
+const draftsAll = () => isDemo() ? demoDrafts : cfg().drafts;
+function sessionsAll() {
+  if (isDemo()) { const l = [...DEMO.sessions]; if (S.demoTimer) l.push(...S.demoTimer.segs, ...(S.demoTimer.since ? [{ id: 'dt', personId: S.demoTimer.personId, start: S.demoTimer.since, end: null, task: S.demoTimer.task, taskName: S.demoTimer.taskName, kind: 'timer' }] : [])); return l; }
+  const out = [];
+  for (const [uid, u] of Object.entries(S.live.users)) { if (u.timer?.since) out.push({ id: 'run-' + uid, personId: u.personId, start: u.timer.since, end: null, task: u.timer.task, taskName: u.timer.taskName, kind: 'timer', uid }); }
+  for (const [k, m] of Object.entries(S.live.months)) for (const it of m.items || []) out.push({ ...it, uid: k.split('|')[0] });
+  for (const m of Object.values(S.live.log)) for (const it of m.manual || []) out.push(it);
+  return out;
+}
+const idleAll = () => isDemo() ? DEMO.idle : Object.values(S.live.log).flatMap((m) => m.idle || []);
+
+/* ================= Asana export -> time records (field resolved per project membership) ================= */
+const blank = (v) => v == null || String(v).trim() === '';
+function personByName(n) { n = (n || '').trim().toLowerCase(); return roster().find((p) => (p.asana || p.name).trim().toLowerCase() === n || p.name.trim().toLowerCase() === n) || null; }
+function personFor(task) { const r = roster(); const n = (task.assignee || '').trim().toLowerCase(), em = (task.email || '').trim().toLowerCase(); return r.find((p) => (em && (p.email || '').toLowerCase() === em) || (n && (p.asana || p.name).trim().toLowerCase() === n)) || null; }
+function recordFor(task) {
+  const c = cfg(); const tz = c.schedule.tz;
+  const app = c.projects.filter((p) => p.enabled && task.projects.includes(p.id)).sort((a, b) => a.priority - b.priority);
+  if (!app.length) return null;
+  const cands = app.map((p) => ({ p, col: p.map.total, raw: task.f?.[p.map.total] ?? null }));
+  const ch = cands.find((x) => !blank(x.raw)) || cands[0];
+  const conflict = cands.some((x) => x !== ch && !blank(x.raw) && !blank(ch.raw) && String(x.raw).trim() !== String(ch.raw).trim());
+  const p = ch.p; const pr = parseDuration(ch.raw, p.opt?.bare || 'minutes'); const ent = task.ent?.[ch.col] || null;
+  const pick = (k) => { for (const x of [p, ...app]) { const v = task.f?.[x.map[k]]; if (!blank(v)) return v; } return null; };
+  const rs = pick('start'), re = pick('end');
+  let person = null, asrc = null;
+  if (ent?.by) { person = personByName(ent.by); asrc = 'log'; } else if (p.opt?.attr === 'assignee') { person = personFor(task); asrc = 'owner'; }
+  const st = parseTOD(rs, tz), en = parseTOD(re, tz);
+  let date = null, dsrc = null;
+  if (st.status === 'ok' && st.date) { date = st.date; dsrc = 'start'; }
+  else if (ent?.at) { date = ldate(Date.parse(ent.at), tz); dsrc = 'log'; }
+  else if (p.opt?.date === 'completed' && task.completedAt) { date = ldate(Date.parse(task.completedAt), tz); dsrc = 'completed'; }
+  let s = null, x = null, iv = null; const ivNote = [];
+  if (st.status === 'ok' && en.status === 'ok') {
+    if (!date) ivNote.push('no date'); else { const a = z2u(st.date || date, st.min, tz), b = z2u(en.date || date, en.min, tz); if (b <= a) ivNote.push('end before start'); else { s = a; x = b; iv = Math.round((b - a) / 60000); } }
+  } else { if (st.status === 'invalid' || en.status === 'invalid') ivNote.push('unreadable time'); if (st.status === 'blank' || en.status === 'blank') ivNote.push('start/end blank'); }
+  let code = 'ok';
+  if (pr.status === 'blank') code = 'blank'; else if (pr.status === 'invalid') code = 'invalid';
+  else if (!person) code = ent?.by ? 'unrostered' : p.opt?.attr === 'assignee' ? (task.assignee ? 'unrostered' : 'noassignee') : 'noattr';
+  else if (!date) code = 'nodate';
+  const countable = code === 'ok';
+  return { task, project: p, col: ch.col, raw: ch.raw, parse: pr, rs, re, s: countable ? s : null, x: countable ? x : null, iv, diff: iv != null && pr.minutes != null ? iv - pr.minutes : null, date, dsrc, person, asrc, ent, countable, code, conflict, fell: ch !== cands[0], cands, ivNote };
+}
+const REASON = {
+  ar: { ok: 'محسوب: المدة والتاريخ والشخص معروفين.', blank: 'خانة Total time فاضية.', invalid: 'Total time مكتوب بشكل مش مفهوم.', unrostered: 'صاحب المهمة مش موجود في قائمة الموظفين.', noassignee: 'المهمة مالهاش صاحب.', noattr: 'الإسناد مقفول للمشروع ده، وملف التصدير مافيهوش مين سجّل الوقت.', nodate: 'مش معروف يوم الشغل (مافيش تاريخ إنجاز والبداية ساعة بس).' },
+  en: { ok: 'Counted: duration, date and person established.', blank: 'Total time is blank.', invalid: 'Total time could not be read.', unrostered: 'Task owner is not on the roster.', noassignee: 'Task has no assignee.', noattr: 'Attribution is off for this project and exports carry no "entered by".', nodate: 'No work date (not completed and Start is time-only).' },
+};
+let recCache = { key: null, list: [] };
+function records() {
+  const key = [isDemo(), Object.keys(S.live.chunks).length, JSON.stringify(cfg().projects), roster().length, cfg().schedule.tz, Object.values(S.live.chunks).map((c) => c.at).join()].join('|');
+  if (recCache.key !== key) recCache = { key, list: tasksAll().map(recordFor).filter(Boolean) };
+  return recCache.list;
+}
+
+/* ================= metrics ================= */
+function dayMetrics(person, d, asOf) {
+  const s = schedFor(person); const sf = soFar(d, s, NOW(), asOf); const cut = sf.cut;
+  const dayW = [{ s: z2u(d, 0, s.tz), e: z2u(addD(d, 1), 0, s.tz) }];
+  const rec = records().filter((r) => r.person?.id === person.id && r.date === d);
+  const ses = sessionsAll().filter((x) => x.personId === person.id);
+  const idl = idleAll().filter((x) => x.personId === person.id);
+  let recorded = 0, durOnly = 0; const ver = [], worked = new Set(), last = []; let running = null;
+  for (const r of rec) { if (!r.countable) continue; recorded += r.parse.minutes || 0; if ((r.parse.minutes || 0) > 0) worked.add(r.task.id); if (r.s != null && r.s < cut) { ver.push({ s: r.s, e: Math.min(r.x, cut) }); last.push({ at: Math.min(r.x, cut), t: r.task.name }); } else if (r.s == null) durOnly += r.parse.minutes || 0; }
+  for (const x of ses) { const c = inter([{ s: x.start, e: Math.min(x.end ?? NOW(), cut) }], dayW); if (!c.length) continue; recorded += tot(c); ver.push(...c); if (x.task) worked.add(x.task); last.push({ at: c[c.length - 1].e, t: x.taskName || '—' }); if (x.end == null && cut >= NOW()) running = x; }
+  const vIn = inter(merge(ver), sf.el); const vm = tot(vIn);
+  const iIn = sub(inter(idl.map((i) => ({ s: i.start, e: i.end })), sf.el), vIn); const im = tot(iIn);
+  last.sort((a, b) => b.at - a.at);
+  const completed = tasksAll().filter((tk) => tk.completedAt && ldate(Date.parse(tk.completedAt), s.tz) === d && personFor(tk)?.id === person.id);
+  return { d, s, sf, sched: sf.min, recorded, ver: vm, occ: sf.min ? Math.round(vm / sf.min * 1000) / 10 : null, durOnly, ratio: durOnly > 0 && sf.min ? Math.round(recorded / sf.min * 1000) / 10 : null, idle: im, unc: Math.max(0, sf.min - vm - im), worked: worked.size, completed: completed.length, lastAt: last[0]?.at ?? null, lastTask: last[0]?.t ?? null, running, vIn, iIn };
+}
+
+/* ================= rendering helpers ================= */
+const $ = (s) => document.querySelector(s);
+const today = () => ldate(NOW(), cfg().schedule.tz);
+const teamName = (tm) => t(tm);
+function toast(msg) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); }
+const canAdmin = () => !isDemo() && me.canEdit;
+const myPerson = () => isDemo() ? (S.demoMe ? DEMO.roster.find((p) => p.id === S.demoMe) : null) : roster().find((p) => p.id === S.live.users[me.id]?.personId) || null;
+function bar(m) {
+  const w = m.sf.w; if (!w.length) return '<div class="bar"><i class="f" style="inset-inline-start:0;width:100%"></i></div>';
+  const a = w[0].s, b = w[w.length - 1].e, span = b - a, pos = (x) => ((x - a) / span * 100).toFixed(2);
+  const seg = (l, cls) => l.map((i) => `<i class="${cls}" style="inset-inline-start:${pos(i.s)}%;width:${(pos(i.e) - pos(i.s)).toFixed(2)}%"></i>`).join('');
+  const brk = sub([{ s: a, e: b }], w); const fut = m.sf.cut < b ? [{ s: Math.max(a, m.sf.cut), e: b }] : [];
+  const now = NOW() > a && NOW() < b ? `<i class="now" style="inset-inline-start:${pos(NOW())}%"></i>` : '';
+  return `<div class="bar" role="img" aria-label="${e(t('occupancy'))} ${m.occ ?? 0}%">${seg(fut, 'f')}${seg(brk, 'b')}${seg(m.iIn, 'd')}${seg(m.vIn, 'v')}${now}</div><div class="ticks"><span>${e(m.s.start)}</span><span>${e(m.s.brk || '')}</span><span>${e(m.s.end)}</span></div>`;
+}
+const legend = () => `<div class="legend"><span style="--c:var(--ok)">${t('legV')}</span><span style="--c:var(--idle)">${t('legI')}</span><span style="--c:var(--gap)">${t('legU')}</span><span style="--c:var(--line)">${t('legB')}</span></div>`;
+const timerSpan = (since, base = 0) => `<span data-since="${since || ''}" data-base="${base}">…</span>`;
+
+/* ================= views ================= */
+function viewTeam(team) {
+  const d = S.date; const people = roster().filter((p) => p.team === team);
+  const asOf = S.asof && pHM(S.asof) != null ? z2u(d, pHM(S.asof), cfg().schedule.tz) : null;
+  const rows = people.map((p) => ({ p, m: dayMetrics(p, d, asOf) }));
+  const s0 = rows[0]?.m.sf; const sc = cfg().schedule;
+  let note = '';
+  if (s0?.state === 'before') note = `<div class="notice">${e(t('beforeShift', { s: sc.start }))} <button class="small" data-act="date" data-v="${prevWork(d, sc)}">${t('prev')} (${prevWork(d, sc)})</button></div>`;
+  else if (s0?.state === 'non') note = `<div class="notice">${t('nonWork')} <button class="small" data-act="date" data-v="${prevWork(d, sc)}">${t('prev')} (${prevWork(d, sc)})</button></div>`;
+  else if (s0?.state === 'future') note = `<div class="notice">${t('future')}</div>`;
+  const sum = rows.reduce((a, { m }) => ({ sched: a.sched + m.sched, ver: a.ver + m.ver, rec: a.rec + m.recorded, unc: a.unc + m.unc, done: a.done + m.completed }), { sched: 0, ver: 0, rec: 0, unc: 0, done: 0 });
+  const occ = sum.sched ? Math.round(sum.ver / sum.sched * 100) : null;
+  return `<h1>${e(teamName(team))} · ${occ == null ? '—' : occ + '%'} <span class="muted" style="font-size:.55em;font-weight:500">${t('occupancy')}</span></h1>
+  <div class="filters"><label>${t('date')}<input type="date" id="fDate" value="${d}"></label><label>${t('asof')}<input type="time" id="fAsof" value="${e(S.asof)}"></label>
+  <button class="ghost" data-act="date" data-v="${today()}">${t('today')}</button>${canAdmin() || isDemo() ? `<button class="ghost" data-act="export" data-team="${team}">${t('exportCsv')}</button>` : ''}</div>
+  ${note}
+  <div class="stat"><div><div class="cap">${t('scheduled')}</div><div class="big">${fmtM(sum.sched)}</div></div><div><div class="cap">${t('recorded')}</div><div class="big">${fmtM(sum.rec)}</div></div><div><div class="cap">${t('uncovered')}</div><div class="big ${sum.unc ? 'bad' : ''}">${fmtM(sum.unc)}</div></div><div><div class="cap">${t('completed')}</div><div class="big">${sum.done}</div></div></div>
+  ${legend()}
+  ${people.length ? `<div class="board"><div class="prow head"><div>${t('person')}</div><div>${t('scheduled')} · ${e(sc.start)}–${e(sc.end)}</div><div>${t('recorded')}</div><div>${t('occupancy')}</div><div>${t('worked')} / ${t('completed')}</div><div>${t('uncovered')}</div></div>
+  ${rows.map(({ p, m }) => `<div class="prow" data-act="person" data-id="${e(p.id)}"><div><div class="pname">${e(p.name)}</div><div class="psub">${m.running ? `<span class="run">● ${t('running')} ${timerSpan(m.running.start)}</span>` : `${t('lastv')}: ${hhmm(m.lastAt, sc.tz)}`}${m.lastTask ? ` · ${e(m.lastTask)}` : ''}</div></div>
+    <div class="barcell">${bar(m)}</div>
+    <div><div class="big">${fmtM(m.recorded)}</div><div class="cap">${m.ratio != null ? `${t('ratio')} ${m.ratio}%` : `${t('scheduled')} ${fmtM(m.sched)}`}</div></div>
+    <div><div class="big">${m.occ == null ? '—' : m.occ + '%'}</div><div class="cap">${fmtM(m.ver)}</div></div>
+    <div><div class="big">${m.worked} / ${m.completed}</div><div class="cap">${t('idle')} ${fmtM(m.idle)}</div></div>
+    <div><div class="big ${m.unc ? 'bad' : ''}">${fmtM(m.unc)}</div></div></div>`).join('')}</div>` : `<div class="panel">${t('noPeople')}</div>`}`;
+}
+
+function recRow(r) {
+  const tz = cfg().schedule.tz; const why = (REASON[lang] || REASON.en)[r.code];
+  return `<tr><td data-l="${t('source')}">${e(r.project.name)}<br><span class="cap">${e(t('rawTotal'))}: <code>${e(r.col)}</code></span></td>
+  <td data-l="${t('rawTotal')}"><code>${r.raw == null || r.raw === '' ? '∅' : e(JSON.stringify(r.raw))}</code></td>
+  <td data-l="${t('parsed')}" class="num">${r.parse.minutes == null ? `— (${e(r.parse.status)})` : `${r.parse.minutes} min = ${fmtM(r.parse.minutes)}`}</td>
+  <td data-l="${t('rawStart')}/${t('rawEnd')}"><code>${e(r.rs ?? '∅')}</code> → <code>${e(r.re ?? '∅')}</code></td>
+  <td data-l="${t('interval')}" class="num">${r.iv == null ? '—' : r.iv + ' min'}</td>
+  <td data-l="${t('diff')}" class="num ${r.diff ? 'bad' : ''}">${r.diff == null ? '—' : (r.diff > 0 ? '+' : '') + r.diff + ' min'}</td>
+  <td data-l="${t('date')}">${e(r.date ?? '—')}${r.person ? `<br><span class="cap">${e(r.person.name)} · ${r.asrc === 'log' ? (lang === 'ar' ? 'من سجل تغييرات Asana' : 'from Asana change log') : (lang === 'ar' ? 'صاحب المهمة (افتراض)' : 'task owner (assumed)')}</span>` : ''}</td>
+  <td data-l="${t('counted')}">${r.countable ? `<span class="okc">✓ ${t('counted')}</span>` : `<span class="bad">✗ ${t('notCounted')}</span>`}<br><span class="cap">${e(why)}${r.fell ? ` · ${lang === 'ar' ? 'اتاخد من حقل' : 'taken from'} ${e(r.project.name)}` : ''}${r.conflict ? ` · ${lang === 'ar' ? 'المشروعين فيهم قيم مختلفة' : 'projects disagree'}` : ''}</span></td></tr>`;
+}
+const recTable = (list) => list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>${t('source')}</th><th>${t('rawTotal')}</th><th>${t('parsed')}</th><th>${t('rawStart')} → ${t('rawEnd')}</th><th>${t('interval')}</th><th>${t('diff')}</th><th>${t('date')}</th><th>${t('counted')}</th></tr></thead><tbody>${list.map(recRow).join('')}</tbody></table></div>` : '';
+
+function viewPerson(id) {
+  const p = roster().find((x) => x.id === id); if (!p) return '';
+  const from = S.pfrom || S.date, to = S.pto || S.date; const days = []; for (let d = from; d <= to && days.length < 62; d = addD(d, 1)) days.push(d);
+  const ms = days.map((d) => dayMetrics(p, d, null)); const tz = cfg().schedule.tz;
+  const recs = records().filter((r) => (r.person?.id === p.id && r.date && r.date >= from && r.date <= to) || (personFor(r.task)?.id === p.id && r.task.completedAt && ldate(Date.parse(r.task.completedAt), tz) >= from && ldate(Date.parse(r.task.completedAt), tz) <= to));
+  const ses = sessionsAll().filter((x) => x.personId === p.id && ldate(x.start, tz) >= from && ldate(x.start, tz) <= to);
+  const done = recs.filter((r) => r.task.completedAt && personFor(r.task)?.id === p.id).length;
+  const workedIds = new Set([...recs.filter((r) => r.countable && r.parse.minutes > 0).map((r) => r.task.id), ...ses.filter((x) => x.task).map((x) => x.task)]);
+  const mine = myPerson()?.id === p.id; const canTime = mine || canAdmin();
+  const timer = isDemo() ? (S.demoTimer?.personId === p.id ? S.demoTimer : null) : (mine ? S.live.users[me.id]?.timer : null);
+  const opts = tasksAll().filter((tk) => personFor(tk)?.id === p.id).slice(0, 60).map((tk) => `<option value="${e(tk.id)}">${e(tk.name)}</option>`).join('');
+  return `<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><h1 style="margin:0">${e(p.name)}</h1><button class="ghost" data-act="close">${t('close')}</button></div>
+  <p class="lead">${e(teamName(p.team))}${mine ? ` · <span class="okc">${t('claimed', { n: e(p.name) })}</span>` : ''}</p>
+  <div class="filters"><label>${t('from')}<input type="date" id="pFrom" value="${from}"></label><label>${t('to')}<input type="date" id="pTo" value="${to}"></label>
+  ${!mine && (isDemo() || me.id) ? `<button class="ghost" data-act="claim" data-id="${e(p.id)}">${t('thisIsMe')}</button>` : ''}
+  ${canAdmin() || isDemo() ? `<button class="ghost" data-act="export" data-team="${e(p.team)}" data-person="${e(p.id)}">${t('exportCsv')}</button>` : ''}</div>
+  ${canTime ? `<div class="grid2"><div class="panel"><h2 style="margin-top:0">${t('timer')}</h2>
+    ${timer ? `<p class="run" style="font-size:22px">${timer.since ? '● ' : '❚❚ '}${timerSpan(timer.since, timer.acc || 0)} <span class="cap">${e(timer.taskName || '')}</span></p>` : ''}
+    <div class="filters">${!timer ? `<select id="tTask"><option value="">${t('task')} —</option>${opts}</select><input id="tNote" placeholder="${t('note')}"><button data-act="timer" data-a="start">${t('start')}</button>` : ''}
+    ${timer?.since ? `<button data-act="timer" data-a="pause">${t('pause')}</button><button class="ghost" data-act="timer" data-a="stop">${t('stop')}</button>` : ''}
+    ${timer && !timer.since ? `<button data-act="timer" data-a="resume">${t('resume')}</button><button class="ghost" data-act="timer" data-a="stop">${t('stop')}</button>` : ''}</div></div>
+    <div class="panel"><h2 style="margin-top:0">${t('addSession')}</h2><div class="filters"><select id="mTask"><option value="">${t('task')} —</option>${opts}</select><input type="date" id="mDate" value="${to}"><input type="time" id="mStart"><input type="time" id="mEnd"><input id="mNote" placeholder="${t('note')}"><button data-act="manual" data-id="${e(p.id)}">${t('save')}</button></div>
+    ${canAdmin() ? `<h2>${t('recordIdle')}</h2><div class="filters"><input type="date" id="iDate" value="${to}"><input type="time" id="iStart"><input type="time" id="iEnd"><input id="iReason" placeholder="${t('reason')}"><button data-act="idle" data-id="${e(p.id)}">${t('save')}</button></div>` : ''}</div></div>` : ''}
+  <h2>${t('date')}</h2><div class="scroll"><table class="stack"><thead><tr><th>${t('date')}</th><th>${t('scheduled')}</th><th>${t('recorded')}</th><th>${t('occupancy')}</th><th>${t('ratio')}</th><th>${t('idle')}</th><th>${t('uncovered')}</th></tr></thead><tbody>
+  ${ms.map((m) => `<tr><td data-l="${t('date')}">${m.d}</td><td data-l="${t('scheduled')}" class="num">${fmtM(m.sched)}</td><td data-l="${t('recorded')}" class="num">${fmtM(m.recorded)}</td><td data-l="${t('occupancy')}" class="num">${m.occ == null ? '—' : m.occ + '%'}</td><td data-l="${t('ratio')}" class="num">${m.ratio == null ? '—' : m.ratio + '%'}</td><td data-l="${t('idle')}" class="num">${fmtM(m.idle)}</td><td data-l="${t('uncovered')}" class="num">${fmtM(m.unc)}</td></tr>`).join('')}</tbody></table></div>
+  <p><span class="chip">${t('tasksDone')}: <b>${done}</b></span> <span class="chip">${t('tasksWorked')}: <b>${workedIds.size}</b></span></p>
+  ${recs.length ? recs.map((r) => taskCard(r, ses.filter((x) => x.task === r.task.id))).join('') : `<p class="muted">${t('noData')}</p>`}
+  ${ses.length ? `<h2>${t('notesW')}</h2><div class="scroll"><table class="stack"><tbody>${ses.map((x) => `<tr><td data-l="${t('date')}">${ldate(x.start, tz)} ${hhmm(x.start, tz)}–${x.end ? hhmm(x.end, tz) : t('running')}</td><td data-l="${t('task')}">${e(x.taskName || '—')}</td><td data-l="${t('source')}">${e(x.kind)}</td><td data-l="${t('note')}">${e(x.note || '')}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+}
+function taskCard(r, ses = []) {
+  const est = r.task.f?.[r.project.map.est]; const ep = parseDuration(est);
+  const url = /^\d+$/.test(r.task.id) ? `https://app.asana.com/0/0/${r.task.id}/f` : null;
+  const extra = ses.reduce((a, x) => a + Math.round(((x.end ?? NOW()) - x.start) / 60000), 0);
+  return `<article class="task"><h3>${r.task.parent ? `<span class="cap">${e(r.task.parent)} ›</span><br>` : ''}${e(r.task.name)}</h3>
+  <p><span class="chip">${t('status')}: ${e(r.task.f?.[r.project.map.status] || (r.task.completedAt ? 'Done' : 'Open'))}</span> <span class="chip">${t('estimate')}: <code>${e(est || '∅')}</code>${ep.minutes != null ? ' = ' + fmtM(ep.minutes) : ''}</span> <span class="chip">${t('timeRange')}: <b>${fmtM((r.countable ? r.parse.minutes : 0) + extra)}</b></span> <span class="chip">${t('owner')}: ${e(r.task.assignee || '—')}</span> ${url ? `<a href="${url}" target="_blank" rel="noopener">${t('openAsana')} ↗</a>` : ''}</p>
+  ${recTable([r])}
+  <details class="fold"><summary>${t('desc')}</summary><div class="notes">${e(r.task.notes || '∅')}</div></details></article>`;
+}
+
+function issuesFor(r) {
+  const q = { total: true, desc: true, startEnd: false, date: true, ...(r.project.req || {}) }; const out = [];
+  const bl = r.parse.status === 'blank';
+  if (q.total && bl) out.push(['err', lang === 'ar' ? 'Total time فاضي' : 'Total time is empty']);
+  if (r.parse.status === 'invalid') out.push(['err', (lang === 'ar' ? 'Total time مش مفهوم: ' : 'Unreadable Total time: ') + JSON.stringify(r.raw)]);
+  if (r.parse.notes.some((n) => n.startsWith('assumed'))) out.push(['warn', `"${r.raw}": ${r.parse.notes.join(', ')}`]);
+  if (q.desc && !(r.task.notes || '').trim()) out.push(['err', lang === 'ar' ? 'الوصف فاضي' : 'Description is empty']);
+  if (q.startEnd) { if (blank(r.rs) || blank(r.re)) out.push(['err', lang === 'ar' ? 'Start أو End فاضي' : 'Start or End is empty']); else if (r.iv == null) out.push(['err', (lang === 'ar' ? 'Start/End مش صالح: ' : 'Start/End unusable: ') + r.ivNote.join(', ')]); }
+  if (q.date && !bl && r.parse.status !== 'invalid' && !r.date) out.push(['err', lang === 'ar' ? 'مش معروف يوم الشغل' : 'No work date']);
+  if (!bl && r.parse.status !== 'invalid' && !r.person) out.push(['err', (REASON[lang] || REASON.en)[r.code]]);
+  if (r.task.completedAt && (bl || r.parse.status === 'invalid')) out.push(['err', lang === 'ar' ? 'مهمة خلصت من غير وقت صالح' : 'Completed without usable time']);
+  if (r.diff != null && Math.abs(r.diff) >= 15) out.push(['warn', `${t('diff')} ${r.diff > 0 ? '+' : ''}${r.diff} min`]);
+  if (r.conflict) out.push(['warn', lang === 'ar' ? 'حقلي المشروعين فيهم قيم مختلفة' : 'Two projects’ fields disagree']);
+  return out;
+}
+function viewReview() {
+  const tz = cfg().schedule.tz; const from = S.from || S.date, to = S.to || from;
+  const people = roster().filter((p) => (!S.rteam || p.team === S.rteam) && (!S.rperson || p.id === S.rperson));
+  const ids = new Set(people.map((p) => p.id));
+  const recs = records().filter((r) => { const pp = r.person || personFor(r.task); if (!pp || !ids.has(pp.id)) return !S.rteam && !S.rperson && !pp && ((r.date && r.date >= from && r.date <= to) || (r.task.completedAt && ldate(Date.parse(r.task.completedAt), tz) >= from && ldate(Date.parse(r.task.completedAt), tz) <= to)); const cd = r.task.completedAt ? ldate(Date.parse(r.task.completedAt), tz) : null; return (r.date && r.date >= from && r.date <= to) || (cd && cd >= from && cd <= to); });
+  const withI = recs.map((r) => ({ r, is: issuesFor(r) }));
+  const days = []; for (let d = from; d <= to && days.length < 62; d = addD(d, 1)) days.push(d);
+  const cov = people.flatMap((p) => days.map((d) => ({ p, d, m: dayMetrics(p, d, null) }))).filter((x) => x.m.sched > 0);
+  const summ = people.map((p) => { const mine = withI.filter(({ r }) => (r.person || personFor(r.task))?.id === p.id); const bad = mine.filter((x) => x.is.some((i) => i[0] === 'err')).length; const unc = cov.filter((c) => c.p.id === p.id).reduce((a, c) => a + c.m.unc, 0); return { p, n: mine.length, bad, unc }; });
+  const badN = withI.filter((x) => x.is.some((i) => i[0] === 'err')).length;
+  return `<h1>${badN ? `${badN} ${lang === 'ar' ? 'مهمة محتاجة تصليح' : 'tasks need fixing'}` : (lang === 'ar' ? 'كل السجلات مكتملة' : 'All records complete')}</h1>
+  <div class="filters"><label>${t('from')}<input type="date" id="rFrom" value="${from}"></label><label>${t('to')}<input type="date" id="rTo" value="${to}"></label>
+  <label>${t('team')}<select id="rTeam"><option value="">${t('all')}</option>${TEAMS.map((x) => `<option value="${x}" ${S.rteam === x ? 'selected' : ''}>${t(x)}</option>`).join('')}</select></label>
+  <label>${t('person')}<select id="rPerson"><option value="">${t('all')}</option>${roster().map((p) => `<option value="${e(p.id)}" ${S.rperson === p.id ? 'selected' : ''}>${e(p.name)}</option>`).join('')}</select></label></div>
+  <div class="scroll"><table class="stack"><thead><tr><th>${t('person')}</th><th>${t('tasks')}</th><th>${t('complete')}</th><th>${t('needsFix')}</th><th>${t('uncovered')}</th></tr></thead><tbody>
+  ${summ.map((s) => `<tr><td data-l="${t('person')}"><b>${e(s.p.name)}</b></td><td data-l="${t('tasks')}" class="num">${s.n}</td><td data-l="${t('complete')}" class="num">${s.n - s.bad}</td><td data-l="${t('needsFix')}" class="num ${s.bad ? 'bad' : 'okc'}">${s.bad}</td><td data-l="${t('uncovered')}" class="num ${s.unc ? 'bad' : ''}">${fmtM(s.unc)}</td></tr>`).join('')}</tbody></table></div>
+  <h2>${t('issues')}</h2>
+  ${withI.length ? `<div class="scroll"><table class="stack"><thead><tr><th>${t('task')}</th><th>${t('owner')}</th><th>${t('enteredBy')}</th><th>${t('rawTotal')}</th><th>${t('parsed')}</th><th>${t('issues')}</th></tr></thead><tbody>
+  ${withI.sort((a, b) => b.is.filter((i) => i[0] === 'err').length - a.is.filter((i) => i[0] === 'err').length).map(({ r, is }) => `<tr><td data-l="${t('task')}">${r.task.parent ? `<span class="cap">${e(r.task.parent)} ›</span> ` : ''}<a href="#" data-act="task" data-id="${e(r.task.id)}">${e(r.task.name)}</a>${r.task.completedAt ? ' ✓' : ''}<br><span class="cap">${e(r.project.name)}</span></td>
+    <td data-l="${t('owner')}">${e(r.task.assignee || '—')}</td><td data-l="${t('enteredBy')}">${r.person ? e(r.person.name) : '<span class="bad">?</span>'}</td>
+    <td data-l="${t('rawTotal')}"><code>${blank(r.raw) ? '∅' : e(JSON.stringify(r.raw))}</code></td><td data-l="${t('parsed')}" class="num">${fmtM(r.parse.minutes)}</td>
+    <td data-l="${t('issues')}">${is.length ? is.map(([k, m]) => `<span class="chip ${k}">${e(m)}</span>`).join('') : `<span class="chip ok">✓ ${t('complete')}</span>`}</td></tr>`).join('')}</tbody></table></div>` : `<p class="muted">${t('noData')}</p>`}
+  <h2>${t('gaps')}</h2>
+  ${cov.filter((c) => c.m.unc > 0).length ? `<div class="scroll"><table class="stack"><thead><tr><th>${t('person')}</th><th>${t('date')}</th><th>${t('scheduled')}</th><th>${t('occupancy')}</th><th>${t('idle')}</th><th>${t('uncovered')}</th></tr></thead><tbody>
+  ${cov.filter((c) => c.m.unc > 0).map((c) => `<tr><td data-l="${t('person')}"><a href="#" data-act="person" data-id="${e(c.p.id)}">${e(c.p.name)}</a></td><td data-l="${t('date')}">${c.d}</td><td data-l="${t('scheduled')}" class="num">${fmtM(c.m.sched)}</td><td data-l="${t('occupancy')}" class="num">${fmtM(c.m.ver)}</td><td data-l="${t('idle')}" class="num">${fmtM(c.m.idle)}</td><td data-l="${t('uncovered')}" class="num bad">${fmtM(c.m.unc)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="okc">✓</p>'}`;
+}
+
+function viewTasks() {
+  const q = S.q.trim().toLowerCase(); const list = records().filter((r) => !q || r.task.name.toLowerCase().includes(q) || r.task.id === q).slice(0, 150);
+  if (S.taskOpen) { const r = records().find((x) => x.task.id === S.taskOpen); if (r) return `<p><a href="#" data-act="task" data-id="">← ${t('tasks')}</a></p><h1>${e(r.task.name)}</h1><p class="cap">ID <code>${e(r.task.id)}</code> · ${e(r.task.projects.map((id) => cfg().projects.find((p) => p.id === id)?.name || id).join(', '))}</p>${taskCard(r)}<h2>${lang === 'ar' ? 'اختيار الحقل حسب المشروع' : 'Field chosen per project'}</h2><div class="scroll"><table><thead><tr><th>${t('source')}</th><th>${lang === 'ar' ? 'العمود' : 'Column'}</th><th>${t('rawTotal')}</th></tr></thead><tbody>${r.cands.map((c) => `<tr><td>${e(c.p.name)} <span class="cap">${e(c.p.gid || '')}</span></td><td><code>${e(c.col)}</code></td><td><code>${blank(c.raw) ? '∅' : e(JSON.stringify(c.raw))}</code>${c.col === r.col ? ' ✓' : ''}</td></tr>`).join('')}</tbody></table></div>`; }
+  return `<h1>${t('tasks')} <span class="muted" style="font-size:.6em">${records().length}</span></h1><div class="filters"><input id="fQ" value="${e(S.q)}" placeholder="${t('search')}" style="min-width:min(100%,320px)"></div>
+  <div class="scroll"><table class="stack"><thead><tr><th>${t('task')}</th><th>${t('owner')}</th><th>${t('rawTotal')}</th><th>${t('parsed')}</th><th>${t('date')}</th><th>${t('counted')}</th></tr></thead><tbody>
+  ${list.map((r) => `<tr><td data-l="${t('task')}"><a href="#" data-act="task" data-id="${e(r.task.id)}">${e(r.task.name)}</a></td><td data-l="${t('owner')}">${e(r.task.assignee || '—')}</td><td data-l="${t('rawTotal')}"><code>${blank(r.raw) ? '∅' : e(JSON.stringify(r.raw))}</code></td><td data-l="${t('parsed')}" class="num">${fmtM(r.parse.minutes)}</td><td data-l="${t('date')}">${e(r.date || '—')}</td><td data-l="${t('counted')}">${r.countable ? '<span class="okc">✓</span>' : `<span class="bad">${e(r.code)}</span>`}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function weekDraftsFor(ws) { const sc = cfg().schedule; return Array.from({ length: 7 }, (_, i) => addD(ws, i)).filter((d) => sc.days.includes(wday(d))); }
+function viewJourneys() {
+  const ws = weekStart(S.week || S.date); const drafts = draftsAll().filter((d) => d.date >= ws && d.date <= addD(ws, 6)).sort((a, b) => a.date.localeCompare(b.date) || a.sort - b.sort);
+  const js = journeysAll(); const can = isDemo() || canAdmin();
+  return `<h1>${t('journeys')} — Yammak</h1><p class="lead">${lang === 'ar' ? 'مسودات محلية بس — مفيش أي كتابة على Asana.' : 'Local drafts only — nothing is written to Asana.'}</p>
+  <div class="filters"><label>${t('week')}<input type="date" id="jWeek" value="${ws}"></label>${can ? `<button data-act="gen">${t('generate')}</button>` : ''}</div>
+  ${drafts.length ? `<div class="scroll"><table class="stack"><thead><tr><th>${t('date')}</th><th>${t('task')}</th><th>${t('owner')}</th><th>min</th></tr></thead><tbody>${drafts.map((d) => `<tr><td data-l="${t('date')}">${d.date}</td><td data-l="${t('task')}">${e(d.title)}</td><td data-l="${t('owner')}">${e(d.owner)}</td><td data-l="min" class="num">${d.minutes}</td></tr>`).join('')}</tbody></table></div>` : `<p class="muted">${t('noData')}</p>`}
+  <h2>${t('journeys')}</h2><div class="scroll"><table class="stack"><thead><tr><th>${t('name')}</th><th>${t('language')}</th><th>${t('priority')}</th><th>${t('status')}</th></tr></thead><tbody>
+  ${[...js].sort((a, b) => (a.done - b.done) || ((b.lang === 'en') - (a.lang === 'en')) || a.priority - b.priority).map((j) => `<tr><td data-l="${t('name')}">${e(j.name)}</td><td data-l="${t('language')}">${e(j.lang)}</td><td data-l="${t('priority')}" class="num">${j.priority}</td><td data-l="${t('status')}">${j.done ? t('done') : draftsAll().some((d) => d.journeyId === j.id) ? t('drafted') : t('queued')} ${can && !j.done ? `<button class="small ghost" data-act="jdone" data-id="${e(j.id)}">✓</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+  ${can ? `<div class="filters" style="margin-top:12px"><input id="jName" placeholder="${t('name')}"><select id="jLang"><option value="en">English</option><option value="ar">عربي</option></select><input type="number" id="jPrio" value="100" style="width:7em"><button data-act="jadd">${t('addJourney')}</button></div>` : ''}`;
+}
+
+function viewWeekly() {
+  const team = S.wteam || 'data'; const ws = weekStart(S.week || S.date); const sc = cfg().schedule;
+  const days = Array.from({ length: 7 }, (_, i) => addD(ws, i)).filter((d) => sc.days.includes(wday(d)));
+  const prevDays = days.map((d) => addD(d, -7));
+  const agg = (p, ds) => ds.map((d) => dayMetrics(p, d, null)).reduce((a, m) => ({ sched: a.sched + m.sched, rec: a.rec + m.recorded, ver: a.ver + m.ver, idle: a.idle + m.idle, unc: a.unc + m.unc, done: a.done + m.completed }), { sched: 0, rec: 0, ver: 0, idle: 0, unc: 0, done: 0 });
+  const rows = roster().filter((p) => p.team === team).map((p) => ({ p, w: agg(p, days), pw: agg(p, prevDays) }));
+  const hl = rows.flatMap(({ p, w }) => [w.unc ? `${p.name}: ${fmtM(w.unc)} ${t('uncovered')}` : null, w.done && !w.rec ? `${p.name}: ${w.done} ${t('completed')}, 0 ${t('recorded')}` : null].filter(Boolean));
+  return `<h1>${t('weekly')} · ${e(t(team))}</h1><div class="filters"><label>${t('team')}<select id="wTeam">${TEAMS.map((x) => `<option value="${x}" ${x === team ? 'selected' : ''}>${t(x)}</option>`).join('')}</select></label><label>${t('week')}<input type="date" id="wWeek" value="${ws}"></label></div>
+  <div class="scroll"><table class="stack"><thead><tr><th>${t('person')}</th><th>${t('scheduled')}</th><th>${t('recorded')}</th><th>Δ</th><th>${t('occupancy')}</th><th>${t('completed')}</th><th>${t('idle')}</th><th>${t('uncovered')}</th></tr></thead><tbody>
+  ${rows.map(({ p, w, pw }) => `<tr><td data-l="${t('person')}"><b>${e(p.name)}</b></td><td data-l="${t('scheduled')}" class="num">${fmtM(w.sched)}</td><td data-l="${t('recorded')}" class="num">${fmtM(w.rec)}</td><td data-l="Δ" class="num">${w.rec - pw.rec >= 0 ? '+' : ''}${fmtM(w.rec - pw.rec)}</td><td data-l="${t('occupancy')}" class="num">${w.sched ? Math.round(w.ver / w.sched * 100) + '%' : '—'}</td><td data-l="${t('completed')}" class="num">${w.done}</td><td data-l="${t('idle')}" class="num">${fmtM(w.idle)}</td><td data-l="${t('uncovered')}" class="num ${w.unc ? 'bad' : ''}">${fmtM(w.unc)}</td></tr>`).join('')}</tbody></table></div>
+  <h2>${t('highlights')}</h2><ul>${hl.length ? hl.map((h) => `<li>${e(h)}</li>`).join('') : '<li>✓</li>'}</ul>`;
+}
+
+function viewSettings() {
+  const c = cfg(); const sc = c.schedule; const ed = !isDemo() ? me.canEdit : (S.live.config == null && me.canEdit);
+  const dis = me.canEdit ? '' : 'disabled';
+  const dn = lang === 'ar' ? ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'] : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  return `<h1>${t('settings')}</h1>${me.canEdit ? '' : `<div class="notice">${t('readOnly')}</div>`}
+  <div class="grid2">
+  <section class="panel"><h2 style="margin-top:0">${lang === 'ar' ? 'نوع البيانات' : 'Data mode'}</h2>
+   <p class="cap">${isDemo() ? t('demoNote') : t('liveNote')}</p>
+   <div class="filters"><select id="sMode" ${dis}><option value="demo" ${isDemo() ? 'selected' : ''}>DEMO</option><option value="live" ${!isDemo() ? 'selected' : ''}>LIVE</option></select><button data-act="saveMode" ${dis}>${t('save')}</button></div></section>
+  <section class="panel"><h2 style="margin-top:0">${lang === 'ar' ? 'المواعيد' : 'Schedule'}</h2>
+   <div class="filters"><label>Timezone<input id="sTz" value="${e(sc.tz)}" ${dis}></label><label>${lang === 'ar' ? 'بداية' : 'Start'}<input type="time" id="sStart" value="${e(sc.start)}" ${dis}></label><label>${lang === 'ar' ? 'نهاية' : 'End'}<input type="time" id="sEnd" value="${e(sc.end)}" ${dis}></label><label>${lang === 'ar' ? 'الاستراحة' : 'Break'}<input type="time" id="sBrk" value="${e(sc.brk)}" ${dis}></label><label>min<input type="number" id="sBrkMin" value="${sc.brkMin}" style="width:6em" ${dis}></label></div>
+   <div class="filters">${dn.map((n, i) => `<label style="display:flex;gap:4px;align-items:center;color:var(--ink)"><input type="checkbox" class="sDay" value="${i}" ${sc.days.includes(i) ? 'checked' : ''} ${dis}>${n}</label>`).join('')}</div>
+   <button data-act="saveSched" ${dis}>${t('save')}</button></section>
+  </div>
+  <section class="panel" style="margin-top:14px"><h2 style="margin-top:0">${lang === 'ar' ? 'استيراد من Asana (CSV)' : 'Import from Asana (CSV)'}</h2>
+   <p class="cap">${lang === 'ar' ? 'من Asana: افتح المشروع ← ⋯ ← Export/Print ← CSV. ارفع ملف كل مشروع واختار المشروع بتاعه. المهمة اللي في أكتر من مشروع بتتجمع مرة واحدة.' : 'In Asana: open the project → ⋯ → Export/Print → CSV. Upload each project’s file and pick its project. Tasks in several projects are merged once.'}</p>
+   <div class="filters"><select id="impProj" ${dis}>${c.projects.map((p) => `<option value="${e(p.id)}">${e(p.name)}</option>`).join('')}</select><input type="file" id="impFile" accept=".csv,text/csv" ${dis}><span class="cap" id="impInfo">${Object.keys(S.live.chunks).length ? `${tasksAll().length} ${t('tasks')}` : ''}</span></div>
+   ${me.canEdit && !isDemo() ? `<button class="ghost small" data-act="rosterFromTasks">${lang === 'ar' ? 'ضيف أصحاب المهام لقائمة الموظفين' : 'Add task owners to the roster'}</button>` : ''}</section>
+  <section class="panel" style="margin-top:14px"><h2 style="margin-top:0">${t('projects')}</h2>
+   <p class="cap">${lang === 'ar' ? 'Total time بيتاخد من عمود المشروع اللي المهمة فيه حسب الأولوية. لو عمود المشروع فاضي وعمود المشروع التاني فيه قيمة، بنستخدم المليان ونوضح ده. أسماء الأعمدة حساسة لحالة الحروف: "total time" غير "Total time".' : 'Total time is read from the column of the task’s project, by priority. A blank column never zeroes a filled one from another project. Column names are case-sensitive: "total time" ≠ "Total time".'}</p>
+   ${c.projects.map((p, i) => `<div class="task"><h3>${e(p.name)} <span class="cap">GID ${e(p.gid || '')}</span></h3><div class="filters">
+    <label>${t('team')}<select data-pf="team" data-i="${i}" ${dis}>${TEAMS.map((x) => `<option value="${x}" ${p.team === x ? 'selected' : ''}>${t(x)}</option>`).join('')}</select></label>
+    <label>${t('priority')}<input type="number" data-pf="priority" data-i="${i}" value="${p.priority}" style="width:6em" ${dis}></label>
+    ${['total', 'start', 'end', 'est', 'status'].map((k) => `<label>${k}<input data-pf="map.${k}" data-i="${i}" value="${e(p.map[k] || '')}" ${dis}></label>`).join('')}</div>
+    <div class="filters">${['total', 'desc', 'startEnd', 'date'].map((k) => `<label style="display:flex;gap:4px;align-items:center;color:var(--ink)"><input type="checkbox" data-pf="req.${k}" data-i="${i}" ${p.req?.[k] ? 'checked' : ''} ${dis}>${lang === 'ar' ? 'مطلوب' : 'required'}: ${k}</label>`).join('')}
+    <label>${lang === 'ar' ? 'الإسناد' : 'Attribution'}<select data-pf="opt.attr" data-i="${i}" ${dis}><option value="assignee" ${p.opt?.attr === 'assignee' ? 'selected' : ''}>${lang === 'ar' ? 'صاحب المهمة (مكتوب كده)' : 'Task owner (labelled)'}</option><option value="none" ${p.opt?.attr !== 'assignee' ? 'selected' : ''}>${lang === 'ar' ? 'مقفول' : 'Off'}</option></select></label>
+    <label>${lang === 'ar' ? 'رقم من غير وحدة' : 'Number without unit'}<select data-pf="opt.bare" data-i="${i}" ${dis}><option value="minutes" ${(p.opt?.bare || 'minutes') === 'minutes' ? 'selected' : ''}>${lang === 'ar' ? 'دقايق' : 'minutes'}</option><option value="hours" ${p.opt?.bare === 'hours' ? 'selected' : ''}>${lang === 'ar' ? 'ساعات' : 'hours'}</option></select></label>
+    <label>${lang === 'ar' ? 'التاريخ' : 'Date'}<select data-pf="opt.date" data-i="${i}" ${dis}><option value="completed" ${p.opt?.date === 'completed' ? 'selected' : ''}>${lang === 'ar' ? 'تاريخ الإنجاز' : 'Completed date'}</option><option value="none" ${p.opt?.date !== 'completed' ? 'selected' : ''}>${lang === 'ar' ? 'مقفول' : 'Off'}</option></select></label></div></div>`).join('')}
+   <button data-act="saveProj" ${dis}>${t('save')}</button></section>
+  <section class="panel" style="margin-top:14px"><h2 style="margin-top:0">${lang === 'ar' ? 'قائمة الموظفين' : 'Roster'}</h2>
+   <div class="scroll"><table class="stack"><thead><tr><th>${t('name')}</th><th>${t('team')}</th><th>${lang === 'ar' ? 'الاسم في Asana' : 'Name in Asana'}</th><th>Email</th><th></th></tr></thead><tbody>
+   ${roster().map((p, i) => `<tr><td data-l="${t('name')}"><input data-rf="name" data-i="${i}" value="${e(p.name)}" ${dis}></td><td data-l="${t('team')}"><select data-rf="team" data-i="${i}" ${dis}>${TEAMS.map((x) => `<option value="${x}" ${p.team === x ? 'selected' : ''}>${t(x)}</option>`).join('')}</select></td><td data-l="Asana"><input data-rf="asana" data-i="${i}" value="${e(p.asana || '')}" ${dis}></td><td data-l="Email"><input data-rf="email" data-i="${i}" value="${e(p.email || '')}" ${dis}></td><td>${me.canEdit && !isDemo() ? `<button class="small ghost" data-act="rDel" data-i="${i}">✕</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+   ${me.canEdit && !isDemo() ? `<div class="filters" style="margin-top:10px"><input id="rName" placeholder="${t('name')}"><select id="rTeamNew">${TEAMS.map((x) => `<option value="${x}">${t(x)}</option>`).join('')}</select><input id="rAsana" placeholder="${lang === 'ar' ? 'الاسم في Asana' : 'Name in Asana'}"><button class="ghost" data-act="rAdd">+</button><button data-act="rSave">${t('save')}</button></div>` : ''}
+   ${isDemo() ? `<p class="cap">${t('sampleOnly')}</p>` : ''}</section>
+  <section class="panel" style="margin-top:14px"><h2 style="margin-top:0">${lang === 'ar' ? 'الصلاحيات' : 'Access'}</h2>
+   <p class="cap">${lang === 'ar' ? 'الصلاحيات بتيجي من مشاركة الصفحة (Share): Editor يغيّر الإعدادات ويستورد ويسجل خمول، Contributor يشغّل المؤقت ويضيف جلساته، Viewer يشوف بس. إنت دلوقتي: ' : 'Access comes from sharing this page: Editors change settings, import and record idle; Contributors run their own timer and add sessions; Viewers only read. You are: '}<b>${me.canEdit ? 'Editor' : canWrite === false ? 'Viewer' : 'Contributor'}</b>. ${lang === 'ar' ? 'الكتابة على Asana مقفولة، والمساعد الذكي مقفول.' : 'Asana writes and the AI assistant are off.'}</p></section>`;
+}
+
+/* ================= shell ================= */
+function render() {
+  document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  $('#langBtn').textContent = lang === 'ar' ? 'English' : 'عربي';
+  const b = $('#modeBadge'); b.textContent = isDemo() ? 'DEMO' : 'LIVE'; b.className = 'badge' + (isDemo() ? '' : ' live');
+  const main = ['marketing', 'technical', 'data', 'review'], more = ['tasks', 'journeys', 'weekly', 'settings'];
+  $('#nav').innerHTML = main.map((v) => `<a href="#${v}" class="${S.view === v ? 'on' : ''}">${t(v)}</a>`).join('') + `<details><summary>${t('more')} ▾</summary><div class="menu">${more.map((v) => `<a href="#${v}" class="${S.view === v ? 'on' : ''}">${t(v)}</a>`).join('')}</div></details>`;
+  const v = S.view;
+  try {
+    $('#main').innerHTML = TEAMS.includes(v) ? viewTeam(v) : v === 'review' ? viewReview() : v === 'tasks' ? viewTasks() : v === 'journeys' ? viewJourneys() : v === 'weekly' ? viewWeekly() : viewSettings();
+  } catch (err) { $('#main').innerHTML = `<div class="notice">Error: ${e(err.message)}</div>`; console.error(err); }
+  $('#drawer').innerHTML = S.drawer ? `<div class="drawer" data-act="closeBg"><div>${viewPerson(S.drawer)}</div></div>` : '';
+  $('#foot').innerHTML = `${isDemo() ? e(t('demoNote')) : e(t('liveNote'))} · ${lang === 'ar' ? 'الإشغال المؤكد = اتحاد فترات الشغل المؤكدة جوه الوردية من غير الاستراحة' : 'Verified occupancy = union of verified work intervals inside the elapsed shift, breaks excluded'}`;
+  tick();
+}
+function tick() { for (const el of document.querySelectorAll('[data-base]')) { const s = Math.max(0, Math.floor(((+el.dataset.base || 0) + (el.dataset.since ? NOW() - +el.dataset.since : 0)) / 1000)); el.textContent = `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s % 3600 / 60))}:${pad(s % 60)}`; } }
+setInterval(tick, 1000);
+setInterval(() => { if (!document.activeElement || !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) render(); }, 60000);
+function route() { const h = (location.hash || '').slice(1); S.view = [...TEAMS, 'review', 'tasks', 'journeys', 'weekly', 'settings'].includes(h) ? h : 'data'; S.taskOpen = null; render(); }
+addEventListener('hashchange', route);
+
+/* ================= writes ================= */
+const cfgRef = () => db.doc('shared/config');
+async function saveCfg(patch) {
+  if (!db || !me.canEdit) { toast(t('readOnly')); return false; }
+  const next = { ...(S.live.config || {}), ...patch, updatedAt: Date.now() };
+  try { await cfgRef().set(next); toast(t('saved')); return true; } catch (err) { toast(`${t('failed')}: ${err.code || err.message}`); return false; }
+}
+const monthKey = (ms) => ldate(ms, cfg().schedule.tz).slice(0, 7);
+async function pushMySession(item) {
+  const ref = db.doc(`sessions/${me.id}/months/${monthKey(item.start)}`);
+  const cur = S.live.months[`${me.id}|${monthKey(item.start)}`]?.items || [];
+  await ref.set({ items: [...cur, item] });
+}
+async function setMyUser(patch) { const cur = S.live.users[me.id] || {}; await db.doc(`sessions/${me.id}`).set({ ...cur, ...patch, updatedAt: Date.now() }); }
+async function timerAct(a) {
+  const person = S.drawer && roster().find((p) => p.id === S.drawer); if (!person) return;
+  const tSel = $('#tTask'); const task = tSel?.value || ''; const taskName = task ? tasksAll().find((x) => x.id === task)?.name || '' : ''; const note = $('#tNote')?.value || '';
+  if (isDemo()) {
+    const d = S.demoTimer;
+    if (a === 'start') S.demoTimer = { personId: person.id, task, taskName, note, since: NOW(), acc: 0, segs: [] };
+    else if (d && (a === 'pause' || a === 'stop') && d.since) { d.segs.push({ id: 'seg' + NOW(), personId: d.personId, start: d.since, end: NOW(), task: d.task, taskName: d.taskName, kind: 'timer', note: d.note }); d.acc += NOW() - d.since; d.since = null; if (a === 'stop') { DEMO.sessions.push(...d.segs); S.demoTimer = null; } }
+    else if (d && a === 'resume') d.since = NOW();
+    else if (d && a === 'stop') { DEMO.sessions.push(...d.segs); S.demoTimer = null; }
+    toast(t('sampleOnly')); render(); return;
+  }
+  if (!me.id || myPerson()?.id !== person.id) { toast(lang === 'ar' ? 'اضغط "ده أنا" الأول' : 'Press "This is me" first'); return; }
+  const cur = S.live.users[me.id]?.timer || null;
+  try {
+    if (a === 'start') await setMyUser({ timer: { task, taskName, note, since: NOW(), acc: 0 } });
+    else if (cur && (a === 'pause' || a === 'stop')) {
+      if (cur.since) await pushMySession({ id: 'ts' + NOW(), personId: person.id, start: cur.since, end: NOW(), task: cur.task, taskName: cur.taskName, kind: 'timer', note: cur.note || '' });
+      await setMyUser({ timer: a === 'stop' ? null : { ...cur, since: null, acc: (cur.acc || 0) + (cur.since ? NOW() - cur.since : 0) } });
+    } else if (cur && a === 'resume') await setMyUser({ timer: { ...cur, since: NOW() } });
+  } catch (err) { toast(`${t('failed')}: ${err.code || err.message}`); }
+}
+function readSpan(dId, sId, eId) {
+  const d = $(dId)?.value, a = pHM($(sId)?.value), b = pHM($(eId)?.value); const tz = cfg().schedule.tz;
+  if (!isDate(d) || a == null || b == null) return null; const s = z2u(d, a, tz), x = z2u(d, b, tz);
+  if (x <= s || x > NOW() + 60000 || x - s > 16 * 3600000) return null; return { s, x };
+}
+async function manual(pid) {
+  const sp = readSpan('#mDate', '#mStart', '#mEnd'); if (!sp) { toast(lang === 'ar' ? 'راجع التاريخ والوقت' : 'Check date and times'); return; }
+  const task = $('#mTask').value; const item = { id: 'ms' + NOW(), personId: pid, start: sp.s, end: sp.x, task, taskName: task ? tasksAll().find((x) => x.id === task)?.name || '' : '', kind: 'manual', note: $('#mNote').value || '' };
+  if (isDemo()) { DEMO.sessions.push(item); toast(t('sampleOnly')); render(); return; }
+  try {
+    if (myPerson()?.id === pid) await pushMySession(item);
+    else if (me.canEdit) { const k = monthKey(sp.s); const cur = S.live.log[k] || {}; await db.doc(`shared/log/months/${k}`).set({ ...cur, manual: [...(cur.manual || []), { ...item, by: me.id }] }); }
+    else { toast(t('readOnly')); return; }
+    toast(t('saved'));
+  } catch (err) { toast(`${t('failed')}: ${err.code || err.message}`); }
+}
+async function idle(pid) {
+  const sp = readSpan('#iDate', '#iStart', '#iEnd'); const reason = $('#iReason').value.trim();
+  if (!sp || !reason) { toast(lang === 'ar' ? 'راجع الوقت والسبب' : 'Check times and reason'); return; }
+  if (!me.canEdit || isDemo()) { toast(t('readOnly')); return; }
+  const k = monthKey(sp.s); const cur = S.live.log[k] || {};
+  try { await db.doc(`shared/log/months/${k}`).set({ ...cur, idle: [...(cur.idle || []), { id: 'id' + NOW(), personId: pid, start: sp.s, end: sp.x, reason, by: me.id }] }); toast(t('saved')); } catch (err) { toast(`${t('failed')}: ${err.code || err.message}`); }
+}
+
+/* ---- CSV import ---- */
+function parseCSV(text) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; } else if (c === '\n') { row.push(f.replace(/\r$/, '')); rows.push(row); row = []; f = ''; } else f += c;
+  }
+  if (f || row.length) { row.push(f.replace(/\r$/, '')); rows.push(row); }
+  return rows.filter((r) => r.some((x) => x !== ''));
+}
+const STD = new Set(['Task ID', 'Created At', 'Completed At', 'Last Modified', 'Name', 'Section/Column', 'Assignee', 'Assignee Email', 'Start Date', 'Due Date', 'Tags', 'Notes', 'Projects', 'Parent task', 'Blocked By (Dependencies)', 'Blocking (Dependencies)']);
+async function importCsv(file, projId) {
+  if (!db || !me.canEdit) { toast(t('readOnly')); return; }
+  const text = (await file.text()).replace(/^﻿/, ''); const rows = parseCSV(text); const head = rows.shift() || [];
+  const ix = (n) => head.indexOf(n); if (ix('Task ID') < 0 || ix('Name') < 0) { toast(lang === 'ar' ? 'ده مش ملف تصدير Asana (مافيهوش Task ID)' : 'Not an Asana export (no "Task ID" column)'); return; }
+  const fieldCols = head.filter((h) => !STD.has(h)).slice(0, 30);
+  const map = new Map(tasksAll().map((x) => [x.id, { ...x, projects: [...x.projects], f: { ...x.f } }]));
+  for (const r of rows) {
+    const id = r[ix('Task ID')]; if (!id) continue; const cur = map.get(id) || { id, projects: [], f: {} };
+    const f = { ...cur.f }; for (const h of fieldCols) { const v = r[head.indexOf(h)]; if (v !== undefined && (v !== '' || !(h in f))) f[h] = v; }
+    map.set(id, { id, name: r[ix('Name')] || cur.name || '', assignee: r[ix('Assignee')] ?? cur.assignee ?? '', email: ix('Assignee Email') >= 0 ? r[ix('Assignee Email')] : cur.email || '', completedAt: (ix('Completed At') >= 0 && r[ix('Completed At')]) ? new Date(r[ix('Completed At')]).toISOString() : (cur.completedAt || null), notes: (ix('Notes') >= 0 ? r[ix('Notes')] : cur.notes || '').slice(0, 800), parent: ix('Parent task') >= 0 ? r[ix('Parent task')] : cur.parent || '', projects: [...new Set([...cur.projects, projId])], f });
+  }
+  const all = [...map.values()]; const per = 300; const at = Date.now(); const old = Object.keys(S.live.chunks);
+  try {
+    let n = 0; for (let i = 0; i < all.length; i += per, n++) await db.doc(`shared/tasks/chunks/c${n}`).set({ rows: all.slice(i, i + per), at });
+    for (const k of old) if (+k.slice(1) >= n) await db.doc(`shared/tasks/chunks/${k}`).delete();
+    toast(`${t('saved')}: ${all.length} ${t('tasks')}`);
+  } catch (err) { toast(`${t('failed')}: ${err.code || err.message}`); }
+}
+
+/* ---- journeys ---- */
+async function generate() {
+  const ws = weekStart(S.week || S.date); const days = weekDraftsFor(ws); const js = journeysAll(); const drafts = [...draftsAll()];
+  const ownerName = (k, def) => { const id = cfg().owners[k]; return roster().find((p) => p.id === id)?.name || roster().find((p) => p.name.toLowerCase() === (def || '').toLowerCase())?.name || def || (lang === 'ar' ? 'غير محدد (اختاره من الإعدادات)' : 'Unassigned (set in Settings)'); };
+  const STEPS = [['Content', 30, 'content', 'Zeinab'], ['Flow Chart', 30, 'flow', 'Zeinab'], ['Design', 60, 'design', null], ['Execute', 60, 'execute', 'Islam']];
+  let made = 0;
+  for (const d of days) {
+    if (drafts.some((x) => x.date === d)) continue;
+    const next = js.filter((j) => !j.done && !drafts.some((x) => x.journeyId === j.id)).sort((a, b) => ((b.lang === 'en') - (a.lang === 'en')) || a.priority - b.priority)[0];
+    if (!next) break;
+    STEPS.forEach(([step, min, k, def], i) => drafts.push({ id: `${next.id}-${i}`, journeyId: next.id, date: d, sort: i, step, minutes: min, owner: ownerName(k, def), title: `${next.name} – ${step} (last version)` }));
+    made++;
+  }
+  if (isDemo()) { demoDrafts.splice(0, demoDrafts.length, ...drafts); render(); toast(`${made} ✓ · ${t('sampleOnly')}`); return; }
+  if (await saveCfg({ drafts })) toast(`${made} ✓`);
+}
+
+/* ---- CSV export (filtered) ---- */
+async function exportCsv(team, pid) {
+  const tz = cfg().schedule.tz; const from = S.drawer ? (S.pfrom || S.date) : S.date, to = S.drawer ? (S.pto || S.date) : S.date;
+  const ppl = roster().filter((p) => p.team === team && (!pid || p.id === pid)); const ids = new Set(ppl.map((p) => p.id));
+  const cell = (v) => { let s = v == null ? '' : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const out = [['mode', 'person', 'date', 'task_id', 'task', 'source', 'raw_total', 'minutes', 'raw_start', 'raw_end', 'interval_min', 'diff_min', 'counted', 'reason']];
+  for (const r of records()) { const pp = r.person || personFor(r.task); if (!pp || !ids.has(pp.id)) continue; const d = r.date || (r.task.completedAt ? ldate(Date.parse(r.task.completedAt), tz) : null); if (!d || d < from || d > to) continue; out.push([isDemo() ? 'demo' : 'live', pp.name, d, r.task.id, r.task.name, r.project.name, r.raw, r.parse.minutes, r.rs, r.re, r.iv, r.diff, r.countable ? 'yes' : 'no', REASON.en[r.code]]); }
+  for (const s of sessionsAll()) { if (!ids.has(s.personId)) continue; const d = ldate(s.start, tz); if (d < from || d > to) continue; out.push([isDemo() ? 'demo' : 'live', roster().find((p) => p.id === s.personId)?.name, d, s.task, s.taskName, 'app_' + s.kind, '', Math.round(((s.end ?? NOW()) - s.start) / 60000), hhmm(s.start, tz), s.end ? hhmm(s.end, tz) : 'running', '', '', 'yes', s.note]); }
+  const csv = '﻿' + out.map((r) => r.map(cell).join(',')).join('\r\n');
+  if (!downloads) { toast(lang === 'ar' ? 'التنزيل مش متاح هنا' : 'Download not available here'); return; }
+  try { await downloads.save({ filename: `digitell-${team}-${from}_${to}.csv`, data: csv }); } catch (err) { if (err.code !== 'declined') toast(`${t('failed')}: ${err.code}`); }
+}
+
+/* ================= events ================= */
+document.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('[data-act]'); if (!el) return;
+  const a = el.dataset.act;
+  if (a === 'closeBg' && ev.target !== el) return;
+  if (el.tagName === 'A') ev.preventDefault();
+  if (a === 'date') { S.date = el.dataset.v; S.asof = ''; render(); }
+  else if (a === 'person') { S.drawer = el.dataset.id; S.pfrom = S.from && S.view === 'review' ? S.from : S.date; S.pto = S.to && S.view === 'review' ? S.to : S.date; render(); }
+  else if (a === 'close' || a === 'closeBg') { S.drawer = null; render(); }
+  else if (a === 'task') { S.view = 'tasks'; S.taskOpen = el.dataset.id || null; if (location.hash !== '#tasks') history.replaceState(null, '', '#tasks'); render(); }
+  else if (a === 'timer') await timerAct(el.dataset.a);
+  else if (a === 'manual') await manual(el.dataset.id);
+  else if (a === 'idle') await idle(el.dataset.id);
+  else if (a === 'claim') { if (isDemo()) { S.demoMe = el.dataset.id; render(); } else if (me.id) { try { await setMyUser({ personId: el.dataset.id }); toast(t('saved')); } catch (err) { toast(`${t('failed')}: ${err.code || err.message}`); } } }
+  else if (a === 'export') await exportCsv(el.dataset.team, el.dataset.person);
+  else if (a === 'gen') await generate();
+  else if (a === 'jadd') { const name = $('#jName').value.trim(); if (!name) return; const j = { id: 'j' + NOW(), name, lang: $('#jLang').value, priority: +$('#jPrio').value || 100, done: false }; if (isDemo()) { DEMO.journeys.push(j); render(); } else await saveCfg({ journeys: [...journeysAll(), j] }); }
+  else if (a === 'jdone') { if (isDemo()) { const j = DEMO.journeys.find((x) => x.id === el.dataset.id); if (j) j.done = true; render(); } else await saveCfg({ journeys: journeysAll().map((x) => x.id === el.dataset.id ? { ...x, done: true } : x) }); }
+  else if (a === 'saveMode') await saveCfg({ mode: $('#sMode').value === 'live' ? 'live' : 'demo' });
+  else if (a === 'saveSched') {
+    const sc = { tz: $('#sTz').value.trim(), start: $('#sStart').value, end: $('#sEnd').value, brk: $('#sBrk').value, brkMin: Math.max(0, +$('#sBrkMin').value || 0), days: [...document.querySelectorAll('.sDay:checked')].map((x) => +x.value) };
+    try { new Intl.DateTimeFormat('en', { timeZone: sc.tz }); } catch { toast('Timezone?'); return; }
+    if (pHM(sc.start) == null || pHM(sc.end) == null || pHM(sc.end) <= pHM(sc.start)) { toast(lang === 'ar' ? 'نهاية الوردية لازم تبقى بعد بدايتها' : 'Shift end must be after start'); return; }
+    if (sc.brk && (pHM(sc.brk) < pHM(sc.start) || pHM(sc.brk) + sc.brkMin > pHM(sc.end))) { toast(lang === 'ar' ? 'الاستراحة لازم تبقى جوه الوردية' : 'Break must be inside the shift'); return; }
+    await saveCfg({ schedule: sc });
+  }
+  else if (a === 'saveProj') {
+    const ps = structuredClone(cfg().projects);
+    for (const inp of document.querySelectorAll('[data-pf]')) { const p = ps[+inp.dataset.i]; const path = inp.dataset.pf.split('.'); const v = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' ? +inp.value : inp.value; if (path.length === 1) p[path[0]] = v; else { p[path[0]] = p[path[0]] || {}; p[path[0]][path[1]] = v; } }
+    await saveCfg({ projects: ps });
+  }
+  else if (a === 'rAdd' || a === 'rSave' || a === 'rDel') {
+    const rs = structuredClone(roster());
+    for (const inp of document.querySelectorAll('[data-rf]')) rs[+inp.dataset.i][inp.dataset.rf] = inp.value.trim();
+    if (a === 'rDel') rs.splice(+el.dataset.i, 1);
+    if (a === 'rAdd') { const n = $('#rName').value.trim(); if (!n) return; rs.push({ id: 'p' + NOW(), name: n, team: $('#rTeamNew').value, asana: $('#rAsana').value.trim() || n, email: '' }); }
+    await saveCfg({ roster: rs });
+  }
+  else if (a === 'rosterFromTasks') { const rs = structuredClone(roster()); const projTeam = Object.fromEntries(cfg().projects.map((p) => [p.id, p.team])); for (const tk of tasksAll()) { if (!tk.assignee || personFor(tk)) continue; if (rs.some((p) => (p.asana || p.name).toLowerCase() === tk.assignee.toLowerCase())) continue; rs.push({ id: 'p' + NOW() + rs.length, name: tk.assignee, team: projTeam[tk.projects[0]] || 'data', asana: tk.assignee, email: tk.email || '' }); } await saveCfg({ roster: rs }); }
+});
+document.addEventListener('change', async (ev) => {
+  const id = ev.target.id;
+  if (id === 'fDate' && isDate(ev.target.value)) { S.date = ev.target.value; render(); }
+  else if (id === 'fAsof') { S.asof = ev.target.value; render(); }
+  else if (id === 'pFrom' || id === 'pTo') { S[id === 'pFrom' ? 'pfrom' : 'pto'] = ev.target.value; if (S.pto < S.pfrom) S.pto = S.pfrom; render(); }
+  else if (id === 'rFrom' || id === 'rTo') { S[id === 'rFrom' ? 'from' : 'to'] = ev.target.value; if (S.to && S.from && S.to < S.from) S.to = S.from; render(); }
+  else if (id === 'rTeam') { S.rteam = ev.target.value; S.rperson = ''; render(); }
+  else if (id === 'rPerson') { S.rperson = ev.target.value; render(); }
+  else if (id === 'jWeek' || id === 'wWeek') { S.week = ev.target.value; render(); }
+  else if (id === 'wTeam') { S.wteam = ev.target.value; render(); }
+  else if (id === 'impFile' && ev.target.files[0]) { await importCsv(ev.target.files[0], $('#impProj').value); }
+});
+document.addEventListener('input', (ev) => { if (ev.target.id === 'fQ') { S.q = ev.target.value; const pos = ev.target.selectionStart; render(); const q = $('#fQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } } });
+$('#langBtn').addEventListener('click', () => { lang = lang === 'ar' ? 'en' : 'ar'; try { localStorage.setItem('dt-lang', lang); } catch {} recCache.key = null; render(); });
+addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.drawer) { S.drawer = null; render(); } });
+
+/* ================= boot ================= */
+S.date = DEMO.date;
+route();
+(async () => {
+  const c = window.claude;
+  if (!c?.use) { $('#who').textContent = 'offline preview'; return; }
+  [db, user, downloads] = await Promise.all([c.use('db'), c.use('user'), c.use('downloads')]);
+  if (user) { const v = await user.me(); me = { id: v.id, canEdit: v.canEdit, isOwner: v.isOwner, name: v.name }; canWrite = await user.can('data.write'); $('#who').textContent = `${v.name || ''} · ${me.canEdit ? 'Editor' : canWrite === false ? 'Viewer' : 'Contributor'}`; }
+  if (!db) { render(); return; }
+  const live = S.live; const subs = {};
+  const watchMonths = () => {
+    const k = monthKey(z2u(S.date || today(), 600, cfg().schedule.tz)); const ks = [k, monthKey(z2u(addD((S.date || today()).slice(0, 7) + '-01', -1), 600, cfg().schedule.tz))];
+    for (const uid of Object.keys(live.users)) for (const m of ks) { const key = `${uid}|${m}`; if (subs[key]) continue; subs[key] = db.doc(`sessions/${uid}/months/${m}`).onSnapshot((s) => { live.months[key] = s.exists ? s.data() : {}; render(); }, () => {}); }
+    for (const m of ks) { if (subs['log' + m]) continue; subs['log' + m] = db.doc(`shared/log/months/${m}`).onSnapshot((s) => { live.log[m] = s.exists ? s.data() : {}; render(); }, () => {}); }
+  };
+  cfgRef().onSnapshot((s) => { const first = live.config === null && !s.exists; live.config = s.exists ? s.data() : null; if (!isDemo() && S.date === DEMO.date) S.date = today(); recCache.key = null; if (!first) watchMonths(); render(); }, (err) => toast(err.code));
+  db.collection('shared/tasks/chunks').onSnapshot((snap) => { live.chunks = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()])); recCache.key = null; render(); }, (err) => toast(err.code));
+  db.collection('sessions').onSnapshot((snap) => { live.users = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()])); watchMonths(); render(); }, (err) => toast(err.code));
+  const origRender = render; void origRender;
+  addEventListener('change', (ev) => { if (ev.target.id === 'fDate' || ev.target.id === 'pFrom' || ev.target.id === 'rFrom') watchMonths(); });
+  render();
+})();
+}
+</script>
