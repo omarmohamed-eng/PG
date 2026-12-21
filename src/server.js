@@ -166,7 +166,15 @@ app.put('/api/clinic', auth, role('admin'), wrap((req) => {
 
 // ---------- users ----------
 app.get('/api/users', auth, wrap((req) =>
-  db.prepare('SELECT id,name,email,role,specialty,active,commission_pct FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
+  db.prepare('SELECT id,name,email,role,specialty,active,commission_pct,photo FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
+
+// A profile photo is either one of the bundled images or a small JPEG the browser resized before upload.
+function cleanPhoto(v) {
+  if (v === null || v === '') return null;
+  if (typeof v === 'string' && /^\/img\/[\w-]+\.jpg$/.test(v)) return v;
+  if (typeof v === 'string' && v.startsWith('data:image/jpeg;base64,') && v.length < 80000) return v;
+  throw new HttpError(400, 'الصورة غير صالحة');
+}
 
 app.post('/api/users', auth, role('admin'), wrap((req) => {
   const { name, email, password, role: r, specialty, commission_pct } = req.body || {};
@@ -180,6 +188,7 @@ app.post('/api/users', auth, role('admin'), wrap((req) => {
 
 app.put('/api/users/:id', auth, role('admin'), wrap((req) => {
   const f = pick(req.body, ['name', 'role', 'specialty', 'active', 'commission_pct']);
+  if (req.body.photo !== undefined) f.photo = cleanPhoto(req.body.photo);
   if (req.body.password) f.password_hash = bcrypt.hashSync(req.body.password, 10);
   updateRow('users', req.params.id, req.user.clinic_id, f);
   audit(req, 'update', 'user', +req.params.id);
@@ -767,7 +776,7 @@ app.get('/api/public/:slug', wrap((req) => {
   const c = publicClinic(req.params.slug);
   return {
     clinic: { name: c.name, city: c.city, phone: c.phone, address: c.address },
-    doctors: db.prepare("SELECT id,name,specialty FROM users WHERE clinic_id=? AND role='doctor' AND active=1").all(c.id),
+    doctors: db.prepare("SELECT id,name,specialty,photo FROM users WHERE clinic_id=? AND role='doctor' AND active=1").all(c.id),
     services: db.prepare('SELECT id,name,price,duration_min FROM services WHERE clinic_id=? AND active=1 AND price>0').all(c.id),
   };
 }));

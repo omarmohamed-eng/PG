@@ -1,6 +1,6 @@
 /* Offline shell: static files are cached, patient data (/api) always goes to the network. */
-const CACHE = 'clinic-shell-v4';
-const SHELL = ['/', '/style.css', '/config.js', '/js/core.js', '/js/views-main.js', '/js/views-clinical.js', '/js/views-finance.js', '/js/views-extra.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
+const CACHE = 'clinic-shell-v5';
+const SHELL = ['/', '/style.css', '/config.js', '/js/en.js', '/js/i18n.js', '/js/core.js', '/js/views-main.js', '/js/views-clinical.js', '/js/views-finance.js', '/js/views-extra.js', '/manifest.webmanifest', '/img/clinic.jpg', '/img/consult.jpg', '/icons/icon-192.png', '/icons/icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

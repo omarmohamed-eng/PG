@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>تقييم الزيارة</title>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
 <style>
   body { background: var(--bg); }
@@ -13,14 +13,18 @@
   .stars button { background: none; border: 0; font-size: 44px; line-height: 1; color: var(--line); cursor: pointer; padding: 0 2px; transition: transform .1s; }
   .stars button.on { color: #f59e0b; } .stars button:active { transform: scale(.9); }
 </style>
+<script src="/js/en.js"></script>
+<script src="/js/i18n.js"></script>
 </head>
 <body>
 <div class="wrap">
+  <div id="lang" style="margin-bottom:14px"></div>
   <div class="brand" style="justify-content:center"><div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><span id="cname"></span></div>
   <div class="card" id="box"><div class="empty">جاري التحميل...</div></div>
 </div>
 <script>
 const token = location.pathname.split('/').pop();
+document.getElementById('lang').innerHTML = langSwitch();
 const box = document.getElementById('box');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const done = (msg) => { box.innerHTML = `<div style="font-size:46px">🌿</div><h2>${msg}</h2><p class="muted">نتمنى لك دوام الصحة والعافية.</p>`; };

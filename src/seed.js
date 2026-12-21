@@ -24,6 +24,8 @@ db.transaction(() => {
     u.run(cid, 'د. أحمد منصور', 'ahmed@demo.sa', pw, 'doctor', 'جلدية').lastInsertRowid,
   ];
   u.run(cid, 'سارة القحطاني', 'reception@demo.sa', pw, 'reception', null);
+  const photo = db.prepare('UPDATE users SET photo=? WHERE id=?');
+  ['/img/av-m.jpg', '/img/av-f.jpg', '/img/av-c.jpg'].forEach((src, n) => photo.run(src, docs[n]));
 
   const s = db.prepare('INSERT INTO services (clinic_id,name,code,price,duration_min) VALUES (?,?,?,?,?)');
   const svcs = [

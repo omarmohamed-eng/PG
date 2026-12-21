@@ -99,6 +99,25 @@ async function auditHtml() {
     ${list.map((l) => `<tr><td class="num small">${l.at}</td><td>${esc(l.user_name || '')}</td><td><span class="badge plain ${l.action === 'view' ? '' : l.action === 'delete' || l.action === 'void' ? 'b-bad' : 'b-brand'}">${AUDIT_ACTION[l.action] || esc(l.action)}</span></td><td>${AUDIT_ENTITY[l.entity] || esc(l.entity)} <span class="num muted">#${l.entity_id ?? ''}</span></td></tr>`).join('')}</tbody></table></div></div>`;
 }
 
+/* ---------- profile photos ---------- */
+window.pickUserPhoto = (id) => {
+  const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/*';
+  input.onchange = () => {
+    const file = input.files[0]; if (!file) return;
+    const img = new Image();
+    img.onload = async () => {
+      // Square centre crop, 240px: small enough to keep with the user record.
+      const side = Math.min(img.width, img.height), c = document.createElement('canvas'); c.width = c.height = 240;
+      c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 240, 240);
+      URL.revokeObjectURL(img.src);
+      try { await api('/users/' + id, { method: 'PUT', body: { photo: c.toDataURL('image/jpeg', 0.82) } }); await loadPhotos(); await lookups(true); toast('تم حفظ الصورة'); route(); } catch (e) { fail(e); }
+    };
+    img.onerror = () => toast('تعذر قراءة الصورة', true);
+    img.src = URL.createObjectURL(file);
+  };
+  input.click();
+};
+
 /* ---------- install as an app ---------- */
 let installEvent = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; $$('.install-btn').forEach((b) => b.classList.remove('hidden')); });

@@ -4,23 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>حجز موعد</title>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
 <style>
+  .book-hero { height: 150px; border-radius: 22px; background: linear-gradient(90deg, rgba(11,31,58,.15), rgba(11,31,58,.88)), url(/img/doctor-f.jpg) 30% 20%/cover; color: #fff; display: flex; align-items: flex-end; padding: 18px 20px; margin-bottom: 14px; }
+  [dir=ltr] .book-hero { background: linear-gradient(270deg, rgba(11,31,58,.15), rgba(11,31,58,.88)), url(/img/doctor-f.jpg) 70% 20%/cover; }
+  .book-hero b { display: block; font-size: 19px; } .book-hero span { font-size: 13px; opacity: .9; }
   .wrap { max-width: 560px; margin: 0 auto; padding: 24px 16px 48px; }
   .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; }
   .slot { border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 8px 0; text-align: center; cursor: pointer; font-weight: 600; }
   .slot.sel { background: var(--brand); color: #fff; border-color: var(--brand); }
 </style>
+<script src="/js/en.js"></script>
+<script src="/js/i18n.js"></script>
 </head>
 <body>
 <div class="wrap">
-  <div class="brand"><div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><span id="cname">حجز موعد</span></div>
+  <div class="row between nowrap" style="margin-bottom:12px"><div class="brand" style="padding:0"><div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><span id="cname">حجز موعد</span></div><span id="lang"></span></div>
+  <div class="book-hero"><div><b>احجز موعدك في دقيقة</b><span>اختر الطبيب والوقت المناسب وسنؤكد لك الحجز.</span></div></div>
   <div class="card" id="box"><div class="empty">جاري التحميل...</div></div>
 </div>
 <div id="toast"></div>
 <script>
 const slug = location.pathname.split('/').pop();
+document.getElementById('lang').innerHTML = langSwitch();
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const toast = (m) => { const t = $('#toast'); t.textContent = m; t.className = 'show err'; setTimeout(() => (t.className = ''), 2800); };

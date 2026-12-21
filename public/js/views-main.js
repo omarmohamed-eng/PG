@@ -1,5 +1,11 @@
 /* Dashboard and appointments */
-const kpi = (icon, color, label, value, sub) => `<div class="card kpi"><div class="chip-ic c-${color}">${ic(icon)}</div><div class="grow"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub || ''}</div></div></div>`;
+const kpi = (icon, color, label, value, sub) => `<div class="kpi g-${color}"><div class="label">${label}</div><div class="value">${value}</div>${sub ? `<div class="sub">${sub}</div>` : ''}${ic(icon)}</div>`;
+function sparkline14(points) {
+  const w = 300, h = 64, max = Math.max(1, ...points.map((p) => p.v));
+  const xy = points.map((p, i) => [(i * w) / (points.length - 1), 6 + (h - 12) * (1 - p.v / max)]);
+  const d = xy.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;height:${h}px;direction:ltr"><path d="${d} L${w} ${h} L0 ${h}Z" fill="rgba(94,234,212,.12)"/><path d="${d}" fill="none" stroke="#5eead4" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
 
 routes.dashboard = async (view) => {
   const [d, appts, alerts] = await Promise.all([api('/dashboard'), api('/appointments?date=' + todayStr()), api('/alerts')]);
@@ -13,24 +19,34 @@ routes.dashboard = async (view) => {
   const series = days.map((day) => ({ v: d.week.find((x) => x.day === day)?.total || 0, label: fmtDate(day), short: fmtDM(day) }));
   const upcoming = appts.filter((a) => !['done', 'cancelled', 'no_show'].includes(a.status));
   const al = alertItems(alerts, 5);
+  const next = upcoming.find((a) => a.status === 'arrived') || upcoming.find((a) => ['confirmed', 'booked'].includes(a.status) && a.start_at.slice(11, 16) >= nowHM()) || upcoming[0];
+  const total14 = series.reduce((t, p) => t + p.v, 0);
   view.innerHTML = `
-    ${pageHead(`مرحباً، ${esc(state.me.name)}`, `${fmtDate(d.date)} · ${hijri(d.date)}`, `<button class="btn" onclick="patientForm()">${ic('user')}مريض جديد</button><button class="btn primary" onclick="apptForm()">${ic('plus')}موعد جديد</button>`)}
+    ${pageHead('لوحة اليوم', `${fmtDate(d.date)} · ${hijri(d.date)} · ${esc(state.clinic.name)}`, `<button class="btn" onclick="patientForm()">${ic('user')}مريض جديد</button><button class="btn primary" onclick="apptForm()">${ic('plus')}موعد جديد</button>`)}
     <div class="grid g4 mb">
       ${kpi('cal', 'brand', 'مواعيد اليوم', `<span class="num">${d.total}</span>`, `<span class="num">${s.done || 0}</span> انتهى · <span class="num">${s.no_show || 0}</span> لم يحضر`)}
+      ${kpi('cash', 'blue', 'إيراد اليوم', money(d.revenue.billed, 0), delta === null ? `محصّل ${money(d.revenue.cash, 0)}` : `<span class="num">${delta >= 0 ? '+' : ''}${delta}%</span> عن أمس`)}
       ${kpi('clock', 'amber', 'في الانتظار الآن', `<span class="num">${waiting}</span>`, avgWait ? `متوسط الانتظار <span class="num">${avgWait}</span> دقيقة` : `<span class="num">${s.in_visit || 0}</span> عند الطبيب`)}
-      ${kpi('cash', 'green', 'إيراد اليوم', money(d.revenue.billed, 0), delta === null ? `محصّل ${money(d.revenue.cash, 0)}` : `<span class="delta ${delta >= 0 ? 'up' : 'down'} num">${delta >= 0 ? '+' : ''}${delta}%</span> عن أمس`)}
-      ${kpi('shield', 'blue', 'مطالبات تأمين مفتوحة', money(d.pendingClaims.amt, 0), `<span class="num">${d.pendingClaims.n}</span> مطالبة · ذمم المرضى ${money(d.unpaid, 0)}`)}
+      ${kpi('shield', 'violet', 'مطالبات تأمين مفتوحة', money(d.pendingClaims.amt, 0), `<span class="num">${d.pendingClaims.n}</span> مطالبة`)}
+    </div>
+    <div class="grid hero-row mb">
+      <div class="card welcome"><img src="/img/consult.jpg" alt="">
+        <div class="grow"><h2>مرحباً ${esc(state.me.name)}</h2>
+          ${next ? `<p class="muted">المريض التالي: <b>${esc(next.patient_name)}</b> · ${esc(next.service_name || '')} · <span class="num">${next.start_at.slice(11, 16)}</span></p>
+          <div class="row"><button class="btn primary" onclick="apptDetail(${next.id})">${ic('heart')}فتح الموعد</button><a href="#/appointments">كل المواعيد</a></div>`
+          : `<p class="muted">لا توجد مواعيد قادمة اليوم.</p><div class="row"><button class="btn primary" onclick="apptForm()">${ic('plus')}موعد جديد</button></div>`}
+        </div></div>
+      <div class="card dark-card"><div class="small" style="opacity:.75">الإيراد · آخر 14 يوماً</div><div class="big">${money(total14, 0)}</div>${sparkline14(series)}<div class="small" style="opacity:.8">ذمم على المرضى ${money(d.unpaid, 0)}</div></div>
     </div>
     <div class="grid g21 mb">
       <div class="card flush"><div class="card-h"><h2>القادمون اليوم</h2><a href="#/appointments" class="small">كل المواعيد</a></div>
-        <div class="list" style="padding:0 18px 8px">${upcoming.slice(0, 7).map(apptRow).join('') || emptyBox('لا توجد مواعيد قادمة اليوم', 'cal')}</div></div>
+        <div class="list" style="padding:0 18px 8px">${upcoming.slice(0, 6).map(apptRow).join('') || emptyBox('لا توجد مواعيد قادمة اليوم', 'cal')}</div></div>
+      <div class="card"><div class="card-h"><h2>الأطباء اليوم</h2></div><div class="doc-list">${d.doctors.map((doc) => `<div class="doc">${avatar(doc.name, 'md')}<div class="grow"><div class="row between nowrap"><b>${esc(doc.name)}</b><span class="small muted num">${doc.done}/${doc.total}</span></div><div class="xs muted">${esc(doc.specialty || '')}${doc.waiting ? ` · <span style="color:var(--amber)"><span class="num">${doc.waiting}</span> بالانتظار</span>` : ''}</div><div class="progress" style="margin-top:6px"><i style="width:${doc.total ? Math.round((doc.done / doc.total) * 100) : 0}%"></i></div></div></div>`).join('') || emptyBox('أضف الأطباء من الإعدادات', 'users')}</div></div>
+    </div>
+    <div class="grid g2">
       <div class="card"><div class="card-h"><h2>حالة مواعيد اليوم</h2></div>
         ${donut([{ label: 'انتهى', v: s.done || 0, color: 'var(--green)' }, { label: 'عند الطبيب', v: s.in_visit || 0, color: 'var(--brand)' }, { label: 'وصل', v: s.arrived || 0, color: '#d97706' }, { label: 'مؤكد', v: s.confirmed || 0, color: 'var(--blue)' }, { label: 'محجوز', v: s.booked || 0, color: 'var(--faint)' }, { label: 'لم يحضر / ملغي', v: (s.no_show || 0) + (s.cancelled || 0), color: 'var(--red)' }], 'موعد')}</div>
-    </div>
-    <div class="grid g3">
-      <div class="card" style="grid-column:span 1"><div class="card-h"><h2>الإيراد · آخر 14 يوماً</h2><b>${money(series.reduce((t, p) => t + p.v, 0), 0)}</b></div>${areaChart(series)}</div>
-      <div class="card"><div class="card-h"><h2>الأطباء اليوم</h2></div><div class="list">${d.doctors.map((doc) => `<div>${avatar(doc.name)}<div class="grow"><div class="row between nowrap"><b>${esc(doc.name)}</b><span class="small muted num">${doc.done}/${doc.total}</span></div><div class="xs muted">${esc(doc.specialty || '')}${doc.waiting ? ` · <span style="color:var(--amber)">${doc.waiting} بالانتظار</span>` : ''}</div><div class="progress" style="margin-top:5px"><i style="width:${doc.total ? (doc.done / doc.total) * 100 : 0}%"></i></div></div></div>`).join('') || emptyBox('أضف الأطباء من الإعدادات', 'users')}</div></div>
-      <div class="card flush"><div class="card-h"><h2>تحتاج متابعة</h2>${alerts.pendingOrders ? `<a href="#/labs" class="badge b-violet plain">${alerts.pendingOrders} نتيجة معلّقة</a>` : ''}</div><div style="padding:0 8px 8px">${al.join('') || emptyBox('لا توجد تنبيهات الآن', 'check')}</div></div>
+      <div class="card flush"><div class="card-h"><h2>تحتاج متابعة</h2>${alerts.pendingOrders ? `<a href="#/labs" class="badge b-violet plain"><span class="num">${alerts.pendingOrders}</span> نتيجة معلّقة</a>` : ''}</div><div style="padding:0 8px 8px">${al.join('') || emptyBox('لا توجد تنبيهات الآن', 'check')}</div></div>
     </div>`;
 };
 

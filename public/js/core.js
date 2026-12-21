@@ -4,7 +4,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtNum = (n, d = 2) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 const money = (n, d = 2) => `<span class="num">${fmtNum(n, d)}</span><span class="sar">ر.س</span>`;
-const state = { token: localStorage.getItem('token'), me: null, clinic: null, cache: {}, alerts: null };
+const state = { token: localStorage.getItem('token'), me: null, clinic: null, cache: {}, alerts: null, photos: {} };
 
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -58,9 +58,11 @@ const can = (...roles) => roles.includes(state.me.role);
 
 const PALETTE = ['#0d9488', '#7c3aed', '#2563eb', '#db2777', '#ea580c', '#0891b2', '#65a30d', '#c026d3', '#ca8a04', '#4f46e5'];
 function avatar(name, cls = '') {
-  const clean = String(name || '').replace(/^د\.\s*/, '').trim();
+  const photo = state.photos && state.photos[name];
+  if (photo) return `<img class="avatar ${cls}" src="${esc(photo)}" alt="">`;
+  const clean = String(window.tr(name || '')).replace(/^(د\.|Dr\.)\s*/, '').trim();
   const parts = clean.split(/\s+/);
-  const initials = (parts[0]?.[0] || '') + (parts.length > 1 ? '‌' + parts[parts.length - 1][0] : '');
+  const initials = (parts[0]?.[0] || '') + (parts.length > 1 ? (EN ? '' : '‌') + parts[parts.length - 1][0] : '');
   let h = 0; for (const ch of clean) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const c = PALETTE[h % PALETTE.length];
   return `<div class="avatar ${cls}" style="background:${c}22;color:${c}">${esc(initials)}</div>`;
@@ -92,11 +94,13 @@ const todayStr = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 
 const nowHM = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(11, 16);
 const addDays = (d, n) => new Date(new Date(d + 'T12:00:00Z').getTime() + n * 864e5).toISOString().slice(0, 10);
 const dObj = (d) => new Date(String(d).slice(0, 10) + 'T12:00:00');
-const fmtDate = (d) => (d ? dObj(d).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '');
-const fmtShort = (d) => (d ? dObj(d).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'short' }) : '');
+const EN = window.LANG === 'en';
+const LOCALE = EN ? 'en-GB' : 'ar-SA-u-ca-gregory-nu-latn';
+const fmtDate = (d) => (d ? dObj(d).toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const fmtShort = (d) => (d ? dObj(d).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }) : '');
 const fmtDM = (d) => `${+String(d).slice(8, 10)}/${+String(d).slice(5, 7)}`;
-const hijri = (d) => dObj(d).toLocaleDateString('ar-SA-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
-const weekday = (d) => dObj(d).toLocaleDateString('ar-SA', { weekday: 'short' });
+const hijri = (d) => dObj(d).toLocaleDateString(EN ? 'en-u-ca-islamic-umalqura' : 'ar-SA-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
+const weekday = (d) => dObj(d).toLocaleDateString(EN ? 'en-GB' : 'ar-SA', { weekday: 'short' });
 const age = (b) => (b ? Math.floor((Date.now() - new Date(b)) / 31557600000) + ' سنة' : '');
 const toMin = (hm) => +hm.slice(0, 2) * 60 + +hm.slice(3, 5);
 const emptyBox = (text, icon = 'file') => `<div class="empty">${ic(icon)}<div>${text}</div></div>`;
@@ -166,12 +170,12 @@ function logout(silent) {
 }
 const brandHtml = (sub = 'نظام إدارة العيادات') => `<div class="brand"><div class="brand-mark">${ic('plus')}</div><div>عيادتي<small>${sub}</small></div></div>`;
 function renderAuth(mode = 'login') {
-  $('#app').innerHTML = `<div class="auth">
-    <div class="auth-hero">${brandHtml()}
-      <div><h1>كل ما تحتاجه عيادتك<br>في شاشة واحدة</h1><p>من حجز الموعد إلى الكشف والفاتورة الضريبية ومطالبة التأمين، على المتصفح والجوال.</p></div>
+  $('#app').innerHTML = `<div class="auth" style="background-image:url(/img/clinic.jpg)">
+    <div class="auth-pitch">
+      <h1>نظام واحد يدير عيادتك من الحجز حتى التحصيل</h1><p>مواعيد وملفات طبية وفواتير ضريبية ومطالبات تأمين، متوافق مع متطلبات السوق السعودي.</p>
       <div class="feat"><div>${ic('cal')}تقويم ومواعيد وحجز إلكتروني</div><div>${ic('heart')}ملف طبي وروشتة وتحاليل</div><div>${ic('inv')}فواتير ضريبية برمز QR</div><div>${ic('chart')}تقارير وأرباح وإقفال يومي</div></div>
     </div>
-    <div class="auth-form"><div class="auth-box">
+    <div class="auth-form"><div class="auth-box"><div class="row between nowrap" style="margin-bottom:22px">${brandHtml()}${langSwitch()}</div>
       ${mode === 'login' ? `<h2>أهلاً بعودتك</h2><p class="muted" style="margin:0 0 22px">سجّل الدخول للمتابعة إلى عيادتك</p>
       <form id="f">
         <div class="field"><label>البريد الإلكتروني</label><input name="email" type="email" required dir="ltr" autocomplete="username"></div>
@@ -220,6 +224,7 @@ function shell() {
       <header class="topbar no-print">
         <div class="search">${ic('search')}<input id="gsearch" placeholder="ابحث عن مريض: اسم، جوال، رقم ملف" autocomplete="off"></div>
         <div class="grow"></div>
+        ${langSwitch()}
         <button class="icon-btn" id="themeBtn" onclick="toggleTheme()" title="الوضع الليلي">${ic(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button>
         <div style="position:relative"><button class="icon-btn" id="bellBtn" data-pop title="التنبيهات">${ic('bell')}<span class="dot hidden"></span></button></div>
         <div class="userchip" id="userBtn" data-pop>${avatar(state.me.name)}<div><b>${esc(state.me.name)}</b><span>${ROLES[state.me.role]}</span></div></div>
@@ -284,7 +289,10 @@ routes.more = (view) => {
 };
 async function boot() {
   if (!state.token) return renderAuth();
-  try { const r = await api('/me'); state.me = r.user; state.clinic = r.clinic; state.androidApk = r.androidApk; state.cache = {}; shell(); route(); } catch { renderAuth(); }
+  try { const r = await api('/me'); state.me = r.user; state.clinic = r.clinic; state.androidApk = r.androidApk; state.cache = {}; await loadPhotos(); shell(); route(); } catch { renderAuth(); }
+}
+async function loadPhotos() {
+  try { state.photos = Object.fromEntries((await api('/users')).filter((u) => u.photo).map((u) => [u.name, u.photo])); } catch { state.photos = {}; }
 }
 async function lookups(fresh) {
   if (fresh || !state.cache.users) {
@@ -296,7 +304,7 @@ async function lookups(fresh) {
 const opts = (list, sel, label = (x) => x.name, empty) =>
   (empty ? `<option value="">${empty}</option>` : '') + list.map((x) => `<option value="${x.id}" ${String(x.id) === String(sel) ? 'selected' : ''}>${esc(label(x))}</option>`).join('');
 const pageHead = (title, sub, actions = '', crumb = '') => `<div class="head">${`<div>${crumb}<h1>${title}</h1>${sub ? `<div class="muted small">${sub}</div>` : ''}</div>`}<div class="row no-print">${actions}</div></div>`;
-const dateNav = (date, id = 'date') => `<div class="row nowrap" style="gap:6px"><button class="btn" id="prev" title="اليوم السابق">${ic('right')}</button><input type="date" id="${id}" value="${date}" style="width:150px"><button class="btn" id="next" title="اليوم التالي">${ic('left')}</button></div>`;
+const dateNav = (date, id = 'date') => `<div class="row nowrap dnav" style="gap:6px"><button class="btn" id="prev" title="اليوم السابق">${ic('right')}</button><input type="date" id="${id}" value="${date}" style="width:150px"><button class="btn" id="next" title="اليوم التالي">${ic('left')}</button></div>`;
 
 Object.assign(window, { state, closeModal, logout });
 window.addEventListener('hashchange', route);

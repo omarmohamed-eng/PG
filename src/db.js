@@ -235,6 +235,7 @@ function addColumn(table, column, type) {
 addColumn('appointments', 'arrived_at', 'TEXT');
 addColumn('users', 'color', 'TEXT');
 addColumn('users', 'commission_pct', 'REAL NOT NULL DEFAULT 0');
+addColumn('users', 'photo', 'TEXT');
 addColumn('appointments', 'rate_token', 'TEXT');
 addColumn('appointments', 'rating', 'INTEGER');
 addColumn('appointments', 'rating_comment', 'TEXT');
