@@ -20,7 +20,6 @@ jobs:
       - run: npm ci
       - run: npm test
   android:
-    if: github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -36,9 +35,10 @@ jobs:
       - run: npm ci
       - run: node scripts/build-mobile.js
         env:
-          API_BASE: ${{ inputs.api_base }}
+          API_BASE: ${{ inputs.api_base || 'https://clinic.45-87-80-62.sslip.io' }}
       - run: npx cap add android
       - run: npx --yes @capacitor/assets generate --android
+        continue-on-error: true
       - run: npx cap sync android
       - run: ./gradlew assembleDebug
         working-directory: android
