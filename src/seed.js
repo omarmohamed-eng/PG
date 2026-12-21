@@ -138,6 +138,26 @@ db.transaction(() => {
     const pt = patients[(n * 3 + 1) % patients.length];
     a.run(cid, pt.id, docs[n % 3], svcs[n % 2].id, `${riyadh(1)} ${String(10 + n).padStart(2, '0')}:00`, 20, 'booked', 'reception');
   }
+
+  // demo data for inventory, templates, commissions and ratings
+  db.prepare("UPDATE users SET commission_pct=? WHERE clinic_id=? AND role='doctor'").run(30, cid);
+  const st = db.prepare('INSERT INTO stock_items (clinic_id,name,unit,qty,min_qty,cost,expiry) VALUES (?,?,?,?,?,?,?)');
+  [['قفازات طبية (مقاس M)', 'علبة', 42, 10, 18, '2028-06-30'], ['كمامات جراحية', 'علبة', 6, 10, 12, '2028-01-31'], ['حقن 5 مل', 'علبة', 25, 8, 22, '2027-11-30'],
+    ['شاش معقم', 'عبوة', 3, 12, 6.5, '2027-09-30'], ['معقم أيدي 500 مل', 'عبوة', 18, 6, 14, riyadh(20)], ['شرائط قياس السكر', 'علبة', 9, 5, 65, '2027-05-31'],
+    ['أغطية ميزان الحرارة', 'علبة', 14, 4, 9, null], ['لاصق طبي', 'لفة', 30, 10, 3.5, '2028-03-31']].forEach((r) => st.run(cid, ...r));
+  const tp = db.prepare('INSERT INTO rx_templates (clinic_id,name,items) VALUES (?,?,?)');
+  const tpl = (name, rows) => tp.run(cid, name, JSON.stringify(rows.map(([drug, dose, frequency, duration]) => ({ drug, dose, frequency, duration }))));
+  tpl('نزلة برد للبالغين', cases[0][5]);
+  tpl('التهاب المعدة', cases[4][5]);
+  tpl('حساسية جلدية', [...cases[3][5], ['لوراتادين 10mg', 'قرص', 'مرة يومياً', '7 أيام']]);
+  const comments = ['تعامل راقٍ والطبيب شرح الحالة بوضوح', 'الانتظار كان قصيراً والاستقبال ممتاز', null, 'تجربة جيدة، أتمنى توفر مواقف أكثر', 'عيادة نظيفة ومنظمة', null, 'الدكتور استمع لي جيداً'];
+  const doneAppts = db.prepare("SELECT id FROM appointments WHERE clinic_id=? AND status='done' ORDER BY start_at DESC").all(cid);
+  const rate = db.prepare('UPDATE appointments SET rate_token=?, rating=?, rating_comment=? WHERE id=?');
+  doneAppts.forEach((r, n) => {
+    const token = require('crypto').randomBytes(12).toString('hex');
+    if (n % 3 === 2) rate.run(token, null, null, r.id);
+    else rate.run(token, [5, 5, 4, 5, 4, 5, 3][n % 7], comments[n % 7], r.id);
+  });
 })();
 
 console.log('Demo clinic created. Login: admin@demo.sa');

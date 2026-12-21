@@ -19,7 +19,9 @@ app.use('/api', (req, res, next) => {
   }
   next();
 });
-app.use(express.json({ limit: '1mb' }));
+const smallJson = express.json({ limit: '1mb' });
+const uploadJson = express.json({ limit: '8mb' });
+app.use((req, res, next) => (/\/attachments$/.test(req.path) ? uploadJson : smallJson)(req, res, next));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // ---------- helpers ----------
@@ -161,20 +163,20 @@ app.put('/api/clinic', auth, role('admin'), wrap((req) => {
 
 // ---------- users ----------
 app.get('/api/users', auth, wrap((req) =>
-  db.prepare('SELECT id,name,email,role,specialty,active FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
+  db.prepare('SELECT id,name,email,role,specialty,active,commission_pct FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
 
 app.post('/api/users', auth, role('admin'), wrap((req) => {
-  const { name, email, password, role: r, specialty } = req.body || {};
+  const { name, email, password, role: r, specialty, commission_pct } = req.body || {};
   if (!name || !email || !password || !r) throw new HttpError(400, 'أكمل جميع الحقول');
   if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email.toLowerCase())) throw new HttpError(409, 'البريد مسجل مسبقاً');
-  const info = db.prepare('INSERT INTO users (clinic_id,name,email,password_hash,role,specialty) VALUES (?,?,?,?,?,?)')
-    .run(req.user.clinic_id, name, email.toLowerCase(), bcrypt.hashSync(password, 10), r, specialty || null);
+  const info = db.prepare('INSERT INTO users (clinic_id,name,email,password_hash,role,specialty,commission_pct) VALUES (?,?,?,?,?,?,?)')
+    .run(req.user.clinic_id, name, email.toLowerCase(), bcrypt.hashSync(password, 10), r, specialty || null, Number(commission_pct) || 0);
   audit(req, 'create', 'user', info.lastInsertRowid);
   return { id: info.lastInsertRowid };
 }));
 
 app.put('/api/users/:id', auth, role('admin'), wrap((req) => {
-  const f = pick(req.body, ['name', 'role', 'specialty', 'active']);
+  const f = pick(req.body, ['name', 'role', 'specialty', 'active', 'commission_pct']);
   if (req.body.password) f.password_hash = bcrypt.hashSync(req.body.password, 10);
   updateRow('users', req.params.id, req.user.clinic_id, f);
   audit(req, 'update', 'user', +req.params.id);
@@ -249,7 +251,8 @@ app.get('/api/patients/:id', auth, wrap((req) => {
   const invoices = db.prepare('SELECT * FROM invoices WHERE patient_id=? AND clinic_id=? ORDER BY id DESC').all(p.id, cid);
   const orders = db.prepare('SELECT * FROM orders WHERE patient_id=? AND clinic_id=? ORDER BY id DESC').all(p.id, cid);
   const balance = db.prepare("SELECT COALESCE(SUM(patient_share-paid),0) n FROM invoices WHERE patient_id=? AND clinic_id=? AND status IN ('issued','partial')").get(p.id, cid).n;
-  return { patient: p, visits, appointments, invoices, orders, balance };
+  const attachments = db.prepare('SELECT id,name,mime,size,created_at FROM attachments WHERE patient_id=? AND clinic_id=? ORDER BY id DESC').all(p.id, cid);
+  return { patient: p, visits, appointments, invoices, orders, balance, attachments };
 }));
 
 app.put('/api/patients/:id', auth, wrap((req) => {
@@ -368,7 +371,9 @@ app.put('/api/visits/:id', auth, role('doctor', 'admin'), wrap((req) => {
     const f = pick(req.body, VISIT_FIELDS);
     if (Object.keys(f).length) updateRow('visits', v.id, cid, f);
     saveRx(v.id, req.body.prescriptions);
-    if (req.body.finish && v.appointment_id) db.prepare("UPDATE appointments SET status='done' WHERE id=?").run(v.appointment_id);
+    if (req.body.finish && v.appointment_id) {
+      db.prepare("UPDATE appointments SET status='done', rate_token=COALESCE(rate_token, ?) WHERE id=?").run(crypto.randomBytes(12).toString('hex'), v.appointment_id);
+    }
   })();
   audit(req, 'update', 'visit', v.id);
   return { ok: true };
@@ -559,6 +564,103 @@ app.get('/api/closing', auth, role('admin', 'accountant', 'reception'), wrap((re
   return { date, byMethod, totals: t, expenses, expensesTotal: round2(expenses.reduce((s, e) => s + e.amount, 0)), drawer: round2(cashIn - cashOut) };
 }));
 
+// ---------- inventory ----------
+app.get('/api/stock', auth, wrap((req) => db.prepare('SELECT * FROM stock_items WHERE clinic_id=? ORDER BY name').all(req.user.clinic_id)));
+
+app.post('/api/stock', auth, role('admin', 'accountant', 'reception'), wrap((req) => {
+  const f = pick(req.body, ['name', 'unit', 'qty', 'min_qty', 'cost', 'expiry']);
+  if (!f.name) throw new HttpError(400, 'اسم الصنف مطلوب');
+  const info = db.prepare('INSERT INTO stock_items (clinic_id,name,unit,qty,min_qty,cost,expiry) VALUES (?,?,?,?,?,?,?)')
+    .run(req.user.clinic_id, f.name, f.unit || null, Number(f.qty) || 0, Number(f.min_qty) || 0, f.cost == null ? null : Number(f.cost), f.expiry || null);
+  audit(req, 'create', 'stock', info.lastInsertRowid);
+  return { id: info.lastInsertRowid };
+}));
+
+app.put('/api/stock/:id', auth, role('admin', 'accountant', 'reception'), wrap((req) => {
+  updateRow('stock_items', req.params.id, req.user.clinic_id, pick(req.body, ['name', 'unit', 'min_qty', 'cost', 'expiry']));
+  return { ok: true };
+}));
+
+app.post('/api/stock/:id/move', auth, wrap((req) => {
+  const item = db.prepare('SELECT * FROM stock_items WHERE id=? AND clinic_id=?').get(req.params.id, req.user.clinic_id);
+  if (!item) throw new HttpError(404, 'الصنف غير موجود');
+  const delta = Number(req.body.delta);
+  if (!delta) throw new HttpError(400, 'اكتب الكمية');
+  if (item.qty + delta < 0) throw new HttpError(400, 'الكمية المتوفرة لا تكفي');
+  db.transaction(() => {
+    db.prepare('UPDATE stock_items SET qty=qty+? WHERE id=?').run(delta, item.id);
+    db.prepare('INSERT INTO stock_moves (item_id,delta,reason,user_id) VALUES (?,?,?,?)').run(item.id, delta, req.body.reason || null, req.user.id);
+  })();
+  audit(req, delta > 0 ? 'stock_in' : 'stock_out', 'stock', item.id);
+  return { qty: item.qty + delta };
+}));
+
+// ---------- patient attachments ----------
+const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+app.post('/api/patients/:id/attachments', auth, wrap((req) => {
+  const cid = req.user.clinic_id;
+  if (!db.prepare('SELECT 1 FROM patients WHERE id=? AND clinic_id=?').get(req.params.id, cid)) throw new HttpError(404, 'المريض غير موجود');
+  const { name, mime, data } = req.body || {};
+  if (!name || !ALLOWED_MIME.includes(mime)) throw new HttpError(400, 'الملفات المسموحة: صور JPG و PNG وملفات PDF');
+  const buf = Buffer.from(String(data || ''), 'base64');
+  if (!buf.length || buf.length > 5 * 1024 * 1024) throw new HttpError(400, 'حجم الملف يجب ألا يتجاوز 5 ميجابايت');
+  const info = db.prepare('INSERT INTO attachments (clinic_id,patient_id,name,mime,size,data,uploaded_by) VALUES (?,?,?,?,?,?,?)')
+    .run(cid, req.params.id, String(name).slice(0, 120), mime, buf.length, buf, req.user.id);
+  audit(req, 'upload', 'attachment', info.lastInsertRowid);
+  return { id: info.lastInsertRowid };
+}));
+
+app.get('/api/attachments/:id', auth, (req, res) => {
+  const a = db.prepare('SELECT * FROM attachments WHERE id=? AND clinic_id=?').get(req.params.id, req.user.clinic_id);
+  if (!a) return res.status(404).json({ error: 'غير موجود' });
+  audit(req, 'view', 'attachment', a.id);
+  res.set({ 'Content-Type': a.mime, 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' }).send(a.data);
+});
+
+app.delete('/api/attachments/:id', auth, role('admin', 'doctor'), wrap((req) => {
+  const r = db.prepare('DELETE FROM attachments WHERE id=? AND clinic_id=?').run(req.params.id, req.user.clinic_id);
+  if (!r.changes) throw new HttpError(404, 'غير موجود');
+  audit(req, 'delete', 'attachment', +req.params.id);
+  return { ok: true };
+}));
+
+// ---------- prescription templates ----------
+app.get('/api/rx-templates', auth, wrap((req) =>
+  db.prepare('SELECT * FROM rx_templates WHERE clinic_id=? ORDER BY name').all(req.user.clinic_id).map((t) => ({ ...t, items: JSON.parse(t.items) }))));
+
+app.post('/api/rx-templates', auth, role('doctor', 'admin'), wrap((req) => {
+  const items = (Array.isArray(req.body.items) ? req.body.items : []).filter((i) => i && i.drug)
+    .map((i) => ({ drug: String(i.drug), dose: i.dose || '', frequency: i.frequency || '', duration: i.duration || '' }));
+  if (!req.body.name || !items.length) throw new HttpError(400, 'اكتب اسم القالب وأضف دواءً واحداً على الأقل');
+  const info = db.prepare('INSERT INTO rx_templates (clinic_id,name,items) VALUES (?,?,?)').run(req.user.clinic_id, String(req.body.name).slice(0, 80), JSON.stringify(items));
+  return { id: info.lastInsertRowid };
+}));
+
+app.delete('/api/rx-templates/:id', auth, role('doctor', 'admin'), wrap((req) => {
+  db.prepare('DELETE FROM rx_templates WHERE id=? AND clinic_id=?').run(req.params.id, req.user.clinic_id);
+  return { ok: true };
+}));
+
+// ---------- audit log (admin) ----------
+app.get('/api/audit', auth, role('admin'), wrap((req) =>
+  db.prepare(`SELECT l.id, l.action, l.entity, l.entity_id, l.at, u.name user_name FROM audit_log l LEFT JOIN users u ON u.id=l.user_id
+    WHERE l.clinic_id=? ORDER BY l.id DESC LIMIT 200`).all(req.user.clinic_id)));
+
+// ---------- public visit rating ----------
+app.get('/api/public/rate/:token', wrap((req) => {
+  const a = db.prepare(`SELECT a.rating, c.name clinic_name, u.name doctor_name FROM appointments a JOIN clinics c ON c.id=a.clinic_id JOIN users u ON u.id=a.doctor_id WHERE a.rate_token=?`).get(req.params.token);
+  if (!a) throw new HttpError(404, 'الرابط غير صحيح');
+  return a;
+}));
+app.post('/api/public/rate/:token', wrap((req) => {
+  const stars = Math.round(Number(req.body.stars));
+  if (!(stars >= 1 && stars <= 5)) throw new HttpError(400, 'اختر التقييم');
+  const r = db.prepare('UPDATE appointments SET rating=?, rating_comment=? WHERE rate_token=? AND rating IS NULL')
+    .run(stars, String(req.body.comment || '').slice(0, 500) || null, req.params.token);
+  if (!r.changes) throw new HttpError(409, 'تم استلام تقييمك مسبقاً');
+  return { ok: true };
+}));
+
 // ---------- alerts ----------
 app.get('/api/alerts', auth, wrap((req) => {
   const cid = req.user.clinic_id;
@@ -574,7 +676,8 @@ app.get('/api/alerts', auth, wrap((req) => {
     JOIN patients p ON p.id=a.patient_id JOIN users u ON u.id=a.doctor_id
     WHERE a.clinic_id=? AND a.status='booked' AND substr(a.start_at,1,10)=date(?, '+1 day') ORDER BY a.start_at`).all(cid, d);
   const results = db.prepare(`SELECT COUNT(*) n FROM orders WHERE clinic_id=? AND status='ordered'`).get(cid).n;
-  return { followups, insurance, unconfirmed, pendingOrders: results };
+  const lowStock = db.prepare(`SELECT id,name,qty,min_qty,unit,expiry FROM stock_items WHERE clinic_id=? AND (qty <= min_qty OR (expiry IS NOT NULL AND expiry <= date(?, '+30 days'))) ORDER BY name LIMIT 20`).all(cid, d);
+  return { followups, insurance, unconfirmed, pendingOrders: results, lowStock };
 }));
 
 // ---------- dashboard & reports ----------
@@ -610,7 +713,9 @@ app.get('/api/reports', auth, role('admin', 'accountant'), wrap((req) => {
   const totals = db.prepare(`SELECT COUNT(*) invoices, COALESCE(SUM(subtotal),0) subtotal, COALESCE(SUM(discount),0) discount,
     COALESCE(SUM(vat),0) vat, COALESCE(SUM(total),0) total, COALESCE(SUM(paid),0) paid, COALESCE(SUM(insurance_share),0) insurance
     FROM invoices WHERE clinic_id=? AND status<>'void' AND substr(issued_at,1,10) BETWEEN ? AND ?`).get(...range);
-  const byDoctor = db.prepare(`SELECT u.name doctor, COUNT(DISTINCT v.id) visits, COALESCE(SUM(i.total),0) revenue
+  const byDoctor = db.prepare(`SELECT u.name doctor, u.commission_pct, COUNT(DISTINCT v.id) visits, COALESCE(SUM(i.total),0) revenue,
+      ROUND(COALESCE(SUM(i.total - i.vat),0) * u.commission_pct / 100, 2) commission,
+      (SELECT ROUND(AVG(a.rating),1) FROM appointments a WHERE a.doctor_id=u.id AND a.rating IS NOT NULL) rating
     FROM visits v JOIN users u ON u.id=v.doctor_id LEFT JOIN invoices i ON i.visit_id=v.id AND i.status<>'void'
     WHERE v.clinic_id=? AND substr(v.created_at,1,10) BETWEEN ? AND ? GROUP BY u.id ORDER BY revenue DESC`).all(...range);
   const byService = db.prepare(`SELECT it.description service, SUM(it.qty) qty, SUM(it.line_total) revenue
@@ -627,7 +732,10 @@ app.get('/api/reports', auth, role('admin', 'accountant'), wrap((req) => {
   const expensesTotal = round2(expenses.reduce((s, e) => s + e.amount, 0));
   const topDx = db.prepare(`SELECT diagnosis, COUNT(*) n FROM visits WHERE clinic_id=? AND diagnosis IS NOT NULL AND substr(created_at,1,10) BETWEEN ? AND ?
     GROUP BY diagnosis ORDER BY n DESC LIMIT 6`).all(...range);
-  return { from, to, totals, byDoctor, byService, byInsurer, appts, sources, daily, expenses, expensesTotal, net: round2(totals.total - totals.vat - expensesTotal), topDx };
+  const ratings = db.prepare(`SELECT COUNT(*) n, ROUND(AVG(rating),1) avg FROM appointments WHERE clinic_id=? AND rating IS NOT NULL AND substr(start_at,1,10) BETWEEN ? AND ?`).get(...range);
+  const reviews = db.prepare(`SELECT a.rating, a.rating_comment, a.start_at, p.name patient_name, u.name doctor_name FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN users u ON u.id=a.doctor_id
+    WHERE a.clinic_id=? AND a.rating IS NOT NULL AND substr(a.start_at,1,10) BETWEEN ? AND ? ORDER BY a.start_at DESC LIMIT 6`).all(...range);
+  return { from, to, totals, byDoctor, byService, byInsurer, appts, sources, daily, expenses, expensesTotal, net: round2(totals.total - totals.vat - expensesTotal), topDx, ratings, reviews };
 }));
 
 // ---------- public online booking ----------
@@ -690,6 +798,7 @@ app.post('/api/public/:slug/book', wrap((req) => {
 // ---------- errors & SPA ----------
 app.use('/api', (req, res) => res.status(404).json({ error: 'غير موجود' }));
 app.get('/book/:slug', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'book.html')));
+app.get('/rate/:token', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'rate.html')));
 app.use((err, req, res, next) => {
   const status = err.status || 500;
   if (status === 500) console.error(err);

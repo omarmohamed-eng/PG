@@ -55,7 +55,8 @@ window.apptDetail = (id) => {
   if (!a) return;
   modal(`<div class="row between nowrap" style="margin-bottom:14px">${who(a.patient_name, `ملف <span class="num">${a.file_no}</span> · <span class="num">${esc(a.phone || '')}</span>`)}${badge(STATUS, a.status)}</div>
     <dl class="dl"><dt>الموعد</dt><dd>${fmtDate(a.start_at)} · <span class="num">${a.start_at.slice(11, 16)}</span> (<span class="num">${a.duration_min}</span> د)</dd><dt>الطبيب</dt><dd>${esc(a.doctor_name)}</dd><dt>الخدمة</dt><dd>${esc(a.service_name || 'غير محدد')}</dd><dt>المصدر</dt><dd>${a.source === 'online' ? 'حجز إلكتروني' : 'الاستقبال'}</dd>${a.notes ? `<dt>ملاحظات</dt><dd>${esc(a.notes)}</dd>` : ''}</dl>
-    <div class="modal-foot">${apptActions(a)}${waBtn(a.phone, remindText(a), 'تذكير واتساب', 'sm')}<a class="btn sm ghost" href="#/patient/${a.patient_id}" onclick="closeModal()">ملف المريض</a></div>`);
+    ${a.rating ? `<div class="note brand mt">${ic('star')}<div>تقييم المريض: <b class="num">${a.rating}/5</b>${a.rating_comment ? ' · ' + esc(a.rating_comment) : ''}</div></div>` : ''}
+    <div class="modal-foot">${apptActions(a)}${['booked', 'confirmed'].includes(a.status) ? `<button class="btn sm" onclick="reschedule(${a.id})">${ic('clock')}تغيير الوقت</button>` : ''}${a.status === 'done' && a.rate_token && !a.rating ? waBtn(a.phone, `شكراً لزيارتك ${state.clinic.name}. يسعدنا تقييمك للزيارة: ${(window.API_BASE || location.origin)}/rate/${a.rate_token}`, 'طلب تقييم', 'sm') : waBtn(a.phone, remindText(a), 'تذكير واتساب', 'sm')}<a class="btn sm ghost" href="#/patient/${a.patient_id}" onclick="closeModal()">ملف المريض</a></div>`);
 };
 
 /* ---------- appointments page: calendar / list / board ---------- */
@@ -151,4 +152,12 @@ window.apptForm = async (patient, preset = {}) => {
     if (d.patient_id) body.patient_id = d.patient_id; else if (d.np_name) body.new_patient = { name: d.np_name, phone: d.np_phone }; else return toast('اختر المريض', true);
     try { await api('/appointments', { body }); closeModal(); toast('تم حفظ الموعد'); state.apptDate = d.date; if (location.hash.startsWith('#/appointments')) route(); else location.hash = '#/appointments'; } catch (err) { fail(err); }
   };
+};
+
+window.reschedule = (id) => {
+  const a = state.dayAppts.find((x) => x.id === id);
+  modal(`<h2>تغيير وقت الموعد</h2><div class="mb">${who(a.patient_name, esc(a.doctor_name))}</div><form id="rsf"><div class="grid g2" style="gap:10px">
+    <div class="field"><label>التاريخ</label><input type="date" name="date" value="${a.start_at.slice(0, 10)}" required></div><div class="field"><label>الوقت</label><input type="time" name="time" value="${a.start_at.slice(11, 16)}" step="300" required></div></div>
+    <div class="modal-foot"><button class="btn primary">حفظ</button><button type="button" class="btn ghost" onclick="closeModal()">إلغاء</button></div></form>`);
+  $('#rsf').onsubmit = async (e) => { e.preventDefault(); try { await api('/appointments/' + id, { method: 'PATCH', body: { start_at: `${e.target.date.value} ${e.target.time.value}` } }); closeModal(); toast('تم تغيير الموعد'); state.apptDate = e.target.date.value; route(); } catch (err) { fail(err); } };
 };

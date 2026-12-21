@@ -182,6 +182,41 @@ CREATE TABLE IF NOT EXISTS expenses (
   pay_method TEXT,
   created_by INTEGER REFERENCES users(id)
 );
+CREATE TABLE IF NOT EXISTS stock_items (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  name TEXT NOT NULL,
+  unit TEXT,
+  qty REAL NOT NULL DEFAULT 0,
+  min_qty REAL NOT NULL DEFAULT 0,
+  cost REAL,
+  expiry TEXT
+);
+CREATE TABLE IF NOT EXISTS stock_moves (
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES stock_items(id) ON DELETE CASCADE,
+  delta REAL NOT NULL,
+  reason TEXT,
+  user_id INTEGER,
+  at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS attachments (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  uploaded_by INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS rx_templates (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  name TEXT NOT NULL,
+  items TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL,
@@ -199,5 +234,10 @@ function addColumn(table, column, type) {
 }
 addColumn('appointments', 'arrived_at', 'TEXT');
 addColumn('users', 'color', 'TEXT');
+addColumn('users', 'commission_pct', 'REAL NOT NULL DEFAULT 0');
+addColumn('appointments', 'rate_token', 'TEXT');
+addColumn('appointments', 'rating', 'INTEGER');
+addColumn('appointments', 'rating_comment', 'TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_rate_token ON appointments(rate_token)');
 
 module.exports = db;

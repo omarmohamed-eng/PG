@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تقييم الزيارة</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { background: var(--bg); }
+  .wrap { max-width: 460px; margin: 0 auto; padding: 40px 16px; text-align: center; }
+  .stars { display: flex; justify-content: center; gap: 6px; direction: ltr; margin: 18px 0; }
+  .stars button { background: none; border: 0; font-size: 44px; line-height: 1; color: var(--line); cursor: pointer; padding: 0 2px; transition: transform .1s; }
+  .stars button.on { color: #f59e0b; } .stars button:active { transform: scale(.9); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand" style="justify-content:center"><div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><span id="cname"></span></div>
+  <div class="card" id="box"><div class="empty">جاري التحميل...</div></div>
+</div>
+<script>
+const token = location.pathname.split('/').pop();
+const box = document.getElementById('box');
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const done = (msg) => { box.innerHTML = `<div style="font-size:46px">🌿</div><h2>${msg}</h2><p class="muted">نتمنى لك دوام الصحة والعافية.</p>`; };
+let stars = 0;
+(async () => {
+  const r = await fetch('/api/public/rate/' + token); const d = await r.json();
+  if (!r.ok) { box.innerHTML = `<div class="empty">${esc(d.error)}</div>`; return; }
+  document.getElementById('cname').textContent = d.clinic_name;
+  if (d.rating) return done('شكراً، تم استلام تقييمك');
+  box.innerHTML = `<h2>كيف كانت زيارتك؟</h2><p class="muted" style="margin:4px 0 0">زيارتك مع ${esc(d.doctor_name)}</p>
+    <div class="stars">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-n="${n}" aria-label="${n}">★</button>`).join('')}</div>
+    <div class="field"><textarea id="c" rows="3" placeholder="ملاحظاتك تساعدنا على التحسين (اختياري)"></textarea></div>
+    <button class="btn primary" id="send" style="width:100%;justify-content:center" disabled>إرسال التقييم</button>`;
+  const btns = [...box.querySelectorAll('.stars button')];
+  btns.forEach((b) => b.addEventListener('click', () => { stars = Number(b.dataset.n); btns.forEach((x) => x.classList.toggle('on', Number(x.dataset.n) <= stars)); document.getElementById('send').disabled = false; }));
+  document.getElementById('send').addEventListener('click', async () => {
+    const res = await fetch('/api/public/rate/' + token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stars, comment: document.getElementById('c').value }) });
+    done(res.ok ? 'شكراً على تقييمك' : 'تم استلام تقييمك مسبقاً');
+  });
+})();
+</script>
+</body>
+</html>

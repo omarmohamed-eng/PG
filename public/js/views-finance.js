@@ -61,7 +61,8 @@ routes.finance = async (view, tab = 'invoices') => {
     const live = list.filter((i) => i.status !== 'void');
     const sum = (k) => live.reduce((s, i) => s + i[k], 0);
     const canClaim = can('admin', 'accountant');
-    view.innerHTML = `${pageHead('المالية', 'الفواتير والمصروفات وإقفال الصندوق', rangeInputs(from, to))}${tabsHtml}
+    state.invList = list;
+    view.innerHTML = `${pageHead('المالية', 'الفواتير والمصروفات وإقفال الصندوق', `${rangeInputs(from, to)}<button class="btn" onclick="exportInvoices(state.invList)">${ic('download')}تصدير Excel</button>`)}${tabsHtml}
       <div class="grid g4 mb">${kpi('inv', 'brand', 'إجمالي الفواتير', money(sum('total'), 0), `<span class="num">${live.length}</span> فاتورة`)}${kpi('cash', 'green', 'المحصّل من المرضى', money(sum('paid'), 0), `متبقٍ ${money(live.reduce((s, i) => s + i.patient_share - i.paid, 0), 0)}`)}${kpi('shield', 'blue', 'على شركات التأمين', money(sum('insurance_share'), 0), `<span class="num">${live.filter((i) => i.claim_status === 'pending').length}</span> بانتظار الرفع`)}${kpi('file', 'amber', 'ضريبة القيمة المضافة', money(sum('vat'), 0), 'للإقرار الضريبي')}</div>
       <div class="card flush">${list.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>الفاتورة</th><th>المريض</th><th>الإجمالي</th><th>حصة المريض</th><th>التأمين</th><th>الحالة</th><th>المطالبة</th></tr></thead><tbody>
         ${list.map((i) => `<tr class="click" onclick="location.hash='#/invoice/${i.id}'"><td><b class="num">${i.invoice_no}</b><div class="xs muted num">${i.issued_at.slice(0, 16)}</div></td><td>${who(i.patient_name, '', 'sm')}</td><td data-l="الإجمالي">${money(i.total)}</td><td data-l="حصة المريض">${money(i.patient_share)}</td><td data-l="التأمين">${i.insurer_name ? `${esc(i.insurer_name)}<div class="xs muted">${money(i.insurance_share)}</div>` : '<span class="muted">نقدي</span>'}</td><td>${badge(INV_STATUS, i.status)}</td>
@@ -69,9 +70,10 @@ routes.finance = async (view, tab = 'invoices') => {
     bindRange('finFrom', 'finTo');
   } else if (tab === 'expenses') {
     const list = await api(`/expenses?from=${from}&to=${to}`);
+    state.expList = list;
     const total = list.reduce((s, e) => s + e.amount, 0);
     const byCat = {}; for (const e of list) byCat[e.category] = (byCat[e.category] || 0) + e.amount;
-    view.innerHTML = `${pageHead('المالية', 'الفواتير والمصروفات وإقفال الصندوق', `${rangeInputs(from, to)}<button class="btn primary" onclick="expenseForm()">${ic('plus')}مصروف</button>`)}${tabsHtml}
+    view.innerHTML = `${pageHead('المالية', 'الفواتير والمصروفات وإقفال الصندوق', `${rangeInputs(from, to)}<button class="btn" onclick="exportExpenses(state.expList)">${ic('download')}تصدير Excel</button><button class="btn primary" onclick="expenseForm()">${ic('plus')}مصروف</button>`)}${tabsHtml}
       <div class="grid g12"><div class="card"><div class="card-h"><h2>حسب البند</h2><b>${money(total, 0)}</b></div>${hbars(Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([label, v]) => ({ label, v })))}</div>
       <div class="card flush">${list.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>التاريخ</th><th>البند</th><th>الوصف</th><th>الدفع</th><th>المبلغ</th><th></th></tr></thead><tbody>${list.map((e) => `<tr><td class="num small">${e.spent_on}</td><td><span class="badge plain">${esc(e.category)}</span></td><td>${esc(e.description || '')}</td><td data-l="الدفع" class="small">${esc(e.pay_method || '')}</td><td data-l="المبلغ"><b>${money(e.amount)}</b></td><td>${can('admin') ? `<button class="btn sm ghost danger" onclick="delExpense(${e.id})">${ic('trash')}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : emptyBox('لا توجد مصروفات في هذه الفترة', 'wallet')}</div></div>`;
     bindRange('finFrom', 'finTo');
@@ -147,13 +149,15 @@ routes.reports = async (view) => {
     <div class="grid g21 mb"><div class="card"><div class="card-h"><h2>الإيراد اليومي</h2></div>${areaChart(r.daily.map((x) => ({ v: x.total, label: fmtDate(x.day), short: fmtDM(x.day) })), { height: 190 })}</div>
       <div class="card"><div class="card-h"><h2>المصروفات حسب البند</h2></div>${hbars(r.expenses.map((e) => ({ label: e.category, v: e.amount, color: 'var(--red)' })))}</div></div>
     <div class="grid g2 mb">
-      <div class="card flush"><div class="card-h"><h2>أداء الأطباء</h2></div>${tbl(['الطبيب', 'الزيارات', 'الإيراد'], r.byDoctor.map((d) => `<tr><td>${who(d.doctor, '', 'sm')}</td><td class="num">${d.visits}</td><td><b>${money(d.revenue, 0)}</b></td></tr>`))}</div>
+      <div class="card flush"><div class="card-h"><h2>أداء الأطباء</h2></div>${tbl(['الطبيب', 'الزيارات', 'الإيراد', 'العمولة', 'التقييم'], r.byDoctor.map((d) => `<tr><td>${who(d.doctor, '', 'sm')}</td><td class="num">${d.visits}</td><td><b>${money(d.revenue, 0)}</b></td><td>${d.commission_pct ? `${money(d.commission, 0)} <span class="xs muted num">${d.commission_pct}%</span>` : '<span class="muted">لا يوجد</span>'}</td><td>${d.rating ? `<span class="badge plain b-warn num">★ ${d.rating}</span>` : ''}</td></tr>`))}</div>
       <div class="card flush"><div class="card-h"><h2>حسب جهة الدفع</h2></div>${tbl(['الجهة', 'الفواتير', 'على التأمين', 'على المريض'], r.byInsurer.map((d) => `<tr><td>${esc(d.insurer)}</td><td class="num">${d.n}</td><td>${money(d.insurance, 0)}</td><td>${money(d.patient, 0)}</td></tr>`))}</div>
     </div>
     <div class="grid g2">
       <div class="card"><div class="card-h"><h2>الخدمات الأعلى إيراداً</h2></div>${hbars(r.byService.slice(0, 6).map((d) => ({ label: `${d.service} (${d.qty})`, v: d.revenue })))}</div>
       <div class="card"><div class="card-h"><h2>أكثر التشخيصات</h2></div>${hbars(r.topDx.map((d) => ({ label: d.diagnosis, v: d.n, color: 'var(--violet)' })))}</div>
-    </div>`;
+    </div>
+    <div class="card mt"><div class="card-h"><h2>تقييمات المرضى</h2>${r.ratings.n ? `<b><span class="num" style="font-size:20px;color:#d97706">★ ${r.ratings.avg}</span> <span class="xs muted">من <span class="num">${r.ratings.n}</span> تقييم</span></b>` : ''}</div>
+      ${r.reviews.length ? `<div class="grid g3">${r.reviews.map((x) => `<div class="card" style="box-shadow:none"><div style="color:#d97706;letter-spacing:2px">${'★'.repeat(x.rating)}<span style="color:var(--line)">${'★'.repeat(5 - x.rating)}</span></div><div class="small" style="margin:6px 0">${esc(x.rating_comment || 'بدون تعليق')}</div><div class="xs muted">${esc(x.patient_name)} · ${esc(x.doctor_name)}</div></div>`).join('')}</div>` : emptyBox('لا توجد تقييمات بعد. يُرسل رابط التقييم للمريض من نافذة الموعد بعد انتهاء الكشف.', 'star')}</div>`;
   bindRange('repFrom', 'repTo');
 };
 
@@ -162,7 +166,7 @@ routes.settings = async (view, tab = 'clinic') => {
   const L = await lookups(true);
   const c = state.clinic;
   const v = (k) => esc(c[k] ?? '');
-  const tabs = [['clinic', 'بيانات العيادة'], ['users', 'المستخدمون'], ['services', 'الخدمات والأسعار'], ['insurers', 'شركات التأمين']];
+  const tabs = [['clinic', 'بيانات العيادة'], ['users', 'المستخدمون'], ['services', 'الخدمات والأسعار'], ['insurers', 'شركات التأمين'], ['audit', 'سجل النشاط']];
   let body = '';
   if (tab === 'clinic') body = `<form id="cf" class="card"><div class="grid g2" style="gap:10px">
       <div class="field"><label>اسم العيادة (عربي)</label><input name="name" value="${v('name')}" required></div><div class="field"><label>اسم العيادة (إنجليزي)</label><input name="name_en" value="${v('name_en')}" dir="ltr"></div>
@@ -174,8 +178,9 @@ routes.settings = async (view, tab = 'clinic') => {
       <label class="check"><input type="checkbox" name="zero_vat_citizens" ${c.zero_vat_citizens ? 'checked' : ''}>ضريبة صفرية للمواطنين السعوديين (تتحملها الدولة)</label>
       <label class="check"><input type="checkbox" name="online_booking" ${c.online_booking ? 'checked' : ''}>تفعيل الحجز الإلكتروني للمرضى</label>
       <div class="modal-foot"><button class="btn primary">حفظ التغييرات</button></div></form>`;
-  if (tab === 'users') body = `<div class="card flush"><div class="card-h" style="padding-bottom:14px"><h2>المستخدمون</h2><button class="btn primary sm" onclick="userForm()">${ic('plus')}مستخدم</button></div><div class="table-wrap"><table class="stack"><thead><tr><th>المستخدم</th><th>الدور</th><th>التخصص</th><th>الحالة</th><th></th></tr></thead><tbody>
-      ${L.users.map((u) => `<tr><td>${who(u.name, `<span dir="ltr">${esc(u.email)}</span>`)}</td><td data-l="الدور">${ROLES[u.role]}</td><td data-l="التخصص">${esc(u.specialty || '')}</td><td>${u.active ? '<span class="badge b-ok">فعّال</span>' : '<span class="badge b-bad">موقوف</span>'}</td><td>${u.id !== state.me.id ? `<button class="btn sm" onclick="toggleUser(${u.id},${u.active ? 0 : 1})">${u.active ? 'إيقاف' : 'تفعيل'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+  if (tab === 'audit') body = await auditHtml();
+  if (tab === 'users') body = `<div class="card flush"><div class="card-h" style="padding-bottom:14px"><h2>المستخدمون</h2><button class="btn primary sm" onclick="userForm()">${ic('plus')}مستخدم</button></div><div class="table-wrap"><table class="stack"><thead><tr><th>المستخدم</th><th>الدور</th><th>التخصص</th><th>العمولة</th><th>الحالة</th><th></th></tr></thead><tbody>
+      ${L.users.map((u) => `<tr><td>${who(u.name, `<span dir="ltr">${esc(u.email)}</span>`)}</td><td data-l="الدور">${ROLES[u.role]}</td><td data-l="التخصص">${esc(u.specialty || '')}</td><td data-l="العمولة">${u.role === 'doctor' ? `<a onclick="setCommission(${u.id},${u.commission_pct})"><span class="num">${u.commission_pct}%</span></a>` : ''}</td><td>${u.active ? '<span class="badge b-ok">فعّال</span>' : '<span class="badge b-bad">موقوف</span>'}</td><td>${u.id !== state.me.id ? `<button class="btn sm" onclick="toggleUser(${u.id},${u.active ? 0 : 1})">${u.active ? 'إيقاف' : 'تفعيل'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
   if (tab === 'services') body = `<div class="card flush"><div class="card-h" style="padding-bottom:14px"><h2>الخدمات والأسعار</h2><button class="btn primary sm" onclick="simpleForm('services')">${ic('plus')}خدمة</button></div><div class="table-wrap"><table><thead><tr><th>الخدمة</th><th>الرمز</th><th>السعر</th><th>المدة</th><th></th></tr></thead><tbody>
       ${L.services.map((s) => `<tr><td><b>${esc(s.name)}</b> ${s.active ? '' : '<span class="badge b-bad">موقوفة</span>'}</td><td class="num">${esc(s.code || '')}</td><td>${money(s.price)}</td><td><span class="num">${s.duration_min}</span> د</td><td><button class="btn sm ghost" onclick="simpleForm('services',${s.id})">${ic('edit')}</button></td></tr>`).join('')}</tbody></table></div></div>`;
   if (tab === 'insurers') body = `<div class="card flush"><div class="card-h" style="padding-bottom:14px"><h2>شركات التأمين</h2><button class="btn primary sm" onclick="simpleForm('insurers')">${ic('plus')}شركة</button></div>${L.insurers.length ? `<div class="table-wrap"><table><thead><tr><th>الشركة</th><th>نسبة التغطية</th><th>حد التحمل الأقصى</th><th></th></tr></thead><tbody>
@@ -184,11 +189,12 @@ routes.settings = async (view, tab = 'clinic') => {
   if (tab === 'clinic') $('#cf').onsubmit = async (e) => { e.preventDefault(); try { state.clinic = await api('/clinic', { method: 'PUT', body: formData(e.target) }); toast('تم الحفظ'); shell(); route(); } catch (err) { fail(err); } };
 };
 window.toggleUser = async (id, active) => { try { await api('/users/' + id, { method: 'PUT', body: { active } }); route(); } catch (e) { fail(e); } };
+window.setCommission = async (id, cur) => { const v = prompt('نسبة عمولة الطبيب من الإيراد قبل الضريبة (%)', cur); if (v === null) return; try { await api('/users/' + id, { method: 'PUT', body: { commission_pct: Number(v) || 0 } }); route(); } catch (e) { fail(e); } };
 window.userForm = () => {
   modal(`<h2>مستخدم جديد</h2><form id="uf"><div class="grid g2" style="gap:10px">
     <div class="field"><label>الاسم</label><input name="name" required></div><div class="field"><label>البريد الإلكتروني</label><input name="email" type="email" required dir="ltr"></div>
     <div class="field"><label>الدور</label><select name="role">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${k === 'doctor' ? 'selected' : ''}>${v}</option>`).join('')}</select></div><div class="field"><label>التخصص (للأطباء)</label><input name="specialty"></div>
-    <div class="field"><label>كلمة المرور</label><input name="password" type="password" minlength="8" required dir="ltr"></div></div>
+    <div class="field"><label>كلمة المرور</label><input name="password" type="password" minlength="8" required dir="ltr"></div><div class="field"><label>عمولة الطبيب % (اختياري)</label><input name="commission_pct" type="number" min="0" max="100" value="0"></div></div>
     <div class="modal-foot"><button class="btn primary">إضافة</button><button type="button" class="btn ghost" onclick="closeModal()">إلغاء</button></div></form>`);
   $('#uf').onsubmit = async (e) => { e.preventDefault(); try { await api('/users', { body: formData(e.target) }); closeModal(); toast('تمت الإضافة'); route(); } catch (err) { fail(err); } };
 };
@@ -202,4 +208,3 @@ window.simpleForm = (kind, id) => {
   $('#sf').onsubmit = async (e) => { e.preventDefault(); try { await api(`/${kind}${id ? '/' + id : ''}`, { method: id ? 'PUT' : 'POST', body: formData(e.target) }); closeModal(); toast('تم الحفظ'); route(); } catch (err) { fail(err); } };
 };
 
-boot();

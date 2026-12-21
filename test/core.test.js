@@ -71,3 +71,49 @@ test('end to end: signup, booking clash, visit, invoice, tenant isolation', asyn
     assert.strictEqual((await call(`/public/${slug}/book`, { body: { name: 'N', phone: '0500000002', doctor_id: doc, date: '2030-01-01', time: '10:40' } })).status, 200);
   } finally { srv.close(); }
 });
+
+test('attachments, stock, templates and ratings stay inside their clinic', async () => {
+  const srv = app.listen(0);
+  const base = `http://127.0.0.1:${srv.address().port}/api`;
+  const call = async (p, { token, body, method } = {}) => {
+    const r = await fetch(base + p, { method: method || (body ? 'POST' : 'GET'), headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, data: r.headers.get('content-type')?.includes('json') ? await r.json() : await r.arrayBuffer() };
+  };
+  try {
+    const a = (await call('/signup', { body: { clinicName: 'C', adminName: 'A', email: 'c@c.sa', password: 'password1' } })).data.token;
+    const b = (await call('/signup', { body: { clinicName: 'D', adminName: 'B', email: 'd@d.sa', password: 'password1' } })).data.token;
+    const pt = (await call('/patients', { token: a, body: { name: 'P' } })).data.id;
+    const png = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64');
+    assert.strictEqual((await call(`/patients/${pt}/attachments`, { token: a, body: { name: 'x.exe', mime: 'application/x-msdownload', data: png } })).status, 400);
+    assert.strictEqual((await call(`/patients/${pt}/attachments`, { token: b, body: { name: 'x.png', mime: 'image/png', data: png } })).status, 404);
+    const att = (await call(`/patients/${pt}/attachments`, { token: a, body: { name: 'x.png', mime: 'image/png', data: png } })).data.id;
+    assert.strictEqual((await call('/attachments/' + att, { token: a })).data.byteLength, 8);
+    assert.strictEqual((await call('/attachments/' + att, { token: b })).status, 404);
+    assert.strictEqual((await call('/attachments/' + att)).status, 401);
+    const big = (await call(`/patients/${pt}/attachments`, { token: a, body: { name: 'big.png', mime: 'image/png', data: Buffer.alloc(3 * 1024 * 1024, 1).toString('base64') } }));
+    assert.strictEqual(big.status, 200);
+    const item = (await call('/stock', { token: a, body: { name: 'قفازات', qty: 5, min_qty: 10 } })).data.id;
+    assert.strictEqual((await call(`/stock/${item}/move`, { token: a, body: { delta: -9 } })).status, 400);
+    assert.strictEqual((await call(`/stock/${item}/move`, { token: b, body: { delta: 1 } })).status, 404);
+    assert.strictEqual((await call(`/stock/${item}/move`, { token: a, body: { delta: -2 } })).data.qty, 3);
+    assert.strictEqual((await call('/alerts', { token: a })).data.lowStock.length, 1);
+    assert.strictEqual((await call('/alerts', { token: b })).data.lowStock.length, 0);
+    await call('/rx-templates', { token: a, body: { name: 'برد', items: [{ drug: 'باراسيتامول' }] } });
+    assert.strictEqual((await call('/rx-templates', { token: a })).data[0].items[0].drug, 'باراسيتامول');
+    assert.strictEqual((await call('/rx-templates', { token: b })).data.length, 0);
+    assert.strictEqual((await call('/audit', { token: b })).data.every((l) => l.entity !== 'attachment'), true);
+    // rating
+    const doc = (await call('/users', { token: a, body: { name: 'Dr', email: 'dr@c.sa', password: 'password1', role: 'doctor', commission_pct: 30 } })).data.id;
+    const ap = (await call('/appointments', { token: a, body: { patient_id: pt, doctor_id: doc, start_at: '2031-01-01 10:00' } })).data.id;
+    const v = (await call('/visits', { token: a, body: { appointment_id: ap } })).data.id;
+    await call('/visits/' + v, { token: a, method: 'PUT', body: { finish: true } });
+    const tok = (await call('/appointments?date=2031-01-01', { token: a })).data[0].rate_token;
+    assert.ok(tok && tok.length === 24);
+    assert.strictEqual((await call('/public/rate/nope')).status, 404);
+    assert.strictEqual((await call('/public/rate/' + tok, { body: { stars: 9 } })).status, 400);
+    assert.strictEqual((await call('/public/rate/' + tok, { body: { stars: 5, comment: 'ممتاز' } })).status, 200);
+    assert.strictEqual((await call('/public/rate/' + tok, { body: { stars: 1 } })).status, 409);
+    const rep = (await call('/reports?from=2031-01-01&to=2031-01-01', { token: a })).data;
+    assert.strictEqual(rep.ratings.avg, 5);
+  } finally { srv.close(); }
+});

@@ -38,6 +38,10 @@ const ICONS = {
   file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>',
   more: '<circle cx="5" cy="12" r="1.500"/><circle cx="12" cy="12" r="1.500"/><circle cx="19" cy="12" r="1.500"/>',
+  box: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+  star: '<path d="m12 3 2.700 5.600 6.300.900-4.500 4.400 1 6.100-5.500-2.900-5.500 2.900 1-6.100L3 9.500l6.300-.900z"/>',
+  download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   pill: '<rect x="3" y="8" width="18" height="8" rx="4" transform="rotate(-45 12 12)"/><path d="m8.500 8.500 7 7"/>',
 };
 const ic = (n) => `<svg class="ic" viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
@@ -197,6 +201,7 @@ const NAV = [
   { id: 'patients', label: 'المرضى', icon: 'users' },
   { id: 'labs', label: 'التحاليل والأشعة', icon: 'lab' },
   { id: 'finance', label: 'المالية', icon: 'wallet', group: 'الإدارة' },
+  { id: 'stock', label: 'المخزون', icon: 'box' },
   { id: 'reports', label: 'التقارير', icon: 'chart', roles: ['admin', 'accountant'] },
   { id: 'settings', label: 'الإعدادات', icon: 'cog', roles: ['admin'] },
 ];
@@ -207,9 +212,9 @@ function shell() {
   const mobile = [...items.slice(0, 3), items.find((n) => n.id === 'finance'), { id: 'more', label: 'المزيد', icon: 'more' }];
   $('#app').innerHTML = `<div class="shell">
     <aside class="side">${brandHtml(esc(state.clinic.name))}
-      <nav class="nav">${items.map((n) => `${n.group ? `<div class="nav-label">${n.group}</div>` : ''}<a href="#/${n.id}" data-nav="${n.id}">${ic(n.icon)}${n.label}${n.id === 'labs' ? '<span class="pill hidden" id="labPill"></span>' : ''}</a>`).join('')}</nav>
+      <nav class="nav">${items.map((n) => `${n.group ? `<div class="nav-label">${n.group}</div>` : ''}<a href="#/${n.id}" data-nav="${n.id}">${ic(n.icon)}${n.label}${n.id === 'labs' ? '<span class="pill hidden" id="labPill"></span>' : ''}${n.id === 'stock' ? '<span class="pill hidden" id="stockPill" style="background:var(--red)"></span>' : ''}</a>`).join('')}</nav>
       <div class="side-card">${state.clinic.plan === 'trial' ? `<b>التجربة المجانية</b><div class="muted">تنتهي في <span class="num">${esc(state.clinic.trial_ends)}</span></div>` : `<b>الباقة الاحترافية</b><div class="muted">جميع المزايا مفعّلة</div>`}
-        <a class="row nowrap" style="gap:6px;margin-top:8px" href="${esc((window.API_BASE || location.origin) + '/book/' + state.clinic.slug)}" target="_blank">${ic('link')}صفحة الحجز للمرضى</a></div>
+        <a class="row nowrap" style="gap:6px;margin-top:8px" href="${esc((window.API_BASE || location.origin) + '/book/' + state.clinic.slug)}" target="_blank">${ic('link')}صفحة الحجز للمرضى</a><a class="row nowrap" style="gap:6px;margin-top:6px" onclick="installApp()">${ic('download')}تثبيت التطبيق على جهازك</a></div>
     </aside>
     <div class="main">
       <header class="topbar no-print">
@@ -239,9 +244,10 @@ function shell() {
 async function loadAlerts() {
   try {
     const a = await api('/alerts'); state.alerts = a;
-    const n = a.followups.length + a.insurance.length + a.unconfirmed.length;
+    const n = a.followups.length + a.insurance.length + a.unconfirmed.length + a.lowStock.length;
     $('#bellBtn .dot')?.classList.toggle('hidden', !n);
     const pill = $('#labPill'); if (pill) { pill.textContent = a.pendingOrders; pill.classList.toggle('hidden', !a.pendingOrders); }
+    const sp = $('#stockPill'); if (sp) { sp.textContent = a.lowStock.length; sp.classList.toggle('hidden', !a.lowStock.length); }
   } catch { /* alerts are optional */ }
 }
 function alertItems(a, limit = 99) {
@@ -249,6 +255,7 @@ function alertItems(a, limit = 99) {
   for (const u of a.unconfirmed) rows.push(`<div class="item"><div class="chip-ic c-blue" style="width:34px;height:34px">${ic('cal')}</div><a class="grow" href="#/patient/${u.patient_id}" style="color:inherit"><b>${esc(u.name)}</b><div class="xs muted">موعد غداً <span class="num">${u.start_at.slice(11, 16)}</span> لم يؤكَّد</div></a>${waBtn(u.phone, remindText(u), 'تذكير')}</div>`);
   for (const f of a.followups) rows.push(`<div class="item"><div class="chip-ic c-amber" style="width:34px;height:34px">${ic('clock')}</div><a class="grow" href="#/patient/${f.patient_id}" style="color:inherit"><b>${esc(f.name)}</b><div class="xs muted">مراجعة مستحقة ${fmtShort(f.followup_date)} · ${esc(f.doctor_name)}</div></a>${waBtn(f.phone, `مرحباً ${f.name}، حان موعد مراجعتك لدى ${f.doctor_name} في ${state.clinic.name}. يسعدنا حجز موعد يناسبك.`, 'دعوة')}</div>`);
   for (const i of a.insurance) rows.push(`<div class="item"><div class="chip-ic c-red" style="width:34px;height:34px">${ic('shield')}</div><a class="grow" href="#/patient/${i.patient_id}" style="color:inherit"><b>${esc(i.name)}</b><div class="xs muted">تأمين ${esc(i.insurer_name)} ينتهي ${fmtShort(i.insurance_expiry)}</div></a></div>`);
+  for (const i of a.lowStock) rows.push(`<a class="item" href="#/stock"><div class="chip-ic c-red" style="width:34px;height:34px">${ic('box')}</div><div class="grow"><b>${esc(i.name)}</b><div class="xs muted">${i.qty <= i.min_qty ? `المتوفر <span class="num">${fmtNum(i.qty, 0)}</span> ${esc(i.unit || '')} فقط` : `تنتهي صلاحيته ${fmtShort(i.expiry)}`}</div></div></a>`);
   return rows.slice(0, limit);
 }
 function showAlerts() {
@@ -263,14 +270,15 @@ async function route() {
   closePops();
   const [name, id] = (location.hash.replace(/^#\//, '') || 'dashboard').split('/');
   const section = SECTION[name] || name;
-  $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === section || (a.dataset.nav === 'more' && ['labs', 'reports', 'settings', 'more'].includes(section))));
+  $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === section || (a.dataset.nav === 'more' && ['labs', 'stock', 'reports', 'settings', 'more'].includes(section))));
   const view = $('#view');
   try { await (routes[name] || routes.dashboard)(view, id); } catch (e) { view.innerHTML = `<div class="card">${emptyBox(esc(e.message), 'alert')}</div>`; }
   window.scrollTo(0, 0);
 }
 routes.more = (view) => {
   view.innerHTML = `<div class="head"><h1>المزيد</h1></div><div class="card flush"><div class="list" style="padding:4px 16px">
-    ${navFor().filter((n) => ['labs', 'reports', 'settings'].includes(n.id)).map((n) => `<a href="#/${n.id}" style="color:var(--ink)"><div class="chip-ic c-brand">${ic(n.icon)}</div><b class="grow">${n.label}</b>${ic('left')}</a>`).join('')}
+    ${navFor().filter((n) => ['labs', 'stock', 'reports', 'settings'].includes(n.id)).map((n) => `<a href="#/${n.id}" style="color:var(--ink)"><div class="chip-ic c-brand">${ic(n.icon)}</div><b class="grow">${n.label}</b>${ic('left')}</a>`).join('')}
+    <a onclick="installApp()" style="color:var(--ink)"><div class="chip-ic c-blue">${ic('download')}</div><b class="grow">تثبيت التطبيق على جهازك</b></a>
     <a onclick="toggleTheme()" style="color:var(--ink)"><div class="chip-ic c-slate">${ic('moon')}</div><b class="grow">تبديل الوضع الليلي</b></a>
     <a onclick="logout()" style="color:var(--red)"><div class="chip-ic c-red">${ic('logout')}</div><b class="grow">تسجيل الخروج</b></a></div></div>`;
 };

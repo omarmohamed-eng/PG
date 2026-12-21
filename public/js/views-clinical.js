@@ -1,6 +1,6 @@
 /* Patients, visits, lab & radiology */
 routes.patients = async (view) => {
-  view.innerHTML = `${pageHead('المرضى', '<span id="pcount"></span>', `<button class="btn primary" onclick="patientForm()">${ic('plus')}مريض جديد</button>`)}
+  view.innerHTML = `${pageHead('المرضى', '<span id="pcount"></span>', `<button class="btn" onclick="exportPatients()">${ic('download')}تصدير Excel</button><button class="btn primary" onclick="patientForm()">${ic('plus')}مريض جديد</button>`)}
     <div class="row mb"><div class="search" style="max-width:420px">${ic('search')}<input id="q" placeholder="بحث بالاسم، الجوال، الهوية، رقم الملف" value="${esc(state.pq || '')}"></div></div>
     <div class="card flush" id="plist"></div>`;
   const load = async () => {
@@ -67,9 +67,9 @@ routes.patient = async (view, id) => {
   const invHtml = d.invoices.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>الرقم</th><th>التاريخ</th><th>الإجمالي</th><th>حصة المريض</th><th>الحالة</th></tr></thead><tbody>${d.invoices.map((i) => `<tr class="click" onclick="location.hash='#/invoice/${i.id}'"><td><b class="num">${i.invoice_no}</b></td><td data-l="التاريخ" class="small">${fmtDate(i.issued_at)}</td><td data-l="الإجمالي">${money(i.total)}</td><td data-l="حصة المريض">${money(i.patient_share)}</td><td>${badge(INV_STATUS, i.status)}</td></tr>`).join('')}</tbody></table></div>` : emptyBox('لا توجد فواتير', 'inv');
   const ordersHtml = d.orders.length ? `<div class="list">${d.orders.map((o) => orderRow(o)).join('')}</div>` : emptyBox('لا توجد تحاليل أو أشعة', 'lab');
   const apptsHtml = d.appointments.length ? `<div class="list">${d.appointments.slice(0, 12).map((a) => `<div><b class="num small" style="width:112px">${a.start_at.slice(0, 16)}</b><div class="grow"><b>${esc(a.doctor_name)}</b><div class="xs muted">${esc(a.service_name || '')}</div></div>${badge(STATUS, a.status)}</div>`).join('')}</div>` : emptyBox('لا توجد مواعيد', 'cal');
-  const tabs = [['overview', 'نظرة عامة'], ['visits', `الزيارات (${d.visits.length})`], ['orders', `التحاليل والأشعة (${d.orders.length})`], ['invoices', `الفواتير (${d.invoices.length})`], ['appts', 'المواعيد']];
-  const body = { visits: `<div class="card">${visitsHtml}</div>`, orders: `<div class="card">${ordersHtml}</div>`, invoices: `<div class="card flush">${invHtml}</div>`, appts: `<div class="card">${apptsHtml}</div>`,
-    overview: `<div class="grid g21"><div class="card"><div class="card-h"><h2>آخر الزيارات</h2><a class="small" onclick="state.ptab='visits';route()">الكل</a></div>${d.visits.length ? `<div class="list">${d.visits.slice(0, 3).map((v) => `<a href="#/visit/${v.id}" style="color:inherit"><div class="chip-ic c-brand" style="width:36px;height:36px">${ic('heart')}</div><div class="grow"><b>${esc(v.diagnosis || 'كشف بدون تشخيص')}</b><div class="xs muted">${fmtDate(v.created_at)} · ${esc(v.doctor_name)}</div></div>${ic('left')}</a>`).join('')}</div>` : emptyBox('لا توجد زيارات سابقة', 'heart')}</div>
+  const tabs = [['overview', 'نظرة عامة'], ['visits', `الزيارات (${d.visits.length})`], ['orders', `التحاليل والأشعة (${d.orders.length})`], ['files', `المرفقات (${d.attachments.length})`], ['invoices', `الفواتير (${d.invoices.length})`], ['appts', 'المواعيد']];
+  const body = { files: attachmentsHtml(d), visits: `<div class="card">${visitsHtml}</div>`, orders: `<div class="card">${ordersHtml}</div>`, invoices: `<div class="card flush">${invHtml}</div>`, appts: `<div class="card">${apptsHtml}</div>`,
+    overview: `<div class="grid g21"><div>${vitalsHtml(d.visits)}<div class="card"><div class="card-h"><h2>آخر الزيارات</h2><a class="small" onclick="state.ptab='visits';route()">الكل</a></div>${d.visits.length ? `<div class="list">${d.visits.slice(0, 3).map((v) => `<a href="#/visit/${v.id}" style="color:inherit"><div class="chip-ic c-brand" style="width:36px;height:36px">${ic('heart')}</div><div class="grow"><b>${esc(v.diagnosis || 'كشف بدون تشخيص')}</b><div class="xs muted">${fmtDate(v.created_at)} · ${esc(v.doctor_name)}</div></div>${ic('left')}</a>`).join('')}</div>` : emptyBox('لا توجد زيارات سابقة', 'heart')}</div></div>
       <div><div class="card mb"><div class="card-h"><h2>البيانات الشخصية</h2></div><dl class="dl"><dt>الهوية</dt><dd><span class="num">${esc(p.national_id || 'غير مسجل')}</span></dd><dt>الجوال</dt><dd><span class="num">${esc(p.phone || '')}</span></dd><dt>تاريخ الميلاد</dt><dd><span class="num">${esc(p.birth_date || '')}</span></dd><dt>المدينة</dt><dd>${esc(p.city || '')}</dd><dt>فصيلة الدم</dt><dd><span class="num">${esc(p.blood_type || '')}</span></dd></dl></div>
       <div class="card"><div class="card-h"><h2>التأمين</h2>${p.insurer_name ? (expSoon ? '<span class="badge b-bad">ينتهي قريباً</span>' : '<span class="badge b-ok">ساري</span>') : ''}</div>${p.insurer_name ? `<dl class="dl"><dt>الشركة</dt><dd>${esc(p.insurer_name)}</dd><dt>الوثيقة</dt><dd><span class="num">${esc(p.policy_no || '')}</span></dd><dt>العضوية</dt><dd><span class="num">${esc(p.member_no || '')}</span></dd><dt>الانتهاء</dt><dd><span class="num">${esc(p.insurance_expiry || '')}</span></dd></dl>` : '<div class="muted small">مريض نقدي بدون تأمين</div>'}</div></div></div>` };
   view.innerHTML = `
@@ -95,7 +95,8 @@ const LAB_TESTS = ['صورة دم كاملة CBC', 'سكر صائم', 'سكر ت
 const RAD_TESTS = ['أشعة سينية للصدر', 'سونار بطن', 'أشعة مقطعية CT', 'رنين مغناطيسي MRI', 'تخطيط قلب ECG', 'إيكو قلب'];
 routes.visit = async (view, id) => {
   const v = await api('/visits/' + id);
-  const d = await api('/patients/' + v.patient_id);
+  const [d, templates] = await Promise.all([api('/patients/' + v.patient_id), api('/rx-templates')]);
+  state.rxTemplates = templates;
   const p = d.patient;
   const canEdit = can('doctor', 'admin');
   const val = (k) => esc(v[k] ?? '');
@@ -115,7 +116,7 @@ routes.visit = async (view, id) => {
         <div class="grid g21" style="gap:10px"><div class="field"><label>التشخيص</label><input name="diagnosis" value="${val('diagnosis')}" list="dx" autocomplete="off"><datalist id="dx">${COMMON_DX.map((x) => `<option value="${x[1]}">${x[0]}</option>`).join('')}</datalist></div><div class="field"><label>رمز ICD-10</label><input name="icd10" value="${val('icd10')}" dir="ltr"></div></div>
         <div class="field"><label>الخطة العلاجية والتعليمات</label><textarea name="plan">${val('plan')}</textarea></div>
         <div class="grid g2" style="gap:10px"><div class="field" style="margin:0"><label>إجازة مرضية (أيام)</label><input type="number" min="0" name="sick_leave_days" value="${val('sick_leave_days')}"></div><div class="field" style="margin:0"><label>موعد المراجعة</label><input type="date" name="followup_date" value="${val('followup_date')}"></div></div></div>
-      <div class="card mb"><div class="card-h"><h2>${ic('pill')} الروشتة</h2><button type="button" class="btn sm soft" id="addrx">${ic('plus')}دواء</button></div>
+      <div class="card mb"><div class="card-h"><h2>${ic('pill')} الروشتة</h2><div class="row nowrap" style="gap:6px"><select id="rxTpl" style="width:150px;padding:5px 8px"><option value="">قالب جاهز</option>${templates.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select><button type="button" class="btn sm ghost" id="saveTpl" title="حفظ الروشتة الحالية كقالب">حفظ كقالب</button><button type="button" class="btn sm soft" id="addrx">${ic('plus')}دواء</button></div></div>
         <table class="rxt"><thead><tr><th>الدواء</th><th>الجرعة</th><th>التكرار</th><th>المدة</th><th></th></tr></thead><tbody id="rx">${(v.prescriptions.length ? v.prescriptions : [{}]).map(rxRow).join('')}</tbody></table></div>
       ${canEdit ? `<div class="row"><button class="btn primary" name="finish" value="1">${ic('check')}حفظ وإنهاء الكشف</button><button class="btn" name="save">حفظ فقط</button></div>` : ''}
     </fieldset></form>
@@ -126,7 +127,11 @@ routes.visit = async (view, id) => {
     </div></div>
     <div id="sheet" class="hidden"></div>`;
   state.curPatient = p; state.curVisit = v;
-  if (canEdit) $('#addrx').onclick = () => $('#rx').insertAdjacentHTML('beforeend', rxRow());
+  if (canEdit) {
+    $('#addrx').onclick = () => $('#rx').insertAdjacentHTML('beforeend', rxRow());
+    $('#rxTpl').onchange = (e) => { const t = templates.find((x) => String(x.id) === e.target.value); if (!t) return; const empty = [...$('#rx').rows].every((tr) => !$('[name=drug]', tr).value.trim()); if (empty) $('#rx').innerHTML = ''; $('#rx').insertAdjacentHTML('beforeend', t.items.map(rxRow).join('')); e.target.value = ''; toast('تمت إضافة أدوية القالب'); };
+    $('#saveTpl').onclick = async () => { const items = state.collectVisit().prescriptions.filter((r) => r.drug); if (!items.length) return toast('أضف دواءً أولاً', true); const name = prompt('اسم القالب (مثال: نزلة برد للبالغين)'); if (!name) return; try { await api('/rx-templates', { body: { name, items } }); toast('تم حفظ القالب'); } catch (err) { fail(err); } };
+  }
   $('#vf').diagnosis.onchange = (e) => { const m = COMMON_DX.find((x) => x[1] === e.target.value); if (m) $('#vf').icd10.value = m[0]; };
   const collect = () => {
     const body = {};
