@@ -158,6 +158,30 @@ CREATE TABLE IF NOT EXISTS invoice_items (
   unit_price REAL NOT NULL,
   line_total REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER REFERENCES visits(id) ON DELETE CASCADE,
+  doctor_id INTEGER REFERENCES users(id),
+  kind TEXT NOT NULL DEFAULT 'lab' CHECK (kind IN ('lab','rad')),
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ordered' CHECK (status IN ('ordered','done')),
+  result TEXT,
+  abnormal INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  result_at TEXT
+);
+CREATE TABLE IF NOT EXISTS expenses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  spent_on TEXT NOT NULL,
+  category TEXT NOT NULL,
+  description TEXT,
+  amount REAL NOT NULL,
+  pay_method TEXT,
+  created_by INTEGER REFERENCES users(id)
+);
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL,
@@ -168,5 +192,12 @@ CREATE TABLE IF NOT EXISTS audit_log (
   at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 `);
+
+// Columns added after the first release.
+function addColumn(table, column, type) {
+  if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+}
+addColumn('appointments', 'arrived_at', 'TEXT');
+addColumn('users', 'color', 'TEXT');
 
 module.exports = db;

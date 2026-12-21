@@ -57,7 +57,7 @@ db.transaction(() => {
       `${1965 + (k * 5) % 50}-${String(1 + k % 12).padStart(2, '0')}-${String(1 + (k * 3) % 27).padStart(2, '0')}`,
       '05' + String(50000000 + k * 1234567).slice(0, 8), 'الرياض', bloods[k % 6],
       k % 5 === 1 ? 'بنسلين' : null, k % 4 === 2 ? 'سكري من النوع الثاني' : k % 7 === 3 ? 'ضغط دم مرتفع' : null,
-      ins?.id || null, ins ? 'POL-' + (55000 + k) : null, ins ? 'MBR-' + (880000 + k * 13) : null, ins ? '2027-12-31' : null, k < 2 ? '-1 minutes' : `-${k * 3} days`).lastInsertRowid;
+      ins?.id || null, ins ? 'POL-' + (55000 + k) : null, ins ? 'MBR-' + (880000 + k * 13) : null, ins ? (k % 5 === 1 ? riyadh(12 + k) : '2027-12-31') : null, k < 2 ? '-1 minutes' : `-${k * 3} days`).lastInsertRowid;
     return { id, nationality: nat, insurer: ins };
   });
 
@@ -97,13 +97,24 @@ db.transaction(() => {
     const iid = inv.run(cid, no, pt.id, vid, at, calc.subtotal, 0, calc.vatRate, calc.vat, calc.total, pt.insurer?.id || null, calc.insuranceShare, calc.patientShare,
       unpaid ? 0 : calc.patientShare, unpaid ? null : (k % 2 ? 'مدى' : 'نقدي'), pt.insurer ? (k % 4 === 0 ? 'approved' : 'pending') : null, unpaid ? 'issued' : 'paid', qr).lastInsertRowid;
     for (const it of items) item.run(iid, it.service.id, it.service.name, 1, it.unit_price, it.unit_price);
+    if (k % 3 === 0) {
+      const done = day < riyadh(-1);
+      const lab = labs[k % labs.length];
+      order.run(cid, pt.id, vid, doc, lab[0], lab[1], done ? 'done' : 'ordered', done ? lab[2] : null, done && k % 6 === 0 ? 1 : 0, at, done ? at : null);
+    }
+    if (k % 4 === 1) db.prepare('UPDATE visits SET followup_date=? WHERE id=?').run(riyadh(-2 + (k % 8)), vid);
   }
+  const order = db.prepare('INSERT INTO orders (clinic_id,patient_id,visit_id,doctor_id,kind,name,status,result,abnormal,created_at,result_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+  const labs = [['lab', 'صورة دم كاملة CBC', 'Hb 13.8 · WBC 6.9 · PLT 255'], ['lab', 'سكر تراكمي HbA1c', 'HbA1c 7.4%'], ['rad', 'أشعة سينية للصدر', 'لا توجد ارتشاحات، القلب بحجم طبيعي'], ['lab', 'فيتامين د', '18 ng/mL'], ['lab', 'دهون شاملة', 'LDL 142 · HDL 44 · TG 180']];
+  const exp = db.prepare('INSERT INTO expenses (clinic_id,spent_on,category,description,amount,pay_method) VALUES (?,?,?,?,?,?)');
+  [[-6, 'إيجار', 'إيجار شهر ديسمبر', 9000, 'تحويل'], [-5, 'مستلزمات طبية', 'قفازات وحقن ومعقمات', 1240, 'تحويل'], [-4, 'كهرباء ومياه', 'فاتورة الكهرباء', 860, 'مدى'], [-3, 'تسويق', 'إعلانات سناب شات', 1500, 'بطاقة ائتمانية'],
+    [-2, 'صيانة', 'صيانة جهاز التعقيم', 450, 'نقدي'], [-1, 'مستلزمات طبية', 'شرائط فحص السكر', 380, 'نقدي'], [0, 'أخرى', 'ضيافة ومياه', 95, 'نقدي']].forEach((e) => exp.run(cid, riyadh(e[0]), e[1], e[2], e[3], e[4]));
 
-  // past 6 days: completed visits
+  // past 13 days: completed visits
   let k = 0;
-  for (let d = -6; d < 0; d++) {
+  for (let d = -13; d < 0; d++) {
     const day = riyadh(d);
-    for (let n = 0; n < 5 + ((d + 6) % 3); n++, k++) {
+    for (let n = 0; n < 4 + ((d + 13) % 4); n++, k++) {
       const pt = patients[k % patients.length];
       const doc = docs[k % 3];
       const time = `${String(9 + n * 2 % 11).padStart(2, '0')}:${n % 2 ? '30' : '00'}`;
@@ -119,6 +130,7 @@ db.transaction(() => {
     const hour = 9 + Math.floor(n / 3) * 2;
     const time = `${String(hour).padStart(2, '0')}:${['00', '20', '40'][n % 3]}`;
     const aid = a.run(cid, pt.id, doc, svcs[n % 2].id, `${day} ${time}`, 20, st, n % 4 === 0 ? 'online' : 'reception').lastInsertRowid;
+    if (st === 'arrived' || st === 'in_visit') db.prepare('UPDATE appointments SET arrived_at=? WHERE id=?').run(new Date(Date.now() + 3 * 3600e3 - (8 + n * 4) * 60e3).toISOString().slice(0, 19).replace('T', ' '), aid);
     if (st === 'done') addVisit(aid, pt, doc, day, time, k++);
   });
   // tomorrow

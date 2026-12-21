@@ -7,6 +7,8 @@ const db = require('./db');
 const { zatcaQr } = require('./zatca');
 
 const app = express();
+// Behind the reverse proxy the client address comes from X-Forwarded-For (needed for login throttling).
+app.set('trust proxy', 1);
 // The store apps (Capacitor) load their pages from the device and call this API cross-origin.
 const APP_ORIGINS = new Set(['capacitor://localhost', 'https://localhost', 'http://localhost']);
 app.use('/api', (req, res, next) => {
@@ -245,7 +247,9 @@ app.get('/api/patients/:id', auth, wrap((req) => {
     JOIN users u ON u.id=a.doctor_id LEFT JOIN services s ON s.id=a.service_id
     WHERE a.patient_id=? AND a.clinic_id=? ORDER BY a.start_at DESC`).all(p.id, cid);
   const invoices = db.prepare('SELECT * FROM invoices WHERE patient_id=? AND clinic_id=? ORDER BY id DESC').all(p.id, cid);
-  return { patient: p, visits, appointments, invoices };
+  const orders = db.prepare('SELECT * FROM orders WHERE patient_id=? AND clinic_id=? ORDER BY id DESC').all(p.id, cid);
+  const balance = db.prepare("SELECT COALESCE(SUM(patient_share-paid),0) n FROM invoices WHERE patient_id=? AND clinic_id=? AND status IN ('issued','partial')").get(p.id, cid).n;
+  return { patient: p, visits, appointments, invoices, orders, balance };
 }));
 
 app.put('/api/patients/:id', auth, wrap((req) => {
@@ -272,10 +276,11 @@ function assertFree(clinicId, doctorId, startAt, duration, excludeId = 0) {
 
 app.get('/api/appointments', auth, wrap((req) => {
   const date = req.query.date || today();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, 'التاريخ غير صحيح');
   const params = [req.user.clinic_id, date + '%'];
   let extra = '';
   if (req.query.doctor_id) { extra = ' AND a.doctor_id=?'; params.push(req.query.doctor_id); }
-  return db.prepare(`SELECT a.*, p.name patient_name, p.phone, p.file_no, u.name doctor_name, s.name service_name,
+  return db.prepare(`SELECT a.*, p.name patient_name, p.phone, p.file_no, p.gender, u.name doctor_name, s.name service_name,
       (SELECT id FROM visits v WHERE v.appointment_id=a.id) visit_id
     FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN users u ON u.id=a.doctor_id
     LEFT JOIN services s ON s.id=a.service_id
@@ -308,6 +313,7 @@ app.patch('/api/appointments/:id', auth, wrap((req) => {
     f.start_at = (f.start_at || a.start_at).replace('T', ' ').slice(0, 16);
     assertFree(cid, f.doctor_id || a.doctor_id, f.start_at, a.duration_min, a.id);
   }
+  if (f.status === 'arrived' && !a.arrived_at) f.arrived_at = nowLocal();
   updateRow('appointments', a.id, cid, f);
   audit(req, 'update', 'appointment', a.id);
   return { ok: true };
@@ -349,7 +355,8 @@ app.get('/api/visits/:id', auth, wrap((req) => {
     WHERE v.id=? AND v.clinic_id=?`).get(req.params.id, req.user.clinic_id);
   if (!v) throw new HttpError(404, 'الزيارة غير موجودة');
   v.prescriptions = db.prepare('SELECT * FROM prescriptions WHERE visit_id=?').all(v.id);
-  v.invoice = db.prepare('SELECT id,invoice_no,total,status FROM invoices WHERE visit_id=?').get(v.id) || null;
+  v.orders = db.prepare('SELECT * FROM orders WHERE visit_id=? ORDER BY id').all(v.id);
+  v.invoice = db.prepare("SELECT id,invoice_no,total,status FROM invoices WHERE visit_id=? AND status<>'void'").get(v.id) || null;
   return v;
 }));
 
@@ -479,6 +486,97 @@ app.post('/api/invoices/:id/void', auth, role('admin'), wrap((req) => {
   return { ok: true };
 }));
 
+// ---------- lab & radiology orders ----------
+app.get('/api/orders', auth, wrap((req) => {
+  const status = req.query.status === 'done' ? 'done' : 'ordered';
+  return db.prepare(`SELECT o.*, p.name patient_name, p.file_no, u.name doctor_name FROM orders o
+    JOIN patients p ON p.id=o.patient_id LEFT JOIN users u ON u.id=o.doctor_id
+    WHERE o.clinic_id=? AND o.status=? ORDER BY o.id DESC LIMIT 200`).all(req.user.clinic_id, status);
+}));
+
+app.post('/api/orders', auth, role('doctor', 'admin'), wrap((req) => {
+  const cid = req.user.clinic_id;
+  const { visit_id, kind, names } = req.body || {};
+  const v = db.prepare('SELECT * FROM visits WHERE id=? AND clinic_id=?').get(visit_id, cid);
+  if (!v) throw new HttpError(404, 'الزيارة غير موجودة');
+  const list = (Array.isArray(names) ? names : []).map((n) => String(n).trim()).filter(Boolean);
+  if (!list.length) throw new HttpError(400, 'اختر فحصاً واحداً على الأقل');
+  const ins = db.prepare('INSERT INTO orders (clinic_id,patient_id,visit_id,doctor_id,kind,name) VALUES (?,?,?,?,?,?)');
+  for (const n of list) ins.run(cid, v.patient_id, v.id, v.doctor_id, kind === 'rad' ? 'rad' : 'lab', n);
+  audit(req, 'create', 'order', v.id);
+  return { ok: true };
+}));
+
+app.put('/api/orders/:id', auth, wrap((req) => {
+  const f = pick(req.body, ['result', 'abnormal']);
+  f.status = 'done'; f.result_at = nowLocal();
+  updateRow('orders', req.params.id, req.user.clinic_id, f);
+  audit(req, 'result', 'order', +req.params.id);
+  return { ok: true };
+}));
+
+app.delete('/api/orders/:id', auth, role('doctor', 'admin'), wrap((req) => {
+  const r = db.prepare("DELETE FROM orders WHERE id=? AND clinic_id=? AND status='ordered'").run(req.params.id, req.user.clinic_id);
+  if (!r.changes) throw new HttpError(404, 'غير موجود');
+  return { ok: true };
+}));
+
+// ---------- expenses ----------
+app.get('/api/expenses', auth, role('admin', 'accountant'), wrap((req) => {
+  const from = req.query.from || today().slice(0, 8) + '01';
+  const to = req.query.to || today();
+  return db.prepare('SELECT * FROM expenses WHERE clinic_id=? AND spent_on BETWEEN ? AND ? ORDER BY spent_on DESC, id DESC').all(req.user.clinic_id, from, to);
+}));
+
+app.post('/api/expenses', auth, role('admin', 'accountant'), wrap((req) => {
+  const f = pick(req.body, ['spent_on', 'category', 'description', 'amount', 'pay_method']);
+  if (!f.category || !(Number(f.amount) > 0)) throw new HttpError(400, 'اكتب البند والمبلغ');
+  const info = db.prepare('INSERT INTO expenses (clinic_id,spent_on,category,description,amount,pay_method,created_by) VALUES (?,?,?,?,?,?,?)')
+    .run(req.user.clinic_id, f.spent_on || today(), f.category, f.description || null, round2(f.amount), f.pay_method || null, req.user.id);
+  audit(req, 'create', 'expense', info.lastInsertRowid);
+  return { id: info.lastInsertRowid };
+}));
+
+app.delete('/api/expenses/:id', auth, role('admin'), wrap((req) => {
+  const r = db.prepare('DELETE FROM expenses WHERE id=? AND clinic_id=?').run(req.params.id, req.user.clinic_id);
+  if (!r.changes) throw new HttpError(404, 'غير موجود');
+  audit(req, 'delete', 'expense', +req.params.id);
+  return { ok: true };
+}));
+
+// ---------- daily cash closing ----------
+app.get('/api/closing', auth, role('admin', 'accountant', 'reception'), wrap((req) => {
+  const cid = req.user.clinic_id;
+  const date = req.query.date || today();
+  const byMethod = db.prepare(`SELECT COALESCE(pay_method,'غير محدد') method, COUNT(*) n, SUM(paid) amount FROM invoices
+    WHERE clinic_id=? AND status<>'void' AND paid>0 AND substr(issued_at,1,10)=? GROUP BY pay_method ORDER BY amount DESC`).all(cid, date);
+  const t = db.prepare(`SELECT COUNT(*) invoices, COALESCE(SUM(total),0) billed, COALESCE(SUM(paid),0) collected,
+    COALESCE(SUM(insurance_share),0) insurance, COALESCE(SUM(patient_share-paid),0) due, COALESCE(SUM(vat),0) vat
+    FROM invoices WHERE clinic_id=? AND status<>'void' AND substr(issued_at,1,10)=?`).get(cid, date);
+  const expenses = db.prepare('SELECT * FROM expenses WHERE clinic_id=? AND spent_on=? ORDER BY id').all(cid, date);
+  const cashIn = byMethod.filter((m) => m.method === 'نقدي').reduce((s, m) => s + m.amount, 0);
+  const cashOut = expenses.filter((e) => e.pay_method === 'نقدي').reduce((s, e) => s + e.amount, 0);
+  return { date, byMethod, totals: t, expenses, expensesTotal: round2(expenses.reduce((s, e) => s + e.amount, 0)), drawer: round2(cashIn - cashOut) };
+}));
+
+// ---------- alerts ----------
+app.get('/api/alerts', auth, wrap((req) => {
+  const cid = req.user.clinic_id;
+  const d = today();
+  const followups = db.prepare(`SELECT v.followup_date, p.id patient_id, p.name, p.phone, u.name doctor_name FROM visits v
+    JOIN patients p ON p.id=v.patient_id JOIN users u ON u.id=v.doctor_id
+    WHERE v.clinic_id=? AND v.followup_date BETWEEN date(?, '-3 days') AND date(?, '+7 days')
+      AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id=p.id AND a.status NOT IN ('cancelled','no_show') AND substr(a.start_at,1,10) >= date(?, '-3 days') AND a.created_at > v.created_at)
+    ORDER BY v.followup_date LIMIT 20`).all(cid, d, d, d);
+  const insurance = db.prepare(`SELECT p.id patient_id, p.name, p.phone, p.insurance_expiry, i.name insurer_name FROM patients p
+    JOIN insurers i ON i.id=p.insurer_id WHERE p.clinic_id=? AND p.insurance_expiry BETWEEN ? AND date(?, '+30 days') ORDER BY p.insurance_expiry LIMIT 20`).all(cid, d, d);
+  const unconfirmed = db.prepare(`SELECT a.id, a.start_at, p.id patient_id, p.name, p.phone, u.name doctor_name FROM appointments a
+    JOIN patients p ON p.id=a.patient_id JOIN users u ON u.id=a.doctor_id
+    WHERE a.clinic_id=? AND a.status='booked' AND substr(a.start_at,1,10)=date(?, '+1 day') ORDER BY a.start_at`).all(cid, d);
+  const results = db.prepare(`SELECT COUNT(*) n FROM orders WHERE clinic_id=? AND status='ordered'`).get(cid).n;
+  return { followups, insurance, unconfirmed, pendingOrders: results };
+}));
+
 // ---------- dashboard & reports ----------
 app.get('/api/dashboard', auth, wrap((req) => {
   const cid = req.user.clinic_id;
@@ -491,9 +589,17 @@ app.get('/api/dashboard', auth, wrap((req) => {
   const newPatients = q('SELECT COUNT(*) n FROM patients WHERE clinic_id=? AND created_at LIKE ?', new Date().toISOString().slice(0, 10) + '%').n;
   const unpaid = q(`SELECT COALESCE(SUM(patient_share-paid),0) n FROM invoices WHERE clinic_id=? AND status IN ('issued','partial')`).n;
   const pendingClaims = q(`SELECT COUNT(*) n, COALESCE(SUM(insurance_share),0) amt FROM invoices WHERE clinic_id=? AND claim_status IN ('pending','submitted') AND status<>'void'`);
-  const week = db.prepare(`SELECT substr(issued_at,1,10) day, SUM(total) total FROM invoices WHERE clinic_id=? AND status<>'void'
-    AND substr(issued_at,1,10) >= date(?, '-6 days') GROUP BY day ORDER BY day`).all(cid, d);
-  return { date: d, byStatus, total: appts.reduce((s, r) => s + r.n, 0), revenue, newPatients, unpaid, pendingClaims, week };
+  const week = db.prepare(`SELECT substr(issued_at,1,10) day, SUM(total) total, COUNT(*) n FROM invoices WHERE clinic_id=? AND status<>'void'
+    AND substr(issued_at,1,10) >= date(?, '-13 days') GROUP BY day ORDER BY day`).all(cid, d);
+  const doctors = db.prepare(`SELECT u.id, u.name, u.specialty,
+      SUM(CASE WHEN a.id IS NOT NULL THEN 1 ELSE 0 END) total,
+      SUM(CASE WHEN a.status='done' THEN 1 ELSE 0 END) done,
+      SUM(CASE WHEN a.status IN ('arrived','in_visit') THEN 1 ELSE 0 END) waiting
+    FROM users u LEFT JOIN appointments a ON a.doctor_id=u.id AND a.start_at LIKE ? AND a.status NOT IN ('cancelled')
+    WHERE u.clinic_id=? AND u.role='doctor' AND u.active=1 GROUP BY u.id ORDER BY u.name`).all(d + '%', cid);
+  const yesterday = q(`SELECT COALESCE(SUM(total),0) billed FROM invoices WHERE clinic_id=? AND status<>'void' AND substr(issued_at,1,10)=date(?, '-1 day')`, d).billed;
+  const patientsTotal = q('SELECT COUNT(*) n FROM patients WHERE clinic_id=?').n;
+  return { date: d, byStatus, total: appts.reduce((s, r) => s + r.n, 0), revenue, newPatients, unpaid, pendingClaims, week, doctors, yesterday, patientsTotal };
 }));
 
 app.get('/api/reports', auth, role('admin', 'accountant'), wrap((req) => {
@@ -514,7 +620,14 @@ app.get('/api/reports', auth, role('admin', 'accountant'), wrap((req) => {
     FROM invoices i LEFT JOIN insurers ins ON ins.id=i.insurer_id
     WHERE i.clinic_id=? AND i.status<>'void' AND substr(i.issued_at,1,10) BETWEEN ? AND ? GROUP BY ins.id ORDER BY insurance DESC`).all(...range);
   const appts = db.prepare(`SELECT status, COUNT(*) n FROM appointments WHERE clinic_id=? AND substr(start_at,1,10) BETWEEN ? AND ? GROUP BY status`).all(...range);
-  return { from, to, totals, byDoctor, byService, byInsurer, appts };
+  const sources = db.prepare(`SELECT source, COUNT(*) n FROM appointments WHERE clinic_id=? AND substr(start_at,1,10) BETWEEN ? AND ? GROUP BY source`).all(...range);
+  const daily = db.prepare(`SELECT substr(issued_at,1,10) day, SUM(total) total FROM invoices WHERE clinic_id=? AND status<>'void'
+    AND substr(issued_at,1,10) BETWEEN ? AND ? GROUP BY day ORDER BY day`).all(...range);
+  const expenses = db.prepare(`SELECT category, SUM(amount) amount FROM expenses WHERE clinic_id=? AND spent_on BETWEEN ? AND ? GROUP BY category ORDER BY amount DESC`).all(...range);
+  const expensesTotal = round2(expenses.reduce((s, e) => s + e.amount, 0));
+  const topDx = db.prepare(`SELECT diagnosis, COUNT(*) n FROM visits WHERE clinic_id=? AND diagnosis IS NOT NULL AND substr(created_at,1,10) BETWEEN ? AND ?
+    GROUP BY diagnosis ORDER BY n DESC LIMIT 6`).all(...range);
+  return { from, to, totals, byDoctor, byService, byInsurer, appts, sources, daily, expenses, expensesTotal, net: round2(totals.total - totals.vat - expensesTotal), topDx };
 }));
 
 // ---------- public online booking ----------
