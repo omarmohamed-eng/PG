@@ -38,6 +38,8 @@ const bad = (msg) => new HttpError(400, msg);
 function createApp(db = open()) {
   const app = express();
   app.disable('x-powered-by');
+  // خلف Caddy أو أي وسيط: حتى يُحسب عنوان الزائر الحقيقي في حد المحاولات
+  if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1);
   app.use(express.json({ limit: '400kb' }));
 
   const q = (sql) => db.prepare(sql);

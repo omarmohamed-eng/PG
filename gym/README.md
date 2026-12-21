@@ -30,6 +30,14 @@ npm start        # http://localhost:3000
 
 الإعدادات: `PORT`، `GYM_DB` (مسار ملف قاعدة البيانات، الافتراضي `data/gym.db`)، `GYM_TZ` (الافتراضي `Asia/Riyadh`)، و `NODE_ENV=production` خلف HTTPS.
 
+## التشغيل على سيرفر (Docker)
+```
+docker build -t gym-app .
+docker run -d --name gym-app --restart unless-stopped -e TRUST_PROXY=1 -v /opt/gym-app/data:/app/data gym-app
+docker exec gym-app node seed.js    # اختياري: الصالة التجريبية
+```
+التطبيق يعمل على المنفذ 3000 داخل الحاوية، ويوضع خلف وسيط HTTPS مثل Caddy.
+
 ## الاختبارات
 ```
 npm test
