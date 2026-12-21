@@ -103,9 +103,9 @@ async function auditHtml() {
 let installEvent = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; $$('.install-btn').forEach((b) => b.classList.remove('hidden')); });
 window.installApp = async () => {
-  if (installEvent) { installEvent.prompt(); installEvent = null; return; }
+  if (installEvent && !state.androidApk) { installEvent.prompt(); installEvent = null; return; }
   modal(`<h2>تثبيت التطبيق</h2><div class="list">
-    <div><div class="chip-ic c-brand">${ic('phone')}</div><div class="grow"><b>أندرويد</b><div class="small muted">افتح الرابط في Chrome، ثم القائمة ⋮ واختر "تثبيت التطبيق" أو "إضافة إلى الشاشة الرئيسية".</div></div></div>
+    <div><div class="chip-ic c-brand">${ic('phone')}</div><div class="grow"><b>أندرويد</b><div class="small muted">${state.androidApk ? 'نزّل ملف التطبيق وافتحه على الجوال، أو ثبّته من Chrome عبر القائمة ⋮ ثم "تثبيت التطبيق".' : 'افتح الرابط في Chrome، ثم القائمة ⋮ واختر "تثبيت التطبيق" أو "إضافة إلى الشاشة الرئيسية".'}</div></div>${state.androidApk ? `<a class="btn sm primary" href="${window.API_BASE || ''}/download/eyadati.apk" download>${ic('download')}تنزيل</a>` : ''}</div>
     <div><div class="chip-ic c-slate">${ic('phone')}</div><div class="grow"><b>آيفون وآيباد</b><div class="small muted">افتح الرابط في Safari، اضغط زر المشاركة ثم "إضافة إلى الشاشة الرئيسية".</div></div></div>
     <div><div class="chip-ic c-blue">${ic('home')}</div><div class="grow"><b>الكمبيوتر</b><div class="small muted">في Chrome أو Edge اضغط أيقونة التثبيت في شريط العنوان.</div></div></div></div>
     <div class="modal-foot"><button class="btn ghost" onclick="closeModal()">تم</button></div>`);

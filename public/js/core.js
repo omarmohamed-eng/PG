@@ -284,7 +284,7 @@ routes.more = (view) => {
 };
 async function boot() {
   if (!state.token) return renderAuth();
-  try { const r = await api('/me'); state.me = r.user; state.clinic = r.clinic; state.cache = {}; shell(); route(); } catch { renderAuth(); }
+  try { const r = await api('/me'); state.me = r.user; state.clinic = r.clinic; state.androidApk = r.androidApk; state.cache = {}; shell(); route(); } catch { renderAuth(); }
 }
 async function lookups(fresh) {
   if (fresh || !state.cache.users) {

@@ -1,6 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
+const fs = require('fs');
 const bcrypt = require('bcryptjs');
 const QRCode = require('qrcode');
 const db = require('./db');
@@ -144,9 +145,11 @@ app.post('/api/logout', auth, wrap((req) => {
   return { ok: true };
 }));
 
+// The Android build is dropped here at deploy time; the app offers it for download when present.
+const APK_PATH = path.join(__dirname, '..', 'public', 'download', 'eyadati.apk');
 app.get('/api/me', auth, wrap((req) => {
   const clinic = db.prepare('SELECT * FROM clinics WHERE id=?').get(req.user.clinic_id);
-  return { user: req.user, clinic };
+  return { user: req.user, clinic, androidApk: fs.existsSync(APK_PATH) };
 }));
 
 // ---------- clinic settings ----------
