@@ -1,0 +1,591 @@
+const express = require('express');
+const crypto = require('crypto');
+const path = require('path');
+const bcrypt = require('bcryptjs');
+const QRCode = require('qrcode');
+const db = require('./db');
+const { zatcaQr } = require('./zatca');
+
+const app = express();
+// The store apps (Capacitor) load their pages from the device and call this API cross-origin.
+const APP_ORIGINS = new Set(['capacitor://localhost', 'https://localhost', 'http://localhost']);
+app.use('/api', (req, res, next) => {
+  if (APP_ORIGINS.has(req.headers.origin)) {
+    res.set({ 'Access-Control-Allow-Origin': req.headers.origin, Vary: 'Origin',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE' });
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+  }
+  next();
+});
+app.use(express.json({ limit: '1mb' }));
+app.use(express.static(path.join(__dirname, '..', 'public')));
+
+// ---------- helpers ----------
+const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const nowLocal = () => {
+  // Riyadh time (UTC+3, no DST) as 'YYYY-MM-DD HH:MM:SS'
+  const d = new Date(Date.now() + 3 * 3600 * 1000);
+  return d.toISOString().slice(0, 19).replace('T', ' ');
+};
+const today = () => nowLocal().slice(0, 10);
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const wrap = (fn) => (req, res, next) => {
+  try {
+    const out = fn(req, res);
+    if (out && typeof out.then === 'function') out.then((v) => v !== undefined && res.json(v)).catch(next);
+    else if (out !== undefined) res.json(out);
+  } catch (e) { next(e); }
+};
+function audit(req, action, entity, entityId) {
+  db.prepare('INSERT INTO audit_log (clinic_id,user_id,action,entity,entity_id) VALUES (?,?,?,?,?)')
+    .run(req.user.clinic_id, req.user.id, action, entity, entityId);
+}
+function pick(obj, keys) {
+  const out = {};
+  for (const k of keys) if (obj[k] !== undefined) out[k] = obj[k] === '' ? null : obj[k];
+  return out;
+}
+function updateRow(table, id, clinicId, fields) {
+  const keys = Object.keys(fields);
+  if (!keys.length) return;
+  const sql = `UPDATE ${table} SET ${keys.map((k) => `${k}=@${k}`).join(',')} WHERE id=@__id AND clinic_id=@__cid`;
+  const r = db.prepare(sql).run({ ...fields, __id: id, __cid: clinicId });
+  if (!r.changes) throw new HttpError(404, 'غير موجود');
+}
+function slugify(name) {
+  const base = (name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'clinic';
+  let slug = base, i = 1;
+  while (db.prepare('SELECT 1 FROM clinics WHERE slug=?').get(slug)) slug = `${base}-${++i}`;
+  return slug;
+}
+function newSession(userId) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const exp = new Date(Date.now() + 14 * 864e5).toISOString();
+  db.prepare('INSERT INTO sessions (token,user_id,expires_at) VALUES (?,?,?)').run(token, userId, exp);
+  return token;
+}
+
+// ---------- auth ----------
+function auth(req, res, next) {
+  const h = req.headers.authorization || '';
+  const token = h.startsWith('Bearer ') ? h.slice(7) : null;
+  if (!token) return res.status(401).json({ error: 'يلزم تسجيل الدخول' });
+  const row = db.prepare(`SELECT u.*, s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id
+    WHERE s.token=? AND u.active=1`).get(token);
+  if (!row || row.expires_at < new Date().toISOString()) return res.status(401).json({ error: 'انتهت الجلسة' });
+  delete row.password_hash;
+  req.user = row;
+  req.token = token;
+  next();
+}
+const role = (...roles) => (req, res, next) =>
+  roles.includes(req.user.role) ? next() : res.status(403).json({ error: 'ليس لديك صلاحية' });
+
+const DEFAULT_SERVICES = [
+  ['كشف عام', 'CONS-GP', 200, 20],
+  ['كشف استشاري', 'CONS-SP', 350, 30],
+  ['مراجعة', 'FU', 0, 15],
+  ['تحليل دم شامل CBC', 'LAB-CBC', 80, 10],
+  ['تخطيط قلب ECG', 'ECG', 120, 15],
+  ['غيار جرح', 'DRS', 60, 15],
+];
+
+app.post('/api/signup', wrap((req) => {
+  const { clinicName, city, phone, adminName, email, password } = req.body || {};
+  if (!clinicName || !adminName || !email || !password) throw new HttpError(400, 'أكمل جميع الحقول المطلوبة');
+  if (String(password).length < 8) throw new HttpError(400, 'كلمة المرور 8 أحرف على الأقل');
+  if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email.toLowerCase())) throw new HttpError(409, 'البريد مسجل مسبقاً');
+  const tx = db.transaction(() => {
+    const trialEnds = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
+    const c = db.prepare('INSERT INTO clinics (slug,name,city,phone,trial_ends) VALUES (?,?,?,?,?)')
+      .run(slugify(req.body.slug || ''), clinicName, city || null, phone || null, trialEnds);
+    const cid = c.lastInsertRowid;
+    const u = db.prepare('INSERT INTO users (clinic_id,name,email,password_hash,role) VALUES (?,?,?,?,?)')
+      .run(cid, adminName, email.toLowerCase(), bcrypt.hashSync(password, 10), 'admin');
+    const ins = db.prepare('INSERT INTO services (clinic_id,name,code,price,duration_min) VALUES (?,?,?,?,?)');
+    for (const s of DEFAULT_SERVICES) ins.run(cid, ...s);
+    return u.lastInsertRowid;
+  });
+  const userId = tx();
+  return { token: newSession(userId) };
+}));
+
+// Slow down password guessing: 10 failed attempts per address+email in 15 minutes.
+const failures = new Map();
+function tooManyFailures(key) {
+  const now = Date.now();
+  const list = (failures.get(key) || []).filter((t) => now - t < 15 * 60e3);
+  failures.set(key, list);
+  return list.length >= 10;
+}
+
+app.post('/api/login', wrap((req) => {
+  const { email, password } = req.body || {};
+  const key = `${req.ip}|${String(email || '').toLowerCase()}`;
+  if (tooManyFailures(key)) throw new HttpError(429, 'محاولات كثيرة، حاول بعد 15 دقيقة');
+  const u = db.prepare('SELECT * FROM users WHERE email=? AND active=1').get(String(email || '').toLowerCase());
+  if (!u || !bcrypt.compareSync(String(password || ''), u.password_hash)) {
+    failures.get(key).push(Date.now());
+    throw new HttpError(401, 'البريد أو كلمة المرور غير صحيحة');
+  }
+  failures.delete(key);
+  return { token: newSession(u.id) };
+}));
+
+app.post('/api/logout', auth, wrap((req) => {
+  db.prepare('DELETE FROM sessions WHERE token=?').run(req.token);
+  return { ok: true };
+}));
+
+app.get('/api/me', auth, wrap((req) => {
+  const clinic = db.prepare('SELECT * FROM clinics WHERE id=?').get(req.user.clinic_id);
+  return { user: req.user, clinic };
+}));
+
+// ---------- clinic settings ----------
+const CLINIC_FIELDS = ['name', 'name_en', 'vat_number', 'cr_number', 'license_number', 'phone', 'city', 'address',
+  'vat_rate', 'online_booking', 'open_time', 'close_time', 'slot_min', 'zero_vat_citizens'];
+app.put('/api/clinic', auth, role('admin'), wrap((req) => {
+  const f = pick(req.body, CLINIC_FIELDS);
+  if (f.vat_number && !/^3\d{13}3$/.test(f.vat_number)) throw new HttpError(400, 'الرقم الضريبي يجب أن يكون 15 رقماً ويبدأ وينتهي بـ 3');
+  const keys = Object.keys(f);
+  if (keys.length) db.prepare(`UPDATE clinics SET ${keys.map((k) => `${k}=@${k}`).join(',')} WHERE id=@id`).run({ ...f, id: req.user.clinic_id });
+  audit(req, 'update', 'clinic', req.user.clinic_id);
+  return db.prepare('SELECT * FROM clinics WHERE id=?').get(req.user.clinic_id);
+}));
+
+// ---------- users ----------
+app.get('/api/users', auth, wrap((req) =>
+  db.prepare('SELECT id,name,email,role,specialty,active FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
+
+app.post('/api/users', auth, role('admin'), wrap((req) => {
+  const { name, email, password, role: r, specialty } = req.body || {};
+  if (!name || !email || !password || !r) throw new HttpError(400, 'أكمل جميع الحقول');
+  if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email.toLowerCase())) throw new HttpError(409, 'البريد مسجل مسبقاً');
+  const info = db.prepare('INSERT INTO users (clinic_id,name,email,password_hash,role,specialty) VALUES (?,?,?,?,?,?)')
+    .run(req.user.clinic_id, name, email.toLowerCase(), bcrypt.hashSync(password, 10), r, specialty || null);
+  audit(req, 'create', 'user', info.lastInsertRowid);
+  return { id: info.lastInsertRowid };
+}));
+
+app.put('/api/users/:id', auth, role('admin'), wrap((req) => {
+  const f = pick(req.body, ['name', 'role', 'specialty', 'active']);
+  if (req.body.password) f.password_hash = bcrypt.hashSync(req.body.password, 10);
+  updateRow('users', req.params.id, req.user.clinic_id, f);
+  audit(req, 'update', 'user', +req.params.id);
+  return { ok: true };
+}));
+
+// ---------- services & insurers ----------
+for (const [table, fields] of [['services', ['name', 'code', 'price', 'duration_min', 'active']],
+  ['insurers', ['name', 'coverage_pct', 'max_copay']]]) {
+  app.get(`/api/${table}`, auth, wrap((req) =>
+    db.prepare(`SELECT * FROM ${table} WHERE clinic_id=? ORDER BY name`).all(req.user.clinic_id)));
+  app.post(`/api/${table}`, auth, role('admin'), wrap((req) => {
+    const f = pick(req.body, fields);
+    if (!f.name) throw new HttpError(400, 'الاسم مطلوب');
+    const keys = Object.keys(f);
+    const info = db.prepare(`INSERT INTO ${table} (clinic_id,${keys.join(',')}) VALUES (@clinic_id,${keys.map((k) => '@' + k).join(',')})`)
+      .run({ ...f, clinic_id: req.user.clinic_id });
+    return { id: info.lastInsertRowid };
+  }));
+  app.put(`/api/${table}/:id`, auth, role('admin'), wrap((req) => {
+    updateRow(table, req.params.id, req.user.clinic_id, pick(req.body, fields));
+    return { ok: true };
+  }));
+}
+
+// ---------- patients ----------
+const PATIENT_FIELDS = ['name', 'national_id', 'id_type', 'nationality', 'gender', 'birth_date', 'phone', 'email', 'city',
+  'blood_type', 'allergies', 'chronic', 'insurer_id', 'policy_no', 'member_no', 'insurance_expiry', 'notes'];
+
+function validatePatient(f) {
+  if (f.national_id && !/^[12]\d{9}$/.test(f.national_id)) throw new HttpError(400, 'رقم الهوية/الإقامة يجب أن يكون 10 أرقام ويبدأ بـ 1 أو 2');
+  if (f.phone && !/^(05\d{8}|\+9665\d{8}|9665\d{8})$/.test(f.phone)) throw new HttpError(400, 'رقم الجوال غير صحيح (مثال 05xxxxxxxx)');
+}
+function createPatient(clinicId, f) {
+  validatePatient(f);
+  if (!f.name) throw new HttpError(400, 'اسم المريض مطلوب');
+  const next = db.prepare('SELECT COALESCE(MAX(file_no),1000)+1 n FROM patients WHERE clinic_id=?').get(clinicId).n;
+  const keys = Object.keys(f);
+  const info = db.prepare(`INSERT INTO patients (clinic_id,file_no,${keys.join(',')}) VALUES (@clinic_id,@file_no,${keys.map((k) => '@' + k).join(',')})`)
+    .run({ ...f, clinic_id: clinicId, file_no: next });
+  return { id: info.lastInsertRowid, file_no: next };
+}
+
+app.get('/api/patients', auth, wrap((req) => {
+  const q = `%${(req.query.q || '').trim()}%`;
+  return db.prepare(`SELECT p.*, i.name insurer_name,
+      (SELECT MAX(start_at) FROM appointments a WHERE a.patient_id=p.id AND a.status='done') last_visit
+    FROM patients p LEFT JOIN insurers i ON i.id=p.insurer_id
+    WHERE p.clinic_id=? AND (p.name LIKE ? OR p.phone LIKE ? OR p.national_id LIKE ? OR CAST(p.file_no AS TEXT) LIKE ?)
+    ORDER BY p.id DESC LIMIT 100`).all(req.user.clinic_id, q, q, q, q);
+}));
+
+app.post('/api/patients', auth, wrap((req) => {
+  const r = createPatient(req.user.clinic_id, pick(req.body, PATIENT_FIELDS));
+  audit(req, 'create', 'patient', r.id);
+  return r;
+}));
+
+app.get('/api/patients/:id', auth, wrap((req) => {
+  const cid = req.user.clinic_id;
+  const p = db.prepare(`SELECT p.*, i.name insurer_name FROM patients p LEFT JOIN insurers i ON i.id=p.insurer_id
+    WHERE p.id=? AND p.clinic_id=?`).get(req.params.id, cid);
+  if (!p) throw new HttpError(404, 'المريض غير موجود');
+  audit(req, 'view', 'patient', p.id);
+  const visits = db.prepare(`SELECT v.*, u.name doctor_name FROM visits v JOIN users u ON u.id=v.doctor_id
+    WHERE v.patient_id=? AND v.clinic_id=? ORDER BY v.id DESC`).all(p.id, cid);
+  const rx = db.prepare('SELECT * FROM prescriptions WHERE visit_id=?');
+  for (const v of visits) v.prescriptions = rx.all(v.id);
+  const appointments = db.prepare(`SELECT a.*, u.name doctor_name, s.name service_name FROM appointments a
+    JOIN users u ON u.id=a.doctor_id LEFT JOIN services s ON s.id=a.service_id
+    WHERE a.patient_id=? AND a.clinic_id=? ORDER BY a.start_at DESC`).all(p.id, cid);
+  const invoices = db.prepare('SELECT * FROM invoices WHERE patient_id=? AND clinic_id=? ORDER BY id DESC').all(p.id, cid);
+  return { patient: p, visits, appointments, invoices };
+}));
+
+app.put('/api/patients/:id', auth, wrap((req) => {
+  const f = pick(req.body, PATIENT_FIELDS);
+  validatePatient(f);
+  updateRow('patients', req.params.id, req.user.clinic_id, f);
+  audit(req, 'update', 'patient', +req.params.id);
+  return { ok: true };
+}));
+
+// ---------- appointments ----------
+function addMinutes(dt, min) {
+  const d = new Date(dt.replace(' ', 'T') + 'Z');
+  return new Date(d.getTime() + min * 60000).toISOString().slice(0, 16).replace('T', ' ');
+}
+function assertFree(clinicId, doctorId, startAt, duration, excludeId = 0) {
+  const end = addMinutes(startAt, duration);
+  const clash = db.prepare(`SELECT id FROM appointments WHERE clinic_id=? AND doctor_id=? AND id<>?
+    AND status NOT IN ('cancelled','no_show')
+    AND start_at < ? AND strftime('%Y-%m-%d %H:%M', datetime(start_at, '+' || duration_min || ' minutes')) > ?`)
+    .get(clinicId, doctorId, excludeId, end, startAt);
+  if (clash) throw new HttpError(409, 'الطبيب لديه موعد آخر في هذا الوقت');
+}
+
+app.get('/api/appointments', auth, wrap((req) => {
+  const date = req.query.date || today();
+  const params = [req.user.clinic_id, date + '%'];
+  let extra = '';
+  if (req.query.doctor_id) { extra = ' AND a.doctor_id=?'; params.push(req.query.doctor_id); }
+  return db.prepare(`SELECT a.*, p.name patient_name, p.phone, p.file_no, u.name doctor_name, s.name service_name,
+      (SELECT id FROM visits v WHERE v.appointment_id=a.id) visit_id
+    FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN users u ON u.id=a.doctor_id
+    LEFT JOIN services s ON s.id=a.service_id
+    WHERE a.clinic_id=? AND a.start_at LIKE ?${extra} ORDER BY a.start_at`).all(...params);
+}));
+
+app.post('/api/appointments', auth, wrap((req) => {
+  const cid = req.user.clinic_id;
+  let { patient_id, doctor_id, service_id, start_at, duration_min, notes, new_patient } = req.body || {};
+  if (!patient_id && new_patient) patient_id = createPatient(cid, pick(new_patient, PATIENT_FIELDS)).id;
+  if (!patient_id || !doctor_id || !start_at) throw new HttpError(400, 'اختر المريض والطبيب والوقت');
+  if (!db.prepare("SELECT 1 FROM users WHERE id=? AND clinic_id=? AND role='doctor'").get(doctor_id, cid)) throw new HttpError(400, 'الطبيب غير صحيح');
+  if (!db.prepare('SELECT 1 FROM patients WHERE id=? AND clinic_id=?').get(patient_id, cid)) throw new HttpError(400, 'المريض غير صحيح');
+  const svc = service_id ? db.prepare('SELECT * FROM services WHERE id=? AND clinic_id=?').get(service_id, cid) : null;
+  duration_min = duration_min || svc?.duration_min || 20;
+  start_at = start_at.replace('T', ' ').slice(0, 16);
+  assertFree(cid, doctor_id, start_at, duration_min);
+  const info = db.prepare(`INSERT INTO appointments (clinic_id,patient_id,doctor_id,service_id,start_at,duration_min,notes)
+    VALUES (?,?,?,?,?,?,?)`).run(cid, patient_id, doctor_id, service_id || null, start_at, duration_min, notes || null);
+  audit(req, 'create', 'appointment', info.lastInsertRowid);
+  return { id: info.lastInsertRowid, patient_id };
+}));
+
+app.patch('/api/appointments/:id', auth, wrap((req) => {
+  const cid = req.user.clinic_id;
+  const a = db.prepare('SELECT * FROM appointments WHERE id=? AND clinic_id=?').get(req.params.id, cid);
+  if (!a) throw new HttpError(404, 'الموعد غير موجود');
+  const f = pick(req.body, ['status', 'start_at', 'doctor_id', 'notes']);
+  if (f.start_at || f.doctor_id) {
+    f.start_at = (f.start_at || a.start_at).replace('T', ' ').slice(0, 16);
+    assertFree(cid, f.doctor_id || a.doctor_id, f.start_at, a.duration_min, a.id);
+  }
+  updateRow('appointments', a.id, cid, f);
+  audit(req, 'update', 'appointment', a.id);
+  return { ok: true };
+}));
+
+// ---------- visits (medical record) ----------
+const VISIT_FIELDS = ['complaint', 'history', 'exam', 'diagnosis', 'icd10', 'plan', 'bp', 'pulse', 'temp', 'weight',
+  'height', 'spo2', 'sick_leave_days', 'followup_date'];
+
+function saveRx(visitId, items) {
+  if (!Array.isArray(items)) return;
+  db.prepare('DELETE FROM prescriptions WHERE visit_id=?').run(visitId);
+  const ins = db.prepare('INSERT INTO prescriptions (visit_id,drug,dose,frequency,duration,notes) VALUES (?,?,?,?,?,?)');
+  for (const it of items) if (it.drug) ins.run(visitId, it.drug, it.dose || null, it.frequency || null, it.duration || null, it.notes || null);
+}
+
+app.post('/api/visits', auth, role('doctor', 'admin'), wrap((req) => {
+  const cid = req.user.clinic_id;
+  const { appointment_id, patient_id } = req.body || {};
+  let appt = null;
+  if (appointment_id) {
+    appt = db.prepare('SELECT * FROM appointments WHERE id=? AND clinic_id=?').get(appointment_id, cid);
+    if (!appt) throw new HttpError(404, 'الموعد غير موجود');
+    const existing = db.prepare('SELECT id FROM visits WHERE appointment_id=?').get(appt.id);
+    if (existing) return { id: existing.id };
+  }
+  const pid = appt ? appt.patient_id : patient_id;
+  if (!db.prepare('SELECT 1 FROM patients WHERE id=? AND clinic_id=?').get(pid, cid)) throw new HttpError(400, 'المريض غير صحيح');
+  const doctorId = appt ? appt.doctor_id : req.user.id;
+  const info = db.prepare('INSERT INTO visits (clinic_id,patient_id,doctor_id,appointment_id) VALUES (?,?,?,?)')
+    .run(cid, pid, doctorId, appt?.id || null);
+  if (appt) db.prepare("UPDATE appointments SET status='in_visit' WHERE id=?").run(appt.id);
+  audit(req, 'create', 'visit', info.lastInsertRowid);
+  return { id: info.lastInsertRowid };
+}));
+
+app.get('/api/visits/:id', auth, wrap((req) => {
+  const v = db.prepare(`SELECT v.*, u.name doctor_name, u.specialty FROM visits v JOIN users u ON u.id=v.doctor_id
+    WHERE v.id=? AND v.clinic_id=?`).get(req.params.id, req.user.clinic_id);
+  if (!v) throw new HttpError(404, 'الزيارة غير موجودة');
+  v.prescriptions = db.prepare('SELECT * FROM prescriptions WHERE visit_id=?').all(v.id);
+  v.invoice = db.prepare('SELECT id,invoice_no,total,status FROM invoices WHERE visit_id=?').get(v.id) || null;
+  return v;
+}));
+
+app.put('/api/visits/:id', auth, role('doctor', 'admin'), wrap((req) => {
+  const cid = req.user.clinic_id;
+  const v = db.prepare('SELECT * FROM visits WHERE id=? AND clinic_id=?').get(req.params.id, cid);
+  if (!v) throw new HttpError(404, 'الزيارة غير موجودة');
+  db.transaction(() => {
+    const f = pick(req.body, VISIT_FIELDS);
+    if (Object.keys(f).length) updateRow('visits', v.id, cid, f);
+    saveRx(v.id, req.body.prescriptions);
+    if (req.body.finish && v.appointment_id) db.prepare("UPDATE appointments SET status='done' WHERE id=?").run(v.appointment_id);
+  })();
+  audit(req, 'update', 'visit', v.id);
+  return { ok: true };
+}));
+
+// ---------- invoices ----------
+function computeInvoice(clinic, patient, insurer, items, discount) {
+  const subtotal = round2(items.reduce((s, it) => s + it.qty * it.unit_price, 0));
+  discount = Math.min(round2(discount || 0), subtotal);
+  const taxable = round2(subtotal - discount);
+  // Private healthcare for Saudi citizens is zero-rated (VAT borne by the state); others pay the clinic's rate.
+  const citizen = patient.nationality === 'سعودي';
+  const vatRate = clinic.zero_vat_citizens && citizen ? 0 : clinic.vat_rate;
+  const vat = round2(taxable * vatRate / 100);
+  const total = round2(taxable + vat);
+  let insuranceShare = 0;
+  if (insurer) {
+    let copay = round2(total * (100 - insurer.coverage_pct) / 100);
+    if (insurer.max_copay != null) copay = Math.min(copay, insurer.max_copay);
+    insuranceShare = round2(total - copay);
+  }
+  return { subtotal, discount, vatRate, vat, total, insuranceShare, patientShare: round2(total - insuranceShare) };
+}
+
+app.post('/api/invoices/preview', auth, wrap((req) => {
+  const cid = req.user.clinic_id;
+  const clinic = db.prepare('SELECT * FROM clinics WHERE id=?').get(cid);
+  const patient = db.prepare('SELECT * FROM patients WHERE id=? AND clinic_id=?').get(req.body.patient_id, cid);
+  if (!patient) throw new HttpError(400, 'المريض غير صحيح');
+  const insurer = req.body.use_insurance && patient.insurer_id ? db.prepare('SELECT * FROM insurers WHERE id=?').get(patient.insurer_id) : null;
+  const items = (req.body.items || []).map((it) => ({ qty: Number(it.qty) || 1, unit_price: Number(it.unit_price) || 0 }));
+  return computeInvoice(clinic, patient, insurer, items, req.body.discount);
+}));
+
+app.post('/api/invoices', auth, role('admin', 'reception', 'accountant', 'doctor'), wrap((req) => {
+  const cid = req.user.clinic_id;
+  const { patient_id, visit_id, use_insurance, discount, paid, pay_method } = req.body || {};
+  const clinic = db.prepare('SELECT * FROM clinics WHERE id=?').get(cid);
+  const patient = db.prepare('SELECT * FROM patients WHERE id=? AND clinic_id=?').get(patient_id, cid);
+  if (!patient) throw new HttpError(400, 'المريض غير صحيح');
+  if (visit_id && db.prepare('SELECT 1 FROM invoices WHERE visit_id=? AND status<>\'void\'').get(visit_id)) throw new HttpError(409, 'هذه الزيارة لها فاتورة بالفعل');
+  const svcStmt = db.prepare('SELECT * FROM services WHERE id=? AND clinic_id=?');
+  const items = (req.body.items || []).map((it) => {
+    const svc = it.service_id ? svcStmt.get(it.service_id, cid) : null;
+    const qty = Number(it.qty) || 1;
+    const unit = it.unit_price != null && it.unit_price !== '' ? Number(it.unit_price) : (svc?.price ?? 0);
+    return { service_id: svc?.id || null, description: it.description || svc?.name || 'خدمة', qty, unit_price: unit, line_total: round2(qty * unit) };
+  });
+  if (!items.length) throw new HttpError(400, 'أضف خدمة واحدة على الأقل');
+  const insurer = use_insurance && patient.insurer_id ? db.prepare('SELECT * FROM insurers WHERE id=?').get(patient.insurer_id) : null;
+  const c = computeInvoice(clinic, patient, insurer, items, discount);
+  const issuedAt = nowLocal();
+  const year = issuedAt.slice(0, 4);
+  const seq = db.prepare('SELECT COUNT(*) n FROM invoices WHERE clinic_id=? AND invoice_no LIKE ?').get(cid, `INV-${year}-%`).n + 1;
+  const invoiceNo = `INV-${year}-${String(seq).padStart(5, '0')}`;
+  const isoTs = issuedAt.replace(' ', 'T') + '+03:00';
+  const qr = zatcaQr({ sellerName: clinic.name, vatNumber: clinic.vat_number, timestamp: isoTs, total: c.total, vat: c.vat });
+  const paidAmt = Math.min(round2(paid || 0), c.patientShare);
+  const status = paidAmt >= c.patientShare ? 'paid' : paidAmt > 0 ? 'partial' : 'issued';
+  const id = db.transaction(() => {
+    const info = db.prepare(`INSERT INTO invoices (clinic_id,invoice_no,patient_id,visit_id,issued_at,subtotal,discount,vat_rate,vat,total,
+      insurer_id,insurance_share,patient_share,paid,pay_method,claim_status,status,qr) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(cid, invoiceNo, patient.id, visit_id || null, issuedAt, c.subtotal, c.discount, c.vatRate, c.vat, c.total,
+        insurer?.id || null, c.insuranceShare, c.patientShare, paidAmt, pay_method || null, insurer ? 'pending' : null, status, qr);
+    const ins = db.prepare('INSERT INTO invoice_items (invoice_id,service_id,description,qty,unit_price,line_total) VALUES (?,?,?,?,?,?)');
+    for (const it of items) ins.run(info.lastInsertRowid, it.service_id, it.description, it.qty, it.unit_price, it.line_total);
+    return info.lastInsertRowid;
+  })();
+  audit(req, 'create', 'invoice', id);
+  return { id, invoice_no: invoiceNo };
+}));
+
+app.get('/api/invoices', auth, wrap((req) => {
+  const from = req.query.from || today().slice(0, 8) + '01';
+  const to = req.query.to || today();
+  return db.prepare(`SELECT i.*, p.name patient_name, p.file_no, ins.name insurer_name FROM invoices i
+    JOIN patients p ON p.id=i.patient_id LEFT JOIN insurers ins ON ins.id=i.insurer_id
+    WHERE i.clinic_id=? AND substr(i.issued_at,1,10) BETWEEN ? AND ? ORDER BY i.id DESC`).all(req.user.clinic_id, from, to);
+}));
+
+app.get('/api/invoices/:id', auth, wrap(async (req) => {
+  const cid = req.user.clinic_id;
+  const inv = db.prepare(`SELECT i.*, p.name patient_name, p.file_no, p.national_id, p.phone, p.nationality,
+      p.policy_no, p.member_no, ins.name insurer_name
+    FROM invoices i JOIN patients p ON p.id=i.patient_id LEFT JOIN insurers ins ON ins.id=i.insurer_id
+    WHERE i.id=? AND i.clinic_id=?`).get(req.params.id, cid);
+  if (!inv) throw new HttpError(404, 'الفاتورة غير موجودة');
+  inv.items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id=?').all(inv.id);
+  inv.clinic = db.prepare('SELECT name,name_en,vat_number,cr_number,phone,city,address FROM clinics WHERE id=?').get(cid);
+  inv.qr_image = await QRCode.toDataURL(inv.qr, { margin: 1, width: 180 });
+  return inv;
+}));
+
+app.post('/api/invoices/:id/pay', auth, role('admin', 'reception', 'accountant'), wrap((req) => {
+  const inv = db.prepare('SELECT * FROM invoices WHERE id=? AND clinic_id=?').get(req.params.id, req.user.clinic_id);
+  if (!inv || inv.status === 'void') throw new HttpError(404, 'الفاتورة غير موجودة');
+  const paid = Math.min(round2(inv.paid + Number(req.body.amount || 0)), inv.patient_share);
+  const status = paid >= inv.patient_share ? 'paid' : paid > 0 ? 'partial' : 'issued';
+  db.prepare('UPDATE invoices SET paid=?, status=?, pay_method=COALESCE(?,pay_method) WHERE id=?').run(paid, status, req.body.pay_method || null, inv.id);
+  audit(req, 'pay', 'invoice', inv.id);
+  return { ok: true, paid, status };
+}));
+
+app.post('/api/invoices/:id/claim', auth, role('admin', 'accountant'), wrap((req) => {
+  const s = req.body.claim_status;
+  if (!['pending', 'submitted', 'approved', 'rejected', 'paid'].includes(s)) throw new HttpError(400, 'حالة غير صحيحة');
+  updateRow('invoices', req.params.id, req.user.clinic_id, { claim_status: s });
+  audit(req, 'claim', 'invoice', +req.params.id);
+  return { ok: true };
+}));
+
+app.post('/api/invoices/:id/void', auth, role('admin'), wrap((req) => {
+  updateRow('invoices', req.params.id, req.user.clinic_id, { status: 'void' });
+  audit(req, 'void', 'invoice', +req.params.id);
+  return { ok: true };
+}));
+
+// ---------- dashboard & reports ----------
+app.get('/api/dashboard', auth, wrap((req) => {
+  const cid = req.user.clinic_id;
+  const d = today();
+  const q = (sql, ...p) => db.prepare(sql).get(cid, ...p);
+  const appts = db.prepare(`SELECT status, COUNT(*) n FROM appointments WHERE clinic_id=? AND start_at LIKE ? GROUP BY status`).all(cid, d + '%');
+  const byStatus = Object.fromEntries(appts.map((r) => [r.status, r.n]));
+  const revenue = q(`SELECT COALESCE(SUM(paid),0) cash, COALESCE(SUM(total),0) billed, COALESCE(SUM(insurance_share),0) ins
+    FROM invoices WHERE clinic_id=? AND status<>'void' AND issued_at LIKE ?`, d + '%');
+  const newPatients = q('SELECT COUNT(*) n FROM patients WHERE clinic_id=? AND created_at LIKE ?', new Date().toISOString().slice(0, 10) + '%').n;
+  const unpaid = q(`SELECT COALESCE(SUM(patient_share-paid),0) n FROM invoices WHERE clinic_id=? AND status IN ('issued','partial')`).n;
+  const pendingClaims = q(`SELECT COUNT(*) n, COALESCE(SUM(insurance_share),0) amt FROM invoices WHERE clinic_id=? AND claim_status IN ('pending','submitted') AND status<>'void'`);
+  const week = db.prepare(`SELECT substr(issued_at,1,10) day, SUM(total) total FROM invoices WHERE clinic_id=? AND status<>'void'
+    AND substr(issued_at,1,10) >= date(?, '-6 days') GROUP BY day ORDER BY day`).all(cid, d);
+  return { date: d, byStatus, total: appts.reduce((s, r) => s + r.n, 0), revenue, newPatients, unpaid, pendingClaims, week };
+}));
+
+app.get('/api/reports', auth, role('admin', 'accountant'), wrap((req) => {
+  const cid = req.user.clinic_id;
+  const from = req.query.from || today().slice(0, 8) + '01';
+  const to = req.query.to || today();
+  const range = [cid, from, to];
+  const totals = db.prepare(`SELECT COUNT(*) invoices, COALESCE(SUM(subtotal),0) subtotal, COALESCE(SUM(discount),0) discount,
+    COALESCE(SUM(vat),0) vat, COALESCE(SUM(total),0) total, COALESCE(SUM(paid),0) paid, COALESCE(SUM(insurance_share),0) insurance
+    FROM invoices WHERE clinic_id=? AND status<>'void' AND substr(issued_at,1,10) BETWEEN ? AND ?`).get(...range);
+  const byDoctor = db.prepare(`SELECT u.name doctor, COUNT(DISTINCT v.id) visits, COALESCE(SUM(i.total),0) revenue
+    FROM visits v JOIN users u ON u.id=v.doctor_id LEFT JOIN invoices i ON i.visit_id=v.id AND i.status<>'void'
+    WHERE v.clinic_id=? AND substr(v.created_at,1,10) BETWEEN ? AND ? GROUP BY u.id ORDER BY revenue DESC`).all(...range);
+  const byService = db.prepare(`SELECT it.description service, SUM(it.qty) qty, SUM(it.line_total) revenue
+    FROM invoice_items it JOIN invoices i ON i.id=it.invoice_id
+    WHERE i.clinic_id=? AND i.status<>'void' AND substr(i.issued_at,1,10) BETWEEN ? AND ? GROUP BY it.description ORDER BY revenue DESC`).all(...range);
+  const byInsurer = db.prepare(`SELECT COALESCE(ins.name,'نقدي') insurer, COUNT(*) n, SUM(i.insurance_share) insurance, SUM(i.patient_share) patient
+    FROM invoices i LEFT JOIN insurers ins ON ins.id=i.insurer_id
+    WHERE i.clinic_id=? AND i.status<>'void' AND substr(i.issued_at,1,10) BETWEEN ? AND ? GROUP BY ins.id ORDER BY insurance DESC`).all(...range);
+  const appts = db.prepare(`SELECT status, COUNT(*) n FROM appointments WHERE clinic_id=? AND substr(start_at,1,10) BETWEEN ? AND ? GROUP BY status`).all(...range);
+  return { from, to, totals, byDoctor, byService, byInsurer, appts };
+}));
+
+// ---------- public online booking ----------
+function publicClinic(slug) {
+  const c = db.prepare('SELECT * FROM clinics WHERE slug=? AND online_booking=1').get(slug);
+  if (!c) throw new HttpError(404, 'العيادة غير موجودة');
+  return c;
+}
+function freeSlots(clinic, doctorId, date, duration) {
+  const taken = db.prepare(`SELECT start_at, duration_min FROM appointments WHERE clinic_id=? AND doctor_id=? AND start_at LIKE ?
+    AND status NOT IN ('cancelled','no_show')`).all(clinic.id, doctorId, date + '%');
+  const toMin = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+  const busy = taken.map((a) => [toMin(a.start_at.slice(11)), toMin(a.start_at.slice(11)) + a.duration_min]);
+  const now = nowLocal();
+  const slots = [];
+  for (let m = toMin(clinic.open_time); m + duration <= toMin(clinic.close_time); m += clinic.slot_min) {
+    const t = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    if (`${date} ${t}` <= now.slice(0, 16)) continue;
+    if (busy.some(([s, e]) => m < e && m + duration > s)) continue;
+    slots.push(t);
+  }
+  return slots;
+}
+
+app.get('/api/public/:slug', wrap((req) => {
+  const c = publicClinic(req.params.slug);
+  return {
+    clinic: { name: c.name, city: c.city, phone: c.phone, address: c.address },
+    doctors: db.prepare("SELECT id,name,specialty FROM users WHERE clinic_id=? AND role='doctor' AND active=1").all(c.id),
+    services: db.prepare('SELECT id,name,price,duration_min FROM services WHERE clinic_id=? AND active=1 AND price>0').all(c.id),
+  };
+}));
+
+app.get('/api/public/:slug/slots', wrap((req) => {
+  const c = publicClinic(req.params.slug);
+  const { doctor_id, date, service_id } = req.query;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new HttpError(400, 'التاريخ غير صحيح');
+  const svc = service_id ? db.prepare('SELECT duration_min FROM services WHERE id=? AND clinic_id=?').get(service_id, c.id) : null;
+  return freeSlots(c, doctor_id, date, svc?.duration_min || c.slot_min);
+}));
+
+app.post('/api/public/:slug/book', wrap((req) => {
+  const c = publicClinic(req.params.slug);
+  const { name, phone, national_id, doctor_id, service_id, date, time } = req.body || {};
+  if (!name || !phone || !doctor_id || !date || !time) throw new HttpError(400, 'أكمل جميع الحقول');
+  if (!db.prepare("SELECT 1 FROM users WHERE id=? AND clinic_id=? AND role='doctor' AND active=1").get(doctor_id, c.id)) throw new HttpError(400, 'الطبيب غير صحيح');
+  const svc = service_id ? db.prepare('SELECT * FROM services WHERE id=? AND clinic_id=?').get(service_id, c.id) : null;
+  const duration = svc?.duration_min || c.slot_min;
+  if (!freeSlots(c, doctor_id, date, duration).includes(time)) throw new HttpError(409, 'هذا الوقت لم يعد متاحاً، اختر وقتاً آخر');
+  const out = db.transaction(() => {
+    let p = db.prepare('SELECT id FROM patients WHERE clinic_id=? AND phone=?').get(c.id, phone);
+    if (!p) p = createPatient(c.id, { name, phone, national_id: national_id || null });
+    const info = db.prepare(`INSERT INTO appointments (clinic_id,patient_id,doctor_id,service_id,start_at,duration_min,source)
+      VALUES (?,?,?,?,?,?,'online')`).run(c.id, p.id, doctor_id, svc?.id || null, `${date} ${time}`, duration);
+    return info.lastInsertRowid;
+  })();
+  return { ok: true, id: out };
+}));
+
+// ---------- errors & SPA ----------
+app.use('/api', (req, res) => res.status(404).json({ error: 'غير موجود' }));
+app.get('/book/:slug', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'book.html')));
+app.use((err, req, res, next) => {
+  const status = err.status || 500;
+  if (status === 500) console.error(err);
+  res.status(status).json({ error: status === 500 ? 'حدث خطأ غير متوقع' : err.message });
+});
+
+module.exports = { app, computeInvoice };
+
+if (require.main === module) {
+  const port = process.env.PORT || 3000;
+  app.listen(port, () => console.log(`Clinic app on http://localhost:${port}`));
+}

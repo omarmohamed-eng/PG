@@ -1,0 +1,7 @@
+{
+  "appId": "sa.eyadati.app",
+  "appName": "عيادتي",
+  "webDir": "mobile-www",
+  "android": { "allowMixedContent": false },
+  "ios": { "contentInset": "always" }
+}
