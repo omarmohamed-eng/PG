@@ -80,6 +80,16 @@ function open(file) {
     CREATE INDEX IF NOT EXISTS idx_pay_gym ON payments(gym_id, paid_on);
     CREATE INDEX IF NOT EXISTS idx_chk_gym ON checkins(gym_id, day);
   `);
+  // أعمدة أضيفت بعد النسخة الأولى
+  const addColumn = (table, col, type) => {
+    if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+  };
+  addColumn('users', 'photo', 'BLOB');
+  addColumn('users', 'photo_v', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('users', 'code', 'TEXT');
+  addColumn('workouts', 'focus', "TEXT NOT NULL DEFAULT ''");
+  addColumn('classes', 'photo', "TEXT NOT NULL DEFAULT ''");
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_code ON users(code)');
   return db;
 }
 

@@ -1,6 +1,7 @@
 const express = require('express');
 const crypto = require('node:crypto');
 const path = require('node:path');
+const QRCode = require('qrcode');
 const { open } = require('./db');
 
 const TZ = process.env.GYM_TZ || 'Asia/Riyadh';
@@ -37,12 +38,12 @@ const bad = (msg) => new HttpError(400, msg);
 function createApp(db = open()) {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '200kb' }));
+  app.use(express.json({ limit: '400kb' }));
 
   const q = (sql) => db.prepare(sql);
   const publicUser = (u) => u && {
     id: u.id, gym_id: u.gym_id, role: u.role, name: u.name, phone: u.phone,
-    coach_id: u.coach_id, gender: u.gender, goal: u.goal, specialty: u.specialty, active: u.active,
+    coach_id: u.coach_id, gender: u.gender, goal: u.goal, specialty: u.specialty, active: u.active, photo_v: u.photo_v,
   };
 
   // ---------- الجلسات ----------
@@ -124,6 +125,8 @@ function createApp(db = open()) {
       name: text(e.name, 80), sets: text(e.sets, 10), reps: text(e.reps, 20), weight: text(e.weight, 20),
     })).filter((e) => e.name);
   }
+  const PHOTOS = ['chest', 'back', 'legs', 'arms', 'shoulders', 'core', 'cardio', 'cross', 'yoga', 'group'];
+  const photoKey = (k) => (PHOTOS.includes(k) ? k : '');
   const workoutView = (w) => ({ ...w, exercises: JSON.parse(w.exercises) });
 
   // ---------- الدخول والتسجيل ----------
@@ -180,6 +183,42 @@ function createApp(db = open()) {
     res.json({ ok: true });
   });
 
+  // ---------- الصور الشخصية ورمز الدخول ----------
+  function savePhoto(userId, dataUrl) {
+    const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+    if (!m) throw bad('الصورة غير صحيحة');
+    const buf = Buffer.from(m[2], 'base64');
+    if (buf.length < 100 || buf.length > 250 * 1024) throw bad('حجم الصورة كبير');
+    q('UPDATE users SET photo = ?, photo_v = photo_v + 1 WHERE id = ?').run(buf, userId);
+  }
+  app.put('/api/me/photo', auth(), (req, res) => { savePhoto(req.user.id, req.body?.data); res.json({ ok: true }); });
+  app.put('/api/users/:id/photo', auth('owner'), (req, res) => {
+    const u = q('SELECT id FROM users WHERE id = ? AND gym_id = ?').get(Number(req.params.id), req.user.gym_id);
+    if (!u) throw new HttpError(404, 'غير موجود');
+    savePhoto(u.id, req.body?.data);
+    res.json({ ok: true });
+  });
+  app.get('/api/photo/:id', auth(), (req, res) => {
+    const u = q('SELECT photo FROM users WHERE id = ? AND gym_id = ?').get(Number(req.params.id), req.user.gym_id);
+    if (!u || !u.photo) throw new HttpError(404, 'لا توجد صورة');
+    const b = Buffer.from(u.photo);
+    const type = b[0] === 0x89 ? 'image/png' : b[0] === 0x52 ? 'image/webp' : 'image/jpeg';
+    res.set({ 'Content-Type': type, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' }).send(b);
+  });
+  // رمز ثابت لكل عضو يظهر له كـ QR ويمسحه الاستقبال
+  function memberCode(u) {
+    if (u.code) return u.code;
+    const code = crypto.randomBytes(9).toString('base64url');
+    q('UPDATE users SET code = ? WHERE id = ?').run(code, u.id);
+    return code;
+  }
+  app.get('/api/member/qr', auth('member'), async (req, res, next) => {
+    try {
+      const svg = await QRCode.toString('GYM:' + memberCode(req.user), { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+      res.set({ 'Content-Type': 'image/svg+xml', 'Cache-Control': 'private, no-store' }).send(svg);
+    } catch (e) { next(e); }
+  });
+
   // ---------- المالك ----------
   app.get('/api/owner/dashboard', auth('owner'), (req, res) => {
     const g = req.user.gym_id, t = today(), month = t.slice(0, 7);
@@ -202,15 +241,21 @@ function createApp(db = open()) {
       revenue_month: one("SELECT COALESCE(SUM(amount),0) v FROM payments WHERE gym_id = ? AND substr(paid_on,1,7) = ?", g, month),
       due_total: one(`SELECT COALESCE(SUM(s.price - (SELECT COALESCE(SUM(amount),0) FROM payments p WHERE p.subscription_id = s.id)),0) v
                       FROM subscriptions s WHERE s.gym_id = ?`, g),
-      expiring: q(`SELECT u.id, u.name, u.phone, MAX(s.end_date) end_date FROM subscriptions s
+      expiring: q(`SELECT u.id, u.name, u.phone, u.photo_v, MAX(s.end_date) end_date FROM subscriptions s
                    JOIN users u ON u.id = s.member_id WHERE s.gym_id = ? AND u.active = 1
                    GROUP BY u.id HAVING MAX(s.end_date) BETWEEN ? AND ? ORDER BY end_date`).all(g, t, addDays(t, 7)),
-      expired: q(`SELECT u.id, u.name, u.phone, MAX(s.end_date) end_date FROM users u
+      expired: q(`SELECT u.id, u.name, u.phone, u.photo_v, MAX(s.end_date) end_date FROM users u
                   LEFT JOIN subscriptions s ON s.member_id = u.id
                   WHERE u.gym_id = ? AND u.role = 'member' AND u.active = 1
                   GROUP BY u.id HAVING MAX(s.end_date) IS NULL OR MAX(s.end_date) < ?
                   ORDER BY end_date DESC LIMIT 20`).all(g, t),
       months, week,
+      revenue_prev: months[4].total,
+      recent: q(`SELECT u.id, u.name, u.photo_v, c.at FROM checkins c JOIN users u ON u.id = c.member_id
+                 WHERE c.gym_id = ? AND c.day = ? ORDER BY c.at DESC LIMIT 6`).all(g, t),
+      new_month: one("SELECT COUNT(*) v FROM users WHERE gym_id = ? AND role = 'member' AND active = 1 AND substr(created_at,1,7) = ?", g, month),
+      top: q(`SELECT u.id, u.name, u.photo_v, COUNT(*) n FROM checkins c JOIN users u ON u.id = c.member_id
+              WHERE c.gym_id = ? AND substr(c.day,1,7) = ? AND u.active = 1 GROUP BY u.id ORDER BY n DESC, u.name LIMIT 5`).all(g, month),
     });
   });
 
@@ -366,9 +411,15 @@ function createApp(db = open()) {
   app.post('/api/member/checkin', auth('member'), (req, res) => {
     res.json(checkIn(req.user.gym_id, req.user.id));
   });
+  app.post('/api/checkin-code', auth('owner'), (req, res) => {
+    const code = text(req.body?.code, 60).replace(/^GYM:/, '');
+    const m = code && q("SELECT * FROM users WHERE code = ? AND gym_id = ? AND role = 'member' AND active = 1").get(code, req.user.gym_id);
+    if (!m) throw new HttpError(404, 'الرمز غير معروف في هذه الصالة');
+    res.json({ ...checkIn(req.user.gym_id, m.id), member: publicUser(m) });
+  });
   app.get('/api/checkins', auth('owner'), (req, res) => {
     const day = isDay(req.query.day) ? req.query.day : today();
-    res.json(q(`SELECT c.id, c.at, c.day, u.id member_id, u.name, u.phone FROM checkins c
+    res.json(q(`SELECT c.id, c.at, c.day, u.id member_id, u.name, u.phone, u.photo_v FROM checkins c
                 JOIN users u ON u.id = c.member_id WHERE c.gym_id = ? AND c.day = ? ORDER BY c.at DESC`)
       .all(req.user.gym_id, day));
   });
@@ -376,10 +427,14 @@ function createApp(db = open()) {
   // ---------- ملف العضو (المالك، مدربه، العضو نفسه) ----------
   function memberDetail(m) {
     const t = today();
-    const coach = m.coach_id ? q('SELECT id, name, phone, specialty FROM users WHERE id = ?').get(m.coach_id) : null;
+    const coach = m.coach_id ? q('SELECT id, name, phone, specialty, photo_v FROM users WHERE id = ?').get(m.coach_id) : null;
     const done = q('SELECT 1 FROM workout_logs WHERE workout_id = ? AND day = ?');
+    // أيام الحضور المتتالية حتى اليوم (أو حتى أمس إن لم يحضر اليوم بعد)
+    const days = new Set(q('SELECT day FROM checkins WHERE member_id = ? AND day >= ?').all(m.id, addDays(t, -400)).map((r) => r.day));
+    let streak = 0;
+    for (let d = days.has(t) ? t : addDays(t, -1); days.has(d); d = addDays(d, -1)) streak++;
     return {
-      member: publicUser(m), coach, diet: m.diet || '',
+      member: publicUser(m), coach, diet: m.diet || '', streak,
       subscription: subView(currentSub(m.id)),
       subscriptions: q('SELECT * FROM subscriptions WHERE member_id = ? ORDER BY start_date DESC LIMIT 20').all(m.id).map(subView),
       workouts: q('SELECT * FROM workouts WHERE member_id = ? ORDER BY id').all(m.id)
@@ -398,9 +453,9 @@ function createApp(db = open()) {
     const m = memberFor(req, req.params.id), b = req.body || {};
     const title = text(b.title, 80);
     if (!title) throw bad('اكتب اسم التمرين');
-    const id = q('INSERT INTO workouts (gym_id, member_id, coach_id, title, day, exercises) VALUES (?,?,?,?,?,?)')
+    const id = q('INSERT INTO workouts (gym_id, member_id, coach_id, title, day, exercises, focus) VALUES (?,?,?,?,?,?,?)')
       .run(req.user.gym_id, m.id, req.user.role === 'coach' ? req.user.id : m.coach_id, title, text(b.day, 20),
-        JSON.stringify(parseExercises(b.exercises || []))).lastInsertRowid;
+        JSON.stringify(parseExercises(b.exercises || [])), photoKey(b.focus)).lastInsertRowid;
     res.json({ id: Number(id) });
   });
   function workoutFor(req, id) {
@@ -411,9 +466,10 @@ function createApp(db = open()) {
   }
   app.put('/api/workouts/:id', auth('owner', 'coach'), (req, res) => {
     const w = workoutFor(req, req.params.id), b = req.body || {};
-    q('UPDATE workouts SET title = ?, day = ?, exercises = ? WHERE id = ?').run(
+    q('UPDATE workouts SET title = ?, day = ?, exercises = ?, focus = ? WHERE id = ?').run(
       text(b.title ?? w.title, 80) || w.title, text(b.day ?? w.day, 20),
-      b.exercises ? JSON.stringify(parseExercises(b.exercises)) : w.exercises, w.id);
+      b.exercises ? JSON.stringify(parseExercises(b.exercises)) : w.exercises,
+      b.focus !== undefined ? photoKey(b.focus) : w.focus, w.id);
     res.json({ ok: true });
   });
   app.delete('/api/workouts/:id', auth('owner', 'coach'), (req, res) => {
@@ -449,7 +505,7 @@ function createApp(db = open()) {
   // ---------- المدرب ----------
   app.get('/api/coach/dashboard', auth('coach'), (req, res) => {
     const u = req.user, t = today();
-    const members = q("SELECT id, name, goal FROM users WHERE coach_id = ? AND active = 1 AND role = 'member' ORDER BY name").all(u.id);
+    const members = q("SELECT id, name, goal, photo_v FROM users WHERE coach_id = ? AND active = 1 AND role = 'member' ORDER BY name").all(u.id);
     const inToday = q('SELECT 1 FROM checkins WHERE member_id = ? AND day = ?');
     const wk = q('SELECT COUNT(*) v FROM workout_logs WHERE member_id = ? AND day >= ?');
     const plans = q('SELECT COUNT(*) v FROM workouts WHERE member_id = ?');
@@ -467,7 +523,7 @@ function createApp(db = open()) {
 
   // ---------- الحصص الجماعية ----------
   app.get('/api/classes', auth(), (req, res) => {
-    const rows = q(`SELECT c.*, u.name coach_name,
+    const rows = q(`SELECT c.*, u.name coach_name, u.photo_v coach_photo_v,
                     (SELECT COUNT(*) FROM bookings b WHERE b.class_id = c.id) booked
                     FROM classes c LEFT JOIN users u ON u.id = c.coach_id
                     WHERE c.gym_id = ? ORDER BY c.day, c.time`).all(req.user.gym_id);
@@ -481,8 +537,8 @@ function createApp(db = open()) {
     if (!/^\d{2}:\d{2}$/.test(time)) throw bad('الوقت غير صحيح');
     if (!(cap > 0 && cap <= 500)) throw bad('العدد غير صحيح');
     const coachId = req.user.role === 'coach' ? req.user.id : coachInGym(req, b.coach_id);
-    const id = q('INSERT INTO classes (gym_id, coach_id, title, day, time, capacity) VALUES (?,?,?,?,?,?)')
-      .run(req.user.gym_id, coachId, title, day, time, cap).lastInsertRowid;
+    const id = q('INSERT INTO classes (gym_id, coach_id, title, day, time, capacity, photo) VALUES (?,?,?,?,?,?,?)')
+      .run(req.user.gym_id, coachId, title, day, time, cap, photoKey(b.photo)).lastInsertRowid;
     res.json({ id: Number(id) });
   });
   app.delete('/api/classes/:id', auth('owner', 'coach'), (req, res) => {

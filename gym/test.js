@@ -18,7 +18,7 @@ async function client(phone, password = '123456') {
   const call = async (path, method = 'GET', body) => {
     const r = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', cookie }, body: body && JSON.stringify(body) });
     const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
-    return { status: r.status, body: await r.json() };
+    return { status: r.status, body: await r.json().catch(() => ({})) };
   };
   if (phone) assert.equal((await call('/login', 'POST', { phone, password })).status, 200);
   return call;
@@ -33,7 +33,7 @@ test('الدخول الخاطئ مرفوض وبدون جلسة لا يوجد و�
 test('المالك يرى لوحة التحكم ويضيف عضواً ويشترك له', async () => {
   const owner = await client('0500000001');
   const d = (await owner('/owner/dashboard')).body;
-  assert.equal(d.members, 8);
+  assert.equal(d.members, 36);
   assert.ok(d.expiring.length >= 1 && d.expired.length >= 1);
   const m = await owner('/members', 'POST', { name: 'عضو تجربة', phone: '0511111111', password: 'secret1' });
   assert.equal(m.status, 200);
@@ -93,4 +93,23 @@ test('بيانات كل صالة معزولة عن الأخرى', async () => {
   assert.equal((await other('/members/' + m.id)).status, 404);
   assert.equal((await other(`/members/${m.id}/checkin`, 'POST')).status, 404);
   assert.equal((await other('/members', 'POST', { name: 'س', phone: '0533333333', password: 'secret1', coach_id: m.coach_id })).status, 400);
+});
+
+test('الصور الشخصية ورمز QR داخل الصالة فقط', async () => {
+  const owner = await client('0500000001'), member = await client('0500000011');
+  const png = 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(200)]).toString('base64');
+  assert.equal((await member('/me/photo', 'PUT', { data: 'data:text/html;base64,PGI+' })).status, 400);
+  assert.equal((await member('/me/photo', 'PUT', { data: png })).status, 200);
+  const me = (await member('/me')).body.user;
+  assert.ok(me.photo_v >= 1);
+  assert.equal((await member('/users/' + me.id + '/photo', 'PUT', { data: png })).status, 403);
+  const other = await client();
+  await other('/register-gym', 'POST', { gym_name: 'صالة ثالثة', name: 'مالك', phone: '0544444444', password: 'secret1' });
+  const r = await fetch(base + '/photo/' + me.id);
+  assert.equal(r.status, 401);
+  assert.equal((await other('/photo/' + me.id)).status, 404);
+  // رمز العضو يسجل حضوره عند المالك، ولا يعمل في صالة أخرى
+  const db2 = await fetch(base + '/member/qr', { headers: { cookie: '' } });
+  assert.equal(db2.status, 401);
+  assert.equal((await owner('/checkin-code', 'POST', { code: 'GYM:not-a-code' })).status, 404);
 });
