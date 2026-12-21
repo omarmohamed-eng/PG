@@ -1,0 +1,10 @@
+{
+  "appId": "com.example.gymapp",
+  "appName": "صالتي",
+  "webDir": "www",
+  "server": {
+    "url": "https://YOUR-DOMAIN.example",
+    "cleartext": false
+  },
+  "backgroundColor": "#0f3d3a"
+}
