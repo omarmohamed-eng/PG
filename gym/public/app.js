@@ -17,6 +17,37 @@ function applyTheme(t) {
 }
 let theme = applyTheme(localStorage.getItem('gym-theme'));
 
+/* ---------- اللغة ----------
+   النصوص مكتوبة بالعربية في الكود. في الوضع الإنجليزي تُترجم بعد الرسم من قاموس i18n.js،
+   والجمل المركّبة التي يختلف ترتيبها تُكتب بـ L(عربي, إنجليزي). */
+let lang = localStorage.getItem('gym-lang') === 'en' ? 'en' : 'ar';
+const L = (ar, en) => (lang === 'en' ? en : ar);
+const tr = (s) => (lang === 'en' ? translate(String(s)) : s);
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
+  document.title = tr('برنامج الصالات الرياضية');
+}
+function setLang(l) { lang = l; localStorage.setItem('gym-lang', l); applyLang(); route(); }
+function translateNode(root) {
+  if (lang !== 'en') return;
+  const AR = /[\u0600-\u06FF]/;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (!AR.test(n.nodeValue) || n.parentElement?.closest('[data-raw]')) continue;
+    const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(n.nodeValue), out = translate(m[2]);
+    if (out !== m[2]) n.nodeValue = m[1] + out + m[3];
+  }
+  if (root.querySelectorAll) for (const el of root.querySelectorAll('[placeholder],[title]')) {
+    for (const a of ['placeholder', 'title']) { const v = el.getAttribute(a); if (v && AR.test(v)) el.setAttribute(a, translate(v)); }
+  }
+}
+new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) translateNode(n.nodeType === 3 ? n.parentNode : n); })
+  .observe(document.body, { childList: true, subtree: true });
+applyLang();
+const langBtn = () => `<button class="ibtn lang" data-lang title="${lang === 'en' ? 'العربية' : 'English'}" data-raw>${lang === 'en' ? 'ع' : 'EN'}</button>`;
+document.addEventListener('click', (e) => { if (e.target.closest('[data-lang]')) setLang(lang === 'en' ? 'ar' : 'en'); });
+
 async function api(path, method = 'GET', body) {
   const res = await fetch('/api' + path, {
     method, headers: body ? { 'Content-Type': 'application/json' } : {},
@@ -24,24 +55,25 @@ async function api(path, method = 'GET', body) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && state.me) { state.me = null; route(); }
-  if (!res.ok) throw new Error(data.error || 'حدث خطأ');
+  if (!res.ok) throw new Error(tr(data.error || 'حدث خطأ'));
   return data;
 }
 
 /* ---------- أدوات العرض ---------- */
 const n = (v, d = 0) => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: d });
-const money = (v) => `<span class="num">${n(v, 2)}</span> <em>${esc(state.gym?.currency || '')}</em>`;
-const dateAr = (d) => (d ? `<span class="num">${+d.slice(8, 10)}</span> ${MONTHS[+d.slice(5, 7) - 1]}${d.slice(0, 4) !== state.today?.slice(0, 4) ? ` <span class="num">${d.slice(0, 4)}</span>` : ''}` : '—');
+const money = (v) => `<span class="num">${n(v, 2)}</span> <em>${esc(tr(state.gym?.currency || ''))}</em>`;
+const moneyBig = (v) => `<span class="num count">${n(v, 2)}</span> <em>${esc(tr(state.gym?.currency || ''))}</em>`;
+const dateAr = (d) => (d ? `<span class="num">${+d.slice(8, 10)}</span> ${tr(MONTHS[+d.slice(5, 7) - 1])}${d.slice(0, 4) !== state.today?.slice(0, 4) ? ` <span class="num">${d.slice(0, 4)}</span>` : ''}` : '—');
 const dayName = (d) => WEEK[(new Date(d + 'T00:00:00Z').getUTCDay() + 1) % 7];
 const todayName = () => dayName(state.today);
 const first = (name) => String(name || '').trim().split(' ')[0];
 const greet = () => { const h = +new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Asia/Riyadh' }).format(new Date()); return h < 12 ? 'صباح الخير' : 'مساء الخير'; };
-const time12 = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `<span class="num">${h % 12 || 12}:${String(m).padStart(2, '0')}</span> ${h < 12 ? 'ص' : 'م'}`; };
+const time12 = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `<span class="num">${h % 12 || 12}:${String(m).padStart(2, '0')}</span> ${L(h < 12 ? 'ص' : 'م', h < 12 ? 'AM' : 'PM')}`; };
 const ph = (key) => `--ph:url(img/${key}.jpg)`;
 function av(u, size = 40) {
   const st = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px`;
   if (u?.photo_v) return `<img class="av" style="${st}" src="/api/photo/${u.id}?v=${u.photo_v}" alt="" loading="lazy">`;
-  return `<span class="av" style="${st}">${esc(String(u?.name || '?').trim()[0] || '?')}</span>`;
+  return `<span class="av" style="${st}" data-raw>${esc(String(tr(u?.name || '?')).trim()[0] || '?')}</span>`;
 }
 const who = (u, sub, size, top) => `<span class="who">${av(u, size)}<span>${top ? `<small>${top}</small>` : ''}<b>${esc(u.name)}</b>${sub ? `<small>${sub}</small>` : ''}</span></span>`;
 function focusOf(w) {
@@ -54,8 +86,8 @@ const classPhoto = (c) => c.photo || (c.title.includes('يوغا') ? 'yoga' : c.
 function subTag(s) {
   if (!s) return '<span class="tag bad">منتهي</span>';
   if (!s.started) return '<span class="tag">يبدأ قريباً</span>';
-  if (s.days_left <= 7) return `<span class="tag warn">باقي <span class="num">${s.days_left}</span> ${s.days_left > 2 && s.days_left < 11 ? 'أيام' : 'يوم'}</span>`;
-  return `<span class="tag ok">ساري · <span class="num">${s.days_left}</span> يوم</span>`;
+  if (s.days_left <= 7) return `<span class="tag warn">${L(`باقي <span class="num">${s.days_left}</span> ${s.days_left > 2 && s.days_left < 11 ? 'أيام' : 'يوم'}`, `<span class="num">${s.days_left}</span> day${s.days_left === 1 ? '' : 's'} left`)}</span>`;
+  return `<span class="tag ok">${L('ساري', 'Active')} · <span class="num">${s.days_left}</span> ${L('يوم', 'days')}</span>`;
 }
 const subKind = (s) => (!s ? 'bad' : !s.started ? 'ok' : s.days_left <= 7 ? 'warn' : 'ok');
 function spark(pts) {
@@ -84,11 +116,33 @@ function ring(pct, big, small) {
   return `<div class="ringbox"><svg width="${size}" height="${size}"><circle cx="46" cy="46" r="${r}" fill="none" stroke="var(--ring-bg)" stroke-width="${sw}"/>
     <circle cx="46" cy="46" r="${r}" fill="none" stroke="var(--accent)" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${c * p} ${c}" transform="rotate(-90 46 46)"/></svg><div><b class="num">${big}</b><small>${small}</small></div></div>`;
 }
+function donut(parts, total, label) {
+  const size = 150, sw = 16, r = (size - sw) / 2, c = 2 * Math.PI * r, sum = parts.reduce((a, p) => a + p.value, 0) || 1;
+  let off = 0;
+  const arcs = parts.map((p) => { const len = p.value / sum * c, el = `<circle cx="75" cy="75" r="${r}" fill="none" stroke="${p.color}" stroke-width="${sw}" stroke-dasharray="${Math.max(0, len - 3)} ${c}" stroke-dashoffset="${-off}" stroke-linecap="round" transform="rotate(-90 75 75)"/>`; off += len; return p.value ? el : ''; }).join('');
+  return `<div class="donut"><div class="ringbox" style="width:150px;height:150px"><svg width="150" height="150" class="spin-in"><circle cx="75" cy="75" r="${r}" fill="none" stroke="var(--ring-bg)" stroke-width="${sw}"/>${arcs}</svg><div><b class="num count" style="font-size:30px">${total}</b><small>${label}</small></div></div>
+    <div class="legend">${parts.map((p) => `<div><i style="background:${p.color}"></i><span>${p.label}</span><b class="num">${p.value}</b></div>`).join('')}</div></div>`;
+}
+function bars(items) {
+  const mx = Math.max(1, ...items.map((i) => i.value));
+  return `<div class="bars">${items.map((i) => `<div class="${i.on ? 'on' : ''}"><b class="num">${i.value}</b><i style="height:${Math.max(4, i.value / mx * 100)}%"></i><span>${i.label}</span></div>`).join('')}</div>`;
+}
+/* عدّاد يصعد من الصفر للأرقام المميزة بـ .count */
+function countUp(root) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const el of root.querySelectorAll('.count')) {
+    const raw = el.textContent.trim(), target = Number(raw.replace(/,/g, ''));
+    if (!Number.isFinite(target) || target === 0 || /[^\d,.]/.test(raw)) continue;
+    const dec = (raw.split('.')[1] || '').length, t0 = performance.now();
+    const step = (now) => { const k = Math.min(1, (now - t0) / 700), v = target * (1 - Math.pow(1 - k, 3)); el.textContent = v.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }); if (k < 1) requestAnimationFrame(step); else el.textContent = raw; };
+    requestAnimationFrame(step);
+  }
+}
 const statCard = (ic, label, value, note, cls = '', pts) => `<div class="card stat"><span class="stat-ic">${icon(ic)}</span><small>${label}</small><b>${value}</b><p class="${cls}">${note || '&nbsp;'}</p>${pts ? spark(pts) : ''}</div>`;
 const empty = (ic, msg) => `<div class="empty">${icon(ic, 30)}${msg}</div>`;
 
 function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  const t = $('#toast'); t.textContent = tr(msg); t.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2600);
 }
 let onModalClose = null;
@@ -150,10 +204,11 @@ function loginView(mode = 'login') {
   $('#app').innerHTML = `<div class="login">
     <div class="login-photo">
       <div class="brand"><span class="brand-mark">${icon('dumbbell', 22)}</span><b>برنامج الصالات الرياضية</b></div>
-      <div><h1>صالتك كلها <em>في مكان واحد</em></h1><p>اشتراكات، حضور، مدربين، برامج تمرين وأكل، وتطبيق لكل متدرب.</p></div>
+      <div class="glass-row"><div class="glass"><small>${L('دخل الشهر', 'Monthly revenue')}</small><b class="num">+18%</b>${spark([3, 4, 4, 6, 5, 7, 9])}</div><div class="glass"><small>${L('حضور اليوم', 'Check-ins today')}</small><b class="num">126</b><div class="faces"><span class="av" style="width:26px;height:26px;background:#c8f135"></span><span class="av" style="width:26px;height:26px;background:#fff"></span><span class="av" style="width:26px;height:26px;background:#8b9692"></span></div></div></div>
+      <div><h1>${L('صالتك كلها <em>في مكان واحد</em>', 'Your whole gym, <em>in one place</em>')}</h1><p>اشتراكات، حضور، مدربين، برامج تمرين وأكل، وتطبيق لكل متدرب.</p></div>
       <div class="feats"><span>${icon('wallet', 16)} اشتراكات ومدفوعات</span><span>${icon('qr-code', 16)} حضور بالـ QR</span><span>${icon('dumbbell', 16)} برامج تمرين</span><span>${icon('chart-line', 16)} متابعة التقدم</span></div>
     </div>
-    <div class="login-box"><form id="lf">
+    <div class="login-box"><div class="login-lang">${langBtn()}</div><form id="lf">
       <h2>${reg ? 'سجّل صالتك' : 'أهلاً بعودتك'}</h2><p class="sub">${reg ? 'أنشئ حساب الصالة وابدأ في دقيقة' : 'سجّل دخولك برقم الجوال'}</p>
       <div class="err" hidden></div>
       ${reg ? `<label>اسم الصالة<input name="gym_name" required></label>
@@ -191,8 +246,9 @@ function shell(page, html) {
     </aside>
     <main class="main">${html}</main></div>`;
   on('[data-out]', async () => { await api('/logout', 'POST'); state.me = null; route(); });
+  countUp($('#app'));
 }
-const head = (title, sub, actions = '') => `<div class="head"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div><div class="head-actions">${actions}</div></div>`;
+const head = (title, sub, actions = '') => `<div class="head"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div><div class="head-actions">${actions}${langBtn()}</div></div>`;
 
 /* ---------- المالك ---------- */
 async function ownerHome() {
@@ -200,23 +256,27 @@ async function ownerHome() {
   const delta = d.revenue_prev ? Math.round((d.revenue_month - d.revenue_prev) / d.revenue_prev * 100) : null;
   const todayCls = classes.filter((c) => c.day === todayName());
   const people = (rows, tag, msg) => (rows.length ? `<div class="list">${rows.map((r) => `<a href="#/member/${r.id}">${who(r, `<span class="num">${esc(r.phone)}</span>`)}<span class="tag ${tag}">${r.end_date ? dateAr(r.end_date) : 'بدون اشتراك'}</span></a>`).join('')}</div>` : empty('circle-check', msg));
-  shell('', `${head(`${greet()}، ${esc(first(state.me.name))}`, `${todayName()} ${dateAr(state.today)}`, `<a class="search hide-m" href="#/members">${icon('search', 18)} ابحث عن عضو أو جوال</a><button class="btn" id="add">${icon('plus', 18)} عضو جديد</button>`)}
-    <section class="banner" style="${ph('gym')}"><div><small>حضروا اليوم</small><b class="big"><span class="num">${d.checkins_today}</span> <span>عضو</span></b><p>من <span class="num">${d.active}</span> عضو اشتراكهم ساري</p></div>
-      ${d.recent.length ? `<div class="faces">${[...d.recent].sort((a, b) => (b.photo_v ? 1 : 0) - (a.photo_v ? 1 : 0)).slice(0, 5).map((r) => av(r, 42)).join('')}${d.checkins_today > 5 ? `<span class="av" style="width:42px;height:42px;font-size:12px;background:var(--accent);color:var(--on-accent)">+${d.checkins_today - 5}</span>` : ''}</div>` : ''}</section>
+  shell('', `${head(`${tr(greet())}${L('،', ',')} ${esc(first(state.me.name))}`, `${tr(todayName())} ${dateAr(state.today)}`, `<a class="search hide-m" href="#/members">${icon('search', 18)} ابحث عن عضو أو جوال</a><button class="btn" id="add">${icon('plus', 18)} عضو جديد</button>`)}
+    <section class="banner" style="${ph('gym')}"><div><small>حضروا اليوم</small><b class="big"><span class="num count">${d.checkins_today}</span> <span>${L('عضو', 'members')}</span></b><p>${L(`من <span class="num">${d.active}</span> عضو اشتراكهم ساري`, `of <span class="num">${d.active}</span> active members`)}</p></div>
+      ${d.recent.length ? `<div class="faces">${[...d.recent].sort((a, b) => (b.photo_v ? 1 : 0) - (a.photo_v ? 1 : 0)).slice(0, 5).map((r) => av(r, 42)).join('')}${d.checkins_today > 5 ? `<span class="av" style="width:42px;height:42px;font-size:12px;background:var(--accent);color:var(--on-accent);direction:ltr">+${d.checkins_today - 5}</span>` : ''}</div>` : ''}</section>
     <section class="grid g4">
-      ${statCard('users', 'أعضاء باشتراك ساري', `<span class="num">${n(d.active)}</span>`, d.new_month ? `+<span class="num">${d.new_month}</span> عضو جديد هذا الشهر` : `من <span class="num">${d.members}</span> عضو`, d.new_month ? '' : 'flat')}
-      ${statCard('wallet', `دخل ${MONTHS[+state.today.slice(5, 7) - 1]}`, money(d.revenue_month), delta === null ? '' : `<span class="num">${delta > 0 ? '+' : ''}${delta}%</span> عن الشهر الماضي`, delta < 0 ? 'down' : '', d.months.map((m) => m.total))}
-      ${statCard('scan-line', 'حضور اليوم', `<span class="num">${d.checkins_today}</span>`, `<span class="num">${d.coaches}</span> مدرب في الفريق`, 'flat', d.week.map((w) => w.count))}
-      ${statCard('alarm-clock', 'تنتهي خلال أسبوع', `<span class="num">${d.expiring.length}</span>`, d.due_total ? `مبالغ لم تُحصّل ${money(d.due_total)}` : 'لا توجد مبالغ معلّقة', d.due_total ? 'down' : 'flat')}
+      ${statCard('users', 'أعضاء باشتراك ساري', `<span class="num count">${n(d.active)}</span>`, d.new_month ? L(`+<span class="num">${d.new_month}</span> عضو جديد هذا الشهر`, `+<span class="num">${d.new_month}</span> new this month`) : L(`من <span class="num">${d.members}</span> عضو`, `of <span class="num">${d.members}</span> members`), d.new_month ? '' : 'flat')}
+      ${statCard('wallet', L(`دخل ${MONTHS[+state.today.slice(5, 7) - 1]}`, `${tr(MONTHS[+state.today.slice(5, 7) - 1])} revenue`), moneyBig(d.revenue_month), delta === null ? '' : `<span class="num">${delta > 0 ? '+' : ''}${delta}%</span> ${L('عن الشهر الماضي', 'vs last month')}`, delta < 0 ? 'down' : '', d.months.map((m) => m.total))}
+      ${statCard('scan-line', 'حضور اليوم', `<span class="num count">${d.checkins_today}</span>`, L(`<span class="num">${d.coaches}</span> مدرب في الفريق`, `<span class="num">${d.coaches}</span> coaches on the team`), 'flat', d.week.map((w) => w.count))}
+      ${statCard('alarm-clock', 'تنتهي خلال أسبوع', `<span class="num count">${d.expiring.length}</span>`, d.due_total ? `${L('مبالغ لم تُحصّل', 'Unpaid')} ${money(d.due_total)}` : 'لا توجد مبالغ معلّقة', d.due_total ? 'down' : 'flat')}
     </section>
     <section class="grid g21">
-      <div class="card"><div class="ch"><h2>الدخل الشهري</h2><span class="tag acc">آخر 6 شهور</span></div>${areaChart(d.months.map((m) => ({ label: MONTHS[+m.month.slice(5) - 1], value: m.total })))}</div>
-      <div class="card"><div class="ch"><h2>حصص اليوم</h2><a href="#/classes">كل الحصص</a></div>${todayCls.map((c) => `<div class="cl"><img src="img/${classPhoto(c)}.jpg" alt=""><span><b>${esc(c.title)}</b><small>${time12(c.time)} · ${esc(c.coach_name || 'بدون مدرب')}</small></span><span class="tag ${c.booked >= c.capacity ? 'warn' : 'acc'} num">${c.booked}/${c.capacity}</span></div>`).join('') || empty('calendar-days', 'لا توجد حصص اليوم')}</div>
+      <div class="card"><div class="ch"><h2>الدخل الشهري</h2><span class="tag acc">آخر 6 شهور</span></div>${areaChart(d.months.map((m) => ({ label: tr(MONTHS[+m.month.slice(5) - 1]), value: m.total })))}</div>
+      <div class="card"><div class="ch"><h2>حالة الاشتراكات</h2><a href="#/members">كل الأعضاء</a></div>${donut([{ label: tr('ساري'), value: Math.max(0, d.active - d.expiring.length), color: 'var(--accent)' }, { label: tr('قرب ينتهي'), value: d.expiring.length, color: 'var(--warn)' }, { label: tr('منتهي'), value: d.members - d.active, color: 'var(--bad)' }], d.members, tr('عضو'))}</div>
+    </section>
+    <section class="grid g21">
+      <div class="card"><div class="ch"><h2>الحضور آخر 7 أيام</h2><span class="tag acc">${L('المتوسط', 'Avg')} <span class="num">${Math.round(d.week.reduce((a, w) => a + w.count, 0) / 7)}</span></span></div>${bars(d.week.map((w) => ({ label: w.day === state.today ? tr('اليوم') : L(dayName(w.day), tr(dayName(w.day)).slice(0, 3)), value: w.count, on: w.day === state.today })))}</div>
+      <div class="card"><div class="ch"><h2>حصص اليوم</h2><a href="#/classes">كل الحصص</a></div>${todayCls.map((c) => `<div class="cl"><img src="img/${classPhoto(c)}.jpg" alt=""><span><b>${esc(c.title)}</b><small>${time12(c.time)} · ${esc(c.coach_name || tr('بدون مدرب'))}</small></span><span class="tag ${c.booked >= c.capacity ? 'warn' : 'acc'} num">${c.booked}/${c.capacity}</span></div>`).join('') || empty('calendar-days', 'لا توجد حصص اليوم')}</div>
     </section>
     <section class="grid g3">
       <div class="card"><div class="ch"><h2>تنتهي خلال أسبوع</h2></div>${people(d.expiring, 'warn', 'لا اشتراكات تنتهي قريباً')}</div>
       <div class="card"><div class="ch"><h2>تحتاج تجديد</h2></div>${people(d.expired, 'bad', 'كل الاشتراكات سارية')}</div>
-      <div class="card"><div class="ch"><h2>الأكثر التزاماً هذا الشهر</h2></div>${d.top.length ? `<div class="list">${d.top.map((r, i) => `<a href="#/member/${r.id}"><span class="who"><span class="rank num">${i + 1}</span>${av(r)}<span><b>${esc(r.name)}</b></span></span><span class="tag acc"><span class="num">${r.n}</span> يوم</span></a>`).join('')}</div>` : empty('trophy', 'لا يوجد حضور بعد')}</div>
+      <div class="card"><div class="ch"><h2>الأكثر التزاماً هذا الشهر</h2></div>${d.top.length ? `<div class="list">${d.top.map((r, i) => `<a href="#/member/${r.id}"><span class="who"><span class="rank num">${i + 1}</span>${av(r)}<span><b>${esc(r.name)}</b></span></span><span class="tag acc"><span class="num">${r.n}</span> ${L('يوم', 'days')}</span></a>`).join('')}</div>` : empty('trophy', 'لا يوجد حضور بعد')}</div>
     </section>`);
   $('#add').onclick = () => memberForm();
 }
@@ -244,7 +304,7 @@ async function membersPage() {
   const list = (await api('/members')).sort((a, b) => (b.last_checkin || '').localeCompare(a.last_checkin || '') || (b.photo_v ? 1 : 0) - (a.photo_v ? 1 : 0) || a.name.localeCompare(b.name, 'ar'));
   const kinds = { all: () => true, ok: (m) => m.subscription && subKind(m.subscription) === 'ok', warn: (m) => subKind(m.subscription) === 'warn', bad: (m) => !m.subscription };
   const chip = (k, l) => `<button data-f="${k}" class="${memberFilter === k ? 'on' : ''}">${l}<span class="num">${list.filter(kinds[k]).length}</span></button>`;
-  shell('members', `${head(owner ? 'الأعضاء' : 'متدربيني', `<span class="num">${list.length}</span> عضو`,
+  shell('members', `${head(owner ? 'الأعضاء' : 'متدربيني', `<span class="num">${list.length}</span> ${L('عضو', 'members')}`,
     `<label class="search" style="margin:0">${icon('search', 18)}<input id="q" placeholder="بحث بالاسم أو الجوال"></label>${owner ? `<button class="btn" id="add">${icon('plus', 18)} عضو جديد</button>` : ''}`)}
     <div class="chips">${chip('all', 'الكل')}${chip('ok', 'ساري')}${chip('warn', 'قرب ينتهي')}${chip('bad', 'منتهي')}</div>
     <div class="card"><div class="table-wrap"><table><thead><tr><th>العضو</th><th class="hide-m">الباقة</th><th>الاشتراك</th><th class="hide-m">المدرب</th><th class="hide-m">آخر حضور</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></div>`);
@@ -252,7 +312,7 @@ async function membersPage() {
     const rows = list.filter(kinds[memberFilter]).filter((m) => !term || m.name.includes(term) || m.phone.includes(term));
     $('#rows').innerHTML = rows.map((m) => `<tr class="click" data-id="${m.id}"><td>${who(m, `<span class="num">${esc(m.phone)}</span>`)}</td>
       <td class="hide-m">${esc(m.subscription?.plan_name || '—')}</td>
-      <td>${subTag(m.subscription)}${m.subscription?.due ? ` <span class="tag warn hide-m">عليه ${money(m.subscription.due)}</span>` : ''}</td>
+      <td>${subTag(m.subscription)}${m.subscription?.due ? ` <span class="tag warn hide-m">${L('عليه', 'Owes')} ${money(m.subscription.due)}</span>` : ''}</td>
       <td class="hide-m">${esc(m.coach_name || '—')}</td><td class="hide-m">${m.last_checkin === state.today ? '<span class="tag ok">اليوم</span>' : dateAr(m.last_checkin)}</td>
       <td style="text-align:end">${owner ? `<button class="btn ghost sm hide-m" data-in="${m.id}">${icon('check', 15)} حضور</button> ` : ''}${icon('chevron-left', 18)}</td></tr>`).join('') || `<tr><td colspan="6">${empty('users', 'لا يوجد أعضاء')}</td></tr>`;
   };
@@ -296,7 +356,7 @@ async function scanQr() {
 async function attendancePage() {
   const [rows, members] = await Promise.all([api('/checkins'), api('/members')]);
   const here = new Set(rows.map((r) => r.member_id));
-  shell('attendance', `${head('الحضور', `${todayName()} ${dateAr(state.today)}`, `<button class="btn" id="scan">${icon('qr-code', 18)} مسح رمز العضو</button>`)}
+  shell('attendance', `${head('الحضور', `${tr(todayName())} ${dateAr(state.today)}`, `<button class="btn" id="scan">${icon('qr-code', 18)} مسح رمز العضو</button>`)}
     <div class="grid g2">
       <div class="card"><div class="ch"><h2>تسجيل حضور بالاسم</h2></div>
         <label class="search" style="margin:0">${icon('search', 18)}<input id="q" placeholder="اكتب اسم العضو أو جواله"></label><div class="list" id="found" style="margin-top:14px"></div></div>
@@ -313,7 +373,7 @@ async function attendancePage() {
 
 async function coachesPage() {
   const list = await api('/coaches');
-  shell('coaches', `${head('المدربين', `<span class="num">${list.length}</span> مدرب`, `<button class="btn" id="add">${icon('plus', 18)} مدرب جديد</button>`)}
+  shell('coaches', `${head('المدربين', `<span class="num">${list.length}</span> ${L('مدرب', 'coaches')}`, `<button class="btn" id="add">${icon('plus', 18)} مدرب جديد</button>`)}
     <div class="grid g3">${list.map((c) => `<div class="card coach-card"><span class="av-edit">${av(c, 84)}<button data-photo="${c.id}" title="تغيير الصورة">${icon('camera', 15)}</button></span>
       <h2>${esc(c.name)}</h2><span class="tag acc" style="margin-top:6px">${esc(c.specialty || 'مدرب')}</span>
       <div class="kv"><div><b class="num">${c.members}</b><small>متدرب</small></div><div><b class="num" style="font-size:15px;line-height:1.9">${esc(c.phone)}</b><small>الجوال</small></div></div>
@@ -323,15 +383,15 @@ async function coachesPage() {
     { name: 'password', label: 'كلمة السر', type: 'password', required: true }, { name: 'specialty', label: 'التخصص', placeholder: 'مثال: كمال أجسام' },
   ], (d) => api('/coaches', 'POST', d));
   on('[data-photo]', (b) => pickPhoto(`/users/${b.dataset.photo}/photo`));
-  on('[data-del]', (b) => confirm('إيقاف حساب المدرب؟ متدربوه سيبقون بدون مدرب.') && act(() => api('/coaches/' + b.dataset.del, 'DELETE'), 'تم الإيقاف'));
+  on('[data-del]', (b) => confirm(tr('إيقاف حساب المدرب؟ متدربوه سيبقون بدون مدرب.')) && act(() => api('/coaches/' + b.dataset.del, 'DELETE'), 'تم الإيقاف'));
 }
 
 async function moneyPage() {
   const [plans, pays, d] = await Promise.all([api('/plans'), api('/payments'), api('/owner/dashboard')]);
   shell('money', `${head('المالية', 'الباقات والمدفوعات', `<button class="btn" id="add">${icon('plus', 18)} باقة جديدة</button>`)}
-    <div class="grid g3">${statCard('wallet', `دخل ${MONTHS[+state.today.slice(5, 7) - 1]}`, money(d.revenue_month), '', '', d.months.map((m) => m.total))}${statCard('banknote', 'الشهر الماضي', money(d.revenue_prev), '')}${statCard('circle-alert', 'مبالغ لم تُحصّل', money(d.due_total), '')}</div>
+    <div class="grid g3">${statCard('wallet', L(`دخل ${MONTHS[+state.today.slice(5, 7) - 1]}`, `${tr(MONTHS[+state.today.slice(5, 7) - 1])} revenue`), moneyBig(d.revenue_month), '', '', d.months.map((m) => m.total))}${statCard('banknote', 'الشهر الماضي', money(d.revenue_prev), '')}${statCard('circle-alert', 'مبالغ لم تُحصّل', money(d.due_total), '')}</div>
     <div class="ch" style="margin:6px 0 -4px"><h2>الباقات</h2></div>
-    <div class="grid g3">${plans.map((p) => `<div class="card"><div class="row"><span class="tag acc"><span class="num">${p.days}</span> يوم</span><button class="ibtn" style="width:32px;height:32px;color:var(--bad)" data-del="${p.id}" title="حذف">${icon('trash-2', 15)}</button></div>
+    <div class="grid g3">${plans.map((p) => `<div class="card"><div class="row"><span class="tag acc"><span class="num">${p.days}</span> ${L('يوم', 'days')}</span><button class="ibtn" style="width:32px;height:32px;color:var(--bad)" data-del="${p.id}" title="حذف">${icon('trash-2', 15)}</button></div>
       <h2 style="margin-top:12px">${esc(p.name)}</h2><div class="stat" style="padding:0"><b>${money(p.price)}</b></div></div>`).join('')}</div>
     <div class="card"><div class="ch"><h2>آخر المدفوعات</h2></div><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>العضو</th><th class="hide-m">الباقة</th><th class="hide-m">الطريقة</th><th>المبلغ</th></tr></thead><tbody>
     ${pays.map((p) => `<tr><td>${dateAr(p.paid_on)}</td><td><b style="font-weight:600">${esc(p.member_name)}</b></td><td class="hide-m">${esc(p.plan_name || p.note || '—')}</td><td class="hide-m"><span class="tag">${esc(p.method)}</span></td><td><b>${money(p.amount)}</b></td></tr>`).join('') || `<tr><td colspan="5">${empty('wallet', 'لا يوجد مدفوعات')}</td></tr>`}</tbody></table></div></div>`);
@@ -339,7 +399,7 @@ async function moneyPage() {
     { name: 'name', label: 'اسم الباقة', required: true, placeholder: 'مثال: 6 شهور' },
     { name: 'days', label: 'المدة بالأيام', type: 'number', required: true }, { name: 'price', label: 'السعر', type: 'number', step: 'any', required: true },
   ], (d2) => api('/plans', 'POST', d2));
-  on('[data-del]', (b) => confirm('حذف الباقة؟ الاشتراكات الحالية لا تتأثر.') && act(() => api('/plans/' + b.dataset.del, 'DELETE')));
+  on('[data-del]', (b) => confirm(tr('حذف الباقة؟ الاشتراكات الحالية لا تتأثر.')) && act(() => api('/plans/' + b.dataset.del, 'DELETE')));
 }
 
 function morePage() {
@@ -356,8 +416,8 @@ async function classesPage() {
   shell('classes', `${head('الحصص الجماعية', 'جدول الأسبوع', u.role !== 'member' ? `<button class="btn" id="add">${icon('plus', 18)} حصة جديدة</button>` : '')}
     ${byDay.length ? `<div class="grid g3">${byDay.flatMap(([d, l]) => l.map((c) => {
       const full = c.booked >= c.capacity, can = u.role === 'owner' || (u.role === 'coach' && c.coach_id === u.id);
-      return `<div class="pcard"><div class="pcard-img" style="${ph(classPhoto(c))}"><div class="corner">${c.mine ? `<span class="tag" style="background:var(--accent);color:var(--on-accent)">محجوزة</span>` : ''}<span class="tag">${d === todayName() ? 'اليوم' : d} · ${time12(c.time)}</span></div><h2>${esc(c.title)}</h2><small>${esc(c.coach_name || 'بدون مدرب')}</small></div>
-        <div class="pcard-body"><div class="row small"><span class="muted">${full ? 'مكتملة' : `باقي <span class="num">${c.capacity - c.booked}</span> مكان`}</span><b class="num">${c.booked}/${c.capacity}</b></div><div class="meter"><i style="width:${Math.min(100, c.booked / c.capacity * 100)}%"></i></div>
+      return `<div class="pcard"><div class="pcard-img" style="${ph(classPhoto(c))}"><div class="corner">${c.mine ? `<span class="tag" style="background:var(--accent);color:var(--on-accent)">محجوزة</span>` : ''}<span class="tag">${tr(d === todayName() ? 'اليوم' : d)} · ${time12(c.time)}</span></div><h2>${esc(c.title)}</h2><small>${esc(c.coach_name || 'بدون مدرب')}</small></div>
+        <div class="pcard-body"><div class="row small"><span class="muted">${full ? 'مكتملة' : L(`باقي <span class="num">${c.capacity - c.booked}</span> مكان`, `<span class="num">${c.capacity - c.booked}</span> spots left`)}</span><b class="num">${c.booked}/${c.capacity}</b></div><div class="meter"><i style="width:${Math.min(100, c.booked / c.capacity * 100)}%"></i></div>
         ${u.role === 'member' ? `<button class="btn ${c.mine ? 'danger' : full ? 'ghost' : ''}" data-book="${c.id}" ${!c.mine && full ? 'disabled' : ''}>${c.mine ? 'إلغاء الحجز' : full ? 'مكتملة' : 'احجز مكانك'}</button>` : can ? `<button class="btn ghost sm" data-del="${c.id}" style="align-self:flex-start;color:var(--bad)">${icon('trash-2', 15)} حذف</button>` : ''}</div></div>`;
     })).join('')}</div>` : `<div class="card">${empty('calendar-days', 'لا يوجد حصص في الجدول')}</div>`}`);
   if ($('#add')) $('#add').onclick = () => form('حصة جديدة', [
@@ -369,7 +429,7 @@ async function classesPage() {
     { html: photoPick('photo', 'group') },
   ], (d) => api('/classes', 'POST', d));
   on('[data-book]', (b) => act(async () => { const r = await api(`/classes/${b.dataset.book}/book`, 'POST'); toast(r.booked ? 'تم الحجز' : 'تم إلغاء الحجز'); }));
-  on('[data-del]', (b) => confirm('حذف الحصة؟') && act(() => api('/classes/' + b.dataset.del, 'DELETE')));
+  on('[data-del]', (b) => confirm(tr('حذف الحصة؟')) && act(() => api('/classes/' + b.dataset.del, 'DELETE')));
 }
 
 /* ---------- أجزاء مشتركة لملف العضو ---------- */
@@ -380,8 +440,8 @@ function weightDelta(rows) {
   return Math.round((pts.at(-1).weight - pts[0].weight) * 10) / 10;
 }
 function workoutCard(w, mode) {
-  return `<div class="pcard"><div class="pcard-img" style="${ph(focusOf(w))}"><div class="corner">${w.done_today ? `<span class="tag" style="background:var(--accent);color:var(--on-accent)">${icon('check', 13)} تم اليوم</span>` : ''}${w.day ? `<span class="tag">${esc(w.day)}${w.day === todayName() ? ' · اليوم' : ''}</span>` : ''}</div>
-      <h2>${esc(w.title)}</h2><small><span class="num">${w.exercises.length}</span> تمارين</small></div>
+  return `<div class="pcard"><div class="pcard-img" style="${ph(focusOf(w))}"><div class="corner">${w.done_today ? `<span class="tag" style="background:var(--accent);color:var(--on-accent)">${icon('check', 13)} تم اليوم</span>` : ''}${w.day ? `<span class="tag">${esc(tr(w.day))}${w.day === todayName() ? ` · ${tr('اليوم')}` : ''}</span>` : ''}</div>
+      <h2>${esc(w.title)}</h2><small><span class="num">${w.exercises.length}</span> ${L('تمارين', 'exercises')}</small></div>
     <div class="pcard-body"><div>${w.exercises.map((e, i) => `<div class="ex"><i class="num">${i + 1}</i><span><b>${esc(e.name)}</b>${e.weight ? `<small>${esc(e.weight)}</small>` : ''}</span><em class="num">${esc(e.sets)} × ${esc(e.reps)}</em></div>`).join('') || '<div class="muted small">لا يوجد تمارين</div>'}</div>
       <div style="display:flex;gap:8px;margin-top:auto">${mode === 'edit' ? `<button class="btn ghost sm" data-edit="${w.id}">${icon('pencil', 15)} تعديل</button><button class="btn danger sm" data-delw="${w.id}">${icon('trash-2', 15)} حذف</button>`
         : `<button class="btn ${w.done_today ? 'ghost' : ''}" style="flex:1" data-done="${w.id}">${icon(w.done_today ? 'circle-check' : 'check', 17)} ${w.done_today ? 'خلّصته اليوم' : 'خلّصت التمرين'}</button>`}</div></div></div>`;
@@ -408,7 +468,7 @@ const progressForm = (memberId) => form('تسجيل قياس جديد', [
 const progressTable = (rows) => (rows.length ? `<div class="card"><div class="ch"><h2>سجل القياسات</h2></div><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الوزن</th><th>الدهون</th><th>ملاحظة</th></tr></thead><tbody>${[...rows].reverse().map((p) => `<tr><td>${dateAr(p.day)}</td><td><b class="num">${p.weight ?? '—'}</b></td><td class="num">${p.body_fat != null ? p.body_fat + '%' : '—'}</td><td class="muted">${esc(p.note || '')}</td></tr>`).join('')}</tbody></table></div></div>` : '');
 function weightCard(rows, action = '') {
   const d = weightDelta(rows);
-  return `<div class="card"><div class="ch"><h2>الوزن ${d === null ? '' : `<span class="tag acc" style="margin-inline-start:6px"><span class="num">${d > 0 ? '+' : ''}${d}</span> كجم منذ البداية</span>`}</h2>${action}</div>${areaChart(weightPoints(rows), (v) => v)}</div>`;
+  return `<div class="card"><div class="ch"><h2>الوزن ${d === null ? '' : `<span class="tag acc" style="margin-inline-start:6px"><span class="num">${d > 0 ? '+' : ''}${d}</span> ${L('كجم منذ البداية', 'kg since start')}</span>`}</h2>${action}</div>${areaChart(weightPoints(rows), (v) => v)}</div>`;
 }
 const MEAL_ICON = [['فطور', 'alarm-clock'], ['غداء', 'salad'], ['عشاء', 'salad'], ['تمرين', 'dumbbell'], ['ماء', 'target'], ['سناك', 'flame']];
 function dietView(diet) {
@@ -429,8 +489,8 @@ async function memberPage(id) {
   if (memberTab === 'info') {
     const total = s ? Math.max(1, Math.round((Date.parse(s.end_date) - Date.parse(s.start_date)) / 864e5) + 1) : 1;
     body = `<div class="grid g2"><div class="card"><div class="ch"><h2>الاشتراك الحالي</h2>${subTag(s)}</div>
-      ${s ? `<div style="display:flex;gap:16px;align-items:center;margin-bottom:14px">${ring(s.started ? s.days_left / total : 1, s.days_left, 'يوم باقي')}<div><b style="font-size:17px">${esc(s.plan_name)}</b><p class="muted small">من ${dateAr(s.start_date)} إلى ${dateAr(s.end_date)}</p>
-        <p class="small" style="margin-top:6px">السعر ${money(s.price)} · المدفوع ${money(s.paid)}${s.due ? `<br><b style="color:var(--warn)">الباقي ${money(s.due)}</b>` : ''}</p></div></div>` : `<p class="muted" style="margin-bottom:14px">لا يوجد اشتراك ساري.</p>`}
+      ${s ? `<div style="display:flex;gap:16px;align-items:center;margin-bottom:14px">${ring(s.started ? s.days_left / total : 1, s.days_left, tr('يوم باقي'))}<div><b style="font-size:17px">${esc(s.plan_name)}</b><p class="muted small">${L('من', 'From')} ${dateAr(s.start_date)} ${L('إلى', 'to')} ${dateAr(s.end_date)}</p>
+        <p class="small" style="margin-top:6px">${L('السعر', 'Price')} ${money(s.price)} · ${L('المدفوع', 'Paid')} ${money(s.paid)}${s.due ? `<br><b style="color:var(--warn)">${L('الباقي', 'Due')} ${money(s.due)}</b>` : ''}</p></div></div>` : `<p class="muted" style="margin-bottom:14px">لا يوجد اشتراك ساري.</p>`}
       ${owner ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="renew">${icon('credit-card', 17)} ${s ? 'تجديد الاشتراك' : 'اشتراك جديد'}</button>${s?.due ? `<button class="btn ghost" id="pay">${icon('banknote', 17)} تحصيل الباقي</button>` : ''}<button class="btn line" id="in">${icon('check', 17)} تسجيل حضور</button></div>` : ''}</div>
       <div class="card"><div class="ch"><h2>بيانات العضو</h2></div><div class="kv-list">
         <div><span>الجوال</span><span class="num">${esc(m.phone)}</span></div>
@@ -449,28 +509,28 @@ async function memberPage(id) {
   }
   shell('members', `<a class="back" href="#/${owner ? 'members' : ''}">${icon('arrow-right', 16)} رجوع للقائمة</a>
     <div class="card profile"><span class="av-edit">${av(m, 88)}${owner ? `<button id="photo" title="تغيير الصورة">${icon('camera', 15)}</button>` : ''}</span>
-      <div class="info"><h1>${esc(m.name)}</h1><div class="tags">${subTag(s)}${m.goal ? `<span class="tag acc">${icon('target', 13)} ${esc(m.goal)}</span>` : ''}${d.checked_in_today ? '<span class="tag ok">في الصالة اليوم</span>' : ''}${d.streak > 1 ? `<span class="tag">${icon('flame', 13)} <span class="num">${d.streak}</span> أيام متتالية</span>` : ''}</div></div>
+      <div class="info"><h1>${esc(m.name)}</h1><div class="tags">${subTag(s)}${m.goal ? `<span class="tag acc">${icon('target', 13)} ${esc(m.goal)}</span>` : ''}${d.checked_in_today ? '<span class="tag ok">في الصالة اليوم</span>' : ''}${d.streak > 1 ? `<span class="tag">${icon('flame', 13)} <span class="num">${d.streak}</span> ${L('أيام متتالية', 'day streak')}</span>` : ''}</div></div>
       ${owner ? `<div class="head-actions"><button class="btn line" id="edit">${icon('pencil', 16)} تعديل</button><button class="btn danger" id="del">إيقاف</button></div>` : ''}</div>
     <div class="chips">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === memberTab ? 'on' : ''}">${l}</button>`).join('')}</div>${body}`);
   on('[data-tab]', (b) => { memberTab = b.dataset.tab; route(); });
   on('#photo', () => pickPhoto(`/users/${id}/photo`));
   on('#edit', () => memberForm(m));
-  on('#del', () => confirm('إيقاف حساب العضو؟ سجله المالي يبقى محفوظاً.') && act(async () => { await api('/members/' + id, 'DELETE'); location.hash = '#/members'; }, 'تم الإيقاف'));
+  on('#del', () => confirm(tr('إيقاف حساب العضو؟ سجله المالي يبقى محفوظاً.')) && act(async () => { await api('/members/' + id, 'DELETE'); location.hash = '#/members'; }, 'تم الإيقاف'));
   on('#in', () => act(async () => { const r = await api(`/members/${id}/checkin`, 'POST'); toast(r.already ? 'مسجل حضوره اليوم من قبل' : 'تم تسجيل الحضور'); }));
   const methods = [['نقدي', 'نقدي'], ['شبكة', 'شبكة'], ['تحويل', 'تحويل بنكي']];
   on('#renew', async () => {
     const plans = await api('/plans');
     if (!plans.length) return toast('أضف باقة أولاً من صفحة المالية');
     form(s ? 'تجديد الاشتراك' : 'اشتراك جديد', [
-      { name: 'plan_id', label: 'الباقة', type: 'select', options: plans.map((p) => [p.id, `${p.name} · ${n(p.price)} ${state.gym.currency}`]) },
+      { name: 'plan_id', label: 'الباقة', type: 'select', options: plans.map((p) => [p.id, `${tr(p.name)} · ${n(p.price)} ${tr(state.gym.currency)}`]) },
       { name: 'paid', label: 'المبلغ المدفوع الآن (اتركه فارغاً إذا دفع كامل السعر)', type: 'number', step: 'any' },
       { name: 'method', label: 'طريقة الدفع', type: 'select', options: methods },
-    ], async (v) => { const r = await api(`/members/${id}/subscriptions`, 'POST', v); toast('تم الاشتراك حتى ' + r.end_date.split('-').reverse().join('/')); }, { ok: 'تأكيد الاشتراك' });
+    ], async (v) => { const r = await api(`/members/${id}/subscriptions`, 'POST', v); toast(L('تم الاشتراك حتى ', 'Subscribed until ') + r.end_date.split('-').reverse().join('/')); }, { ok: 'تأكيد الاشتراك' });
   });
   on('#pay', () => form('تحصيل الباقي', [{ name: 'amount', label: 'المبلغ', type: 'number', step: 'any', value: s.due, required: true }, { name: 'method', label: 'طريقة الدفع', type: 'select', options: methods }], (v) => api(`/subscriptions/${s.id}/payments`, 'POST', v)));
   on('#addw', () => workoutForm(id));
   on('[data-edit]', (b) => workoutForm(id, d.workouts.find((w) => w.id === +b.dataset.edit)));
-  on('[data-delw]', (b) => confirm('حذف التمرين؟') && act(() => api('/workouts/' + b.dataset.delw, 'DELETE')));
+  on('[data-delw]', (b) => confirm(tr('حذف التمرين؟')) && act(() => api('/workouts/' + b.dataset.delw, 'DELETE')));
   on('#diet', () => form('النظام الغذائي', [{ name: 'diet', label: 'كل وجبة في سطر', type: 'textarea', value: d.diet, placeholder: 'الفطور: 3 بيضات + شوفان' }], (v) => api(`/members/${id}/diet`, 'PUT', v)));
   on('#addp', () => progressForm(id));
 }
@@ -480,10 +540,10 @@ async function coachHome() {
   const d = await api('/coach/dashboard');
   d.members.sort((a, b) => (b.workouts ? 1 : 0) - (a.workouts ? 1 : 0) || (b.here_today ? 1 : 0) - (a.here_today ? 1 : 0));
   const here = d.members.filter((m) => m.here_today).length, noPlan = d.members.filter((m) => !m.workouts).length;
-  shell('', `${head(`${greet()}، كابتن ${esc(first(state.me.name))}`, `${todayName()} ${dateAr(state.today)}`)}
-    <section class="banner" style="${ph('hall')}"><div><small>متدربوك في الصالة الآن</small><b class="big"><span class="num">${here}</span> <span>من <span class="num">${d.members.length}</span></span></b><p>${noPlan ? `<span class="num">${noPlan}</span> متدرب بدون برنامج تمرين` : 'كل متدربيك عندهم برنامج تمرين'}</p></div>
+  shell('', `${head(`${tr(greet())}${L('، كابتن', ', Coach')} ${esc(first(state.me.name))}`, `${tr(todayName())} ${dateAr(state.today)}`)}
+    <section class="banner" style="${ph('hall')}"><div><small>متدربوك في الصالة الآن</small><b class="big"><span class="num count">${here}</span> <span>${L('من', 'of')} <span class="num">${d.members.length}</span></span></b><p>${noPlan ? L(`<span class="num">${noPlan}</span> متدرب بدون برنامج تمرين`, `<span class="num">${noPlan}</span> trainees have no workout plan`) : 'كل متدربيك عندهم برنامج تمرين'}</p></div>
       <div class="faces">${d.members.slice(0, 5).map((m) => av(m, 42)).join('')}</div></section>
-    <div class="ch" style="margin:6px 0 -4px"><h2>متدربيني</h2><a href="#/classes">حصصي (<span class="num">${d.classes.length}</span>)</a></div>
+    <div class="ch" style="margin:6px 0 -4px"><h2>متدربيني</h2><a href="#/classes">${L('حصصي', 'My classes')} (<span class="num">${d.classes.length}</span>)</a></div>
     <div class="grid g2">${d.members.map((m) => {
       const diff = m.weight != null && m.weight_start != null ? Math.round((m.weight - m.weight_start) * 10) / 10 : null;
       return `<a class="card" href="#/member/${m.id}"><div class="row">${who(m, esc(m.goal || 'بدون هدف محدد'), 52)}${m.here_today ? '<span class="tag ok">في الصالة</span>' : subTag(m.subscription)}</div>
@@ -501,9 +561,9 @@ async function memberHome(page) {
   const d = await api('/member/home'), s = d.subscription, me = state.me;
   let body;
   if (page === 'workouts') {
-    body = `${head('برنامجي', d.coach ? `من المدرب ${esc(d.coach.name)}` : '')}${d.workouts.length ? `<div class="grid g3">${d.workouts.map((w) => workoutCard(w)).join('')}</div>` : `<div class="card">${empty('dumbbell', 'مدربك لم يكتب البرنامج بعد')}</div>`}`;
+    body = `${head('برنامجي', d.coach ? `${L('من المدرب', 'By coach')} ${esc(d.coach.name)}` : '')}${d.workouts.length ? `<div class="grid g3">${d.workouts.map((w) => workoutCard(w)).join('')}</div>` : `<div class="card">${empty('dumbbell', 'مدربك لم يكتب البرنامج بعد')}</div>`}`;
   } else if (page === 'diet') {
-    body = `<div class="food"><small>${d.coach ? `من المدرب ${esc(d.coach.name)}` : 'خطة الوجبات'}</small><h1>النظام الغذائي</h1></div>${dietView(d.diet)}`;
+    body = `<div class="food"><small>${d.coach ? `${L('من المدرب', 'By coach')} ${esc(d.coach.name)}` : 'خطة الوجبات'}</small><h1>النظام الغذائي</h1></div>${dietView(d.diet)}`;
   } else if (page === 'progress') {
     body = `${head('تقدمي', '', `<button class="btn" id="addp">${icon('plus', 18)} قياس جديد</button>`)}
       <div class="mini"><div class="card"><span class="stat-ic">${icon('calendar-check', 17)}</span><b class="num">${d.checkins_month}</b><small>حضور هذا الشهر</small></div>
@@ -516,17 +576,18 @@ async function memberHome(page) {
     const w = d.workouts.find((x) => x.day === todayName()), wd = weightDelta(d.progress);
     const start = WEEK.indexOf(todayName()), sorted = [...classes].sort((a, b) => ((WEEK.indexOf(a.day) - start + 7) % 7) - ((WEEK.indexOf(b.day) - start + 7) % 7) || a.time.localeCompare(b.time));
     body = `<section class="mhero" style="${ph(w ? focusOf(w) : 'hall')}">
-        <div class="row">${who(me, '', 46, 'أهلاً بعودتك')}<button class="ibtn" id="qr2" title="رمز الدخول">${icon('qr-code', 19)}</button></div>
-        <div>${w ? `<span class="kick">تمرين اليوم · ${todayName()}</span><h2>${esc(w.title)}</h2><div class="meta"><span>${icon('list-checks', 15)} <span class="num">${w.exercises.length}</span> تمارين</span><span>${icon('clock', 15)} حوالي <span class="num">${w.exercises.length * 12 + 10}</span> دقيقة</span>${w.done_today ? `<span>${icon('circle-check', 15)} تم اليوم</span>` : ''}</div><a class="btn" href="#/workouts">${icon('play', 16)} ${w.done_today ? 'عرض التمرين' : 'ابدأ التمرين'}</a>`
-          : `<span class="kick">${todayName()}</span><h2>يوم راحة</h2><div class="meta"><span>لا يوجد تمرين في برنامجك اليوم</span></div><a class="btn" href="#/workouts">${icon('dumbbell', 16)} برنامجي كامل</a>`}</div></section>
-      <div class="card subcard">${s && s.started ? `${ring(s.days_left / total, s.days_left, 'يوم')}<div class="st"><small>اشتراكك · ${esc(s.plan_name)}</small><b>ينتهي ${dateAr(s.end_date)}</b>${subTag(s).replace(/ساري · .*?يوم/, 'ساري')}${s.due ? ` <span class="tag warn">عليك ${money(s.due)}</span>` : ''}</div>`
-        : `${ring(0, 0, 'يوم')}<div class="st"><small>اشتراكك</small><b>${s ? 'يبدأ ' + dateAr(s.start_date) : 'لا يوجد اشتراك ساري'}</b><span class="tag bad">${s ? 'لم يبدأ' : 'راجع الاستقبال للتجديد'}</span></div>`}
-        <button class="qrbtn" id="qr">${icon('qr-code', 26)}دخول</button></div>
+        <div class="row">${who(me, '', 46, 'أهلاً بعودتك')}<span style="display:flex;gap:8px">${langBtn()}<button class="ibtn" id="qr2" title="رمز الدخول">${icon('qr-code', 19)}</button></span></div>
+        <div>${w ? `<span class="kick">${L('تمرين اليوم', "Today's workout")} · ${tr(todayName())}</span><h2>${esc(w.title)}</h2><div class="meta"><span>${icon('list-checks', 15)} <span class="num">${w.exercises.length}</span> ${L('تمارين', 'exercises')}</span><span>${icon('clock', 15)} ${L('حوالي', 'About')} <span class="num">${w.exercises.length * 12 + 10}</span> ${L('دقيقة', 'min')}</span>${w.done_today ? `<span>${icon('circle-check', 15)} تم اليوم</span>` : ''}</div><a class="btn" href="#/workouts">${icon('play', 16)} ${w.done_today ? 'عرض التمرين' : 'ابدأ التمرين'}</a>`
+          : `<span class="kick">${tr(todayName())}</span><h2>يوم راحة</h2><div class="meta"><span>لا يوجد تمرين في برنامجك اليوم</span></div><a class="btn" href="#/workouts">${icon('dumbbell', 16)} برنامجي كامل</a>`}</div></section>
+      <div class="card subcard">${s && s.started ? `${ring(s.days_left / total, s.days_left, tr('يوم'))}<div class="st"><small>${L('اشتراكك', 'Your plan')} · ${esc(tr(s.plan_name))}</small><b>${L('ينتهي', 'Ends')} ${dateAr(s.end_date)}</b>${(s.days_left <= 7 ? subTag(s) : `<span class="tag ok">${L('ساري', 'Active')}</span>`)}${s.due ? ` <span class="tag warn">${L('عليك', 'Due')} ${money(s.due)}</span>` : ''}</div>`
+        : `${ring(0, 0, tr('يوم'))}<div class="st"><small>اشتراكك</small><b>${s ? L('يبدأ ', 'Starts ') + dateAr(s.start_date) : 'لا يوجد اشتراك ساري'}</b><span class="tag bad">${s ? 'لم يبدأ' : 'راجع الاستقبال للتجديد'}</span></div>`}
+        <button class="qrbtn" id="qr">${icon('qr-code', 26)}${L('دخول', 'Entry')}</button></div>
       <button class="btn big ${d.checked_in_today ? 'ghost' : ''}" id="in" ${d.checked_in_today ? 'disabled' : ''}>${icon(d.checked_in_today ? 'circle-check' : 'scan-line', 19)} ${d.checked_in_today ? 'سجّلت حضورك اليوم' : 'سجّل حضوري الآن'}</button>
+      <div class="card"><div class="ch"><h2>أسبوعك</h2><span class="tag acc">${icon('flame', 13)} <span class="num">${d.streak}</span> ${L('أيام متتالية', 'day streak')}</span></div><div class="week">${[6, 5, 4, 3, 2, 1, 0].map((k) => { const day = new Date(Date.parse(state.today) - k * 864e5).toISOString().slice(0, 10), hit = d.checkins.includes(day); return `<div class="${hit ? 'hit' : ''} ${k ? '' : 'now'}"><span>${tr(dayName(day)).slice(0, lang === 'en' ? 3 : 20).replace('ال', '')}</span><i>${hit ? icon('check', 16) : `<span class="num">${+day.slice(8)}</span>`}</i></div>`; }).join('')}</div></div>
       <div class="mini"><div class="card"><span class="stat-ic">${icon('calendar-check', 17)}</span><b class="num">${d.checkins_month}</b><small>حضور هذا الشهر</small></div>
-        <div class="card"><span class="stat-ic">${icon(wd !== null && wd < 0 ? 'trending-down' : 'trending-up', 17)}</span><b><span class="num">${wd === null ? '—' : (wd > 0 ? '+' : '') + wd}</span> <em>كجم</em></b><small>منذ البداية</small></div>
+        <div class="card"><span class="stat-ic">${icon(wd !== null && wd < 0 ? 'trending-down' : 'trending-up', 17)}</span><b><span class="num">${wd === null ? '—' : (wd > 0 ? '+' : '') + wd}</span> <em>${L('كجم', 'kg')}</em></b><small>منذ البداية</small></div>
         <div class="card"><span class="stat-ic">${icon('flame', 17)}</span><b class="num">${d.streak}</b><small>أيام متتالية</small></div></div>
-      ${sorted.length ? `<div class="ch" style="margin-bottom:-4px"><h2>حصص قريبة</h2><a href="#/classes">الكل</a></div><div class="rail">${sorted.slice(0, 6).map((c) => `<a class="rc" href="#/classes" style="${ph(classPhoto(c))}">${c.mine ? '<span class="tag">محجوزة</span>' : ''}<b>${esc(c.title)}</b><small>${c.day === todayName() ? 'اليوم' : c.day} ${time12(c.time)}</small></a>`).join('')}</div>` : ''}
+      ${sorted.length ? `<div class="ch" style="margin-bottom:-4px"><h2>حصص قريبة</h2><a href="#/classes">الكل</a></div><div class="rail">${sorted.slice(0, 6).map((c) => `<a class="rc" href="#/classes" style="${ph(classPhoto(c))}">${c.mine ? '<span class="tag">محجوزة</span>' : ''}<b>${esc(c.title)}</b><small>${tr(c.day === todayName() ? 'اليوم' : c.day)} ${time12(c.time)}</small></a>`).join('')}</div>` : ''}
       ${d.coach ? `<div class="card row">${who(d.coach, '', 46, 'مدربك')}<a class="ibtn" href="tel:${esc(d.coach.phone)}" title="اتصال">${icon('phone', 18)}</a></div>` : ''}`;
   }
   shell(page, body);
@@ -538,12 +599,14 @@ async function memberHome(page) {
 
 function accountPage() {
   const u = state.me;
-  shell('account', `${head('حسابي', `${ROLE[u.role]} في ${esc(state.gym.name)}`)}
+  shell('account', `${head('حسابي', `${tr(ROLE[u.role])} ${L('في', 'at')} ${esc(state.gym.name)}`)}
     <div class="card profile"><span class="av-edit">${av(u, 88)}<button id="photo" title="تغيير الصورة">${icon('camera', 15)}</button></span><div class="info"><h1>${esc(u.name)}</h1><p class="muted num">${esc(u.phone)}</p></div></div>
     <div class="card"><div class="ch"><h2>${icon('palette', 18)} شكل التطبيق</h2></div><div class="grid g3">${THEMES.map(([k, l, bg, ac]) => `<button class="btn ${k === theme ? '' : 'line'}" data-theme="${k}" style="justify-content:flex-start"><span style="width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg, ${bg} 50%, ${ac} 50%);border:1px solid var(--line)"></span>${l}</button>`).join('')}</div></div>
+    <div class="card"><div class="ch"><h2>اللغة</h2></div><div class="grid g2"><button class="btn ${lang === 'ar' ? '' : 'line'}" data-setlang="ar" data-raw>العربية</button><button class="btn ${lang === 'en' ? '' : 'line'}" data-setlang="en" data-raw>English</button></div></div>
     <div class="card"><div class="list"><button class="link row" id="pw" style="width:100%;color:var(--ink);font-size:inherit"><span class="who"><span class="stat-ic" style="margin:0">${icon('key-round')}</span><b>تغيير كلمة السر</b></span>${icon('chevron-left', 18)}</button>
       <button class="link row" data-out style="width:100%;color:var(--bad);font-size:inherit"><span class="who"><span class="stat-ic" style="margin:0;color:var(--bad);background:var(--bad-bg)">${icon('log-out')}</span><b>تسجيل الخروج</b></span></button></div></div>`);
   on('#photo', () => pickPhoto('/me/photo'));
+  on('[data-setlang]', (b) => setLang(b.dataset.setlang));
   on('[data-theme]', (b) => { theme = applyTheme(b.dataset.theme); localStorage.setItem('gym-theme', theme); route(); });
   on('#pw', () => form('تغيير كلمة السر', [
     { name: 'current', label: 'كلمة السر الحالية', type: 'password', required: true }, { name: 'next', label: 'كلمة السر الجديدة', type: 'password', required: true },
