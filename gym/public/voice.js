@@ -16,17 +16,38 @@ function foodIndex() {
   return VFOODS;
 }
 /* يطلع الأصناف من جملة زي "2 بيض و100 جرام شوفان ورغيف بلدي" */
+const VSYN = { 'ارز': 'رز', 'دجاج': 'فراخ', 'فرخه': 'فراخ', 'حليب': 'لبن', 'جبنه': 'جبنه', 'بيضه': 'بيض', 'بيضات': 'بيض', 'موزه': 'موز', 'موزات': 'موز', 'تفاحه': 'تفاح', 'تفاحات': 'تفاح', 'خبز': 'عيش' };
+// الصنف الافتراضي لما الكلمة تكون عامة
+const VDEF = { 'فراخ': 'صدر فراخ مشوي', 'رز': 'رز ابيض مطبوخ', 'بيض': 'بيضه مسلوقه', 'لبن': 'لبن كامل الدسم', 'عيش': 'عيش بلدي', 'تونه': 'تونه', 'شوفان': 'شوفان', 'بروتين': 'واي بروتين', 'واي': 'واي بروتين' };
+function findFood(name) {
+  const words = name.split(' ').filter((w) => w.length >= 2 && !/^ال(غدا|عشا|فطار|فطور)/.test(w));
+  const alt = words.map((w) => { const b = w.replace(/^(ال|بال)(?=..)/, ''); return VSYN[w] || VSYN[b] || b; });
+  const n = alt.join(' '), idx = foodIndex();
+  if (!n) return null;
+  if (VDEF[n]) { const d = idx.find((x) => x.k === VDEF[n]) || idx.find((x) => x.k.startsWith(VDEF[n])); if (d) return d; }
+  const exact = idx.find((x) => x.k === n); if (exact) return exact;
+  let best = null, bs = 0;
+  for (const x of idx) {
+    const kw = x.k.split(' ').map((k) => k.replace(/^(ال|بال)(?=..)/, '')); let sc = 0;
+    alt.forEach((w, i) => { if (kw[0] === w) sc += 3; else if (kw[0].startsWith(w) && w.length >= 3) sc += 2; else if (kw.includes(w)) sc += 1.5; else if (w.length >= 3 && kw.some((k) => k.startsWith(w))) sc += 1; });
+    sc -= Math.max(0, kw.length - alt.length) * 0.1;
+    if (sc > bs) { best = x; bs = sc; }
+  }
+  return bs >= 1 ? best : null;
+}
 function parseFoods(t) {
-  const body = t.replace(/^(انا )?(اكلت|كلت|فطرت|اتغديت|اتعشيت|سجل|سجلي|ضيف|اضف)( لي)? /, '').replace(/ (في|علي|ع) (ال)?(فطار|فطور|غدا|عشا|سناك)\b.*$/, '');
+  const body = t.replace(/^(انا )?(اكلت|كلت|اكلنا|فطرت|اتغديت|اتعشيت|شربت|شربنا|سجل|سجلي|ضيف|اضف)( لي)? /, '').replace(/ (في|علي|ع) (ال)?(فطار|فطور|غدا|غداء|عشا|عشاء|سناك)(?=\s|$).*$/, '').replace(/ (فطار|فطور|غدا|غداء|عشا|عشاء)$/, '');
   const out = [];
-  for (let chunk of body.split(/ و(?=\S)| مع | و /)) {
+  for (let chunk of body.split(/ و(?!احد|احده|نص|ربع)(?=\S)| مع | و /)) {
     chunk = chunk.trim(); if (!chunk) continue;
+    // المثنى: بيضتين، رغيفين، كوبايتين
+    chunk = chunk.split(' ').map((w) => { const m = /^(.{2,}?)(تين|ين)$/.exec(w); if (m && !VNUM[w] && /^(بيض|رغيف|كوباي|موز|تفاح|علب|معلق|شريح|قطع|حب)/.test(m[1])) return '2 ' + (m[2] === 'تين' ? m[1] + 'ه' : m[1]); return w; }).join(' ');
     let qty = vnumIn(chunk), grams = null;
     if (qty != null && /جرام|جم|غرام|g\b/.test(chunk)) grams = qty;
     if (/كيلو/.test(chunk)) grams = (qty || 1) * 1000;
     const name = chunk.replace(/\d+(?:[.,]\d+)?/g, '').split(' ').filter((w) => VNUM[w] == null && !/^(جرام|جم|غرام|كيلو|حبه|حبات|حبايات|رغيف|ارغفه|كوبايه|كوبايات|كوب|معلقه|معالق|طبق|علبه|علب|قطعه|قطع|شريحه|شرايح|ال|من|في|سكوب|كاس)$/.test(w)).join(' ').trim();
     if (!name) continue;
-    const hit = foodIndex().find((x) => x.k && (name.includes(x.k) || x.k.includes(name))) || foodIndex().find((x) => name.split(' ').some((w) => w.length > 2 && x.k.split(' ')[0] === w));
+    const hit = findFood(name);
     if (!hit) { out.push({ miss: name }); continue; }
     const f = hit.f;
     if (grams == null) grams = Math.round((qty || 1) * f.uG);

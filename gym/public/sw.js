@@ -1,6 +1,6 @@
 // يجعل التطبيق قابلاً للتثبيت ويفتح الواجهة حتى مع انقطاع الإنترنت.
 // البيانات (/api) لا تُخزَّن أبداً حتى لا تظهر أرقام قديمة.
-const CACHE = 'gym-shell-v9';
+const CACHE = 'gym-shell-v10';
 const SHELL = ['/', '/style.css', '/app.js', '/features.js', '/more.js', '/native.js', '/library.js', '/session.js', '/moves.js', '/foods.js', '/train2.js', '/food.js', '/day.js', '/programs.js', '/music.js', '/voice.js', '/connect.js', '/plus.js', '/icons.js', '/i18n.js', '/fonts/plex-ar-400.woff2', '/fonts/plex-ar-600.woff2', '/fonts/plex-ar-700.woff2', '/manifest.webmanifest', '/icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

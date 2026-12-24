@@ -61,6 +61,16 @@ function lerpPose(A, B, k) {
 }
 
 const ln = (a, b, w, cls) => `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke-width="${w}" class="${cls}"/>`;
+// طرف بشكل عضلة: عريض من فوق، بطن العضلة في الثلث الأول، ورفيع عند المفصل، وأطرافه مدوّرة
+function mseg(a, b, w1, wm, w2, cls) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, nx = -uy, ny = ux;
+  const W = (t) => (w1 * (1 - t) + w2 * t + (wm - (w1 + w2) / 2) * Math.sin(Math.PI * Math.min(1, t * 1.3))) / 2;
+  const L1 = [], R1 = [];
+  for (let i = 0; i <= 8; i++) { const t = i / 8, cx = a[0] + dx * t, cy = a[1] + dy * t, w = W(t); L1.push([cx + nx * w, cy + ny * w]); R1.push([cx - nx * w, cy - ny * w]); }
+  const f = (p) => p[0].toFixed(1) + ',' + p[1].toFixed(1);
+  return `<path d="M${f(L1[0])} L${L1.slice(1).map(f).join(' L')} A${(w2 / 2).toFixed(1)},${(w2 / 2).toFixed(1)} 0 0 0 ${f(R1[8])} L${R1.slice(0, 8).reverse().map(f).join(' L')} A${(w1 / 2).toFixed(1)},${(w1 / 2).toFixed(1)} 0 0 0 ${f(L1[0])}Z" class="${cls} m"/>`;
+}
+const poly = (pts, cls) => `<path d="M${pts.map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' L')}Z" class="${cls} m"/>`;
 const pl = (pts, w, cls) => `<polyline points="${pts.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ')}" stroke-width="${w}" class="${cls}" fill="none"/>`;
 function propSvg(pr, j, front) {
   const at = (w) => (w === 'shoulder' ? j.sh : w === 'hip' ? j.hip : w === 'foot' ? (front ? j.R.a : j.legs[0].a) : w === 'knee' ? j.legs[0].k : front ? j.R.h : j.arms[0].h);
@@ -113,21 +123,22 @@ function figSvg(def, k) {
   if (def.view === 'front') {
     const j = solveFront(pose);
     out += (def.props || []).filter((x) => x.back).map((x) => propSvg(x, j, true)).join('');
-    for (const s of [j.Lf, j.R]) out += ln(s.hp, s.k, 12, c('thigh')) + ln(s.k, s.a, 10, c('shin')) + ln(s.a, s.toe, 7, 'body');
-    out += ln(j.hip, j.sh, 19, c('torso')) + ln([j.sh[0] - FIG.shW, j.sh[1] + 2], [j.sh[0] + FIG.shW, j.sh[1] + 2], 11, c('torso'));
-    out += `<circle cx="${j.head[0].toFixed(1)}" cy="${j.head[1].toFixed(1)}" r="${FIG.head}" class="head"/>`;
-    for (const s of [j.Lf, j.R]) out += ln(s.shp, s.e, 9.5, c('upper')) + ln(s.e, s.h, 8, c('fore'));
+    for (const s of [j.Lf, j.R]) out += mseg(s.hp, s.k, 16, 19, 11, c('thigh')) + mseg(s.k, s.a, 11, 13, 7, c('shin')) + ln(s.a, s.toe, 7, 'body');
+    const hx = j.hip[0], hy = j.hip[1], sx = j.sh[0], sy = j.sh[1];
+    out += poly([[hx - FIG.hipW - 5, hy + 4], [hx - FIG.hipW - 3, hy - 16], [sx - FIG.shW - 6, sy + 6], [sx - FIG.shW + 2, sy - 3], [sx + FIG.shW - 2, sy - 3], [sx + FIG.shW + 6, sy + 6], [hx + FIG.hipW + 3, hy - 16], [hx + FIG.hipW + 5, hy + 4]], c('torso'));
+    out += ln(j.sh, [j.sh[0], j.sh[1] - FIG.neck], 9, 'body') + `<circle cx="${j.head[0].toFixed(1)}" cy="${j.head[1].toFixed(1)}" r="${FIG.head}" class="head"/>`;
+    for (const s of [j.Lf, j.R]) out += mseg(s.shp, s.e, 13, 14, 9, c('upper')) + mseg(s.e, s.h, 10, 11, 7, c('fore'));
     out += (def.props || []).filter((x) => !x.back).map((x) => propSvg(x, j, true)).join('');
   } else {
     const j = solveSide(pose), [L1, L2] = j.legs, [A1, A2] = j.arms;
     out += (def.props || []).filter((x) => x.back).map((x) => propSvg(x, j)).join('');
-    out += ln(j.hip, L2.k, 12, c('thigh', 1)) + ln(L2.k, L2.a, 10, c('shin', 1)) + ln(L2.a, L2.toe, 7, 'body far');
-    out += ln(j.sh, A2.e, 9.5, c('upper', 1)) + ln(A2.e, A2.h, 8, c('fore', 1));
-    out += pl([j.hip, P(j.hip, up(j.t, FIG.torso * 0.55)), j.sh], 18, c('torso')) + ln(j.sh, j.neck, 7, 'body');
+    out += mseg(j.hip, L2.k, 16, 19, 11, c('thigh', 1)) + mseg(L2.k, L2.a, 11, 13, 7, c('shin', 1)) + ln(L2.a, L2.toe, 7, 'body far');
+    out += mseg(j.sh, A2.e, 12, 13, 8, c('upper', 1)) + mseg(A2.e, A2.h, 9, 10, 6, c('fore', 1));
+    out += mseg(j.hip, j.sh, 20, 27, 21, c('torso')) + ln(j.sh, j.neck, 7, 'body');
     out += `<circle cx="${j.head[0].toFixed(1)}" cy="${j.head[1].toFixed(1)}" r="${FIG.head}" class="head"/>`;
-    out += ln(j.hip, L1.k, 12.5, c('thigh')) + ln(L1.k, L1.a, 10.5, c('shin')) + ln(L1.a, L1.toe, 7, 'body');
+    out += mseg(j.hip, L1.k, 17, 20, 11, c('thigh')) + mseg(L1.k, L1.a, 11, 13.5, 7, c('shin')) + ln(L1.a, L1.toe, 7, 'body');
     out += (def.props || []).filter((x) => !x.back && x.under).map((x) => propSvg(x, j)).join('');
-    out += ln(j.sh, A1.e, 10, c('upper')) + ln(A1.e, A1.h, 8.5, c('fore'));
+    out += mseg(j.sh, A1.e, 13, 14, 9, c('upper')) + mseg(A1.e, A1.h, 10, 11, 7, c('fore'));
     out += (def.props || []).filter((x) => !x.back && !x.under).map((x) => propSvg(x, j)).join('');
   }
   return out;

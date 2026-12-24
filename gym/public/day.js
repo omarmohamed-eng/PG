@@ -51,7 +51,7 @@ async function badgesPage() {
 // صورة مربعة للإنجاز باسم الصالة، تتشارك على السوشيال أو تتنزل
 async function shareBadge(x) {
   const c = Object.assign(document.createElement('canvas'), { width: 1080, height: 1080 }), g = c.getContext('2d');
-  const css = getComputedStyle(document.documentElement), acc = css.getPropertyValue('--accent').trim() || '#c8f135';
+  const css = getComputedStyle(document.documentElement), acc = css.getPropertyValue('--accent').trim() || '#ff5a1f';
   const grd = g.createLinearGradient(0, 0, 1080, 1080); grd.addColorStop(0, '#0c0e0d'); grd.addColorStop(1, '#1b2418'); g.fillStyle = grd; g.fillRect(0, 0, 1080, 1080);
   g.fillStyle = acc; g.globalAlpha = 0.12; g.beginPath(); g.arc(540, 470, 330, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
   g.beginPath(); g.arc(540, 470, 190, 0, Math.PI * 2); g.fillStyle = acc; g.fill();
