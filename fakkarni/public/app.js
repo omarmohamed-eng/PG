@@ -13,7 +13,7 @@ const id = () => crypto.randomUUID();
 const i = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 256 256" aria-hidden="true">${ICONS[n]}</svg>`;
 const em = (c, s = 28) => `<img src="/emoji/${esc(c)}.webp" alt="" width="${s}" height="${s}" style="width:${s}px;height:${s}px">`;
 const nf = (n, d) => n.toLocaleString('en-US', { maximumFractionDigits: d ?? (Math.abs(n) < 100 && n % 1 ? 2 : 0) });
-const curName = (c) => ({ EGP: L('ج.م', 'EGP'), SAR: L('ر.س', 'SAR'), AED: L('د.إ', 'AED'), KWD: L('د.ك', 'KWD'), QAR: L('ر.ق', 'QAR'), USD: '$', EUR: '€', GBP: '£' })[c] || c;
+const curName = (c) => ({ EGP: L('ج.م', 'EGP'), SAR: L('ر.س', 'SAR'), AED: L('د.إ', 'AED'), KWD: L('د.ك', 'KWD'), QAR: L('ر.ق', 'QAR'), USD: '$', EUR: '€', GBP: '£' })[c] || esc(c);
 const m = (n, c = V.S.base, d) => (hide ? '••••' : `<span class="num">${nf(n, d)}</span> <i class="cu">${curName(c)}</i>`);
 const mt = (n, c) => (hide ? '••••' : `${nf(n)} ${curName(c)}`); // نص عادي للتذكيرات
 const loc = () => (lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB');
@@ -80,8 +80,8 @@ const planLine = (g) => ({
   late: () => L('الميعاد فات، عدّل التاريخ عشان أحسبها تاني', 'The date has passed. Change it to plan again'),
   stuck: () => V.salary ? L('مصروفاتك واخدة دخلك كله، مفيش فايض تحوش منه', 'Your spending takes all your income') : L('حط مرتبك عشان أقولك هتوصل إمتى', 'Add your income to see when you get there'),
   open: () => g.eta ? L(`لو حوشت كل اللي بيفيض هتوصل ${date(g.eta, { month: 'long', year: 'numeric' })}`, `Saving everything left over, you get there in ${date(g.eta, { month: 'long', year: 'numeric' })}`) : L('محتاج سنين كتير بالفايض الحالي', 'This takes many years at your current surplus'),
-  ok: () => L(`محتاج ${mt(g.need, g.cur)} في الشهر، ومقدور عليها`, `Needs ${mt(g.need, g.cur)} a month, and you can do it`),
-  short: () => L(`محتاج ${mt(g.need, g.cur)} في الشهر، ناقصك منهم ${mt(g.gap, g.cur)}`, `Needs ${mt(g.need, g.cur)} a month, you are ${mt(g.gap, g.cur)} short`),
+  ok: () => L(`محتاج ${mt(Math.ceil(g.need), g.cur)} في الشهر، ومقدور عليها`, `Needs ${mt(Math.ceil(g.need), g.cur)} a month, and you can do it`),
+  short: () => L(`محتاج ${mt(Math.ceil(g.need), g.cur)} في الشهر، ناقصك منهم ${mt(Math.ceil(g.gap), g.cur)}`, `Needs ${mt(Math.ceil(g.need), g.cur)} a month, you are ${mt(Math.ceil(g.gap), g.cur)} short`),
 })[g.status]();
 const target = (g) => `<button class="tgt" data-act="goal:${g.id}" style="background-image:linear-gradient(0deg,#0C0C14f5,#0C0C1477),url('${pic(g)}')"><span class="hd"><b style="font-size:18px">${nm(g.name)}</b><b>${pc(g.pct)}</b></span><h2 style="font-size:27px;margin-top:20px">${m(g.saved, g.cur, 0)}</h2><small>${L('من', 'of')} ${m(g.target, g.cur, 0)}</small><div class="bar m"><i style="width:${g.pct * 100}%"></i></div><small>${planLine(g)}</small></button>`;
 
@@ -379,13 +379,18 @@ const A = {
   export: () => sheet(L('تنزيل بياناتك', 'Download your data'), `<div class="note w">${L('الملفات دي مش متشفرة، خلي بالك هتحفظها فين.', 'These files are not encrypted. Mind where you keep them.')}</div><button class="btn gh" data-act="csv">${i('file-csv')} ${L('المصروفات (Excel)', 'Expenses (Excel)')}</button><button class="btn gh" data-act="json">${i('download-simple')} ${L('نسخة كاملة', 'Full copy')}</button><button class="btn gh" data-act="import">${i('upload-simple')} ${L('رجّع نسخة كاملة', 'Restore a full copy')}</button><input type="file" id="imp" accept=".json,application/json" hidden>`),
   csv: () => { const q = (s) => { let t = String(s ?? ''); if (/^[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t)) t = `'${t}`; return `"${t.replaceAll('"', '""')}"`; }; N.saveFile(`fakkarni-${today}.csv`, 'text/csv', `\ufeff${[[L('التاريخ', 'Date'), L('المبلغ', 'Amount'), L('العملة', 'Currency'), L('النوع', 'Category'), L('ملاحظة', 'Note'), V.S.base], ...[...V.exps].sort((a, b) => (a.d < b.d ? -1 : 1)).map((e) => [e.d, e.amt, e.cur, cat(e.cat).n, e.note, V.expBase(e).toFixed(2)])].map((r) => r.map(q).join(',')).join('\r\n')}`); },
   json: () => N.saveFile(`fakkarni-${today}.json`, 'application/json', JSON.stringify({ app: 'fakkarni', ...store.state })),
-  import: () => { const f = $('#imp'); f.onchange = async () => { try { const j = JSON.parse(await f.files[0].text()); must(j.app === 'fakkarni' && j.recs && typeof j.recs === 'object'); const good = Object.entries(j.recs).filter(([k, r]) => r && typeof r === 'object' && r.id === k && /^[\w-]+$/.test(k) && Number.isFinite(r.u) && !r.del); store.put(...good.filter(([k]) => !rec(k) || rec(k).del || rec(k).u < j.recs[k].u).map(([, r]) => ({ ...r }))); close(); toast(L('النسخة رجعت', 'Copy restored')); } catch { toast(L('الملف ده مش نسخة من فكرني', 'That is not a Fakkarni copy')); } }; f.click(); },
+  import: () => { const f = $('#imp'); f.onchange = async () => { try { const j = JSON.parse(await f.files[0].text()); must(j.app === 'fakkarni' && j.recs && typeof j.recs === 'object'); const good = Object.entries(j.recs).filter(([k, r]) => r && typeof r === 'object' && r.id === k && /^[\w-]+$/.test(k) && Number.isFinite(r.u) && !r.del && sane(r)); store.put(...good.filter(([k]) => !rec(k) || rec(k).del || rec(k).u < j.recs[k].u).map(([, r]) => ({ ...r }))); close(); toast(L('النسخة رجعت', 'Copy restored')); } catch { toast(L('الملف ده مش نسخة من فكرني', 'That is not a Fakkarni copy')); } }; f.click(); },
   destroy: () => sheet(L('مسح الحساب', 'Delete account'), `<div class="note w">${L('كل بياناتك هتتمسح من السيرفر والجهاز ده، ومش هترجع. لو عايز نسخة نزّلها الأول.', 'All your data is removed from the server and this device for good. Download a copy first if you want one.')}</div>${passIn('p', L('الباسورد للتأكيد', 'Password to confirm'))}<button class="btn rd">${L('امسح حسابي نهائي', 'Delete my account')}</button>`, async (f) => { await store.destroy(f.p); N.schedule([]); close(); auth('in'); toast(L('حسابك اتمسح', 'Account deleted')); }),
   logout: async () => { try { await store.logout(); N.schedule([]); auth('in'); } catch { toast(L('فيه تعديلات لسه ماترفعتش. افتح النت وجرب تاني.', 'Some changes are not uploaded yet. Go online and try again.')); } },
   copy: async (c) => { try { await navigator.clipboard.writeText(c); toast(L('اتنسخ', 'Copied')); } catch { toast(L('مقدرتش أنسخ، اكتبه بإيدك', 'Could not copy, write it down')); } },
   auth: (k) => auth(k), langauth: () => { setLang(lang === 'ar' ? 'en' : 'ar', false); auth(auth.mode); },
   key: (k) => typePin(k), forgot: async () => { await local.set('needpw', store.email); locked = false; store.key = null; auth('in', store.email); },
 };
+// نسخة بايظة ماتكسرش التطبيق
+const isD = (v) => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v), isN = (v) => Number.isFinite(v) && Math.abs(v) < 1e12, isC = (v) => /^[A-Z]{3}$/.test(v);
+const sane = (r) => ['d', 'next', 'end', 'due', 'payD'].every((k) => r[k] === undefined || r[k] === null || isD(r[k])) && (r.cur === undefined || isC(r.cur)) && ({
+  settings: () => r.id === 'settings' && isC(r.base) && r.start >= 1 && r.start <= 28 && isN(r.adj) && typeof r.budgets === 'object' && ['ar', 'en'].includes(r.lang), exp: () => isN(r.amt) && r.cur && isD(r.d), inc: () => isN(r.amt) && r.cur && isD(r.d), dep: () => isN(r.amt) && isD(r.d),
+  ren: () => isN(r.amt) && r.cur && isD(r.next) && ((r.cyc?.u === 'once') || (['day', 'week', 'month', 'year'].includes(r.cyc?.u) && Number.isInteger(r.cyc.n) && r.cyc.n > 0)), gold: () => isN(r.g) && isN(r.k) && r.cur, cash: () => isN(r.amt) && r.cur, goal: () => isN(r.target) && r.cur, debt: () => isN(r.amt) && r.cur }[r.t]?.() ?? false);
 async function askOnce() { if (N.native && !(await N.canNotify()) && !localStorage.getItem('fk-asked')) { localStorage.setItem('fk-asked', '1'); if (await N.askNotify()) plan(); } }
 
 // ================= التذكيرات =================
