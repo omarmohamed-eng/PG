@@ -64,3 +64,28 @@ test('owner reports add up the month, the VAT return and what patients owe, and 
     assert.strictEqual((await call('/reports/aging', { token: b })).data.patientsTotal, 0);
   } finally { srv.close(); }
 });
+
+test('owner routine: setup steps, morning brief, and a closed month locks its expenses', async () => {
+  const { srv, call, a, b } = await ctx();
+  try {
+    const s = (await call('/owner/setup', { token: a })).data;
+    assert.strictEqual(s.total, 10);
+    assert.ok(s.steps.find((x) => x.key === 'profile').missing.length > 0);
+    assert.strictEqual((await call('/owner/setup/services', { token: a, body: { done: true } })).data.steps.find((x) => x.key === 'services').done, true);
+    assert.strictEqual((await call('/owner/setup/profile', { token: a, body: { done: true } })).status, 400);
+
+    const brief = (await call('/owner/brief', { token: a })).data;
+    assert.strictEqual(typeof brief.appts, 'number');
+
+    const months = (await call('/owner/months', { token: a })).data;
+    const last = months.months[0].month;
+    assert.strictEqual((await call(`/owner/months/${months.current}/close`, { token: a, body: { force: true } })).status, 409);
+    assert.strictEqual((await call(`/owner/months/${last}/close`, { token: a, body: {} })).status, 409); // checklist not done
+    assert.strictEqual((await call(`/owner/months/${last}/close`, { token: a, body: { force: true } })).status, 200);
+    assert.strictEqual((await call('/expenses', { token: a, body: { category: 'أخرى', amount: 50, spent_on: last + '-15' } })).status, 409);
+    assert.strictEqual((await call('/expenses', { token: b, body: { category: 'أخرى', amount: 50, spent_on: last + '-15' } })).status, 200); // other clinic unaffected
+    assert.strictEqual((await call(`/owner/months/${last}/reopen`, { token: a, body: {} })).status, 400);
+    assert.strictEqual((await call(`/owner/months/${last}/reopen`, { token: a, body: { reason: 'فاتورة كهرباء متأخرة' } })).status, 200);
+    assert.strictEqual((await call('/expenses', { token: a, body: { category: 'أخرى', amount: 50, spent_on: last + '-15' } })).status, 200);
+  } finally { srv.close(); }
+});

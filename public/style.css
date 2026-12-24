@@ -417,3 +417,20 @@ table.heat.cohort td { height: 30px; } table.heat.cohort td:not(.heatc) { backgr
 tfoot td { font-weight: 700; background: var(--surface-2); }
 @media print { .rep-tabs { display: none !important; } .card { break-inside: avoid; box-shadow: none; } }
 td.nowrap, .nowrap td { white-space: nowrap; } #rep-pnl td, #rep-pnl th { white-space: nowrap; }
+
+/* owner routine: brief, setup, month close */
+.brief { background: linear-gradient(135deg, var(--surface), color-mix(in srgb, var(--brand) 6%, var(--surface))); }
+.brief-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; } .brief-h h2 { font-size: 18px; }
+.brief-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+.brief-line { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line-2); color: var(--ink-2); font-size: 13.5px; line-height: 1.5; }
+a.brief-line:hover { border-color: var(--brand); } .brief-line .chip-ic { width: 32px; height: 32px; flex: none; background: var(--brand-soft); color: var(--brand-ink); }
+.brief-line.good .chip-ic { background: var(--green-soft); color: var(--green); } .brief-line.warn .chip-ic { background: var(--amber-soft); color: var(--amber); } .brief-line.bad .chip-ic { background: var(--red-soft); color: var(--red); }
+.setup-card { display: flex; align-items: center; gap: 16px; color: var(--ink); border: 1px solid color-mix(in srgb, var(--brand) 30%, var(--line)); }
+.setup-hero { display: flex; align-items: center; gap: 20px; }
+.setup-list { padding: 4px 0; } .setup-step { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--line-2); } .setup-step:last-child { border: 0; }
+.setup-n { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); font-weight: 700; flex: none; border: 2px solid var(--line); }
+.setup-step.done .setup-n { background: var(--brand); border-color: var(--brand); color: #fff; } .setup-step.done b { color: var(--muted); } .setup-step.partial .setup-n { border-color: var(--amber); color: var(--amber); }
+.close-list { display: grid; gap: 8px; } .close-item { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; background: var(--surface-2); }
+.close-ic { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; } .close-ic .ic { width: 16px; height: 16px; }
+.close-item.ok .close-ic { background: var(--green-soft); color: var(--green); } .close-item.warn .close-ic { background: var(--amber-soft); color: var(--amber); } .close-item.bad .close-ic { background: var(--red-soft); color: var(--red); }
+.close-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .close-sum div { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; } .close-sum > div > span { display: block; font-size: 12px; color: var(--muted); } .close-sum b { font-size: 17px; }

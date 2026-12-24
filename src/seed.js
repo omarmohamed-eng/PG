@@ -143,6 +143,9 @@ db.transaction(() => {
       addVisit(aid, pt, doc, day, time, k);
     }
   }
+  // the rest of the last two weeks at the clinic's usual pace
+  const histCtx = { db, cid, clinic, docs, svcs, insurers, riyadh, saudiId, cases, nextNo, computeInvoice, zatcaQr, chainInvoice };
+  require('./seed-history')(histCtx, { fromDay: -13, toDay: -1, costs: false });
   // today
   const day = riyadh();
   statusesToday.forEach((st, n) => {

@@ -65,9 +65,10 @@ const bindRange = (keyFrom, keyTo) => { $('#from').onchange = (e) => { state[key
 
 routes.finance = async (view, tab = 'invoices') => {
   const tabs = [['invoices', 'الفواتير'], ['closing', 'إقفال اليوم']];
-  if (can('admin', 'accountant')) tabs.splice(1, 0, ['expenses', 'المصروفات']);
+  if (can('admin', 'accountant')) { tabs.splice(1, 0, ['expenses', 'المصروفات']); tabs.push(['month', 'إقفال الشهر']); }
   if (!tabs.some((t) => t[0] === tab)) tab = 'invoices';
   const tabsHtml = `<div class="tabs no-print">${tabs.map((t) => `<a href="#/finance/${t[0]}" class="${t[0] === tab ? 'active' : ''}">${t[1]}</a>`).join('')}</div>`;
+  if (tab === 'month') return monthCloseView(view, tabsHtml);
   const from = state.finFrom || todayStr().slice(0, 8) + '01', to = state.finTo || todayStr();
   if (tab === 'invoices') {
     const list = await api(`/invoices?from=${from}&to=${to}`);

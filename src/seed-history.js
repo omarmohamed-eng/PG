@@ -1,9 +1,9 @@
 // A year of past activity for the demo clinic, so the monthly reports (profit, VAT, patients, busy hours) have real shape:
 // growth over the year, a quieter Ramadan and summer, evening peaks, new and returning patients, no-shows, expenses with VAT.
 // Runs inside the seed transaction, before the detailed last-two-weeks data.
-module.exports = function seedHistory(ctx) {
+module.exports = function seedHistory(ctx, { fromDay = -358, toDay = -14, costs = true } = {}) {
   const { db, cid, clinic, docs, svcs, insurers, riyadh, saudiId, cases, nextNo, computeInvoice, zatcaQr, chainInvoice } = ctx;
-  let seed = 20261224;
+  let seed = 20261224 + (fromDay + 400) * 7919;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const weighted = (pairs) => { const t = pairs.reduce((s, p) => s + p[1], 0); let r = rnd() * t; for (const [v, w] of pairs) { if ((r -= w) < 0) return v; } return pairs[0][0]; };
@@ -28,7 +28,7 @@ module.exports = function seedHistory(ctx) {
   const eIns = db.prepare('INSERT INTO expenses (clinic_id,spent_on,category,description,amount,pay_method,vat) VALUES (?,?,?,?,?,?,?)');
 
   const pool = [];
-  let fileNo = 1000, idN = 3000, made = 0;
+  let fileNo = db.prepare('SELECT COALESCE(MAX(file_no), 1000) m FROM patients WHERE clinic_id=? AND file_no < 5000').get(cid).m, idN = 3000 + (fileNo - 1000), made = 0;
   function newPatient(day) {
     const female = rnd() < 0.52;
     const expat = rnd() < 0.22 ? pick(expats) : null;
@@ -64,12 +64,13 @@ module.exports = function seedHistory(ctx) {
   };
 
   let visits = 0;
-  for (let d = -358; d <= -14; d++) {
+  for (let d = fromDay; d <= toDay; d++) {
     const day = riyadh(d);
     const dow = new Date(day + 'T12:00:00Z').getUTCDay(); // 5 = Friday
     if (dow === 5) continue;
     const n = Math.round((15 + rnd() * 9) * factor(day) * (dow === 6 ? 0.8 : 1));
     for (let j = 0; j < n; j++) {
+      if (!pool.length) pool.push(...db.prepare('SELECT id, nationality, insurer_id FROM patients WHERE clinic_id=? AND file_no < 5000').all(cid).map((p) => ({ id: p.id, nationality: p.nationality, insurer: insurers.find((i) => i.id === p.insurer_id) || null })));
       const isNew = pool.length < 60 || rnd() < 0.26;
       const pt = isNew ? newPatient(day) : pool[Math.floor(Math.pow(rnd(), 1.6) * pool.length)] ;
       const doc = docs[Math.floor(rnd() * docs.length)];
@@ -99,7 +100,7 @@ module.exports = function seedHistory(ctx) {
       const owes = rnd() < (age > 120 ? 0.01 : 0.03);
       const partial = owes && rnd() < 0.5;
       const paid = owes ? (partial ? Math.round(calc.patientShare / 2) : 0) : calc.patientShare;
-      const claim = pt.insurer ? (age > 75 ? weighted([['paid', 85], ['rejected', 6], ['approved', 9]]) : age > 35 ? weighted([['approved', 50], ['submitted', 30], ['paid', 15], ['rejected', 5]]) : weighted([['submitted', 60], ['pending', 30], ['approved', 10]])) : null;
+      const claim = pt.insurer ? (age > 75 ? weighted([['paid', 93], ['rejected', 6], ['approved', 1]]) : age > 35 ? weighted([['approved', 50], ['submitted', 30], ['paid', 15], ['rejected', 5]]) : weighted([['submitted', 60], ['pending', 30], ['approved', 10]])) : null;
       const qr = zatcaQr({ sellerName: clinic.name, vatNumber: clinic.vat_number, timestamp: at.replace(' ', 'T') + '+03:00', total: calc.total, vat: calc.vat });
       const iid = iIns.run(cid, nextNo(day), pt.id, vid, at, calc.subtotal, discount, calc.vatRate, calc.vat, calc.total, pt.insurer?.id || null, calc.insuranceShare, calc.patientShare,
         paid, paid > 0 ? weighted([['مدى', 55], ['نقدي', 20], ['Apple Pay', 15], ['بطاقة ائتمانية', 10]]) : null, claim, paid >= calc.patientShare ? 'paid' : paid > 0 ? 'partial' : 'issued', qr).lastInsertRowid;
@@ -108,6 +109,7 @@ module.exports = function seedHistory(ctx) {
     }
   }
 
+  if (!costs) return { patients: made, visits };
   // Monthly running costs, with VAT where the supplier charges it.
   const vatOf = (amt) => Math.round((amt * 15 / 115) * 100) / 100;
   const monthStarts = [];
@@ -131,5 +133,12 @@ module.exports = function seedHistory(ctx) {
       eIns.run(cid, r[0], r[1], r[2], r[3], r[4], vat);
     }
   }
+  db.prepare('UPDATE clinics SET setup_ack=? WHERE id=?').run(JSON.stringify({ hours: '2026-01-02 10:00:00', services: '2026-01-02 10:00:00' }), cid);
+  // Months before last month were closed by the owner, as a clinic that uses the system would have done.
+  const closeIns = db.prepare('INSERT OR IGNORE INTO month_closes (clinic_id,month,closed_at,closed_by,snapshot) VALUES (?,?,?,?,NULL)');
+  const admin = db.prepare("SELECT id FROM users WHERE clinic_id=? AND role='admin'").get(cid).id;
+  const lastMonth = (() => { const t = riyadh(); const [y, m] = t.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; })();
+  const nextMonth = (m) => { let [y, mm] = m.split('-').map(Number); mm++; if (mm > 12) { mm = 1; y++; } return `${y}-${String(mm).padStart(2, '0')}`; };
+  for (const m of monthStarts.map((x) => x.slice(0, 7))) if (m < lastMonth) closeIns.run(cid, m, `${nextMonth(m)}-03 21:00:00`, admin);
   return { patients: made, visits };
 };
