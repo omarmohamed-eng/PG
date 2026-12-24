@@ -231,6 +231,7 @@ const PATIENT_FIELDS = ['name', 'national_id', 'id_type', 'nationality', 'gender
   'blood_type', 'allergies', 'chronic', 'insurer_id', 'policy_no', 'member_no', 'insurance_expiry', 'notes', 'source', 'referred_by'];
 let growth = null;
 let docsMod = null; // set once the January growth module is mounted below
+let clinicalMod = null; // prescription checks, vital charts, growth charts, pregnancy follow-up
 let ownerMod = null; // setup checklist, morning brief, month close
 let reportsMod = null; // owner reports: monthly profit, VAT return, money owed, patients, busy hours, stock
 let plusMod = null; // wallet, memberships, payment plans and the rest of the February set
@@ -1019,6 +1020,7 @@ app.post('/api/public/:slug/book', wrap((req) => {
 const features = require('./features')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, addMinutes, assertFree, assertResourceFree, nextQueueNo, issueInvoice });
 plusMod = require('./plus')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, issueInvoice, payInvoice });
 reportsMod = require('./reports')(app, { auth, role, wrap, HttpError, today, round2 });
+clinicalMod = require('./clinical2')(app, { auth, role, wrap, HttpError, audit, today, nowLocal });
 ownerMod = require('./owner')(app, { auth, role, wrap, HttpError, audit, today, nowLocal, round2, getReports: () => reportsMod, getPlus: () => plusMod });
 docsMod = require('./docs')(app, { auth, role, wrap, HttpError, audit, nowLocal, round2, issueInvoice, zatcaQr, getPlus: () => plusMod });
 fatooraMod = require('./fatoora-app')(app, { auth, role, wrap, HttpError, audit, nowLocal });

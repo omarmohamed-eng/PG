@@ -537,6 +537,37 @@ db.transaction(() => {
     // patient portal link for the demo patient
     db.prepare('UPDATE patients SET portal_token=? WHERE id=?').run(require('crypto').randomBytes(16).toString('hex'), patients[0].id);
   }
+  // ---------- charts: a diabetic's sugar and pressure, a toddler's growth, a pregnancy ----------
+  {
+    const rd = db.prepare('INSERT INTO patient_readings (clinic_id,patient_id,kind,v1,v2,context,taken_at,source) VALUES (?,?,?,?,?,?,?,?)');
+    const dm = patients[2].id;
+    [[-170, 168, 150, 92], [-150, 161, 148, 90], [-128, 152, 146, 91], [-105, 147, 142, 88], [-84, 139, 140, 88], [-63, 131, 136, 85], [-42, 126, 134, 84], [-21, 118, 130, 82], [-7, 112, 128, 80]].forEach(([d, fbs, sys, dia], n) => {
+      rd.run(cid, dm, 'glucose', fbs, null, 'fasting', `${riyadh(d)} 07:30`, n % 2 ? 'home' : 'clinic');
+      rd.run(cid, dm, 'glucose', fbs + 45 + (n % 3) * 12, null, 'after_meal', `${riyadh(d + 1)} 14:30`, 'home');
+      rd.run(cid, dm, 'bp', sys, dia, null, `${riyadh(d)} 10:00`, n % 2 ? 'home' : 'clinic');
+    });
+    rd.run(cid, dm, 'glucose', 8.4, null, 'hba1c', `${riyadh(-170)} 09:00`, 'clinic');
+    rd.run(cid, dm, 'glucose', 7.6, null, 'hba1c', `${riyadh(-84)} 09:00`, 'clinic');
+    rd.run(cid, dm, 'glucose', 6.9, null, 'hba1c', `${riyadh(-7)} 09:00`, 'clinic');
+    // a toddler seen at the well-baby visits since birth
+    const born = riyadh(-670);
+    const tod = kid.run(cid, cid, 'ليان محمد الحربي', 'أنثى', born, headRow.phone, 'الرياض', 'سعودي', head, 'ابنة', 'google').lastInsertRowid;
+    [[0, 3.2, 49.5, 34.2], [1, 4.3, 53.8, 36.8], [2, 5.4, 57.4, 38.4], [4, 6.6, 62.6, 40.6], [6, 7.4, 65.9, 42.0], [9, 8.3, 70.4, 43.5], [12, 9.0, 74.3, 44.6], [15, 9.6, 77.6, 45.3], [18, 10.1, 80.9, 45.9], [21, 10.6, 83.6, 46.3]].forEach(([m, w, h, hcm]) => {
+      const at = `${riyadh(-670 + Math.round(m * 30.4375))} 10:00`;
+      rd.run(cid, tod, 'weight', w, null, null, at, 'clinic');
+      rd.run(cid, tod, 'height', h, null, null, at, 'clinic');
+      rd.run(cid, tod, 'hc', hcm, null, null, at, 'clinic');
+    });
+    // the mother is pregnant again: 26 weeks, followed here
+    const mom = patients[1].id;
+    db.prepare('UPDATE patients SET birth_date=? WHERE id=?').run(riyadh(-365 * 31 - 140), mom);
+    const lmp = riyadh(-182);
+    const g = db.prepare("INSERT INTO pregnancies (clinic_id,patient_id,lmp,edd,pre_weight,height,gravida,para,risk,notes,created_at) VALUES (?,?,?,date(?, '+280 days'),?,?,?,?,?,?,?)")
+      .run(cid, mom, lmp, lmp, 64, 162, 3, 2, null, 'حملين سابقين بولادة طبيعية', `${riyadh(-120)} 10:00:00`).lastInsertRowid;
+    const anc = db.prepare('INSERT INTO anc_visits (clinic_id,pregnancy_id,visit_date,weight,bp_sys,bp_dia,fundal_cm,fhr,urine,notes) VALUES (?,?,?,?,?,?,?,?,?,?)');
+    [[-120, 64.8, 110, 70, null, null, 'سليم', 'زيارة الحجز، التحاليل طبيعية، Rh موجب'], [-98, 65.5, 112, 72, null, 152, 'سليم', 'سونار NT طبيعي'], [-70, 67.6, 114, 72, 18, 148, 'سليم', ''],
+      [-49, 69.4, 116, 74, 21, 146, 'سليم', 'سونار التشوهات طبيعي، أنثى'], [-21, 71.3, 118, 76, 24, 144, 'سليم', '']].forEach(([d, w, sy, di, fh, fhr, ur, nt]) => anc.run(cid, g, riyadh(d), w, sy, di, fh, fhr, ur, nt || null));
+  }
 })();
 
 console.log('Demo clinic created. Login: admin@demo.sa');

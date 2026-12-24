@@ -434,3 +434,28 @@ a.brief-line:hover { border-color: var(--brand); } .brief-line .chip-ic { width:
 .close-ic { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; } .close-ic .ic { width: 16px; height: 16px; }
 .close-item.ok .close-ic { background: var(--green-soft); color: var(--green); } .close-item.warn .close-ic { background: var(--amber-soft); color: var(--amber); } .close-item.bad .close-ic { background: var(--red-soft); color: var(--red); }
 .close-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .close-sum div { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; } .close-sum > div > span { display: block; font-size: 12px; color: var(--muted); } .close-sum b { font-size: 17px; }
+
+/* ---------- clinical safety and follow-up ---------- */
+#rxWarn { margin-top: 10px; }
+.rx-warn { display: grid; gap: 8px; }
+.rx-w { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2, var(--surface)); }
+.rx-w.major { border-color: color-mix(in srgb, var(--red) 45%, transparent); background: color-mix(in srgb, var(--red) 8%, var(--surface)); }
+.rx-w.moderate { border-color: color-mix(in srgb, var(--amber) 45%, transparent); background: color-mix(in srgb, var(--amber) 8%, var(--surface)); }
+.rx-w.major .close-ic { color: var(--red); } .rx-w.moderate .close-ic { color: var(--amber); }
+.rx-ok { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 9px 12px; border-radius: 12px; color: var(--green); background: color-mix(in srgb, var(--green) 8%, var(--surface)); font-size: 13px; }
+.rx-ok svg { width: 16px; height: 16px; }
+.preg-empty { display: flex; gap: 16px; align-items: center; }
+.preg-empty > svg { width: 42px; height: 42px; color: var(--brand); flex: none; }
+.preg-hero .preg-age { font-size: 22px; margin: 4px 0; } .preg-hero .preg-age b { font-size: 34px; color: var(--brand); }
+.preg-facts { display: grid; grid-template-columns: repeat(2, minmax(130px, auto)); gap: 8px 22px; }
+.preg-facts > div > span { display: block; font-size: 12px; color: var(--muted); } .preg-facts b { font-size: 14px; }
+.preg-bar { position: relative; height: 10px; border-radius: 99px; background: var(--line-2); margin: 18px 0 6px; overflow: hidden; }
+.preg-bar i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 99px; background: linear-gradient(90deg, var(--rep-a), var(--brand)); }
+.preg-bar span { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--surface); }
+.anc-plan { display: grid; gap: 10px; }
+.anc-step { display: flex; gap: 10px; align-items: flex-start; }
+.anc-step .close-ic { flex: none; }
+.anc-step.ok .close-ic { color: var(--green); } .anc-step.bad .close-ic { color: var(--red); } .anc-step.now .close-ic { color: var(--brand); } .anc-step.later { opacity: 0.62; }
+.anc-step.now { padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--brand) 9%, transparent); }
+@media (max-width: 760px) { .preg-facts { grid-template-columns: 1fr 1fr; } .preg-empty { flex-direction: column; align-items: flex-start; } }
+td.num, th.num { display: table-cell; }
