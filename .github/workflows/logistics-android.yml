@@ -1,0 +1,64 @@
+name: Logistics Android app
+on:
+  push:
+    branches: [claude/project-thread-3isfng]
+    paths: ['logistics/mobile/**', '.github/workflows/logistics-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: logistics-android
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: logistics/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci --no-audit --no-fund && npm ci --prefix .. --no-audit --no-fund
+      - name: Build the app
+        run: |
+          npx cap sync android
+          chmod +x android/gradlew
+          (cd android && ./gradlew assembleDebug --no-daemon) 2>&1 | tee build.log || { grep -E "error:|\* What went wrong" -A3 build.log | head -40 | sed 's/^/::error::/'; exit 1; }
+          cp android/app/build/outputs/apk/debug/app-debug.apk darbak.apk
+      - name: Build a copy that talks to the test server
+        run: |
+          sed -i 's#"url": "https://[^"]*"#"url": "http://10.0.2.2:4100", "cleartext": true#' capacitor.config.json
+          sed -i 's#<application#<application android:usesCleartextTraffic="true"#' android/app/src/main/AndroidManifest.xml
+          npx cap sync android && (cd android && ./gradlew assembleDebug --no-daemon -q)
+          cp android/app/build/outputs/apk/debug/app-debug.apk test.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Start the test server
+        run: LOGISTICS_DB=/tmp/t.db DEMO=1 PORT=4100 nohup node ../server.js > /tmp/server.log 2>&1 &
+      - name: Test on an Android phone emulator
+        timeout-minutes: 18
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          working-directory: logistics/mobile
+          script: timeout 600 node test-emulator.js test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: logistics-android-apk
+          path: logistics/mobile/darbak.apk
+      - name: Publish to release logistics-android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view logistics-android >/dev/null 2>&1 || gh release create logistics-android --target "$GITHUB_SHA" --prerelease --title "Logistics driver app (Android)" --notes "Latest Android build of the driver and courier app. Demo build, not signed for a store."
+          gh release upload logistics-android darbak.apk --clobber

@@ -1,0 +1,8 @@
+{
+  "appId": "co.digitell.darbak",
+  "appName": "دربك",
+  "webDir": "www",
+  "server": { "url": "https://logistics.45-87-80-62.sslip.io", "errorPath": "offline.html" },
+  "backgroundColor": "#f5f8f7",
+  "android": { "allowMixedContent": false, "adjustMarginsForEdgeToEdge": "auto" }
+}

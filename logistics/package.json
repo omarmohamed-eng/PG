@@ -1,0 +1,17 @@
+{
+  "name": "logistics-saas",
+  "version": "0.1.0",
+  "private": true,
+  "description": "برنامج إدارة شركات اللوجستيات: من المصدر حتى التسليم والتحصيل، نسخة مصر ونسخة السعودية",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node seed.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=22.13" },
+  "dependencies": {
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4"
+  }
+}
