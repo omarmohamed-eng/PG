@@ -143,6 +143,8 @@ app.post('/api/login', wrap((req) => {
   return { token: newSession(u.id) };
 }));
 
+const loginMod = require('./login')(app, { auth, role, wrap, HttpError, newSession, audit });
+
 app.post('/api/logout', auth, wrap((req) => {
   db.prepare('DELETE FROM sessions WHERE token=?').run(req.token);
   return { ok: true };
@@ -174,7 +176,7 @@ app.put('/api/clinic', auth, role('admin'), wrap((req) => {
 
 // ---------- users ----------
 app.get('/api/users', auth, wrap((req) =>
-  db.prepare('SELECT id,name,email,role,specialty,active,commission_pct,base_salary,photo,room,license_no,stamp FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
+  db.prepare('SELECT id,name,email,phone,role,specialty,active,commission_pct,base_salary,photo,room,license_no,stamp,(pin_hash IS NOT NULL) has_pin FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
 
 // A profile photo is either one of the bundled images or a small JPEG the browser resized before upload.
 function cleanPhoto(v) {
@@ -190,6 +192,7 @@ app.post('/api/users', auth, role('admin'), wrap((req) => {
   if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email.toLowerCase())) throw new HttpError(409, 'البريد مسجل مسبقاً');
   const info = db.prepare('INSERT INTO users (clinic_id,name,email,password_hash,role,specialty,commission_pct) VALUES (?,?,?,?,?,?,?)')
     .run(req.user.clinic_id, name, email.toLowerCase(), bcrypt.hashSync(password, 10), r, specialty || null, Number(commission_pct) || 0);
+  if (req.body.phone) { const ph = loginMod.normPhone(req.body.phone); if (ph) db.prepare('UPDATE users SET phone=? WHERE id=?').run(ph, info.lastInsertRowid); }
   audit(req, 'create', 'user', info.lastInsertRowid);
   return { id: info.lastInsertRowid };
 }));
@@ -202,6 +205,11 @@ app.put('/api/users/:id', auth, role('admin'), wrap((req) => {
     f.stamp = req.body.stamp || null;
   }
   if (req.body.password) f.password_hash = bcrypt.hashSync(req.body.password, 10);
+  if (req.body.phone !== undefined) {
+    f.phone = loginMod.normPhone(req.body.phone);
+    if (req.body.phone && !f.phone) throw new HttpError(400, 'رقم الجوال غير صحيح، اكتبه بصيغة 05XXXXXXXX');
+    if (f.phone && db.prepare('SELECT 1 FROM users WHERE phone=? AND clinic_id=? AND id<>?').get(f.phone, req.user.clinic_id, req.params.id)) throw new HttpError(409, 'الرقم ده مسجل لموظف تاني في العيادة');
+  }
   updateRow('users', req.params.id, req.user.clinic_id, f);
   audit(req, 'update', 'user', +req.params.id);
   return { ok: true };

@@ -28,6 +28,10 @@ db.transaction(() => {
   u.run(cid, 'سارة القحطاني', 'reception@demo.sa', pw, 'reception', null);
   const photo = db.prepare('UPDATE users SET photo=? WHERE id=?');
   ['/img/av-m.jpg', '/img/av-f.jpg', '/img/av-c.jpg'].forEach((src, n) => photo.run(src, docs[n]));
+  // Phone sign-in and the reception PIN for the demo staff (fake numbers; demo PIN 1357).
+  db.prepare('UPDATE clinics SET is_demo=1 WHERE id=?').run(cid);
+  const pin = bcrypt.hashSync(process.env.DEMO_PIN || '1357', 10);
+  db.prepare('SELECT id FROM users WHERE clinic_id=? ORDER BY id').all(cid).forEach((r, n) => db.prepare('UPDATE users SET phone=?, pin_hash=? WHERE id=?').run(`96655510010${n}`, pin, r.id));
 
   const s = db.prepare('INSERT INTO services (clinic_id,name,code,price,duration_min) VALUES (?,?,?,?,?)');
   const svcs = [

@@ -41,6 +41,10 @@ const ICONS = {
   more: '<circle cx="5" cy="12" r="1.500"/><circle cx="12" cy="12" r="1.500"/><circle cx="19" cy="12" r="1.500"/>',
   box: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
   phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+  msg: '<path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z"/><path d="M8 10h8M8 13h5"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   star: '<path d="m12 3 2.700 5.600 6.300.900-4.500 4.400 1 6.100-5.500-2.900-5.500 2.900 1-6.100L3 9.500l6.300-.900z"/>',
   download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
@@ -74,7 +78,7 @@ const who = (name, sub, cls) => `<div class="who">${avatar(name, cls)}<div><b>${
 async function api(path, opts = {}) {
   const res = await fetch((window.API_BASE || '') + '/api' + path, {
     method: opts.method || (opts.body ? 'POST' : 'GET'),
-    headers: { 'Content-Type': 'application/json', ...(state.token ? { Authorization: 'Bearer ' + state.token } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(state.token ? { Authorization: 'Bearer ' + state.token } : {}), ...(opts.headers || {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
@@ -241,7 +245,7 @@ function shell() {
   $('#bellBtn').onclick = (e) => { e.stopPropagation(); showAlerts(); };
   $('#userBtn').onclick = async (e) => { e.stopPropagation(); closePops();
     const clock = window.clockLabel ? await clockLabel() : null;
-    $('#userBtn').insertAdjacentHTML('beforeend', `<div class="pop" style="width:220px"><div class="item" style="cursor:default">${avatar(state.me.name)}<div><b>${esc(state.me.name)}</b><div class="xs muted" dir="ltr">${esc(state.me.email)}</div></div></div>${clock ? `<a class="item" onclick="closePops();clockInOut()">${ic('clock')}${esc(clock)}</a>` : ''}${can('doctor', 'admin') ? `<a class="item" onclick="closePops();myStamp()">${ic('edit')}ختمي وتوقيعي</a>` : ''}<a class="item" onclick="logout()">${ic('logout')}تسجيل الخروج</a></div>`); };
+    $('#userBtn').insertAdjacentHTML('beforeend', `<div class="pop" style="width:220px"><div class="item" style="cursor:default">${avatar(state.me.name)}<div><b>${esc(state.me.name)}</b><div class="xs muted" dir="ltr">${esc(state.me.email)}</div></div></div>${clock ? `<a class="item" onclick="closePops();clockInOut()">${ic('clock')}${esc(clock)}</a>` : ''}${can('doctor', 'admin') ? `<a class="item" onclick="closePops();myStamp()">${ic('edit')}ختمي وتوقيعي</a>` : ''}<a class="item" onclick="closePops();pinForm()">${ic('lock')}رقمي السري للاستقبال</a>${can('admin') ? `<a class="item" onclick="closePops();kioskSetup()">${ic('home')}أجهزة الاستقبال</a>` : ''}${localStorage.getItem('kioskSession') ? `<a class="item" onclick="lockKiosk()">${ic('lock')}قفل الجهاز</a>` : `<a class="item" onclick="logout()">${ic('logout')}تسجيل الخروج</a>`}</div>`); };
   let t;
   $('#gsearch').oninput = (e) => {
     clearTimeout(t); const q = e.target.value.trim();
