@@ -1,0 +1,41 @@
+name: Fakkarni iOS
+on:
+  push:
+    branches: [claude/project-thread-kf3yk6, main]
+    paths: ['fakkarni/mobile/**', '.github/workflows/fakkarni-ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    # أجهزة arm64 كانت مزحومة ومابتستلمش الشغل، فبنستخدم Intel
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: fakkarni/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npx cap sync ios
+      # من غير توقيع: بيتأكد إن مشروع الآيفون بيتبني. النشر محتاج حساب Apple Developer.
+      - run: xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+        working-directory: fakkarni/mobile/ios/App
+      - name: Open it on a simulator
+        working-directory: fakkarni/mobile/ios/App
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if 'iPhone' in d['name']))")
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
+          xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl launch "$id" co.digitell.fakkarni
+          sleep 25
+          xcrun simctl io "$id" screenshot "$RUNNER_TEMP/iphone.png"
+          xcrun simctl spawn "$id" launchctl list | grep co.digitell.fakkarni
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-screen
+          path: ${{ runner.temp }}/iphone.png
