@@ -79,25 +79,47 @@ ACT.copy = async ({ text }) => { try { await navigator.clipboard.writeText(text)
 ACT.gps = async ({ id }) => {
   const g = await get(`/vehicles/${id}/gps`), link = (u) => h`<div class="row"><input readonly class="ltr" value="${u}" aria-label="رابط الربط">${btn('copy', 'copy', 'نسخ', '', { text: u })}</div>`;
   const d = modal('ربط GPS', h`<div class="stack"><div class="row sp"><b style="font-size:19px">${g.plate}</b><div class="row">${livePill(g.state)}<span class="sm">${since(g.loc_at)}</span></div></div>
-    <div class="way"><span class="n">1</span><div><h3>موبايل السائق، من غير أي تركيب</h3><p class="mut">السائق يفتح البرنامج ويبدأ الرحلة، ومكانه بيوصل طول ما الصفحة مفتوحة قدامه.</p></div></div>
-    <div class="way"><span class="n">2</span><div><h3>موبايل السائق والشاشة مقفولة</h3><p class="mut" style="margin-bottom:10px">ينزّل تطبيق Traccar Client المجاني، ويحط الرابط ده في خانة Server URL، ويشغّل التتبع.</p>${link(g.url)}<div class="row wrap" style="margin-top:12px"><div class="qr">${raw(g.qr)}</div><p class="mut sm f1">أو يصوّر الكود بكاميرا الموبايل وينسخ الرابط. الرابط سري وخاص بالشاحنة دي بس.</p></div></div></div>
-    <div class="way"><span class="n">3</span><div><h3>جهاز تتبع مركّب في الشاحنة</h3><p class="mut" style="margin-bottom:10px">اكتب رقم الجهاز (IMEI)، وخلي سيرفر الجهاز يبعت على رابط الشركة. بنقبل صيغة OsmAnd وصيغة Traccar.</p>${link(g.company_url)}${admin() && h`<form data-imei class="row" style="margin-top:10px"><input name="gps_id" inputmode="numeric" value="${g.gps_id || ''}" placeholder="رقم الجهاز IMEI" aria-label="رقم الجهاز IMEI"><button class="btn p">حفظ</button></form>`}</div></div></div>`, { foot: h`${admin() && btn('gpsReset', 'refresh-cw', 'رابط جديد', '', { id })}<button class="btn p" data-x>تمام</button>` });
+    <div class="way"><span class="n">1</span><div><h3>موبايل السائق</h3><p class="mut" style="margin-bottom:10px">السائق ينزّل التطبيق، يدخل برقمه، ويوافق على الموقع مرة واحدة. مكانه بيوصل لوحده وقت الرحلة، حتى والشاشة مقفولة.</p><div class="row wrap"><div class="qr">${raw(g.app_qr)}</div><div class="stack f1" style="gap:9px"><p class="mut sm">السائق يصوّر الكود ده، أو ابعت له الرابط.</p><div class="row wrap"><a class="btn p" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${tr('نزّل تطبيق السائق من هنا')}: ${g.app_url}`)}">${ic('message-circle')}<span>إرسال واتساب</span></a>${btn('copy', 'copy', 'نسخ', '', { text: g.app_url })}</div></div></div></div></div>
+    <div class="way"><span class="n">2</span><div><h3>جهاز تتبع مركّب في الشاحنة</h3><p class="mut" style="margin-bottom:10px">اكتب رقم الجهاز (IMEI)، وخلي سيرفر الجهاز يبعت على رابط الشركة. ده شغل فني الجهاز مرة واحدة، والسائق مالوش دعوة بيه.</p>${link(g.company_url)}${admin() && h`<form data-imei class="row" style="margin-top:10px"><input name="gps_id" inputmode="numeric" value="${g.gps_id || ''}" placeholder="رقم الجهاز IMEI" aria-label="رقم الجهاز IMEI"><button class="btn p">حفظ</button></form>`}</div></div></div>`, { foot: h`<button class="btn p" data-x>تمام</button>` });
   $('[data-imei]', d)?.addEventListener('submit', async (e) => { e.preventDefault(); try { await post(`/vehicles/${id}/gps`, values(e.target)); toast('تم الحفظ'); refresh(); } catch (x) { toast(x.message); } });
 };
-ACT.gpsReset = ({ id }) => confirmBox('رابط جديد', 'الرابط القديم هيقف فوراً، ولازم تحط الجديد في موبايل السائق.', async () => { await post(`/vehicles/${id}/gps`, { reset: 1 }); document.querySelectorAll('dialog').forEach((x) => x.close()); ACT.gps({ id }); }, 'تغيير الرابط', true);
 
 // ---------- إرسال موقع السائق والمندوب ----------
 const GEO = { watch: null, beat: null, state: '', sent: 0, busy: false, lock: null };
 const qKey = () => `gps-${ME.user.id}`, queue = () => { try { return JSON.parse(localStorage.getItem(qKey())) || []; } catch { return []; } };
 const geoOn = () => ['courier', 'driver'].includes(ME?.user.role) && (!ME.company.demo || sessionStorage.getItem('realgps') === '1');
+const isAndroid = /Android/i.test(navigator.userAgent), appLink = () => PUB.apk && isAndroid && !APP;
 function geoBar() {
   if (!['courier', 'driver'].includes(ME.user.role)) return '';
+  if (APP) return appBar();
+  if (appLink()) return h`<div class="warn geo">${ic('smartphone')}<span class="f1">نزّل التطبيق عشان مكانك يوصل لوحده والشاشة مقفولة</span><a class="btn s p" href="/download/darbak.apk">${ic('download')}<span>تحميل</span></a></div>`;
   if (!geoOn()) return h`<div class="warn geo">${ic('satellite-dish')}<span class="f1">المكان هنا حركة تجريبية</span>${btn('realGps', 'locate-fixed', 'جرّب موقعي', 's')}</div>`;
   const [cls, text] = { ok: ['g', 'موقعك بيوصل للشركة. سيب الصفحة مفتوحة.'], denied: ['r', 'اسمح بالموقع من إعدادات المتصفح عشان الشركة تشوف مكانك'], net: ['', 'مفيش نت، المواقع محفوظة وهتتبعت لوحدها'], fail: ['', 'الموبايل مش قادر يحدد مكانك دلوقتي'] }[GEO.state] || ['', 'بنحدد مكانك'];
   return h`<div class="warn geo ${cls}">${ic('satellite-dish')}<span class="f1">${text}</span></div>`;
 }
 const geoState = (s) => { if (GEO.state === s) return; GEO.state = s; const el = $('[data-geo]'); if (el) paint(el, geoBar()); };
-ACT.realGps = () => confirmBox('جرّب موقعي', 'مكانك الحقيقي هيظهر على خريطة النسخة التجريبية، وأي حد معاه رابط التجربة يقدر يشوفه لحد ما البيانات تترجع من الأول كل يوم.', async () => { sessionStorage.setItem('realgps', '1'); locate(); }, 'موافق');
+ACT.realGps = () => confirmBox('جرّب موقعي', DEMO_GPS, async () => { sessionStorage.setItem('realgps', '1'); locate(); }, 'موافق');
+// ---------- داخل تطبيق الأندرويد: خدمة الموبايل هي اللي بتبعت ----------
+const APP = !!window.Capacitor?.isNativePlatform?.(), native = (m, o = {}) => window.Capacitor.nativePromise('DriverGps', m, o);
+let NAT = {};
+function appBar() {
+  const s = NAT, bar = (cls, text, b) => h`<div class="warn geo ${cls}">${ic('satellite-dish')}<span class="f1">${text}</span>${b}</div>`;
+  if (s.running && !s.gps) return bar('r', 'الموقع مقفول في الموبايل', btn('natSet', null, 'افتحه', 's', { what: 'gps' }));
+  if (s.running) return s.error === 'net' ? bar('', 'مفيش نت، المواقع محفوظة وهتتبعت لوحدها') : s.sent ? bar('g', 'مكانك بيوصل للشركة، حتى لو قفلت الشاشة') : bar('', 'بنحدد مكانك');
+  if (s.asked && !s.allowed) return bar('r', 'لازم توافق على الموقع الدقيق عشان الشركة تشوف مكانك', btn('natSet', null, 'الإعدادات', 's', { what: 'app' }));
+  return bar('', 'شغّل الموقع مرة واحدة، وبعدها كله تلقائي', btn('natOn', 'locate-fixed', 'تشغيل', 's p'));
+}
+const natShow = (s) => { const asked = NAT.asked; NAT = { ...s, asked }; const el = $('[data-geo]'); if (el) paint(el, appBar()); };
+const natStart = async () => { const s = await native('start', { title: tr('مكانك بيوصل للشركة'), text: tr('بيقف لوحده لما الشغل يخلص') }); NAT.asked = true; localStorage.setItem('gpsok', ME.user.id); natShow(s); };
+ACT.natOn = () => (ME.company.demo ? confirmBox('تشغيل الموقع', DEMO_GPS, natStart, 'موافق') : natStart());
+ACT.natSet = ({ what }) => native('settings', { what });
+async function natLocate() {
+  clearInterval(GEO.beat); const s = await native('status');
+  // وافق قبل كده بنفس الحساب: يشتغل من غير أي ضغطة
+  if (!s.running && s.allowed && localStorage.getItem('gpsok') === String(ME.user.id)) await natStart(); else natShow(s);
+  GEO.beat = setInterval(async () => { if (!document.hidden && ME) natShow(await native('status')); }, 5000);
+}
+const DEMO_GPS = 'مكانك الحقيقي هيظهر على خريطة النسخة التجريبية، وأي حد معاه رابط التجربة يقدر يشوفه لحد ما البيانات تترجع من الأول كل يوم.';
 async function geoSend() {
   if (GEO.busy || !ME) return; const q = queue(); if (!q.length) return;
   GEO.busy = true; const part = q.slice(0, 200);
@@ -110,8 +132,9 @@ function geoPoint(p) {
   if (at - GEO.sent > 14000) geoSend();
 }
 async function awake() { try { if (geoOn() && document.visibilityState === 'visible') GEO.lock = await navigator.wakeLock?.request('screen'); } catch { /* البطارية ضعيفة أو المتصفح لا يدعمها */ } }
-function geoStop() { if (GEO.watch !== null) navigator.geolocation.clearWatch(GEO.watch); clearInterval(GEO.beat); GEO.watch = null; GEO.state = ''; GEO.lock?.release().catch(() => {}); GEO.lock = null; }
+function geoStop() { if (APP) native('stop').catch(() => {}); if (GEO.watch !== null) navigator.geolocation.clearWatch(GEO.watch); clearInterval(GEO.beat); GEO.watch = null; GEO.state = ''; GEO.lock?.release().catch(() => {}); GEO.lock = null; }
 function locate() {
+  if (APP) { if (['courier', 'driver'].includes(ME?.user.role)) natLocate().catch((e) => toast(e.message)); return; }
   geoStop(); if (!geoOn() || !navigator.geolocation) return;
   const o = { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 }, err = (e) => geoState(e.code === 1 ? 'denied' : 'fail');
   GEO.watch = navigator.geolocation.watchPosition(geoPoint, err, o);
@@ -119,4 +142,4 @@ function locate() {
   GEO.beat = setInterval(() => { navigator.geolocation.getCurrentPosition(geoPoint, err, o); geoSend(); }, 60000);
   awake(); refresh();
 }
-document.addEventListener('visibilitychange', awake); addEventListener('online', geoSend);
+document.addEventListener('visibilitychange', () => { if (APP) { if (!document.hidden && ME) locate(); } else awake(); }); addEventListener('online', geoSend);

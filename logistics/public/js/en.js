@@ -935,7 +935,25 @@ window.EN = {
  "المندوب فين دلوقتي": "Where the courier is now",
  "الشاحنة فين دلوقتي": "Where the truck is now",
  "مكان المستودع": "Warehouse location",
- "اضغط على مكان المستودع في الخريطة": "Tap the warehouse location on the map"
+ "اضغط على مكان المستودع في الخريطة": "Tap the warehouse location on the map",
+ "السائق ينزّل التطبيق، يدخل برقمه، ويوافق على الموقع مرة واحدة. مكانه بيوصل لوحده وقت الرحلة، حتى والشاشة مقفولة.": "The driver installs the app, signs in, and allows location once. The location is sent automatically during the trip, even with the screen off.",
+ "السائق يصوّر الكود ده، أو ابعت له الرابط.": "The driver scans this code, or you send the link.",
+ "نزّل تطبيق السائق من هنا": "Download the driver app here",
+ "إرسال واتساب": "Send on WhatsApp",
+ "اكتب رقم الجهاز (IMEI)، وخلي سيرفر الجهاز يبعت على رابط الشركة. ده شغل فني الجهاز مرة واحدة، والسائق مالوش دعوة بيه.": "Enter the device number (IMEI), and have the device server send to the company link. The installer does this once. The driver does nothing.",
+ "نزّل التطبيق عشان مكانك يوصل لوحده والشاشة مقفولة": "Get the app so your location is sent even with the screen off",
+ "تحميل": "Download",
+ "الموقع مقفول في الموبايل": "Location is turned off on this phone",
+ "افتحه": "Turn on",
+ "مكانك بيوصل للشركة، حتى لو قفلت الشاشة": "Your location is being sent, even with the screen off",
+ "لازم توافق على الموقع الدقيق عشان الشركة تشوف مكانك": "Allow precise location so the company can see you",
+ "الإعدادات": "Settings",
+ "شغّل الموقع مرة واحدة، وبعدها كله تلقائي": "Turn location on once. After that it is automatic",
+ "تشغيل": "Turn on",
+ "مكانك بيوصل للشركة": "Your location is being sent",
+ "بيقف لوحده لما الشغل يخلص": "Stops by itself when the work is done",
+ "تشغيل الموقع": "Turn on location",
+ "تطبيق السائق والمندوب للأندرويد": "Driver and courier app for Android"
 };
 // جمل فيها اسم متغير
 window.EN_RULES = [

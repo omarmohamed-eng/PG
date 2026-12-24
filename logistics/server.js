@@ -1,5 +1,6 @@
 const express = require('express');
 const path = require('node:path');
+const fs = require('node:fs');
 const QRCode = require('qrcode');
 const { open } = require('./db');
 const U = require('./lib/util');
@@ -147,7 +148,7 @@ function createApp(db = open(), opts = {}) {
   }
 
   // ---------- الدخول ----------
-  app.get('/api/public', (_req, res) => res.json({ demo, map: mapCfg }));
+  app.get('/api/public', (_req, res) => res.json({ demo, map: mapCfg, apk: fs.existsSync(path.join(__dirname, 'public', 'download', 'darbak.apk')) }));
   app.post('/api/register', (req, res) => {
     throttle('reg:' + req.ip);
     const b = req.body || {}, c = C.COUNTRIES[b.country];
@@ -208,12 +209,14 @@ function createApp(db = open(), opts = {}) {
     const v = req.user.role === 'driver' ? q("SELECT v.id FROM trips t JOIN vehicles v ON v.id = t.vehicle_id WHERE t.driver_id = ? AND t.status = 'road' ORDER BY t.id DESC LIMIT 1").get(req.user.id) : null;
     let ok = 0;
     tx(() => { for (const x of list) {
-      const n = (k) => (Number.isFinite(x?.[k]) ? x[k] : null), p = { lat: n('lat'), lng: n('lng'), speed: n('speed') === null ? null : n('speed') * 3.6, heading: n('heading'), accuracy: n('accuracy'), battery: null, at: new Date(n('at') || Date.now()) };
+      const n = (k) => (Number.isFinite(x?.[k]) ? x[k] : null), p = { lat: n('lat'), lng: n('lng'), speed: n('speed') === null ? null : n('speed') * 3.6, heading: n('heading'), accuracy: n('accuracy'), battery: n('battery') === null ? null : Math.max(0, Math.min(100, Math.round(n('battery')))), at: new Date(n('at') || Date.now()) };
       if (Number.isNaN(p.at.getTime())) continue;
       if (G.record(req.co.id, { user: req.user }, p, 'phone')) ok++;
       if (v) G.record(req.co.id, { vehicle: v }, p, 'phone');
     } });
-    res.json({ ok, vehicle: !!v });
+    // التطبيق يوقف الإرسال لوحده لما مفيش شغل، حفاظاً على خصوصية السائق وبطاريته
+    const work = req.user.role === 'driver' ? !!v : !!q("SELECT 1 FROM shipments WHERE courier_id = ? AND stage = 'courier' LIMIT 1").get(req.user.id);
+    res.json({ ok, vehicle: !!v, work });
   });
 
   // ---------- الخريطة المباشرة ----------
@@ -1030,7 +1033,8 @@ function createApp(db = open(), opts = {}) {
       if (!v.gps_key) { v.gps_key = crypto.randomBytes(12).toString('hex'); q('UPDATE vehicles SET gps_key = ? WHERE id = ?').run(v.gps_key, v.id); }
       let ck = req.co.gps_key;
       if (!ck) { ck = crypto.randomBytes(16).toString('hex'); q('UPDATE companies SET gps_key = ? WHERE id = ?').run(ck, req.co.id); }
-      res.json({ plate: v.plate, url: base + v.gps_key, company_url: base + ck, gps_id: v.gps_id, ...G.pub(v), qr: await QRCode.toString(base + v.gps_key, { type: 'svg', margin: 0 }) });
+      const app_url = `${req.protocol}://${req.get('host')}/download/darbak.apk`;
+      res.json({ app_url, app_qr: await QRCode.toString(app_url, { type: 'svg', margin: 0 }), plate: v.plate, url: base + v.gps_key, company_url: base + ck, gps_id: v.gps_id, ...G.pub(v), qr: await QRCode.toString(base + v.gps_key, { type: 'svg', margin: 0 }) });
     } catch (e) { next(e); }
   });
   app.post('/api/vehicles/:id/gps', auth('admin'), (req, res) => {

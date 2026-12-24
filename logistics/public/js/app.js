@@ -1,6 +1,6 @@
 // الدخول والتنقل. آخر ملف يتحمل
 // ---------- الدخول ----------
-let demo = false, land = localStorage.getItem('land') || 'EG';
+let demo = false, PUB = {}, land = localStorage.getItem('land') || 'EG';
 const RICON = { admin: 'layout-dashboard', ops: 'route', warehouse: 'warehouse', driver: 'truck', courier: 'bike', client: 'shopping-bag' };
 const demoSwitch = () => h`<section class="card"><header><h2>جرّب دور تاني</h2></header>${demoPick()}</section>`;
 const demoPick = () => h`<div class="seg" style="margin-bottom:14px">${[['EG', 'نسخة مصر'], ['SA', 'نسخة السعودية']].map(([k, l]) => h`<button type="button" data-act="land" data-k="${k}" class="${land === k ? 'on' : ''}">${l}</button>`)}</div><div class="roles">${Object.entries(ROLE).map(([k, l]) => h`<button type="button" data-act="demo" data-role="${k}">${ic(RICON[k])}<span>${l}</span></button>`)}</div>`;
@@ -13,7 +13,7 @@ function login() {
   const reg = mode === 'register', box = $('#app');
   paint(box, h`<div class="auth"><div class="ph"><h1>شحنتك من المصدر لحد باب العميل</h1><p>شاحنات ومستودعات وتوصيل وتحصيل في برنامج واحد، بنسخة لمصر ونسخة للسعودية.</p></div><div class="bx"><div class="row sp" style="margin-bottom:22px"><div class="brand" style="padding:0">${ic('route')}<span>دربك</span></div>${btn('lang', 'languages', LANG === 'ar' ? 'English' : 'العربية', 's')}</div>
     ${demo && !reg && h`<h2 style="margin-bottom:10px">جرّب البرنامج</h2>${demoPick()}<p class="mut sm" style="margin:10px 0 26px">الأسماء والأرقام في التجربة وهمية.</p>`}
-    <h2 style="margin-bottom:14px">${reg ? 'حساب شركة جديد' : 'دخول'}</h2><form id="auth" class="stack" style="gap:13px" novalidate>${reg ? [field({ k: 'country', l: 'البلد', opts: { EG: 'مصر', SA: 'السعودية' } }), field({ k: 'company', l: 'اسم الشركة' }), field({ k: 'name', l: 'اسمك' })] : ''}${field({ k: 'phone', l: 'رقم الجوال', type: 'tel' })}<label class="f"><span>كلمة السر</span><input name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}"></label><div class="err-box" role="alert" style="margin:0" hidden></div><button class="btn p big">${reg ? 'إنشاء الحساب' : 'دخول'}</button></form><p style="margin-top:16px;text-align:center"><a href="#" data-act="mode" data-m="${reg ? 'login' : 'register'}">${reg ? 'عندي حساب' : 'شركة جديدة؟ افتح حساب'}</a></p></div></div>`);
+    <h2 style="margin-bottom:14px">${reg ? 'حساب شركة جديد' : 'دخول'}</h2><form id="auth" class="stack" style="gap:13px" novalidate>${reg ? [field({ k: 'country', l: 'البلد', opts: { EG: 'مصر', SA: 'السعودية' } }), field({ k: 'company', l: 'اسم الشركة' }), field({ k: 'name', l: 'اسمك' })] : ''}${field({ k: 'phone', l: 'رقم الجوال', type: 'tel' })}<label class="f"><span>كلمة السر</span><input name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}"></label><div class="err-box" role="alert" style="margin:0" hidden></div><button class="btn p big">${reg ? 'إنشاء الحساب' : 'دخول'}</button></form><p style="margin-top:16px;text-align:center"><a href="#" data-act="mode" data-m="${reg ? 'login' : 'register'}">${reg ? 'عندي حساب' : 'شركة جديدة؟ افتح حساب'}</a></p>${appLink() && h`<p style="margin-top:20px"><a class="btn big" href="/download/darbak.apk">${ic('download')}<span>تطبيق السائق والمندوب للأندرويد</span></a></p>`}</div></div>`);
   $('#auth').addEventListener('submit', async (e) => { e.preventDefault(); const er = $('.err-box'); er.hidden = true; try { await post(reg ? '/register' : '/login', values(e.target)); mode = 'login'; location.hash = ''; await boot(); } catch (x) { er.hidden = false; er.textContent = tr(x.message); } });
 }
 
@@ -50,7 +50,7 @@ ACT.retry = () => route();
 refresh = () => route(true);
 boot.redraw = () => (ME ? refresh() : login());
 async function boot() {
-  try { demo = (await get('/public')).demo; ME = await get('/me'); land = ME.company.country; } catch (e) { ME = null; if (e.status !== 401) { paint($('#app'), h`<div class="app">${empty('circle-alert', e.message)}<button class="btn big" data-act="reload">حاول تاني</button></div>`); return; } return login(); }
+  try { PUB = await get('/public'); demo = PUB.demo; ME = await get('/me'); land = ME.company.country; } catch (e) { ME = null; if (e.status !== 401) { paint($('#app'), h`<div class="app">${empty('circle-alert', e.message)}<button class="btn big" data-act="reload">حاول تاني</button></div>`); return; } return login(); }
   shell(); await route(); locate();
 }
 ACT.reload = () => location.reload();
