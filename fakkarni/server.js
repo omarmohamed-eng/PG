@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { startRates } from './rates.js';
+import { startPush, goodEndpoint } from './push.js';
 
 const scrypt = promisify(crypto.scrypt);
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -18,13 +19,13 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const b64 = (min, max) => (v) => typeof v === 'string' && v.length >= min && v.length <= max && /^[A-Za-z0-9+/=]+$/.test(v);
-const isSalt = b64(20, 64), isAuth = b64(40, 64), isWrap = b64(60, 200), isVault = b64(20, MAX_BODY);
+const isSalt = b64(20, 64), isAuth = b64(40, 64), isWrap = b64(60, 200), isVault = b64(20, MAX_BODY), isPush = b64(120, 4000);
 const isEmail = (v) => typeof v === 'string' && v.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 class HttpError extends Error { constructor(status, code, extra) { super(code); this.status = status; this.code = code; this.extra = extra; } }
 
-export function createApp({ dataDir = path.join(ROOT, 'data'), rates = true, secure = false, trustProxy = false } = {}) {
+export function createApp({ dataDir = path.join(ROOT, 'data'), rates = true, push = true, site = 'http://localhost', fetcher = fetch, secure = false, trustProxy = false } = {}) {
   fs.mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(path.join(dataDir, 'fakkarni.db'));
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
@@ -38,6 +39,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), rates = true, sec
   if (!kv.get('pepper')) kv.set('pepper', crypto.randomBytes(32).toString('hex'));
   const pepper = kv.get('pepper');
   const feed = startRates(kv, rates);
+  const pusher = startPush(db, kv, { site, on: push, fetcher });
 
   const hash = async (secret, salt = crypto.randomBytes(16).toString('hex')) => `${salt}:${(await scrypt(secret, salt, 32)).toString('hex')}`;
   const verify = async (secret, stored) => {
@@ -92,6 +94,15 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), rates = true, sec
   const routes = {
     'GET /api/meta': () => ({ apk: fs.existsSync(path.join(dataDir, 'fakkarni.apk')) }),
     'GET /api/rates': () => feed.current(),
+    'GET /api/push/key': () => ({ key: pusher.key }),
+    'POST /api/push': async (req) => {
+      const u = userOf(req), b = await body(req), now = Date.now();
+      limit(`push:${u.id}`, 120, 3600e3);
+      need(goodEndpoint(b.endpoint) && Array.isArray(b.jobs) && b.jobs.length <= 60);
+      need(b.jobs.every((j) => j && Number.isInteger(j.at) && j.at > now - DAY && j.at < now + 400 * DAY && isPush(j.body)));
+      pusher.save(u.id, b.endpoint, b.jobs);
+      return { ok: true };
+    },
     'POST /api/salt': async (req) => {
       limit(`ip:${ipOf(req)}`, 60, 900e3);
       const email = mail(await body(req)), u = byEmail(email);
@@ -126,7 +137,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), rates = true, sec
       need(isSalt(b.salt) && isAuth(b.auth) && isWrap(b.wrap));
       const a = await hash(b.auth);
       db.prepare('UPDATE users SET salt=?,auth=?,wrap=? WHERE id=?').run(b.salt, a, b.wrap, u.id);
-      db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id);
+      db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id); pusher.clear(u.id);
       login(res, u.id);
       return { vault: u.vault, version: u.version };
     },
@@ -159,7 +170,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), rates = true, sec
       const a = await hash(b.auth);
       db.prepare('UPDATE users SET salt=?,auth=?,wrap=? WHERE id=?').run(b.salt, a, b.wrap, u.id);
       if (b.recAuth) { need(isAuth(b.recAuth) && isWrap(b.recWrap)); db.prepare('UPDATE users SET rec_auth=?,rec_wrap=? WHERE id=?').run(await hash(b.recAuth), b.recWrap, u.id); }
-      db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id);
+      db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id); pusher.clear(u.id);
       login(res, u.id);
       return { ok: true };
     },
@@ -206,12 +217,13 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), rates = true, sec
       else res.destroy();
     }
   });
-  server.on('close', () => { clearInterval(sweep); feed.stop(); db.close(); });
+  server.on('close', () => { clearInterval(sweep); feed.stop(); pusher.stop(); db.close(); });
+  server.pusher = pusher;
   return server;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const prod = process.env.NODE_ENV === 'production';
   const port = Number(process.env.PORT || 3000);
-  createApp({ dataDir: process.env.DATA_DIR, secure: prod, trustProxy: prod }).listen(port, () => console.log(`فكرني شغال على ${port}`));
+  createApp({ dataDir: process.env.DATA_DIR, secure: prod, trustProxy: prod, site: process.env.SITE_URL || 'http://localhost' }).listen(port, () => console.log(`فكرني شغال على ${port}`));
 }

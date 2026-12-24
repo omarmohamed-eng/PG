@@ -1,7 +1,7 @@
 FROM node:22-slim
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/app/data
-COPY package.json server.js rates.js ./
+COPY package.json server.js rates.js push.js ./
 COPY public ./public
 RUN mkdir -p /app/data && chown -R node:node /app/data
 USER node
