@@ -1,12 +1,13 @@
 // The table: rows and columns with the keyboard, copy and paste, and fill handle people know from spreadsheets.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, Copy, GripVertical, MoreHorizontal, PanelRight, PencilLine, Plus, Trash2, X } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { ChevronDown, ChevronRight, Copy, GripVertical, MoreHorizontal, PanelRight, PencilLine, Plus, Trash2, X } from 'lucide-react'
 import type { Color, FileVal, Prop, PropType, Row } from '../../../shared/types.ts'
 import { aggregate, cellText, rawValue, type Group } from '../../../shared/engine.ts'
 import { fmtNumber } from '../../../shared/numbers.ts'
 import { call, upload } from '../api.ts'
 import { local, oops, putRow, S, setLocal, tryIt, UNTITLED } from '../store.ts'
-import { count, L, rtl } from '../i18n.ts'
+import { count, L } from '../i18n.ts'
 import { ask, cx, drag, Ib, menu, PIcon, pop, touch } from '../ui.tsx'
 import { dropRows, dupRows, setVal, setVals, useNow, type Vw } from './core.tsx'
 import { Box, editCell, fromText, Val, type Dir } from './cells.tsx'
@@ -60,6 +61,8 @@ class Grid {
   want: { id: string; c: number; edit: boolean } | null = null
   wrap!: HTMLDivElement; body!: HTMLDivElement; head!: HTMLDivElement; foot: HTMLDivElement | null = null; box!: HTMLDivElement; sum: HTMLDivElement | null = null
   redraw: () => void = () => {}
+  /** Whether the page this table sits in runs from right to left. */
+  get rt() { return getComputedStyle(this.wrap).direction === 'rtl' }
   cell(k: string, c: number): HTMLElement | null { return this.body.querySelector(`.tr[data-k="${CSS.escape(k)}"] > [data-c="${c}"]`) }
   range(): { r1: number; r2: number; c1: number; c2: number } | null {
     const s = this.sel
@@ -96,7 +99,7 @@ class Grid {
     e.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     // Frozen columns cover the start of the table, so a cell under them is moved out.
     const fz = this.body.querySelector('.tr .td.fzl') as HTMLElement | null
-    if (fz && !e.classList.contains('fz')) { const f = fz.getBoundingClientRect(), b = e.getBoundingClientRect(); if (rtl() ? b.right > f.left : b.left < f.right) this.body.scrollLeft += rtl() ? b.right - f.left : b.left - f.right }
+    if (fz && !e.classList.contains('fz')) { const f = fz.getBoundingClientRect(), b = e.getBoundingClientRect(); const rt = this.rt; if (rt ? b.right > f.left : b.left < f.right) this.body.scrollLeft += rt ? b.right - f.left : b.left - f.right }
   }
   move(dr: number, dc: number, grow = false) {
     const s = this.sel
@@ -125,7 +128,7 @@ class Grid {
   }
   key = (e: React.KeyboardEvent) => {
     if (e.target !== this.wrap) return
-    const mod = e.ctrlKey || e.metaKey, s = this.sel, fwd = rtl() ? 'ArrowLeft' : 'ArrowRight', back = rtl() ? 'ArrowRight' : 'ArrowLeft'
+    const mod = e.ctrlKey || e.metaKey, s = this.sel, rt = this.rt, fwd = rt ? 'ArrowLeft' : 'ArrowRight', back = rt ? 'ArrowRight' : 'ArrowLeft'
     const stop = () => { e.preventDefault(); e.stopPropagation() }
     if (this.picked.size) {
       if (e.key === 'Escape') { stop(); this.picked = new Set(); this.redraw(); return }
@@ -241,7 +244,7 @@ const RowLine = memo(function RowLine({ g, line, meta, may, nest, picked, tint, 
   return <div className={cx('tr', picked && 'pk', tint && 'tinted c-' + tint)} data-r={r.id} data-k={line.key}>
     {!touch && <div className="gut">{may && <><button className="ib s" tabIndex={-1} data-tip={L('ضيف صف تحته، ومع Alt فوقه', 'Add a row below, or above with Alt')} aria-label={L('ضيف صف', 'Add a row')} onClick={(e) => addNear(g, line.key, e.altKey)}><Plus size={15} /></button><span className="grip" data-tip={L('اسحب للنقل، أو دوس للخيارات', 'Drag to move, click for options')} onPointerDown={(e) => { e.stopPropagation(); startDrag(g, e, line) }} onClick={(e) => rowMenu(e.currentTarget, g.x, g.picked.has(r.id) ? [...g.picked] : [r.id])}><GripVertical size={15} /></span></>}<Box on={picked} s={16} set={(on) => { const n = new Set(g.picked); if (on) n.add(r.id); else n.delete(r.id); g.picked = n; g.set(null); g.redraw(); g.focus() }} /></div>}
     {meta.map((m, i) => <div key={m.p.id} className={cx(m.cls, tints?.[m.p.id] && 'ctint c-' + tints[m.p.id])} style={m.style} data-c={i}>{m.p.type === 'title' ? <span className="ttl" style={line.depth ? { paddingInlineStart: line.depth * 22 } : undefined}>
-      {nest && <button className={cx('ib s sub-t', line.open && 'open', !line.kids && 'none')} tabIndex={-1} aria-label={L('المهام الفرعية', 'Sub-items')} aria-expanded={line.open} onClick={() => flip(g, r.id)}>{rtl() ? <ChevronLeft size={15} /> : <ChevronRight size={15} />}</button>}
+      {nest && <button className={cx('ib s sub-t', line.open && 'open', !line.kids && 'none')} tabIndex={-1} aria-label={L('المهام الفرعية', 'Sub-items')} aria-expanded={line.open} onClick={() => flip(g, r.id)}><ChevronRight size={15} /></button>}
       {r.icon && <PIcon icon={r.icon} s={18} />}<span className="ttl-t" dir="auto">{r.title || <i className="dim">{UNTITLED()}</i>}</span>{nest && !line.open && line.kids > 0 && <small className="subn num">{line.kids}</small>}{!touch && <button className="openb" tabIndex={-1} onClick={(e) => g.x.open(r.id, e)}><PanelRight size={13} />{L('افتح', 'Open')}</button>}</span> : <Val p={m.p} r={r} db={g.x.db} may={may} />}</div>)}
     <div className="td end" /></div>
 })
@@ -275,6 +278,7 @@ export function Table({ x }: { x: Vw }) {
   const vars: any = {}
   let left = 0
   cols.forEach((p, i) => { const w = widthOf(x, p); vars['--w' + i] = w + 'px'; vars['--l' + i] = left + 'px'; left += w })
+  vars['--tw'] = left + 76 + 'px'
   useLayoutEffect(() => {
     const w = t.want
     if (w) { const l = t.lines.find((q) => q.r.id === w.id); if (l) { t.want = null; t.show(l.key, w.c); if (w.edit) t.edit(l.key, w.c); else t.set({ r1: l.key, c1: w.c, r2: l.key, c2: w.c }) } }
@@ -299,17 +303,17 @@ export function Table({ x }: { x: Vw }) {
       {n ? <Bulk g={t} x={x} /> : null}
       <div className="tr th-r">{!touch && <div className="gut"><Box on={n > 0 && n === x.rows.length} s={16} set={(on) => { t.picked = new Set(on ? x.rows.map((r) => r.id) : []); t.redraw(); t.focus() }} /></div>}
         {meta.map((m, i) => <Th key={m.p.id} t={t} x={x} m={m} i={i} />)}
-        <div className="td end">{x.mayDb && <Ib className="s" tip={L('عمود جديد', 'New property')} onClick={(e: any) => newProp(e.currentTarget, x, { done: () => setTimeout(() => { t.body.scrollLeft = (rtl() ? -1 : 1) * t.body.scrollWidth }, 60) })}><Plus size={16} /></Ib>}<Ib className="s" tip={L('الأعمدة الظاهرة', 'Show or hide columns')} onClick={(e: any) => viewPop(e.currentTarget, x, 'props')}><MoreHorizontal size={16} /></Ib></div></div></div></div>
+        <div className="td end">{x.mayDb && <Ib className="s" tip={L('عمود جديد', 'New property')} onClick={(e: any) => newProp(e.currentTarget, x, { done: () => setTimeout(() => { t.body.scrollLeft = (t.rt ? -1 : 1) * t.body.scrollWidth }, 60) })}><Plus size={16} /></Ib>}<Ib className="s" tip={L('الأعمدة الظاهرة', 'Show or hide columns')} onClick={(e: any) => viewPop(e.currentTarget, x, 'props')}><MoreHorizontal size={16} /></Ib></div></div></div></div>
     <div className="t-body" ref={(e) => { if (e) t.body = e }} onScroll={(e) => sync(e.currentTarget)} onPointerDown={t.down} onClick={t.click} onContextMenu={(e) => { const l = (e.target as Element).closest('.tr[data-r]') as HTMLElement | null; if (!l || (e.target as Element).closest('a')) return; e.preventDefault(); const id = l.dataset.r!; rowMenu({ x: e.clientX, y: e.clientY }, x, t.picked.has(id) ? [...t.picked] : [id], touch ? [{ text: L('اختار الصف', 'Select row'), f: () => { t.picked = new Set([...t.picked, id]); t.redraw() } }] : []) }}><div className="t-in">
       {blocks.map((b) => <section key={b.g?.key ?? '*'} className="t-grp" data-g={b.g?.key ?? '*'}>
-        {b.g && <div className="grp-h"><button className={cx('ib s tgl', !b.shut && 'open')} aria-expanded={!b.shut} aria-label={L('افتح أو اقفل', 'Open or close')} onClick={() => x.set({ group: { ...cfg.group!, closed: b.shut ? cfg.group!.closed!.filter((k) => k !== b.g!.key) : [...(cfg.group!.closed || []), b.g!.key] } })}>{rtl() ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}</button><GroupName g={b.g} tag /><small className="dim num">{b.g.rows.length}</small><span className="grp-b"><Ib className="s" tip={L('خيارات المجموعة', 'Group options')} onClick={(e: any) => groupMenu(e.currentTarget, x, 'group', b.g!)}><MoreHorizontal size={15} /></Ib>{x.may && <Ib className="s" tip={L('صف جديد هنا', 'New row here')} onClick={() => add(b.g!.key)}><Plus size={15} /></Ib>}</span></div>}
+        {b.g && <div className="grp-h"><button className={cx('ib s tgl', !b.shut && 'open')} aria-expanded={!b.shut} aria-label={L('افتح أو اقفل', 'Open or close')} onClick={() => x.set({ group: { ...cfg.group!, closed: b.shut ? cfg.group!.closed!.filter((k) => k !== b.g!.key) : [...(cfg.group!.closed || []), b.g!.key] } })}><ChevronRight size={16} /></button><GroupName g={b.g} tag /><small className="dim num">{b.g.rows.length}</small><span className="grp-b"><Ib className="s" tip={L('خيارات المجموعة', 'Group options')} onClick={(e: any) => groupMenu(e.currentTarget, x, 'group', b.g!)}><MoreHorizontal size={15} /></Ib>{x.may && <Ib className="s" tip={L('صف جديد هنا', 'New row here')} onClick={() => add(b.g!.key)}><Plus size={15} /></Ib>}</span></div>}
         {!b.shut && <>{b.lines.map((l, i) => { const ct = cfg.colors?.some((c) => c.on === 'prop') ? JSON.stringify(Object.fromEntries(cols.map((p) => [p.id, propTint(x, l.r, p.id)]).filter((q) => q[1]))) : ''; const nx = b.lines[i + 1]; return [<RowLine key={l.key} g={t} line={l} r={l.r} open={l.open} kids={l.kids} meta={meta} may={x.may} nest={nest} picked={t.picked.has(l.r.id)} tint={rowTint(x, l.r)} cells={ct === '{}' ? '' : ct} />, ...(nest && x.may ? closers(l, nx, b.lines).map((q) => <button key={'n' + q.r.id} className="addl subadd" style={{ paddingInlineStart: (q.depth + 1) * 22 + 30 }} onClick={() => add(undefined, q.r.id)}><Plus size={14} />{L('مهمة فرعية جديدة', 'New sub-item')}</button>) : [])] })}
           {b.left > 0 && <More n={b.left} auto={!x.inline} on={() => load(b)} />}
           {x.may && <AddLine cls="t-add" on={() => add(b.g?.key)} />}
           {b.g && anyCalc && foot(b.g.rows, 'in')}</>}</section>)}
       <div className="t-sel" ref={(e) => { if (e) t.box = e }}>{x.may && !touch && <i onPointerDown={t.fill} />}</div></div></div>
     <div className="t-foot" ref={(e) => { t.foot = e }} onScroll={(e) => sync(e.currentTarget)}><div className="t-in">{(!cfg.group || !anyCalc) && (x.mayView || anyCalc) ? foot(x.rows) : <div className="t-bar" style={{ width: left }} />}</div></div>
-    <div className="t-sum num" ref={(e) => { t.sum = e }} style={{ display: 'none' }} />
+    {createPortal(<div className="t-sum num" ref={(e) => { t.sum = e }} style={{ display: 'none' }} />, document.body)}
   </div>
 }
 /** After the last sub-item of an open row comes the line that adds another one. */
@@ -331,7 +335,7 @@ function Th({ t, x, m, i }: { t: Grid; x: Vw; m: Meta; i: number }) {
   const { p } = m
   const size = (e: React.PointerEvent) => {
     e.stopPropagation(); e.preventDefault()
-    const w0 = widthOf(x, p), dir = rtl() ? -1 : 1
+    const w0 = widthOf(x, p), dir = t.rt ? -1 : 1
     let w = w0
     const live = (n: number) => { w = Math.round(Math.max(56, Math.min(1200, n))); t.wrap.style.setProperty('--w' + i, w + 'px'); let l = 0; t.cols.forEach((q, k) => { t.wrap.style.setProperty('--l' + k, l + 'px'); l += k === i ? w : widthOf(x, q) }); t.draw() }
     drag(e, (dx) => live(w0 + dx * dir), (ok) => { if (ok) x.set({ widths: { ...(x.cfg.widths || {}), [p.id]: w } }); else live(w0) }, 1)

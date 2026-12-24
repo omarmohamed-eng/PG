@@ -1,7 +1,7 @@
 // Everything about a view in one small window: layout, columns, filter, sort, groups, colours, and the database's own settings.
 import { useState, type ReactNode } from 'react'
 import { ArrowDownUp, ArrowLeft, ArrowRight, CalendarDays, ChartColumn, Copy, Eye, EyeOff, FileSpreadsheet, GalleryVerticalEnd, GanttChart, GitBranch, GripVertical, Kanban, Layers, LayoutDashboard, LayoutGrid, Link2, List, ListFilter, ListTree, Lock, MapPinned, MoreHorizontal, Newspaper, Paintbrush, Plus, RefreshCw, Rows3, ShieldCheck, SquarePen, Table2, Trash2, Unlock, X, Zap } from 'lucide-react'
-import { COLORS, LEVELS, type Color, type GroupBy, type Level, type Prop, type View, type ViewType } from '../../../shared/types.ts'
+import { COLORS, LEVELS, type Color, type GroupBy, type Level, type Prop, type Row, type View, type ViewType } from '../../../shared/types.ts'
 import { cellText, CONDS, groupRows, type Kind } from '../../../shared/engine.ts'
 import { call } from '../api.ts'
 import { S, toast, tryIt, UNTITLED, useT } from '../store.ts'
@@ -14,6 +14,7 @@ import { addSort, advPop, condName, filterMenu, firstCond, kindFor, LeafValue, p
 import { GroupName } from './groups.tsx'
 import { editProp, newProp } from './propmenu.tsx'
 import { PropIcon, typeName } from './types.tsx'
+import { look } from '../look.ts'
 import { levelName } from '../spaces.tsx'
 
 export const VIEWS: [ViewType, any, string, string, string, string][] = [
@@ -50,14 +51,14 @@ function ViewSets({ src, start, close }: { src: Src; start: Tab; close: () => vo
   const Back = lang === 'ar' ? ArrowRight : ArrowLeft
   const head = (t: string) => <header className="vs-h">{tab !== 'root' && <Ib className="s" tip={L('رجوع', 'Back')} onClick={() => setTab(['access', 'subitems', 'deps'].includes(tab) ? 'data' : 'root')}><Back size={16} /></Ib>}<b>{t}</b><span className="sp" /><Ib className="s" tip={L('إغلاق', 'Close')} onClick={close}><X size={16} /></Ib></header>
   const s = x.d.db.settings, data = x.mayDb || (x.full && s.locked)
-  if (tab === 'layout') return <div className="vs">{head(L('الشكل', 'Layout'))}<Layout x={x} /></div>
-  if (tab === 'props') return <div className="vs">{head(L('الأعمدة الظاهرة', 'Property visibility'))}<PropsList x={x} /></div>
-  if (tab === 'group' || tab === 'sub') return <div className="vs">{head(tab === 'group' ? L('التجميع', 'Group') : L('تجميع فرعي', 'Sub-group'))}<GroupSets x={x} k={tab} /></div>
-  if (tab === 'colors') return <div className="vs">{head(L('تلوين بشروط', 'Conditional colour'))}<Colours x={x} /></div>
-  if (tab === 'access') return <div className="vs">{head(L('وصول على مستوى الصف', 'Row-level access'))}<RowAccess x={x} /></div>
-  if (tab === 'subitems') return <div className="vs">{head(L('المهام الفرعية', 'Sub-items'))}<SubSets x={x} /></div>
-  if (tab === 'deps') return <div className="vs">{head(L('الاعتماد بين المهام', 'Dependencies'))}<DepSets x={x} /></div>
-  if (tab === 'data') return <div className="vs">{head(L('إعدادات الجدول', 'Database settings'))}<div className="menu">
+  if (tab === 'layout') return <div className="vset">{head(L('الشكل', 'Layout'))}<Layout x={x} /></div>
+  if (tab === 'props') return <div className="vset">{head(L('الأعمدة الظاهرة', 'Property visibility'))}<PropsList x={x} /></div>
+  if (tab === 'group' || tab === 'sub') return <div className="vset">{head(tab === 'group' ? L('التجميع', 'Group') : L('تجميع فرعي', 'Sub-group'))}<GroupSets x={x} k={tab} /></div>
+  if (tab === 'colors') return <div className="vset">{head(L('تلوين بشروط', 'Conditional colour'))}<Colours x={x} /></div>
+  if (tab === 'access') return <div className="vset">{head(L('وصول على مستوى الصف', 'Row-level access'))}<RowAccess x={x} /></div>
+  if (tab === 'subitems') return <div className="vset">{head(L('المهام الفرعية', 'Sub-items'))}<SubSets x={x} /></div>
+  if (tab === 'deps') return <div className="vset">{head(L('الاعتماد بين المهام', 'Dependencies'))}<DepSets x={x} /></div>
+  if (tab === 'data') return <div className="vset">{head(L('إعدادات الجدول', 'Database settings'))}<div className="menu">
     <Line icon={<Rows3 />} t={L('الأعمدة', 'Properties')} v={x.props.length} go={(e) => propsPop(e.currentTarget, x)} />
     {data && !s.locked && <><Line icon={<ListTree />} t={L('المهام الفرعية', 'Sub-items')} v={s.sub ? L('شغالة', 'On') : L('مقفولة', 'Off')} go={() => setTab('subitems')} />
       <Line icon={<GitBranch />} t={L('الاعتماد بين المهام', 'Dependencies')} v={s.dep ? L('شغال', 'On') : L('مقفول', 'Off')} go={() => setTab('deps')} />
@@ -69,7 +70,7 @@ function ViewSets({ src, start, close }: { src: Src; start: Tab; close: () => vo
     {data && !s.locked && <Line icon={<Plus />} t={L('ضيف صفوف من ملف', 'Merge with CSV')} go={() => { close(); import('../import.tsx').then((m) => (m as any).csvInto?.(x.db)) }} />}
   </div></div>
   const nShown = x.shown.length, nf = (cfg.quick?.length || 0) + (cfg.filter?.items?.length || 0), isChart = ['chart', 'form', 'dashboard'].includes(v.type)
-  return <div className="vs">{head(L('إعدادات العرض', 'View settings'))}
+  return <div className="vset">{head(L('إعدادات العرض', 'View settings'))}
     <div className="phd"><div className="row"><button className="ib line" disabled={!x.mayView} aria-label={L('أيقونة العرض', 'View icon')} onClick={(e) => pickIcon(e.currentTarget, (icon) => { tryIt(call('view.set', { id: v.id, icon })).then((n) => n && putView(n)) })}><ViewIcon v={v} s={17} /></button><input className="inp sm" dir="auto" disabled={!x.mayView} defaultValue={v.name} placeholder={viewName({ type: v.type, name: '' })} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLElement).blur(); if (e.key !== 'Escape') e.stopPropagation() }} onBlur={(e) => { if (e.target.value !== v.name) tryIt(call('view.set', { id: v.id, name: e.target.value })).then((n) => n && putView(n)) }} /></div></div>
     <div className="menu">
       {x.mayView && <Line icon={<LayoutGrid />} t={L('الشكل', 'Layout')} v={L(viewMeta(v.type)[2], viewMeta(v.type)[3])} go={() => setTab('layout')} />}
@@ -109,7 +110,7 @@ function Layout({ x }: { x: Vw }) {
     {card && <><Row t={L('صورة الكارت', 'Card preview')}><Pick now={c.from === 'prop' ? 'p:' + c.p : c.from} set={(k) => x.set({ cover: k.startsWith('p:') ? { ...c, from: 'prop', p: k.slice(2) } : { ...c, from: k as 'cover', p: undefined } })} list={[['none', L('من غير', 'None')], ['cover', L('غلاف الصفحة', 'Page cover')], ['content', L('أول صورة في الصفحة', 'Page content')], ...files.map((p): [string, string] => ['p:' + p.id, p.name])]} /></Row>
       <Row t={L('حجم الكارت', 'Card size')}><Seg value={c.size || 'm'} set={(s) => x.set({ cover: { ...c, size: s } })} list={[['s', L('صغير', 'S')], ['m', L('وسط', 'M')], ['l', L('كبير', 'L')]]} /></Row>
       {c.from !== 'none' && tog(L('اعرض الصورة كاملة', 'Fit image'), !!c.fit, (on) => x.set({ cover: { ...c, fit: on } }))}</>}
-    {t === 'board' && tog(L('لوّن الأعمدة', 'Colour columns'), cfg.colorCols !== false, (on) => x.set({ colorCols: on }))}
+    {t === 'board' && tog(L('لوّن الأعمدة', 'Colour columns'), cfg.colorCols ?? look.v === 'classic', (on) => x.set({ colorCols: on }))}
     {['table', 'board', 'gallery', 'list', 'timeline'].includes(t) && tog(t === 'table' ? L('لف الكلام في كل الأعمدة', 'Wrap all content') : L('لف كل القيم', 'Wrap all content'), wrap, (on) => x.set({ wrap: on }))}
     {t === 'table' && tog(L('خطوط بين الأعمدة', 'Vertical lines'), cfg.lines !== false, (on) => x.set({ lines: on }))}
     {x.inline && tog(L('اسم الجدول فوق العرض', 'Show database title'), cfg.showTitle !== false, (on) => x.set({ showTitle: on }))}
@@ -206,7 +207,9 @@ function RowAccess({ x }: { x: Vw }) {
 export function csv(x: Vw) {
   const ps = x.v.type === 'table' ? x.shown : orderProps(x.props, x.cfg.order).filter((p) => p.type !== 'button')
   const q = (s: string) => (/[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : /^[=+\-@\t]/.test(s) && !/^[-+]?[\d.,]+%?$/.test(s) ? "'" + s : s)
-  const t = [ps.map((p) => q(p.name)).join(','), ...x.rows.map((r) => ps.map((p) => q(cellText(p, r, x.env))).join(','))].join('\r\n')
+  // Dates are written the way every spreadsheet reads them.
+  const text = (p: Prop, r: Row) => { const v = r.props[p.id] as any; return p.type === 'date' && v?.s ? [v.s, v.e].filter(Boolean).map((d) => d.replace('T', ' ')).join(' → ') : cellText(p, r, x.env) }
+  const t = [ps.map((p) => q(p.name)).join(','), ...x.rows.map((r) => ps.map((p) => q(text(p, r))).join(','))].join('\r\n')
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob(['\ufeff' + t], { type: 'text/csv;charset=utf-8' }))
   a.download = (x.title || 'database').replace(/[\\/:*?"<>|]/g, ' ') + '.csv'
@@ -217,5 +220,5 @@ export function csv(x: Vw) {
 
 /* ---------- adding a view ---------- */
 export function newView(a: Anchor, o: { owner: string; db: string; page: string; done: (v: View) => void }) {
-  pop(a, (close) => <div className="vs"><header className="vs-h"><b>{L('عرض جديد', 'New view')}</b></header><Kinds set={async (t) => { close(); const v = await addView(o.owner, o.db, o.page, t); if (v) o.done(v) }} /></div>, { w: 330 })
+  pop(a, (close) => <div className="vset"><header className="vs-h"><b>{L('عرض جديد', 'New view')}</b></header><Kinds set={async (t) => { close(); const v = await addView(o.owner, o.db, o.page, t); if (v) o.done(v) }} /></div>, { w: 330 })
 }

@@ -18,7 +18,14 @@ export function Tabs({ x, views, pick }: { x: Vw; views: View[]; pick: (id: stri
   const [hid, setHid] = useState(0)
   useLayoutEffect(() => {
     const e = box.current!
-    const f = () => { const t = [...e.querySelectorAll<HTMLElement>('.vt')]; const top = Math.min(...t.map((q) => q.offsetTop)); setHid(t.filter((q) => q.offsetTop > top + 8).length) }
+    const f = () => {
+      const all = [...e.querySelectorAll<HTMLElement>('.vt')], on = e.querySelector<HTMLElement>('.vt.on')
+      const out = () => { const t = all.filter((q) => q.offsetParent), top = Math.min(...t.map((q) => q.offsetTop)); return all.filter((q) => !q.offsetParent || q.offsetTop > top + 8) }
+      all.forEach((q) => { q.style.order = '' })
+      // The open view always shows, even when it is one of those that did not fit.
+      if (on && out().includes(on)) on.style.order = '-1'
+      setHid(out().length)
+    }
     f()
     const o = new ResizeObserver(f)
     o.observe(e)

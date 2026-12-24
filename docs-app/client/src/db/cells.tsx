@@ -57,7 +57,7 @@ export function Fv({ v, p }: { v: any; p?: Partial<Prop> }): ReactNode {
   return v.name ? <>{v.name}</> : null
 }
 /** One value, drawn the way its column asks. */
-export const Val = memo(function Val({ p, r, db, may, link = true }: { p: Prop; r: Row; db: string; may?: boolean; link?: boolean }): ReactNode {
+export const Val = memo(function Val({ p, r, db, may, link = true, near }: { p: Prop; r: Row; db: string; may?: boolean; link?: boolean; near?: boolean }): ReactNode {
   const v: any = rawValue(p, r), e = env()
   switch (p.type) {
     case 'title': return <span className="vt" dir="auto">{r.title || <i className="dim">{UNTITLED()}</i>}</span>
@@ -71,7 +71,7 @@ export const Val = memo(function Val({ p, r, db, may, link = true }: { p: Prop; 
     case 'select': { const o = optOf(p, v); return o ? <Tag c={o.color}>{o.name}</Tag> : null }
     case 'status': { const o = optOf(p, v); return o ? <Tag c={o.color} dot>{o.name}</Tag> : null }
     case 'multi': return <span className="vs">{(v as string[]).map((q) => { const o = optOf(p, q); return o && <Tag key={q} c={o.color}>{o.name}</Tag> })}</span>
-    case 'date': return <span className="vd">{fmtDate(v, e.now, lang, p.date)}{v.rem && <Bell size={12} />}</span>
+    case 'date': return <span className="vd">{fmtDate(v, e.now, lang, near ? { ...p.date, near } : p.date)}{v.rem && <Bell size={12} />}</span>
     case 'created_time': case 'edited_time': return <span className="vd">{fmtDate({ s: wallTime(toWall(v.ts, e.tz)) }, e.now, lang, p.date)}</span>
     case 'person': case 'created_by': case 'edited_by': return <span className="vs">{(v as string[]).map((q) => <PersonTag key={q} id={q} />)}</span>
     case 'files': return <span className="vs">{(v as FileVal[]).map((f, i) => <FileTag key={i} f={f} />)}</span>

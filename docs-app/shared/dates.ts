@@ -151,7 +151,7 @@ export function relDay(ms: number, now: number, lang = 'ar'): string | null {
   return null
 }
 
-export interface DateFmt { fmt?: string; h24?: boolean; hijri?: boolean }
+export interface DateFmt { fmt?: string; h24?: boolean; hijri?: boolean; /** On cards: leaves the year out when the date is close enough to be clear without it. */ near?: boolean }
 export function fmtDay(ms: number, now: number, lang = 'ar', f: DateFmt = {}): string {
   const d = new Date(ms)
   const D = d.getUTCDate(), M = d.getUTCMonth(), Y = d.getUTCFullYear()
@@ -163,7 +163,7 @@ export function fmtDay(ms: number, now: number, lang = 'ar', f: DateFmt = {}): s
     case 'relative': s = relDay(ms, now, lang) || fmtDay(ms, now, lang, {}); break
     case 'full': s = lang === 'ar' ? `${D} ${AR_M[M]} ${Y}` : `${EN_M[M]} ${D}, ${Y}`; break
     default: {
-      const sameYear = new Date(now).getUTCFullYear() === Y
+      const sameYear = new Date(now).getUTCFullYear() === Y || (!!f.near && Math.abs(ms - now) < 200 * DAY)
       s = lang === 'ar' ? `${D} ${AR_M[M]}${sameYear ? '' : ' ' + Y}` : `${EN_M[M].slice(0, 3)} ${D}${sameYear ? '' : ', ' + Y}`
     }
   }
@@ -177,8 +177,15 @@ export function fmtDate(v: DateVal | null | undefined, now: number, lang = 'ar',
     return fmtDay(ms, now, lang, f) + (hasTime(s) ? ' ' + clock(ms, lang, f.h24) : '')
   }
   if (!v.e || v.e === v.s) return one(v.s)
-  if (hasTime(v.s) && hasTime(v.e) && v.s.slice(0, 10) === v.e.slice(0, 10)) return `${one(v.s)} → ${clock(parseWall(v.e)!, lang, f.h24)}`
-  return `${one(v.s)} → ${one(v.e)}`
+  const a = parseWall(v.s), b = parseWall(v.e), arrow = lang === 'ar' ? ' ← ' : ' → '
+  if (hasTime(v.s) && hasTime(v.e) && v.s.slice(0, 10) === v.e.slice(0, 10)) return `${one(v.s)}${arrow}${clock(b!, lang, f.h24)}`
+  if (a != null && b != null && !hasTime(v.s) && !hasTime(v.e) && !f.hijri && [undefined, '', 'short', 'full'].includes(f.fmt) && v.s.slice(0, 4) === v.e.slice(0, 4)) {
+    // Days of one month share its name, and days of one year share the year: 11 – 13 January 2027.
+    const x = new Date(a).getUTCDate(), y = new Date(b).getUTCDate(), last = fmtDay(b, now, lang, f), year = / ?,? \d{4}$/
+    if (v.s.slice(0, 7) !== v.e.slice(0, 7)) return `${fmtDay(a, now, lang, f).replace(year, '')} – ${last}`
+    return lang === 'ar' ? `${x} – ${last}` : last.replace(new RegExp(`\\b${y}\\b`), `${x} – ${y}`)
+  }
+  return `${one(v.s)}${arrow}${one(v.e)}`
 }
 
 /** formatDate() in formulas: the Moment-style tokens people use in Notion. */

@@ -69,7 +69,7 @@ export const CardProps = memo(function CardProps({ props, r, db, may, wrap }: { 
   const who = l.filter((p) => FACEY.has(p.type)), rest = l.filter((p) => !FACEY.has(p.type))
   if (!l.length) return null
   const edit = (e: React.MouseEvent, p: Prop) => { if (!may || !EDITABLE.has(p.type) || (e.target as Element).closest('a,button,.vr')) return; e.stopPropagation(); editCell({ db, p, r, el: e.currentTarget, may, mayDb: may, over: false }) }
-  return <div className={cx('cps', wrap && 'wrap')}><div className="cps-l">{rest.map((p) => <span key={p.id} className={cx('cp', 't-' + p.type)} data-tip={p.name} onClick={(e) => edit(e, p)}>{p.type === 'checkbox' && <><Val p={p} r={r} db={db} may={may} /><span className="ell">{p.name}</span></>}{p.type !== 'checkbox' && <Val p={p} r={r} db={db} may={may} />}</span>)}</div>
+  return <div className={cx('cps', wrap && 'wrap')}><div className="cps-l">{rest.map((p) => <span key={p.id} className={cx('cp', 't-' + p.type)} data-tip={p.name} onClick={(e) => edit(e, p)}>{p.type === 'checkbox' && <><Val p={p} r={r} db={db} may={may} /><span className="ell">{p.name}</span></>}{p.type !== 'checkbox' && <Val p={p} r={r} db={db} may={may} near />}</span>)}</div>
     {!!who.length && <div className="cps-w">{who.flatMap((p) => ((Array.isArray(r.props[p.id]) ? r.props[p.id] : [p.type === 'created_by' ? r.cb : p.type === 'edited_by' ? r.eb : null]) as string[]).filter(Boolean).slice(0, 4).map((id) => <span key={p.id + id} onClick={(e) => edit(e, p)}><Face id={id} s={24} /></span>))}</div>}</div>
 })
 export function coverOf(x: Pick<Vw, 'cfg'>, r: Row): { src?: string; bg?: CSSProperties } | null {

@@ -30,19 +30,19 @@ export function Board({ x }: { x: Vw }) {
   const add = (k: string, sk: string | undefined, top: boolean, first?: string) => now.current.add({ props: propsFor(x, [[g, k], [sub, sk]]), ...(top && first ? { before: first } : {}), open: true })
   const moveCol = (e: React.PointerEvent, key: string) => dragColumn(e, root.current!, key, (to, after) => { const o = cols.map((q) => q.key).filter((q) => q !== key); o.splice(o.indexOf(to) + (after ? 1 : 0), 0, key); if (['select', 'multi', 'status'].includes(p.type) && x.mayDb && (g.sort || 'manual') === 'manual' && !g.order?.length) { const at = (id: string) => { const i = o.indexOf(id); return i < 0 ? 999 : i }; setProp(x.db, p.id, { opts: [...p.opts!].sort((a, b) => at(a.id) - at(b.id)) }) } x.set({ group: { ...g, sort: 'manual', order: [...o, ...hid.map((q) => q.key)] } }) })
   const calc = x.cfg.groupCalc
-  const head = (c: Group) => <div className={cx('bh', x.cfg.colorCols !== false && 'c-' + groupColor(c))} data-col={c.key} key={c.key}>
+  const head = (c: Group) => <div className={cx('bh', 'c-' + groupColor(c))} data-col={c.key} key={c.key}>
     <div className="bh-n" onPointerDown={(e) => x.mayView && !touch && moveCol(e, c.key)}><GroupName g={c} tag={document.documentElement.dataset.look === 'classic'} /></div>
     <button className="bh-c num" data-tip={calc ? aggName(calc.fn) : L('عدد الصفحات', 'Number of pages')} onClick={(e) => x.mayView && groupCalc(e.currentTarget, x)}>{calc && calc.fn !== 'count_all' ? aggregate(c.rows, x.props.find((q) => q.id === calc.p), calc.fn, x.env).text || '0' : c.rows.length}</button><span className="sp" />
     <Ib className="s bh-m" tip={L('خيارات المجموعة', 'Group options')} onClick={(e: any) => groupMenu(e.currentTarget, x, 'group', c)}><MoreHorizontal size={16} /></Ib>
     {x.may && canMoveIn(x, g) && <Ib className="s" tip={L('صفحة جديدة هنا', 'New page here')} onClick={() => add(c.key, undefined, true, c.rows[0]?.id)}><Plus size={17} /></Ib>}</div>
   const closed = new Set(sub?.closed || [])
-  return <div className={cx('board', 'cs-' + size, x.cfg.colorCols !== false && 'tint', sub && 'lanes')} ref={root}>
+  return <div className={cx('board', 'cs-' + size, x.cfg.colorCols === true && 'tint', x.cfg.colorCols === false && 'plain', sub && 'lanes')} ref={root}>
     {sub && <div className="b-row heads">{cols.map(head)}</div>}
     {lanes.map((lane) => { const shut = !!lane && closed.has(lane.key), rows = lane ? new Set(lane.rows.map((r) => r.id)) : null; return <section key={lane ? lane.key : '*'} className="lane">
       {lane && <div className="lane-h"><button className={cx('ib s', !shut && 'open')} aria-expanded={!shut} aria-label={L('افتح أو اقفل', 'Open or close')} onClick={() => x.set({ sub: { ...sub!, closed: shut ? [...closed].filter((q) => q !== lane.key) : [...closed, lane.key] } })}><ChevronDown size={16} /></button><GroupName g={lane} /><small className="dim num">{lane.rows.length}</small><Ib className="s bh-m" tip={L('خيارات', 'Options')} onClick={(e: any) => groupMenu(e.currentTarget, x, 'sub', lane)}><MoreHorizontal size={15} /></Ib></div>}
       {!shut && <div className="b-row">{cols.map((c) => {
         const l = rows ? c.rows.filter((r) => rows.has(r.id)) : c.rows, k = c.key + '|' + (lane?.key ?? ''), n = more[k] || step
-        return <div key={c.key} className={cx('bcol', x.cfg.colorCols !== false && 'c-' + groupColor(c))} data-g={c.key} data-s={lane?.key}>
+        return <div key={c.key} className={cx('bcol', 'c-' + groupColor(c))} data-g={c.key} data-s={lane?.key}>
           {!sub && head(c)}
           <div className="bcards">{l.slice(0, n).map((r) => <Card key={r.id} x={now} r={r} props={x.shown} tint={rowTint(x, r)} look={look} onDown={start} />)}
             {l.length > n && <button className="addl" onClick={() => setMore({ ...more, [k]: n + step })}><ChevronDown size={16} />{L(`كمان ${l.length - n}`, `${l.length - n} more`)}</button>}
