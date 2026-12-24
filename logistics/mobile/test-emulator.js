@@ -7,14 +7,14 @@ async function page() {
   for (let i = 0; i < 40; i++) {
     try {
       const pid = adb('shell', 'pidof', APP).trim(); adb('forward', 'tcp:9333', `localabstract:webview_devtools_remote_${pid}`);
-      const t = (await (await fetch('http://127.0.0.1:9333/json')).json()).find((x) => x.type === 'page' && x.url.includes(':4100'));
+      const t = (await (await fetch('http://127.0.0.1:9333/json', { signal: AbortSignal.timeout(5000) })).json()).find((x) => x.type === 'page' && x.url.includes(':4100'));
       if (t) { const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; }); return ws; }
     } catch { /* التطبيق لسه بيفتح */ }
     await wait(2000);
   }
   throw new Error('page not found');
 }
-const run = (ws, js) => new Promise((ok, no) => { const n = ++id; const f = (e) => { const m = JSON.parse(e.data); if (m.id !== n) return; ws.removeEventListener('message', f); m.result.exceptionDetails ? no(new Error(JSON.stringify(m.result.exceptionDetails).slice(0, 400))) : ok(m.result.result.value); }; ws.addEventListener('message', f); ws.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression: js, awaitPromise: true, returnByValue: true, userGesture: true } })); });
+const run = (ws, js) => new Promise((ok, no) => { const n = ++id; setTimeout(() => no(new Error(`no answer: ${js.slice(0, 80)}`)), 20000); const f = (e) => { const m = JSON.parse(e.data); if (m.id !== n) return; ws.removeEventListener('message', f); m.result.exceptionDetails ? no(new Error(JSON.stringify(m.result.exceptionDetails).slice(0, 400))) : ok(m.result.result.value); }; ws.addEventListener('message', f); ws.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression: js, awaitPromise: true, returnByValue: true, userGesture: true } })); });
 const note = (m) => console.log(`::notice title=emulator::${m}`);
 (async () => {
   const login = await fetch(`${B}/api/demo-login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"country":"EG","role":"admin"}' }), cookie = login.headers.get('set-cookie').split(';')[0];
