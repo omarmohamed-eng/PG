@@ -1,6 +1,6 @@
 /* Finance (invoices, expenses, daily closing), reports and settings */
 const PAY_METHODS = ['مدى', 'نقدي', 'بطاقة ائتمانية', 'تحويل', 'Apple Pay'];
-const EXP_CATS = ['رواتب', 'إيجار', 'مستلزمات طبية', 'كهرباء ومياه', 'صيانة', 'تسويق', 'رسوم حكومية', 'أخرى'];
+const EXP_CATS = ['رواتب', 'إيجار', 'مستلزمات طبية', 'كهرباء ومياه', 'صيانة', 'تسويق', 'اتصالات وبرامج', 'رسوم حكومية', 'أخرى'];
 
 window.invoiceForm = async (patient, visitId, edit) => {
   if (!patient) return toast('افتح ملف المريض أولاً', true);
@@ -111,7 +111,11 @@ window.expenseForm = () => {
     <div class="field"><label>البند</label><select name="category">${EXP_CATS.map((c) => `<option>${c}</option>`).join('')}</select></div><div class="field"><label>المبلغ (ر.س)</label><input name="amount" type="number" min="0.01" step="0.01" required></div>
     <div class="field"><label>التاريخ</label><input type="date" name="spent_on" value="${todayStr()}" required></div><div class="field"><label>طريقة الدفع</label><select name="pay_method">${['تحويل', 'نقدي', 'مدى', 'بطاقة ائتمانية'].map((m) => `<option>${m}</option>`).join('')}</select></div></div>
     <div class="field"><label>الوصف</label><input name="description"></div>
+    <label class="check"><input type="checkbox" id="efv">الفاتورة فيها ضريبة قيمة مضافة 15% (تُخصم في الإقرار الضريبي)</label>
+    <input type="hidden" name="vat" value="0">
     <div class="modal-foot"><button class="btn primary">حفظ</button><button type="button" class="btn ghost" onclick="closeModal()">إلغاء</button></div></form>`);
+  const syncVat = () => { const a = Number($('#ef [name=amount]').value) || 0; $('#ef [name=vat]').value = $('#efv').checked ? (Math.round(a * 15 / 115 * 100) / 100) : 0; };
+  $('#efv').onchange = syncVat; $('#ef [name=amount]').oninput = syncVat;
   $('#ef').onsubmit = async (e) => { e.preventDefault(); try { await api('/expenses', { body: formData(e.target) }); closeModal(); toast('تم الحفظ'); route(); } catch (err) { fail(err); } };
 };
 window.delExpense = async (id) => { if (!confirm('حذف هذا المصروف؟')) return; try { await api('/expenses/' + id, { method: 'DELETE' }); route(); } catch (e) { fail(e); } };

@@ -398,3 +398,22 @@ canvas.sig { width: 100%; height: 170px; border: 1.5px dashed var(--faint); bord
 .fz-stat.bad b { color: var(--red); }
 .fz-stat.muted { opacity: .7; }
 .fz-checks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+
+/* reports centre */
+:root { --rep-a: #0d9488; --rep-b: #d9692a; --age-1: #f6c177; --age-2: #ee9b4b; --age-3: #d9692a; --age-4: #a8431a; }
+[data-theme="dark"] { --rep-a: #0fa898; --rep-b: #e27b40; --age-1: #7a3a17; --age-2: #b4561f; --age-3: #e27b40; --age-4: #f5a970; }
+.rep-tabs a { display: inline-flex; align-items: center; gap: 6px; } .rep-tabs .ic { width: 16px; height: 16px; }
+.rep-legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink-2); margin-bottom: 6px; } .rep-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 6px; vertical-align: -1px; }
+.rep-delta { font-size: 11.5px; font-weight: 700; padding: 1px 6px; border-radius: 99px; } .rep-delta.good { color: var(--green); background: var(--green-soft, #e6f6ee); } .rep-delta.bad { color: var(--red); background: var(--red-soft, #fdecec); }
+table.heat { border-collapse: separate; border-spacing: 3px; width: 100%; } table.heat th { font-size: 11.5px; color: var(--muted); font-weight: 600; padding: 2px 6px; white-space: nowrap; text-align: center; background: none; border: 0; }
+table.heat tbody th { text-align: start; } table.heat td { height: 34px; min-width: 38px; text-align: center; font-size: 12px; border-radius: 6px; border: 0; padding: 0; color: var(--ink-2);
+  background: color-mix(in srgb, var(--rep-a) calc(var(--a, 0) * 100%), var(--surface-2)); font-variant-numeric: tabular-nums; } table.heat td.dark { color: #fff; font-weight: 600; }
+table.heat.cohort td { height: 30px; } table.heat.cohort td:not(.heatc) { background: none; }
+.rep-scale { display: flex; align-items: center; gap: 8px; margin-top: 8px; justify-content: flex-end; } .rep-scale i { width: 120px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--surface-2), var(--rep-a)); }
+[dir="rtl"] .rep-scale i { background: linear-gradient(270deg, var(--surface-2), var(--rep-a)); }
+.rep-stack { display: flex; gap: 2px; height: 16px; border-radius: 6px; overflow: hidden; } .rep-stack i { display: block; min-width: 4px; }
+.rep-sum td { background: var(--surface-2); } .rep-total td { background: var(--brand-soft); font-size: 15px; } .rep-total td b { color: var(--brand-ink); }
+.rep-note { display: flex; gap: 10px; background: var(--surface-2); border-radius: 12px; padding: 12px; font-size: 12.5px; color: var(--ink-2); } .rep-note .ic { color: var(--amber, #d97706); flex: none; }
+tfoot td { font-weight: 700; background: var(--surface-2); }
+@media print { .rep-tabs { display: none !important; } .card { break-inside: avoid; box-shadow: none; } }
+td.nowrap, .nowrap td { white-space: nowrap; } #rep-pnl td, #rep-pnl th { white-space: nowrap; }

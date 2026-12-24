@@ -231,6 +231,7 @@ const PATIENT_FIELDS = ['name', 'national_id', 'id_type', 'nationality', 'gender
   'blood_type', 'allergies', 'chronic', 'insurer_id', 'policy_no', 'member_no', 'insurance_expiry', 'notes', 'source', 'referred_by'];
 let growth = null;
 let docsMod = null; // set once the January growth module is mounted below
+let reportsMod = null; // owner reports: monthly profit, VAT return, money owed, patients, busy hours, stock
 let plusMod = null; // wallet, memberships, payment plans and the rest of the February set
 let fatooraMod = null; // Fatoora phase 2: signing and reporting to ZATCA
 
@@ -632,10 +633,12 @@ app.get('/api/expenses', auth, role('admin', 'accountant'), wrap((req) => {
 }));
 
 app.post('/api/expenses', auth, role('admin', 'accountant'), wrap((req) => {
-  const f = pick(req.body, ['spent_on', 'category', 'description', 'amount', 'pay_method']);
+  const f = pick(req.body, ['spent_on', 'category', 'description', 'amount', 'pay_method', 'vat']);
   if (!f.category || !(Number(f.amount) > 0)) throw new HttpError(400, 'اكتب البند والمبلغ');
-  const info = db.prepare('INSERT INTO expenses (clinic_id,spent_on,category,description,amount,pay_method,created_by) VALUES (?,?,?,?,?,?,?)')
-    .run(req.user.clinic_id, f.spent_on || today(), f.category, f.description || null, round2(f.amount), f.pay_method || null, req.user.id);
+  const vat = round2(Number(f.vat) || 0);
+  if (vat < 0 || vat > Number(f.amount)) throw new HttpError(400, 'ضريبة المشتريات غير صحيحة');
+  const info = db.prepare('INSERT INTO expenses (clinic_id,spent_on,category,description,amount,pay_method,created_by,vat) VALUES (?,?,?,?,?,?,?,?)')
+    .run(req.user.clinic_id, f.spent_on || today(), f.category, f.description || null, round2(f.amount), f.pay_method || null, req.user.id, vat);
   audit(req, 'create', 'expense', info.lastInsertRowid);
   return { id: info.lastInsertRowid };
 }));
@@ -1011,6 +1014,7 @@ app.post('/api/public/:slug/book', wrap((req) => {
 // ---------- errors & SPA ----------
 const features = require('./features')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, addMinutes, assertFree, assertResourceFree, nextQueueNo, issueInvoice });
 plusMod = require('./plus')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, issueInvoice, payInvoice });
+reportsMod = require('./reports')(app, { auth, role, wrap, HttpError, today, round2 });
 docsMod = require('./docs')(app, { auth, role, wrap, HttpError, audit, nowLocal, round2, issueInvoice, zatcaQr, getPlus: () => plusMod });
 fatooraMod = require('./fatoora-app')(app, { auth, role, wrap, HttpError, audit, nowLocal });
 growth = require('./growth')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, assertFree, createPatient });

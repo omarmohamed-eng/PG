@@ -708,6 +708,7 @@ addColumn('clinics', 'loyalty_rate', 'REAL NOT NULL DEFAULT 1');
 addColumn('clinics', 'loyalty_value', 'REAL NOT NULL DEFAULT 0.1');
 addColumn('clinics', 'loyalty_min', 'INTEGER NOT NULL DEFAULT 100');
 addColumn('clinics', 'google_review_url', 'TEXT');
+addColumn('expenses', 'vat', 'REAL NOT NULL DEFAULT 0'); // VAT paid to the supplier, claimed back on the VAT return
 addColumn('users', 'base_salary', 'REAL NOT NULL DEFAULT 0');
 addColumn('resources', 'hourly_cost', 'REAL NOT NULL DEFAULT 0');
 addColumn('services', 'extra_cost', 'REAL NOT NULL DEFAULT 0');

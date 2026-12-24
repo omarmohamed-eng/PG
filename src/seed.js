@@ -64,7 +64,7 @@ db.transaction(() => {
   const patients = names.map(([name, gender, nat], k) => {
     const saudi = nat === 'سعودي';
     const ins = k % 3 === 0 ? null : insurers[k % 3];
-    const id = p.run(cid, 1001 + k, name, saudiId(saudi ? '1' : '2', k), saudi ? 'national' : 'iqama', nat, gender,
+    const id = p.run(cid, 5001 + k, name, saudiId(saudi ? '1' : '2', k), saudi ? 'national' : 'iqama', nat, gender,
       `${1965 + (k * 5) % 50}-${String(1 + k % 12).padStart(2, '0')}-${String(1 + (k * 3) % 27).padStart(2, '0')}`,
       '05' + String(50000000 + k * 1234567).slice(0, 8), 'الرياض', bloods[k % 6],
       k % 5 === 1 ? 'بنسلين' : null, k % 4 === 2 ? 'سكري من النوع الثاني' : k % 7 === 3 ? 'ضغط دم مرتفع' : null,
@@ -91,6 +91,12 @@ db.transaction(() => {
   const statusesToday = ['done', 'done', 'done', 'in_visit', 'arrived', 'arrived', 'confirmed', 'confirmed', 'booked', 'booked', 'booked', 'no_show'];
   let invSeq = 0;
   const year = riyadh().slice(0, 4);
+  const yearSeq = {};
+  const nextNo = (day) => {
+    const y = day.slice(0, 4);
+    const n = y === year ? ++invSeq : (yearSeq[y] = (yearSeq[y] || 0) + 1);
+    return `INV-${y}-${String(n).padStart(5, '0')}`;
+  };
 
   function addVisit(apptId, pt, doc, day, time, k) {
     const c = cases[k % cases.length];
@@ -102,7 +108,7 @@ db.transaction(() => {
     const items = [{ service: svc, qty: 1, unit_price: svc.price }];
     if (extra) items.push({ service: extra, qty: 1, unit_price: extra.price });
     const calc = computeInvoice(clinic, pt, pt.insurer, items, 0);
-    const no = `INV-${year}-${String(++invSeq).padStart(5, '0')}`;
+    const no = nextNo(day);
     const qr = zatcaQr({ sellerName: clinic.name, vatNumber: clinic.vat_number, timestamp: at.replace(' ', 'T') + '+03:00', total: calc.total, vat: calc.vat });
     const unpaid = k % 6 === 5;
     const iid = inv.run(cid, no, pt.id, vid, at, calc.subtotal, 0, calc.vatRate, calc.vat, calc.total, pt.insurer?.id || null, calc.insuranceShare, calc.patientShare,
@@ -122,6 +128,9 @@ db.transaction(() => {
   [[-6, 'إيجار', 'إيجار شهر ديسمبر', 9000, 'تحويل'], [-5, 'مستلزمات طبية', 'قفازات وحقن ومعقمات', 1240, 'تحويل'], [-4, 'كهرباء ومياه', 'فاتورة الكهرباء', 860, 'مدى'], [-3, 'تسويق', 'إعلانات سناب شات', 1500, 'بطاقة ائتمانية'],
     [-2, 'صيانة', 'صيانة جهاز التعقيم', 450, 'نقدي'], [-1, 'مستلزمات طبية', 'شرائط فحص السكر', 380, 'نقدي'], [0, 'أخرى', 'ضيافة ومياه', 95, 'نقدي']].forEach((e) => exp.run(cid, riyadh(e[0]), e[1], e[2], e[3], e[4]));
 
+  // a year of history for the monthly reports
+  const hist = require('./seed-history')({ db, cid, clinic, docs, svcs, insurers, riyadh, saudiId, cases, nextNo, computeInvoice, zatcaQr, chainInvoice });
+  console.log(`History: ${hist.patients} patients, ${hist.visits} visits.`);
   // past 13 days: completed visits
   let k = 0;
   for (let d = -13; d < 0; d++) {
@@ -155,7 +164,7 @@ db.transaction(() => {
   [['نوف سالم القحطاني', 'أنثى', 'سعودي', 215, 1, 150], ['ماجد حمد الدوسري', 'ذكر', 'سعودي', 250, 2, null], ['أمل عادل العتيبي', 'أنثى', 'سعودي', 300, 3, null],
     ['بدر ناصر الشهري', 'ذكر', 'سعودي', 95, 4, 35], ['سارة منصور الجهني', 'أنثى', 'سعودي', 330, 0, null]].forEach(([name, gender, nat, ago, c, fuAfter], j) => {
     const n = 40 + j;
-    const pid = p.run(cid, 1001 + names.length + j, name, saudiId('1', n), 'national', nat, gender,
+    const pid = p.run(cid, 5001 + names.length + j, name, saudiId('1', n), 'national', nat, gender,
       `${1970 + j * 6}-0${1 + j}-1${j}`, '05' + String(60000000 + n * 1234567).slice(0, 8), 'الرياض', bloods[j % 6], null, c === 1 ? 'سكري من النوع الثاني' : null,
       null, null, null, null, `-${ago + 30} days`).lastInsertRowid;
     const cs = cases[c];
@@ -170,6 +179,11 @@ db.transaction(() => {
   [['قفازات طبية (مقاس M)', 'علبة', 42, 10, 18, '2028-06-30'], ['كمامات جراحية', 'علبة', 6, 10, 12, '2028-01-31'], ['حقن 5 مل', 'علبة', 25, 8, 22, '2027-11-30'],
     ['شاش معقم', 'عبوة', 3, 12, 6.5, '2027-09-30'], ['معقم أيدي 500 مل', 'عبوة', 18, 6, 14, riyadh(20)], ['شرائط قياس السكر', 'علبة', 9, 5, 65, '2027-05-31'],
     ['أغطية ميزان الحرارة', 'علبة', 14, 4, 9, null], ['لاصق طبي', 'لفة', 30, 10, 3.5, '2028-03-31']].forEach((r) => st.run(cid, ...r));
+  // what the clinic used over the last month, for the stock report
+  const mv = db.prepare("INSERT INTO stock_moves (item_id,delta,reason,at) VALUES (?,?,?,datetime('now', ?))");
+  db.prepare('SELECT id, name FROM stock_items WHERE clinic_id=?').all(cid).forEach((it, n) => {
+    for (let w = 0; w < 4; w++) mv.run(it.id, -(2 + ((n + w) % 4)), 'استهلاك العيادة', `-${3 + w * 7} days`);
+  });
   const tp = db.prepare('INSERT INTO rx_templates (clinic_id,name,items) VALUES (?,?,?)');
   const tpl = (name, rows) => tp.run(cid, name, JSON.stringify(rows.map(([drug, dose, frequency, duration]) => ({ drug, dose, frequency, duration }))));
   tpl('نزلة برد للبالغين', cases[0][5]);
