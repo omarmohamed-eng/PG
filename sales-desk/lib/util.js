@@ -84,17 +84,26 @@ const GENERIC = new Set('the and for company group شركة مؤسسة مجمو�
 const words = (s) => new Set((String(s || '').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter((w) => !GENERIC.has(w)));
 
 function parseCSV(text) {
-  const rows = []; let row = [], cur = '', q = false;
+  // Cuts whole cells out of the text. Building them letter by letter ran out of memory on a 19 MB file.
+  const rows = []; let row = [], i = 0;
   text = text.replace(/^\uFEFF/, '');
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
-    else if (c === '"') q = true;
-    else if (c === ',') { row.push(cur); cur = ''; }
-    else if (c === '\n') { row.push(cur.replace(/\r$/, '')); rows.push(row); row = []; cur = ''; }
-    else cur += c;
+  const stop = /[,\n]/g;
+  const until = (from) => { stop.lastIndex = from; const m = stop.exec(text); return m ? m.index : text.length; };
+  while (i < text.length) {
+    let cell = '', end;
+    if (text[i] === '"') {
+      let from = i + 1, close = text.indexOf('"', from);
+      while (close >= 0 && text[close + 1] === '"') close = text.indexOf('"', close + 2);
+      if (close < 0) close = text.length;
+      end = until(close + 1);
+      cell = text.slice(from, close).replace(/""/g, '"') + text.slice(close + 1, end).replace(/\r$/, '');
+    } else { end = until(i); cell = text.slice(i, end); if (text[end] !== ',') cell = cell.replace(/\r$/, ''); }
+    row.push(cell);
+    if (text[end] !== ',') { rows.push(row); row = []; }
+    else if (end + 1 === text.length) row.push('');
+    i = end + 1;
   }
-  if (cur || row.length) { row.push(cur); rows.push(row); }
+  if (row.length) rows.push(row);
   const head = (rows.shift() || []).map((h) => h.trim());
   return rows.filter((r) => r.some(Boolean)).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] || '').trim()])));
 }

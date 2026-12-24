@@ -112,3 +112,10 @@ test('times, CSV and formula cells', () => {
   assert.equal(U.cell('=HYPERLINK(1)'), "'=HYPERLINK(1)"); assert.equal(U.cell('+966 55 / +966 11'), '+966 55 / +966 11');
   assert.equal(U.mainCountry('الإمارات، السعودية'), 'الإمارات');
 });
+
+test('CSV cells keep commas, quotes, line breaks and empty ends', () => {
+  const { parseCSV } = require('../lib/util');
+  assert.deepEqual(parseCSV('\uFEFFname,note,x\r\n"A, B","say ""hi""\nnow",\r\n\r\nC,,"z"'), [
+    { name: 'A, B', note: 'say "hi"\nnow', x: '' }, { name: 'C', note: '', x: 'z' }]);
+  assert.deepEqual(parseCSV('a,b\n1,'), [{ a: '1', b: '' }]);
+});
