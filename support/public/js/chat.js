@@ -1,0 +1,15 @@
+import { S, t, h, $, put, ic, api, toast, clockT } from './core.js';
+const key = location.pathname.split('/')[2], K = `chat-${key}`; document.documentElement.dir = S.lang === 'en' ? 'ltr' : 'rtl'; document.documentElement.lang = S.lang;
+let mem; const tok = () => { try { return localStorage[K] || mem; } catch { return mem; } };
+async function call(body) { const r = await fetch(`/api/chat/${key}`, { method: body ? 'POST' : 'GET', headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(tok() ? { 'X-Visitor': tok() } : {}) }, body: body && JSON.stringify(body) }); const d = await r.json(); if (!r.ok) throw new Error(t(d.error)); return d; }
+let last = '';
+const draw = (l, D) => { const s = JSON.stringify(l); if (s === last) return; last = s; put('#ms', h`<div class="m out">${D ? (D.open ? t('أهلاً بيك، اكتب سؤالك وحد من الفريق هيرد عليك هنا.') : t('الفريق مش موجود دلوقتي. سيب رسالتك وهنرد أول ما نفتح.')) : t('أهلاً بيك')}</div>${l.map((m) => h`<div class="m ${m.kind}">${m.body}</div><div class="meta ${m.kind === 'out' ? 'e' : ''}">${m.kind === 'out' ? `${m.by_name || t('رد آلي')} · ` : ''}${clockT(m.at)}</div>`)}`); $('#ms').scrollTop = 1e9; };
+let D;
+try {
+  D = await call(); document.title = D.name;
+  put('#app', h`<div class="cw"><header class="r">${ic('headset', 26)}<div class="f1"><b>${D.name}</b><div class="s">${D.open ? t('الفريق موجود دلوقتي') : t('الفريق مش موجود دلوقتي')}</div></div><a class="btn sm" style="background:#ffffff26" href="/help/${D.slug}" target="_blank">${t('المساعدة')}</a></header><div class="msgs f1" id="ms" aria-live="polite"></div><form class="comp" id="f">${!D.messages.length && h`<div class="two" id="who" style="grid-template-columns:1fr 1fr;gap:8px"><input name="name" placeholder="${t('اسمك')}" aria-label="${t('اسمك')}" required maxlength="60"><input name="phone" placeholder="${t('موبايلك (اختياري)')}" aria-label="${t('موبايلك (اختياري)')}" inputmode="tel" dir="auto"></div>`}<div class="box r"><textarea name="body" rows="1" id="tx" required maxlength="3000" placeholder="${t('اكتب رسالتك')}" aria-label="${t('اكتب رسالتك')}"></textarea><button class="btn" aria-label="${t('ابعت')}" style="padding:10px">${ic('send', 18)}</button></div></form></div>`);
+  draw(D.messages, D);
+  $('#f').onsubmit = async (e) => { e.preventDefault(); const b = e.submitter || $('#f button'); b.disabled = true; try { const r = await call(Object.fromEntries(new FormData(e.target))); if (r.token) { mem = r.token; try { localStorage[K] = r.token; } catch { /* المتصفح مانع التخزين */ } } $('#who')?.remove(); $('#tx').value = ''; draw(r.messages, D); } catch (x) { toast(x.message, 1); } b.disabled = false; $('#tx').focus(); };
+  $('#tx').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && matchMedia('(pointer:fine)').matches) { e.preventDefault(); $('#f').requestSubmit(); } };
+  setInterval(async () => { if (!document.hidden && tok()) draw((await call().catch(() => ({ messages: JSON.parse(last || '[]') }))).messages, D); }, 4000);
+} catch (e) { put('#app', h`<div class="rt"><div class="card"><h2>${e.message}</h2></div></div>`); }

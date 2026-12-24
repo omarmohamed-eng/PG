@@ -1,0 +1,13 @@
+{
+  "name": "support-system",
+  "version": "0.1.0",
+  "private": true,
+  "description": "سامعك: سيستم خدمة عملاء يجمع واتساب والموقع والمكالمات والشكاوى في تذاكر",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=22.13" },
+  "dependencies": { "express": "^4.21.2" }
+}
