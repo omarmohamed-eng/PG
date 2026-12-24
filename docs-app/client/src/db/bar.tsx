@@ -1,0 +1,80 @@
+// The bar above a database: its views, the tools, and the button that adds a page.
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ArrowUpDown, ChevronDown, Copy, FileText, LayoutPanelTop, Link2, ListFilter, MoreHorizontal, PencilLine, Plus, Search, SlidersHorizontal, Trash2, X, Zap } from 'lucide-react'
+import type { View } from '../../../shared/types.ts'
+import { call } from '../api.ts'
+import { S, tryIt, UNTITLED } from '../store.ts'
+import { L } from '../i18n.ts'
+import { copyLink } from '../actions.tsx'
+import { askText, cx, drag, Ib, menu, PIcon, touch, type Anchor, type Item } from '../ui.tsx'
+import { openPage } from '../route.ts'
+import { dropView, putView, setDb, unsaved, type Vw } from './core.tsx'
+import { FilterBar, filterMenu, hasRules, sortMenu } from './filter.tsx'
+import { newView, pickView, ViewIcon, viewName, viewPop } from './settings.tsx'
+
+/** The views as tabs. The ones that do not fit go into a list at the end. */
+export function Tabs({ x, views, pick }: { x: Vw; views: View[]; pick: (id: string) => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [hid, setHid] = useState(0)
+  useLayoutEffect(() => {
+    const e = box.current!
+    const f = () => { const t = [...e.querySelectorAll<HTMLElement>('.vt')]; const top = Math.min(...t.map((q) => q.offsetTop)); setHid(t.filter((q) => q.offsetTop > top + 8).length) }
+    f()
+    const o = new ResizeObserver(f)
+    o.observe(e)
+    return () => o.disconnect()
+  }, [views.map((v) => v.id + v.name + v.type).join(), x.v.id])
+  const items = (v: View, el: Anchor): Item[] => [
+    ...(x.mayView ? [{ text: L('غيّر الاسم', 'Rename'), icon: <PencilLine />, f: async () => { const t = await askText({ title: L('اسم العرض', 'View name'), value: v.name, place: viewName({ type: v.type, name: '' }) }); if (t !== null) tryIt(call('view.set', { id: v.id, name: t.trim() })).then((n) => n && putView(n)) } }, { text: L('إعدادات العرض', 'Edit view'), icon: <SlidersHorizontal />, f: () => { pick(v.id); setTimeout(() => viewPop(el, { ...x, v }), 60) } }] as Item[] : []),
+    { text: L('انسخ لينك العرض', 'Copy link to view'), icon: <Link2 />, f: () => { copyLink(x.owner === x.db ? x.db : x.page, x.owner === x.db ? { view: v.id } : { block: x.owner }) } },
+    ...(x.mayView ? [{ text: L('كرر العرض', 'Duplicate view'), icon: <Copy />, f: async () => { const n = await tryIt(call('view.dup', { id: v.id })); if (n) { putView(n); pick(n.id) } } }, ...(views.length > 1 ? [{ text: L('امسح العرض', 'Delete view'), icon: <Trash2 />, danger: true, f: () => { dropView(v) } }] : [])] as Item[] : []),
+  ]
+  const move = (e: React.PointerEvent, v: View) => {
+    if (!x.mayView || touch || e.button !== 0) return
+    const root = box.current!
+    let to = '', after = false
+    const clear = () => root.querySelectorAll('.db1,.da1').forEach((q) => q.classList.remove('db1', 'da1'))
+    const rt = getComputedStyle(root).direction === 'rtl'
+    drag(e, (_x, _y, ev) => { clear(); to = ''; const q = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.vt') as HTMLElement | null; if (!q || !root.contains(q) || q.dataset.v === v.id) return; const b = q.getBoundingClientRect(); after = ev.clientX > b.left + b.width / 2 !== rt; to = q.dataset.v!; q.classList.add(after ? 'da1' : 'db1') }, (ok) => { clear(); if (ok && to) { const l = views.filter((q) => q.id !== v.id); l.splice(l.findIndex((q) => q.id === to) + (after ? 1 : 0), 0, v); S.views.set(x.owner, l); putView(v); tryIt(call('view.set', { id: v.id, ...(after ? { after: to } : { before: to }) })) } }, 6)
+  }
+  const add = (el: Anchor) => newView(el, { owner: x.owner, db: x.db, page: x.page, done: (v) => { pick(v.id); setTimeout(() => { const t = document.querySelector(`.vt[data-v="${v.id}"]`); if (t && !['form', 'dashboard'].includes(v.type)) viewPop(t, { ...x, v }) }, 120) } })
+  return <div className="vtabs"><div className="vtabs-in" ref={box}>{views.map((v) => <button key={v.id} data-v={v.id} className={cx('vt', v.id === x.v.id && 'on')} aria-current={v.id === x.v.id} onPointerDown={(e) => move(e, v)} onClick={(e) => (v.id === x.v.id && !touch && x.mayView ? menu(e.currentTarget, items(v, e.currentTarget), { w: 220 }) : pick(v.id))} onContextMenu={(e) => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, items(v, e.currentTarget), { w: 220 }) }}><ViewIcon v={v} s={17} /><span className="ell" dir="auto">{viewName(v)}</span></button>)}</div>
+    {!!hid && <button className="btn sm ghost vmore" onClick={(e) => menu(e.currentTarget, views.map((v): Item => ({ id: v.id, text: viewName(v), icon: <ViewIcon v={v} />, on: v.id === x.v.id, f: () => pick(v.id) })), { w: 230, search: views.length > 8 })}>{L(`كمان ${hid}`, `${hid} more`)}<ChevronDown size={14} /></button>}
+    {x.mayView && <Ib className="vadd" tip={L('ضيف عرض', 'Add a view')} onClick={(e: any) => add(e.currentTarget)}><Plus size={16} /></Ib>}</div>
+}
+
+/** The dark button. Its arrow lists the templates a new page can start from. */
+export function NewButton({ x }: { x: Vw }) {
+  if (!x.may || x.v.type === 'form') return null
+  const start = (tpl?: string | null) => x.add({ top: true, open: true, ...(tpl !== undefined ? { tpl } : {}) })
+  return <span className="newb"><button onClick={() => start()}>{L('جديد', 'New')}</button><button aria-label={L('القوالب', 'Templates')} onClick={(e) => tplMenu(e.currentTarget, x, start)}><ChevronDown size={15} /></button></span>
+}
+export function tplMenu(a: Anchor, x: Vw, start: (tpl: string | null) => void) {
+  const def = x.d.db.settings.defTpl
+  const more = (id: string) => (e: React.MouseEvent) => { e.stopPropagation(); menu(e.currentTarget, [
+    { text: L('عدّل القالب', 'Edit template'), icon: <PencilLine />, f: () => openPage(id) },
+    { text: def === id ? L('شيله من الأساسي', 'Remove as default') : L('خليه الأساسي', 'Set as default'), icon: <LayoutPanelTop />, f: () => { setDb(x.db, { defTpl: def === id ? null : id }) } },
+    { text: L('اعمله لوحده كل فترة', 'Repeat'), icon: <Zap />, f: (el) => { const at = el?.isConnected ? el : a; setTimeout(() => import('./auto.tsx').then((m) => m.repeatPop(at, x.db, id))) } },
+    { text: L('كرر', 'Duplicate'), icon: <Copy />, f: () => { tryIt(call('page.dup', { id })) } },
+    { text: L('امسح', 'Delete'), icon: <Trash2 />, danger: true, f: () => { tryIt(call('page.trash', { ids: [id] })) } }], { w: 210 }) }
+  menu(a, () => [{ head: L(`قوالب ${x.title || UNTITLED()}`, `Templates for ${x.title || UNTITLED()}`) },
+    ...x.d.tpls.map((t): Item => ({ id: t.id, text: t.title || UNTITLED(), icon: <PIcon icon={t.icon} s={17} />, hint: def === t.id ? L('الأساسي', 'Default') : undefined, right: x.mayDb ? <button className="ib s" aria-label={L('خيارات', 'Options')} onClick={more(t.id)}><MoreHorizontal size={15} /></button> : (t as any).opt?.repeat ? <Zap size={14} className="dim" /> : undefined, f: () => start(t.id) })),
+    { text: L('صفحة فاضية', 'Empty'), icon: <FileText />, hint: def ? undefined : L('الأساسي', 'Default'), f: () => start(null) },
+    ...(x.mayDb ? [{ sep: true } as Item, { text: L('قالب جديد', 'New template'), icon: <Plus />, f: async () => { const r = await tryIt(call('row.add', { db: x.db, isTpl: true, title: '' })); if (r) openPage(r.id) } } as Item] : [])], { w: 280, side: 'bottom-end' })
+}
+
+/** One line: views on one side, tools on the other, and the chips under it when they are open. */
+export function Bar({ x, views, pick, q, setQ, bare }: { x: Vw; views: View[]; pick: (id: string) => void; q: string; setQ: (q: string) => void; bare?: boolean }) {
+  const [find, setFind] = useState(false), [chips, setChips] = useState(true)
+  const { cfg, v } = x, rules = hasRules(x), plain = v.type === 'form' || v.type === 'dashboard'
+  pickView.f = (o, id) => { if (o === x.owner) pick(id) }
+  return <><div className="dbar"><Tabs x={x} views={views} pick={pick} /><span className="sp" />
+    <div className="dtools">{!plain && <><Ib tip={L('فلتر', 'Filter')} className={cx(!!(cfg.filter?.items?.length || cfg.quick?.length) && 'lit')} onClick={(e: any) => (rules && !(cfg.filter?.items?.length || cfg.quick?.length) ? (setChips(true), filterMenu(e.currentTarget, x)) : rules ? setChips(!chips) : (setChips(true), filterMenu(e.currentTarget, x)))}><ListFilter size={18} /></Ib>
+      {!['chart'].includes(v.type) && <Ib tip={L('ترتيب', 'Sort')} className={cx(!!cfg.sorts?.length && 'lit')} onClick={(e: any) => { setChips(true); sortMenu(e.currentTarget, x) }}><ArrowUpDown size={17} /></Ib>}</>}
+      {x.mayDb && <Ib tip={L('الأتمتة', 'Automations')} className="hide-s" onClick={() => import('./auto.tsx').then((m) => m.autoWin(x.db))}><Zap size={17} /></Ib>}
+      {!plain && (find || q ? <span className="dfind"><Search size={15} /><input autoFocus dir="auto" value={q} placeholder={L('ابحث هنا', 'Search here')} onChange={(e) => setQ(e.target.value)} onBlur={() => !q && setFind(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setQ(''); setFind(false) } }} /><button className="ib s" aria-label={L('امسح البحث', 'Clear search')} onClick={() => { setQ(''); setFind(false) }}><X size={14} /></button></span> : <Ib tip={L('ابحث في الجدول', 'Search')} onClick={() => setFind(true)}><Search size={17} /></Ib>)}
+      <Ib tip={L('إعدادات العرض', 'View settings')} onClick={(e: any) => viewPop(e.currentTarget, x)}><SlidersHorizontal size={17} /></Ib>
+      <NewButton x={x} /></div></div>
+    {!plain && !bare && (rules || unsaved(v)) && chips && <FilterBar x={x} />}</>
+}
+
