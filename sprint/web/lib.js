@@ -18,6 +18,8 @@ export const num = (n, d = 1) => n == null ? '' : Number(n).toLocaleString('en-U
 const utc = (d) => new Date(`${d}T00:00:00Z`);
 export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: S.settings.tz || 'Africa/Cairo' }).format(new Date());
 export function fmtDay(d, year) { if (!d) return ''; const y = d.slice(0, 4) !== today().slice(0, 4); return dtf({ day: 'numeric', month: 'short', ...(y || year ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(utc(d)); }
+/** Day and month only. The year is added when it is not the year of the day before it. */
+export const fmtAxis = (d, before) => dtf({ day: 'numeric', month: 'short', ...(before && before.slice(0, 4) !== d.slice(0, 4) ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(utc(d));
 export const fmtWeekday = (d, w = 'short') => dtf({ weekday: w, timeZone: 'UTC' }).format(utc(d));
 export const fmtMonth = (d, m = 'long') => dtf({ month: m, year: 'numeric', timeZone: 'UTC' }).format(utc(d));
 export const fmtTime = (iso) => dtf({ hour: 'numeric', minute: '2-digit', hour12: true, timeZone: S.settings.tz }).format(new Date(iso));
@@ -49,6 +51,8 @@ function index() { const ix = { statuses: new Map(), types: new Map(), sprints: 
 export function applyBoot(b) { Object.assign(S, { ready: true, me: b.me, users: new Map(b.users.map((u) => [u.id, u])), teams: b.teams, projects: new Map(b.projects.map((p) => [p.id, tidy(p)])), fields: b.fields, filters: b.filters, dashboards: b.dashboards, plans: b.plans, settings: b.settings, jql: b.jql, demo: b.demo, admin: b.admin, online: b.online }); index(); applyLook(); bump(); }
 export const reboot = async () => applyBoot(await api.get('/boot'));
 export function putItems(list) { for (const i of list) if (i) S.items.set(i.id, i); bump(); }
+/** Loads the items above these ones, so their epic can be shown. */
+export async function loadParents(list) { let l = list; for (let n = 0; n < 3; n++) { const ids = uniq(l.map((i) => i.parentId).filter((x) => x && !S.items.has(x))); if (!ids.length) return; l = await api.get(`/items?ids=${ids.slice(0, 400).join(',')}`).catch(() => []); putItems(l); } }
 export const itemByKey = (k) => { for (const i of S.items.values()) if (i.key === k) return i; return null; };
 export const itemsOf = (projectId) => [...S.items.values()].filter((i) => i.projectId === projectId && !i.archivedAt);
 /** Loads a project's items once; live updates keep them fresh after that. */
