@@ -437,3 +437,6 @@ details.more-f { margin-bottom: 12px; } details.more-f summary { cursor: pointer
 }
 @media (min-width: 901px) { .side nav { gap: 1px; } .side nav a { padding: 7px 12px; } .nav-sec { padding: 9px 12px 2px; } .side .brand { margin-bottom: 14px; } }
 .main, .main > * { min-width: 0; } .pad { max-width: 100%; }
+.apk-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--soft); color: var(--accent-ink); border: 1px solid var(--line); border-radius: 99px; padding: 6px 14px; font-size: 13px; font-weight: 600; margin-bottom: 14px; }
+.apk-card { display: flex; justify-content: space-between; align-items: center; }
+html.native .login-photo { min-height: 34vh; }

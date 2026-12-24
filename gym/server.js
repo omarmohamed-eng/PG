@@ -236,6 +236,8 @@ function createApp(db = open()) {
     res.json({ ok: true });
   });
 
+  // هل ملف تطبيق أندرويد موجود على السيرفر (يظهر زرار التحميل)
+  app.get('/api/app', (req, res) => res.json({ apk: require('node:fs').existsSync(path.join(__dirname, 'public', 'download', 'gym.apk')) }));
   app.get('/api/me', auth(), (req, res) => {
     const g = req.user.gym_id;
     const badge = req.user.role === 'owner'

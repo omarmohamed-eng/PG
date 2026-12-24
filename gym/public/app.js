@@ -11,7 +11,8 @@ const THEMES = [['t1', 'داكن رياضي', '#0c0e0d', '#c8f135'], ['t2', 'ف�
 
 function applyTheme(t) {
   const theme = THEMES.some((x) => x[0] === t) ? t : 't1';
-  document.documentElement.className = theme;
+  document.documentElement.className = theme + (typeof NATIVE !== 'undefined' && NATIVE ? ' native' : '');
+  if (typeof native !== 'undefined') native.bar();
   $('meta[name=theme-color]').content = THEMES.find((x) => x[0] === theme)[2];
   return theme;
 }
@@ -142,6 +143,7 @@ const statCard = (ic, label, value, note, cls = '', pts) => `<div class="card st
 const empty = (ic, msg) => `<div class="empty">${icon(ic, 30)}${msg}</div>`;
 
 function toast(msg) {
+  native.tap();
   const t = $('#toast'); t.textContent = tr(msg); t.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2600);
 }
@@ -208,7 +210,7 @@ function loginView(mode = 'login') {
       <div><h1>${L('صالتك كلها <em>في مكان واحد</em>', 'Your whole gym, <em>in one place</em>')}</h1><p>اشتراكات، حضور، مدربين، برامج تمرين وأكل، وتطبيق لكل متدرب.</p></div>
       <div class="feats"><span>${icon('wallet', 16)} اشتراكات ومدفوعات</span><span>${icon('qr-code', 16)} حضور بالـ QR</span><span>${icon('dumbbell', 16)} برامج تمرين</span><span>${icon('chart-line', 16)} متابعة التقدم</span></div>
     </div>
-    <div class="login-box"><div class="login-lang">${langBtn()}</div><form id="lf">
+    <div class="login-box"><div class="login-lang">${langBtn()}</div>${!NATIVE && state.apk ? `<a class="apk-chip" href="/download/gym.apk" download>${icon('smartphone', 16)} ${L('حمّل تطبيق أندرويد', 'Get the Android app')}</a>` : ''}<form id="lf">
       <h2>${reg ? 'سجّل صالتك' : 'أهلاً بعودتك'}</h2><p class="sub">${reg ? 'أنشئ حساب الصالة وابدأ في دقيقة' : 'سجّل دخولك برقم الجوال'}</p>
       <div class="err" hidden></div>
       ${reg ? `<label>اسم الصالة<input name="gym_name" required></label>
@@ -248,7 +250,7 @@ function shell(page, html) {
       <div class="me"><a href="#/account">${av(u, 38)}<span style="min-width:0"><b>${esc(u.name)}</b><small>${ROLE[u.role]}</small></span></a><button data-out title="خروج">${icon('log-out', 18)}</button></div>
     </aside>
     <main class="main">${html}</main></div>`;
-  on('[data-out]', async () => { await api('/logout', 'POST'); state.me = null; route(); });
+  on('[data-out]', async () => { await api('/logout', 'POST'); state.me = null; route.reminded = false; route(); });
   countUp($('#app'));
 }
 const bellBtn = () => `<button class="ibtn bell" data-bell title="${tr('التنبيهات')}">${icon('bell', 19)}${state.unread ? `<i class="badge num">${state.unread > 9 ? '9+' : state.unread}</i>` : ''}</button>`;
@@ -450,7 +452,7 @@ async function classesPage() {
     ...(u.role === 'owner' ? [{ name: 'coach_id', label: 'المدرب', type: 'select', options: [['', 'بدون مدرب'], ...coaches.map((c) => [c.id, c.name])] }] : []),
     { html: photoPick('photo', 'group') },
   ], (d) => api('/classes', 'POST', d));
-  on('[data-book]', (b) => act(async () => { const r = await api(`/classes/${b.dataset.book}/book`, 'POST'); toast(r.booked ? 'تم الحجز' : 'تم إلغاء الحجز'); }));
+  on('[data-book]', (b) => act(async () => { const r = await api(`/classes/${b.dataset.book}/book`, 'POST'); toast(r.booked ? 'تم الحجز' : 'تم إلغاء الحجز'); native.remind(); }));
   on('[data-wait]', (b) => act(async () => { const r = await api(`/classes/${b.dataset.wait}/waitlist`, 'POST'); toast(r.waiting ? L(`انضميت لقائمة الانتظار، دورك رقم ${r.position}. هنبلغك أول ما يفضى مكان`, `You're #${r.position} on the waitlist. We'll notify you when a spot opens`) : 'اتشالت من قائمة الانتظار'); }));
   on('[data-roster]', (b) => rosterSheet(b.dataset.roster));
   on('[data-del]', (b) => confirm(tr('حذف الحصة؟')) && act(() => api('/classes/' + b.dataset.del, 'DELETE')));
@@ -656,6 +658,7 @@ function accountPage() {
     <div class="card"><div class="ch"><h2>اللغة</h2></div><div class="grid g2"><button class="btn ${lang === 'ar' ? '' : 'line'}" data-setlang="ar" data-raw>العربية</button><button class="btn ${lang === 'en' ? '' : 'line'}" data-setlang="en" data-raw>English</button></div></div>
     ${u.role === 'member' ? `<div class="card"><div class="list"><a href="#/plan"><span class="who"><span class="stat-ic" style="margin:0">${icon('credit-card')}</span><b>${tr('اشتراكي')}</b></span>${icon('chevron-left', 18)}</a><a href="#/invite"><span class="who"><span class="stat-ic" style="margin:0">${icon('gift')}</span><b>${tr('هات صاحبك')}</b></span>${icon('chevron-left', 18)}</a><a href="#/contract"><span class="who"><span class="stat-ic" style="margin:0">${icon('file-text')}</span><b>${tr('عقد الاشتراك')}</b></span>${u.signed_at ? `<span class="tag ok">${tr('موقّع')}</span>` : `<span class="tag warn">${tr('محتاج توقيع')}</span>`}</a></div></div>` : ''}
     ${u.role === 'owner' && isFull() ? `<div class="card"><div class="list"><a href="#/settings/gym"><span class="who"><span class="stat-ic" style="margin:0">${icon('receipt')}</span><b>${tr('بيانات الصالة والرقم الضريبي')}</b></span>${icon('chevron-left', 18)}</a><a href="#/settings/staff"><span class="who"><span class="stat-ic" style="margin:0">${icon('user-cog')}</span><b>${tr('الموظفين')}</b></span>${icon('chevron-left', 18)}</a><a href="#/settings/audit"><span class="who"><span class="stat-ic" style="margin:0">${icon('history')}</span><b>${tr('سجل العمليات')}</b></span>${icon('chevron-left', 18)}</a></div></div>` : ''}
+    ${!NATIVE && state.apk ? `<a class="card apk-card" href="/download/gym.apk" download><span class="who"><span class="stat-ic" style="margin:0">${icon('smartphone')}</span><span><b>${L('تطبيق أندرويد', 'Android app')}</b><small>${L('نزّله على موبايلك: تنبيهات بالحصص ونهاية الاشتراك', 'Install it: reminders for classes and plan end')}</small></span></span>${icon('download', 18)}</a>` : ''}
     <div class="card"><div class="list"><button class="link row" id="pw" style="width:100%;color:var(--ink);font-size:inherit"><span class="who"><span class="stat-ic" style="margin:0">${icon('key-round')}</span><b>تغيير كلمة السر</b></span>${icon('chevron-left', 18)}</button>
       <button class="link row" data-out style="width:100%;color:var(--bad);font-size:inherit"><span class="who"><span class="stat-ic" style="margin:0;color:var(--bad);background:var(--bad-bg)">${icon('log-out')}</span><b>تسجيل الخروج</b></span></button></div></div>`);
   on('#photo', () => pickPhoto('/me/photo'));
@@ -664,7 +667,7 @@ function accountPage() {
   on('#pw', () => form('تغيير كلمة السر', [
     { name: 'current', label: 'كلمة السر الحالية', type: 'password', required: true }, { name: 'next', label: 'كلمة السر الجديدة', type: 'password', required: true },
   ], async (d) => { await api('/me/password', 'PUT', d); toast('تم تغيير كلمة السر'); }));
-  on('[data-out]', async () => { await api('/logout', 'POST'); state.me = null; route(); });
+  on('[data-out]', async () => { await api('/logout', 'POST'); state.me = null; route.reminded = false; route(); });
 }
 
 /* ---------- التوجيه ---------- */
@@ -675,6 +678,7 @@ async function route() {
   const [, page = '', arg] = location.hash.replace(/^#/, '').split('/');
   if (page === 'i' && arg) return publicInvitePage(arg);
   if (!state.me) return loginView();
+  if (NATIVE && !route.reminded) { route.reminded = true; native.remind(); }
   const role = state.me.role;
   try {
     if (page === 'invoice' && arg) return await invoicePage(arg);
@@ -707,6 +711,7 @@ async function route() {
   }
 }
 async function boot() {
+  api('/app').then((r) => { state.apk = r.apk; if (state.apk && !state.me) route(); }).catch(() => {});
   try { const d = await api('/me'); state.me = d.user; state.gym = d.gym; state.today = d.today; state.badge = d.badge; }
   catch { state.me = null; }
   route();
