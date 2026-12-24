@@ -35,7 +35,7 @@ const PAYMENT_CODE = { 'نقدي': '10', 'مدى': '48', 'بطاقة': '48', 'ت
  * invoice: { doc_type ('invoice' | 'credit' | 'debit'), ref_invoice_no and credit_reason for a credit note, invoice_no, issued_at 'YYYY-MM-DD HH:MM:SS' (Riyadh), subtotal, discount, vat_rate, vat, total, paid, pay_method }
  * items:   [{ description, qty, unit_price, line_total }]
  * seller:  { name, vat_number, cr_number, street, building_no, district, city, postal_code }
- * buyer:   { name } (optional for simplified invoices)
+ * buyer:   { name, national_id, id_type } (optional for simplified invoices; the ID is required when VAT is zero-rated)
  * chain:   { uuid, icv, pih }
  */
 function buildInvoiceXml({ invoice, items, seller, buyer, chain }) {
@@ -66,7 +66,10 @@ function buildInvoiceXml({ invoice, items, seller, buyer, chain }) {
       el('cac:PartyIdentification', txt('cbc:ID', seller.cr_number || '', { schemeID: 'CRN' })) + address
       + el('cac:PartyTaxScheme', txt('cbc:CompanyID', seller.vat_number || '') + el('cac:TaxScheme', txt('cbc:ID', 'VAT')))
       + el('cac:PartyLegalEntity', txt('cbc:RegistrationName', seller.name))))
-    + el('cac:AccountingCustomerParty', el('cac:Party', el('cac:PartyLegalEntity', txt('cbc:RegistrationName', (buyer && buyer.name) || ''))))
+    + el('cac:AccountingCustomerParty', el('cac:Party',
+      // Zero-rated healthcare for citizens (VATEX-SA-HEA) must name the buyer's national ID (BR-KSA-49).
+      (buyer && buyer.national_id ? el('cac:PartyIdentification', txt('cbc:ID', buyer.national_id, { schemeID: buyer.id_type === 'iqama' ? 'IQA' : buyer.id_type === 'passport' ? 'PAS' : 'NAT' })) : '')
+      + el('cac:PartyLegalEntity', txt('cbc:RegistrationName', (buyer && buyer.name) || ''))))
     + el('cac:Delivery', txt('cbc:ActualDeliveryDate', date))
     + el('cac:PaymentMeans', txt('cbc:PaymentMeansCode', PAYMENT_CODE[invoice.pay_method] || '10') + (note ? txt('cbc:InstructionNote', invoice.credit_reason || 'Correction') : ''))
     + (Number(invoice.discount) > 0 ? el('cac:AllowanceCharge', txt('cbc:ChargeIndicator', 'false') + txt('cbc:AllowanceChargeReason', 'discount')

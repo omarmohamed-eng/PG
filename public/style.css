@@ -387,3 +387,14 @@ canvas.sig { width: 100%; height: 170px; border: 1.5px dashed var(--faint); bord
 @media (max-width: 900px) { .doc-stage .a4 { transform: scale(var(--fit, 1)); transform-origin: top right; } [dir="ltr"] .doc-stage .a4 { transform-origin: top left; } }
 
 .field input[type=color] { height: 42px; padding: 4px 6px; cursor: pointer; }
+
+/* Fatoora phase 2 */
+.fz-hero.on { border-color: color-mix(in srgb, var(--green) 35%, transparent); }
+.fz-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-top: 16px; }
+.fz-stat { background: var(--soft, rgba(127,127,127,.08)); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.fz-stat b { font-size: 20px; }
+.fz-stat span { font-size: 12px; opacity: .75; }
+.fz-stat.ok b { color: var(--green); }
+.fz-stat.bad b { color: var(--red); }
+.fz-stat.muted { opacity: .7; }
+.fz-checks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }

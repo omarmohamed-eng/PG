@@ -232,6 +232,7 @@ const PATIENT_FIELDS = ['name', 'national_id', 'id_type', 'nationality', 'gender
 let growth = null;
 let docsMod = null; // set once the January growth module is mounted below
 let plusMod = null; // wallet, memberships, payment plans and the rest of the February set
+let fatooraMod = null; // Fatoora phase 2: signing and reporting to ZATCA
 
 function validatePatient(f) {
   if (f.national_id && !/^[12]\d{9}$/.test(f.national_id)) throw new HttpError(400, 'رقم الهوية/الإقامة يجب أن يكون 10 أرقام ويبدأ بـ 1 أو 2');
@@ -827,16 +828,17 @@ app.post('/api/recall/:patientId', auth, wrap((req) => {
 // ---------- e-invoice (ZATCA phase 2 groundwork) ----------
 app.get('/api/invoices/:id/xml', auth, (req, res, next) => {
   try {
-    const inv = db.prepare('SELECT invoice_no, inv_xml FROM invoices WHERE id=? AND clinic_id=?').get(req.params.id, req.user.clinic_id);
+    const inv = db.prepare('SELECT invoice_no, inv_xml, signed_xml FROM invoices WHERE id=? AND clinic_id=?').get(req.params.id, req.user.clinic_id);
     if (!inv || !inv.inv_xml) throw new HttpError(404, 'الفاتورة غير موجودة');
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${inv.invoice_no}.xml"`);
-    res.send('<?xml version="1.0" encoding="UTF-8"?>\n' + inv.inv_xml);
+    res.send(inv.signed_xml || '<?xml version="1.0" encoding="UTF-8"?>\n' + inv.inv_xml);
   } catch (e) { next(e); }
 });
 app.get('/api/einvoice/status', auth, role('admin', 'accountant'), wrap((req) => {
   const clinic = db.prepare('SELECT * FROM clinics WHERE id=?').get(req.user.clinic_id);
-  return { readiness: zatcaReadiness(clinic), chain: einvoice.verifyChain(req.user.clinic_id), onboarded: false };
+  const egs = db.prepare('SELECT status FROM zatca_egs WHERE clinic_id=?').get(req.user.clinic_id);
+  return { readiness: zatcaReadiness(clinic), chain: einvoice.verifyChain(req.user.clinic_id), onboarded: egs?.status === 'active' };
 }));
 
 // ---------- backups & data export ----------
@@ -888,7 +890,7 @@ app.get('/api/alerts', auth, wrap((req) => {
     WHERE a.clinic_id=? AND a.status='booked' AND substr(a.start_at,1,10)=date(?, '+1 day') ORDER BY a.start_at`).all(cid, d);
   const results = db.prepare(`SELECT COUNT(*) n FROM orders WHERE clinic_id=? AND status='ordered'`).get(cid).n;
   const lowStock = db.prepare(`SELECT id,name,qty,min_qty,unit,expiry FROM stock_items WHERE clinic_id=? AND (qty <= min_qty OR (expiry IS NOT NULL AND expiry <= date(?, '+30 days'))) ORDER BY name LIMIT 20`).all(cid, d);
-  return { followups, insurance, unconfirmed, pendingOrders: results, lowStock, ...growth.alerts(cid), ...plusMod.alerts(cid) };
+  return { followups, insurance, unconfirmed, pendingOrders: results, lowStock, ...growth.alerts(cid), ...plusMod.alerts(cid), ...fatooraMod.alerts(cid) };
 }));
 
 // ---------- dashboard & reports ----------
@@ -1010,6 +1012,7 @@ app.post('/api/public/:slug/book', wrap((req) => {
 const features = require('./features')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, addMinutes, assertFree, assertResourceFree, nextQueueNo, issueInvoice });
 plusMod = require('./plus')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, issueInvoice, payInvoice });
 docsMod = require('./docs')(app, { auth, role, wrap, HttpError, audit, nowLocal, round2, issueInvoice, zatcaQr, getPlus: () => plusMod });
+fatooraMod = require('./fatoora-app')(app, { auth, role, wrap, HttpError, audit, nowLocal });
 growth = require('./growth')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, assertFree, createPatient });
 app.use('/api', (req, res) => res.status(404).json({ error: 'غير موجود' }));
 app.get('/book/:slug', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'book.html')));
@@ -1022,7 +1025,7 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: status === 500 ? 'حدث خطأ غير متوقع' : err.message });
 });
 
-module.exports = { app, computeInvoice };
+module.exports = { app, computeInvoice, fatoora: () => fatooraMod };
 
 if (require.main === module) {
   const port = process.env.PORT || 3000;

@@ -130,10 +130,11 @@ const escText = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 
 // The signed properties exactly as they stand in the document; with forDigest, each element also carries the namespace
 // declaration a serializer adds when the element is taken out of the document, which is the text ZATCA hashes.
-function signedProperties({ signingTime, cert }, forDigest, style = 'compact') {
+function signedProperties({ signingTime, cert }, forDigest, style = 'selfclose') {
   const x = forDigest ? ` xmlns:xades="${NS.xades}"` : '';
   const d = forDigest ? ` xmlns:ds="${NS.ds}"` : '';
-  // indented = the layout of ZATCA's own SDK samples (whitespace is part of what gets hashed).
+  // ZATCA's reporting check accepts 'selfclose' (default) and 'indented' (the layout of its SDK samples); 'compact'
+  // passes the sandbox compliance step but reporting rejects it (tested 2026-12-24). Whitespace is part of the hash.
   const n = style === 'indented' ? (depth) => '\n' + ' '.repeat(32 + 4 * depth) : () => '';
   const method = style === 'compact' ? `<ds:DigestMethod${d} Algorithm="${NS.sha256}"></ds:DigestMethod>` : `<ds:DigestMethod${d} Algorithm="${NS.sha256}"/>`;
   return `<xades:SignedProperties${x} Id="xadesSignedProperties">${n(1)}<xades:SignedSignatureProperties>`
@@ -153,7 +154,7 @@ const C14N11 = 'http://www.w3.org/2006/12/xml-c14n11';
  * qr: { sellerName, vatNumber, timestamp ('YYYY-MM-DDTHH:MM:SS'), total, vat, simplified }
  * Returns { xml (signed, with declaration), qr, signature }.
  */
-function signInvoice({ xml, hash, keyPem, certB64, qr, signingTime, style = 'compact' }) {
+function signInvoice({ xml, hash, keyPem, certB64, qr, signingTime, style = 'selfclose' }) {
   const cert = certInfo(certB64);
   const key = crypto.createPrivateKey(keyPem);
   // ZATCA signs the invoice digest itself (not SignedInfo).

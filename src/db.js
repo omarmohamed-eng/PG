@@ -261,6 +261,20 @@ addColumn('invoices', 'inv_hash', 'TEXT');
 addColumn('invoices', 'inv_xml', 'TEXT');
 addColumn('invoices', 'zatca_status', "TEXT NOT NULL DEFAULT 'not_reported'");
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_invoice_icv ON invoices(clinic_id, icv)');
+// Fatoora phase 2: one e-invoicing device (EGS) per clinic, its key and ZATCA certificates, and each invoice's signed copy.
+db.exec(`CREATE TABLE IF NOT EXISTS zatca_egs (
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  env TEXT NOT NULL DEFAULT 'sandbox',
+  status TEXT NOT NULL DEFAULT 'none',
+  private_key TEXT, csr TEXT, egs_serial TEXT,
+  compliance_token TEXT, compliance_secret TEXT, compliance_request_id TEXT,
+  prod_token TEXT, prod_secret TEXT, cert_valid_to TEXT,
+  checks TEXT, last_error TEXT, onboarded_at TEXT, updated_at TEXT)`);
+addColumn('invoices', 'signed_xml', 'TEXT');
+addColumn('invoices', 'zatca_response', 'TEXT');
+addColumn('invoices', 'zatca_reported_at', 'TEXT');
+addColumn('invoices', 'zatca_tries', 'INTEGER NOT NULL DEFAULT 0');
+db.exec("CREATE INDEX IF NOT EXISTS idx_invoice_zatca ON invoices(zatca_status)");
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_rate_token ON appointments(rate_token)');
 
 // ---------- January feature set (rooms, waitlist, check-in, packages, plans, consents, charts, photos) ----------

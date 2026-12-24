@@ -6,7 +6,7 @@ const { INITIAL_PIH, buildInvoiceXml, invoiceHash } = require('./zatca2');
 function invoiceXml(inv, chain) {
   const items = db.prepare('SELECT description,qty,unit_price,line_total FROM invoice_items WHERE invoice_id=? ORDER BY id').all(inv.id);
   const seller = db.prepare('SELECT * FROM clinics WHERE id=?').get(inv.clinic_id);
-  const buyer = db.prepare('SELECT name FROM patients WHERE id=?').get(inv.patient_id);
+  const buyer = db.prepare('SELECT name, national_id, id_type FROM patients WHERE id=?').get(inv.patient_id);
   const ref = inv.ref_invoice_id ? db.prepare('SELECT invoice_no FROM invoices WHERE id=?').get(inv.ref_invoice_id) : null;
   return buildInvoiceXml({ invoice: { ...inv, ref_invoice_no: ref && ref.invoice_no }, items, seller, buyer, chain: chain || { uuid: inv.uuid, icv: inv.icv, pih: inv.pih } });
 }
@@ -20,8 +20,12 @@ function chainInvoice(invoiceId) {
   const xml = invoiceXml(inv, chain);
   const hash = invoiceHash(xml);
   db.prepare('UPDATE invoices SET uuid=?, icv=?, pih=?, inv_hash=?, inv_xml=? WHERE id=?').run(chain.uuid, chain.icv, chain.pih, hash, xml, inv.id);
-  return { ...inv, ...chain, inv_hash: hash, inv_xml: xml };
+  const out = { ...inv, ...chain, inv_hash: hash, inv_xml: xml };
+  if (signer) signer(out); // phase 2: sign and queue for reporting once the clinic is linked to Fatoora
+  return out;
 }
+let signer = null;
+const setSigner = (fn) => { signer = fn; };
 
 // Invoices made before the chain existed: link them in the order they were issued.
 function backfill() {
@@ -41,4 +45,4 @@ function verifyChain(clinicId) {
   return { ok: true, count: rows.length, last: rows.length ? { icv: rows[rows.length - 1].icv, hash: prevHash } : null };
 }
 
-module.exports = { chainInvoice, backfill, verifyChain, invoiceXml };
+module.exports = { chainInvoice, backfill, verifyChain, invoiceXml, setSigner };

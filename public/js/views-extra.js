@@ -215,23 +215,72 @@ window.downloadClinicData = async (btn) => {
 
 /* ---------- e-invoice (ZATCA phase 2) ---------- */
 const EINV_FIELDS = { vat_number: 'الرقم الضريبي (15 رقماً)', cr_number: 'السجل التجاري (10 أرقام)', street: 'الشارع', building_no: 'رقم المبنى (4 أرقام)', district: 'الحي', city: 'المدينة', postal_code: 'الرمز البريدي (5 أرقام)' };
+const FATOORA_ENVS = { sandbox: 'بيئة التجارب (بيانات وهمية)', simulation: 'بيئة المحاكاة (قبل التشغيل)', production: 'التشغيل الفعلي' };
 async function einvoiceHtml() {
-  const s = await api('/einvoice/status');
+  const s = await api('/fatoora');
   const ready = s.readiness.every((r) => r.ok);
+  const e = s.egs;
+  const on = e.status === 'active';
+  const c = s.counts || {};
   const step = (ok, title, sub) => `<div class="einv-step ${ok ? 'ok' : ''}"><span class="einv-ic">${ic(ok ? 'check' : 'clock')}</span><div><b>${title}</b>${sub ? `<div class="xs muted">${sub}</div>` : ''}</div></div>`;
-  return `<div class="grid g2 mb">
-    <div class="card"><div class="card-h"><h2>${ic('shield')}جاهزية المرحلة الثانية (الربط والتكامل)</h2>${ready ? '<span class="badge b-ok">البيانات مكتملة</span>' : '<span class="badge b-warn">بيانات ناقصة</span>'}</div>
+  const stat = (n, label, cls) => `<div class="fz-stat ${cls || ''}"><b class="num">${Number(n || 0).toLocaleString("en")}</b><span>${label}</span></div>`;
+  const msg = (p) => { const r = p.zatca_response || {}; return esc((r.errors || []).concat(r.warnings || [])[0] || r.status || ''); };
+  return `<div class="card mb fz-hero ${on ? 'on' : ''}"><div class="row" style="gap:14px;align-items:flex-start">
+      <div class="chip-ic ${on ? 'c-green' : 'c-amber'}" style="width:46px;height:46px">${ic('shield')}</div>
+      <div class="grow"><h2 style="margin:0 0 4px">${on ? 'العيادة مربوطة ببوابة فاتورة' : 'اربط العيادة ببوابة فاتورة (المرحلة الثانية)'}</h2>
+        <div class="muted small">${on ? `${FATOORA_ENVS[e.env]} · مربوطة منذ ${fmtShort(e.onboarded_at)}${e.cert_valid_to ? ` · الشهادة صالحة حتى <span class="num">${esc(e.cert_valid_to)}</span>` : ''}. كل فاتورة وإشعار دائن يتوقّعوا تلقائياً ويوصلوا للهيئة خلال دقيقة.`
+          : 'المنشآت اللي إيراداتها فوق 187,500 ريال لازم تكون مربوطة قبل 1 فبراير 2027. بعد الربط، البرنامج يوقّع كل فاتورة ويبعتها للهيئة لوحده.'}</div>
+        ${e.last_error ? `<div class="badge b-bad" style="margin-top:8px">${esc(e.last_error)}</div>` : ''}</div>
+      ${on ? `<div class="row nowrap" style="gap:6px"><button class="btn sm" onclick="fatooraReport(this)">${ic('check')}إرسال المعلّق الآن</button><button class="btn sm ghost" onclick="fatooraDisconnect()">فصل الربط</button></div>`
+        : `<button class="btn primary" ${ready ? '' : 'disabled title="أكمل بيانات المنشأة أولاً"'} onclick="fatooraConnect()">${ic('link')}ربط العيادة</button>`}
+    </div>
+    ${on ? `<div class="fz-stats">${stat(c.reported, 'قبلتها الهيئة', 'ok')}${stat(c.warning, 'قُبلت مع ملاحظات')}${stat(c.pending, 'في انتظار الإرسال')}${stat(c.rejected, 'مرفوضة', c.rejected ? 'bad' : '')}${stat(c.not_reported, 'قبل الربط', 'muted')}</div>
+      ${s.late ? `<div class="badge b-warn" style="margin-top:10px"><span class="num">${s.late}</span> فاتورة عدّى عليها 20 ساعة من غير إرسال</div>` : ''}` : ''}
+    ${e.checks ? `<div class="fz-checks">${e.checks.map((k) => `<span class="badge ${['PASS', 'REPORTED', 'CLEARED'].includes(k.status) ? 'b-ok' : 'b-bad'}">${{ invoice: 'فاتورة مبسطة', credit: 'إشعار دائن', debit: 'إشعار مدين' }[k.kind]}: ${['PASS', 'REPORTED', 'CLEARED'].includes(k.status) ? 'اجتاز فحص الهيئة' : esc(k.errors[0] || k.status)}</span>`).join('')}</div>` : ''}
+  </div>
+  ${s.problems.length ? `<div class="card flush mb"><div class="card-h" style="padding-bottom:12px"><h2>فواتير تحتاج انتباه</h2></div><div class="table-wrap"><table class="stack"><thead><tr><th>الفاتورة</th><th>التاريخ</th><th>الحالة</th><th>رد الهيئة</th><th></th></tr></thead><tbody>
+    ${s.problems.map((p) => `<tr><td><a href="#/invoice/${p.id}" class="num">${esc(p.invoice_no)}</a></td><td data-l="التاريخ">${fmtShort(p.issued_at)}</td><td data-l="الحالة">${badge({ rejected: ['مرفوضة', 'b-bad'], warning: ['مع ملاحظات', 'b-warn'], pending: ['لم تُرسل', 'b-info'] }, p.zatca_status)}</td><td data-l="رد الهيئة"><span class="xs" dir="ltr">${msg(p)}</span></td><td>${p.zatca_status !== 'warning' ? `<button class="btn sm" onclick="fatooraResend(${p.id})">إعادة الإرسال</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+  <div class="grid g2 mb">
+    <div class="card"><div class="card-h"><h2>${ic('shield')}خطوات المرحلة الثانية</h2>${ready ? '<span class="badge b-ok">البيانات مكتملة</span>' : '<span class="badge b-warn">بيانات ناقصة</span>'}</div>
       <div class="einv-steps">
         ${step(true, 'ملف XML لكل فاتورة بصيغة UBL 2.1', 'يُنشأ تلقائياً مع كل فاتورة ويمكن تنزيله من صفحة الفاتورة')}
         ${step(s.chain.ok, 'سلسلة الفواتير (العداد والبصمة)', s.chain.ok ? `<span class="num">${s.chain.count}</span> فاتورة مربوطة ببعضها، ولا يمكن تعديل أي فاتورة دون أن يظهر ذلك` : 'يوجد خلل في السلسلة عند الفاتورة ' + esc(s.chain.brokenAt))}
         ${step(ready, 'بيانات المنشأة والعنوان الوطني', ready ? 'مكتملة' : 'أكمل الحقول الناقصة من تبويب بيانات العيادة')}
-        ${step(s.onboarded, 'ربط العيادة ببوابة فاتورة', 'يحتاج رمز OTP من بوابة فاتورة لإصدار شهادة التشفير (CSID)، ثم تُوقّع الفواتير وتُرسل تلقائياً')}
+        ${step(on, 'شهادة الجهاز من الهيئة (CSID)', on ? 'صادرة، والفواتير بتتوقّع بمفتاح العيادة' : 'تصدر لما تضغط ربط العيادة وتكتب رمز OTP من بوابة فاتورة')}
+        ${step(on && !c.rejected && !s.late, 'إرسال كل فاتورة للهيئة خلال 24 ساعة', on ? 'تلقائي كل دقيقة' : '')}
       </div></div>
     <div class="card"><div class="card-h"><h2>بيانات المنشأة</h2><a class="btn sm" href="#/settings/clinic">${ic('edit')}تعديل</a></div>
       <div class="list">${s.readiness.map((r) => `<div><div class="grow">${EINV_FIELDS[r.field]}</div>${r.ok ? '<span class="badge b-ok">مكتمل</span>' : '<span class="badge b-bad">غير مكتمل</span>'}</div>`).join('')}</div>
       ${s.chain.last ? `<div class="xs muted" style="margin-top:12px">آخر فاتورة في السلسلة: العداد <span class="num">${s.chain.last.icv}</span> · البصمة <span class="num" dir="ltr">${esc(s.chain.last.hash.slice(0, 20))}…</span></div>` : ''}</div>
   </div>`;
 }
+window.fatooraConnect = () => {
+  modal(`<div class="modal-head"><h2>${ic('link')}ربط العيادة ببوابة فاتورة</h2></div><form id="fzf">
+    <div class="field"><label>البيئة</label><select name="env" id="fzenv">${Object.entries(FATOORA_ENVS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+    <div class="field" id="fzotp" style="display:none"><label>رمز OTP من بوابة فاتورة (6 أرقام)</label><input name="otp" inputmode="numeric" maxlength="6" dir="ltr" placeholder="123456"></div>
+    <div class="note small" id="fzhelp">بيئة التجارب بتستخدم بيانات وهمية وما بتحتاجش رمز. مناسبة للتجربة قبل التشغيل.</div>
+    <div class="modal-foot"><button type="button" class="btn ghost" onclick="closeModal()">إلغاء</button><button class="btn primary" id="fzgo">${ic('link')}ربط</button></div></form>`);
+  const help = { sandbox: 'بيئة التجارب بتستخدم بيانات وهمية وما بتحتاجش رمز. مناسبة للتجربة قبل التشغيل.',
+    simulation: 'ادخل بوابة فاتورة بحساب المنشأة، واختار بيئة المحاكاة، واطلب رمز OTP للجهاز. الرمز صالح لساعة.',
+    production: 'ادخل fatoora.zatca.gov.sa بحساب المنشأة، ومن "إضافة جهاز جديد" اطلب رمز OTP وانسخه هنا. الرمز صالح لساعة.' };
+  $('#fzenv').onchange = (e) => { $('#fzotp').style.display = e.target.value === 'sandbox' ? 'none' : ''; $('#fzhelp').textContent = help[e.target.value]; };
+  $('#fzf').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $('#fzgo'); btn.disabled = true; btn.textContent = 'جاري الربط وفحص النماذج مع الهيئة…';
+    try { await api('/fatoora/onboard', { method: 'POST', body: formData(e.target) }); closeModal(); toast('تم ربط العيادة ببوابة فاتورة'); route(); }
+    catch (err) { fail(err); btn.disabled = false; btn.textContent = 'حاول تاني'; }
+  };
+};
+window.fatooraReport = async (btn) => {
+  btn.disabled = true;
+  try { const r = await api('/fatoora/report', { method: 'POST', body: {} }); toast(`اتبعت ${r.reported + r.warning} فاتورة${r.rejected ? `، ورُفضت ${r.rejected}` : ''}${r.failed ? `، و${r.failed} لم تصل` : ''}`); route(); }
+  catch (e) { fail(e); btn.disabled = false; }
+};
+window.fatooraDisconnect = () => {
+  modal(`<div class="modal-head"><h2>فصل الربط مع فاتورة؟</h2></div><p class="muted">الفواتير الجديدة مش هتتوقّع ولا هتتبعت للهيئة لحد ما تربط تاني. الفواتير اللي اتبعتت قبل كده مش هتتأثر.</p>
+    <div class="modal-foot"><button class="btn ghost" onclick="closeModal()">إلغاء</button><button class="btn danger" onclick="fatooraDisconnectGo()">فصل الربط</button></div>`);
+};
+window.fatooraDisconnectGo = async () => { try { await api('/fatoora/disconnect', { method: 'POST', body: {} }); closeModal(); toast('تم فصل الربط'); route(); } catch (e) { fail(e); } };
 window.downloadInvoiceXml = async (id, no) => {
   try {
     const res = await fetch((window.API_BASE || '') + `/api/invoices/${id}/xml`, { headers: { Authorization: 'Bearer ' + state.token } });

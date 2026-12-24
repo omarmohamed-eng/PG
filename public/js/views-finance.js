@@ -122,7 +122,7 @@ routes.invoice = async (view, id) => {
   view.innerHTML = `<a href="#/finance" class="crumb no-print">${ic('back')}الفواتير</a>
     ${pageHead(`${i.doc_type === 'credit' ? 'إشعار دائن' : 'فاتورة'} <span class="num">${i.invoice_no}</span>`, (i.doc_type === 'credit' ? '<span class="badge b-info">إشعار دائن</span>' : badge(INV_STATUS, i.status)) + (i.claim_status ? ' ' + badge(CLAIM, i.claim_status) : ''), `${due > 0.005 && i.status !== 'void' && can('admin', 'reception', 'accountant') ? `<button class="btn primary" onclick="payInvoice(${i.id},${due},${i.patient_id})">${ic('cash')}تحصيل ${fmtNum(due)} ر.س</button>` : ''}${due >= 1 && i.status !== 'void' && i.doc_type !== 'credit' && can('admin', 'reception', 'accountant') ? `<button class="btn" onclick="installmentForm(${i.id},${due})">${ic('clock')}تقسيط المتبقي</button>` : ''}${waBtn(i.phone, `مرحباً ${i.patient_name}، فاتورتك رقم ${i.invoice_no} من ${c.name} بإجمالي ${fmtNum(i.total)} ر.س، حصتك ${fmtNum(i.patient_share)} ر.س. شكراً لزيارتك.`, 'إرسال واتساب', '')}<button class="btn" onclick="invoicePdf(${i.id}, this)">${ic('download')}تحميل PDF</button><button class="btn" onclick="window.print()">${ic('print')}طباعة</button>${i.paid > 0 && i.status !== 'void' ? `<button class="btn" onclick="invoiceReceipt(${i.id})">${ic('cash')}سند قبض</button>` : ''}${i.status !== 'void' && can('admin', 'accountant', 'reception') ? `<button class="btn" onclick="editInvoice(${i.id})">${ic('edit')}تعديل الفاتورة</button>` : ''}${can('admin') && i.status !== 'void' ? `<button class="btn ghost danger" onclick="voidInvoice(${i.id})">إلغاء الفاتورة</button>` : ''}`)}
     ${invoiceLinksNote(i)}<div id="plusInv"></div>
-    ${i.icv ? `<div class="note brand mb no-print einv-note">${ic('shield')}<div class="grow">مربوطة بسلسلة الفواتير الإلكترونية: العداد <b class="num">${i.icv}</b> · البصمة <span class="num xs" dir="ltr">${esc(i.inv_hash.slice(0, 16))}…</span><div class="xs muted">${i.zatca_status === 'reported' ? 'تم إرسالها لهيئة الزكاة' : 'لم تُرسل لهيئة الزكاة بعد (تُرسل تلقائياً بعد ربط حساب العيادة في بوابة فاتورة)'}</div></div><button class="btn sm" onclick="downloadInvoiceXml(${i.id},'${esc(i.invoice_no)}')">${ic('download')}ملف XML</button></div>` : ''}
+    ${i.icv ? `<div class="note brand mb no-print einv-note">${ic('shield')}<div class="grow">مربوطة بسلسلة الفواتير الإلكترونية: العداد <b class="num">${i.icv}</b> · البصمة <span class="num xs" dir="ltr">${esc(i.inv_hash.slice(0, 16))}…</span><div class="xs muted">${zatcaLine(i)}</div></div><button class="btn sm" onclick="downloadInvoiceXml(${i.id},'${esc(i.invoice_no)}')">${ic('download')}ملف XML</button></div>` : ''}
     <div class="sheet" data-noi18n>
       <div class="top"><div><h1>${esc(c.name)}</h1>${c.name_en ? `<div dir="ltr" style="text-align:end">${esc(c.name_en)}</div>` : ''}<div class="small muted">${esc(c.address || '')} ${esc(c.city || '')}</div>
         <div class="small">الرقم الضريبي: <span class="num">${esc(c.vat_number || 'غير مسجل')}</span></div>${c.cr_number ? `<div class="small">السجل التجاري: <span class="num">${esc(c.cr_number)}</span></div>` : ''}</div>
@@ -233,3 +233,17 @@ window.simpleForm = (kind, id) => {
   $('#sf').onsubmit = async (e) => { e.preventDefault(); try { await api(`/${kind}${id ? '/' + id : ''}`, { method: id ? 'PUT' : 'POST', body: formData(e.target) }); closeModal(); toast('تم الحفظ'); route(); } catch (err) { fail(err); } };
 };
 
+
+window.zatcaLine = (i) => {
+  const r = i.zatca_response ? JSON.parse(i.zatca_response) : null;
+  const why = r && (r.errors || []).concat(r.warnings || [])[0];
+  return {
+    reported: `${ic('check')} موقّعة وقبلتها هيئة الزكاة ${i.zatca_reported_at ? '· ' + fmtShort(i.zatca_reported_at) : ''}`,
+    warning: `موقّعة وقبلتها الهيئة مع ملاحظة: <span dir="ltr">${esc(why || '')}</span>`,
+    rejected: `<span style="color:var(--red)">رفضتها الهيئة: <span dir="ltr">${esc(why || '')}</span></span> <a onclick="fatooraResend(${i.id})">إعادة الإرسال</a>`,
+    pending: `موقّعة وفي انتظار الإرسال لهيئة الزكاة (تُرسل تلقائياً خلال دقيقة)${i.zatca_tries ? ' · <a onclick="fatooraResend(' + i.id + ')">إرسال الآن</a>' : ''}`,
+  }[i.zatca_status] || 'لم تُرسل لهيئة الزكاة (صدرت قبل ربط العيادة ببوابة فاتورة)';
+};
+window.fatooraResend = async (id) => {
+  try { const r = await api(`/invoices/${id}/fatoora-resend`, { method: 'POST', body: {} }); toast(r.reported || r.warning ? 'تم الإرسال للهيئة' : 'لم تقبلها الهيئة، راجع السبب'); route(); } catch (e) { fail(e); }
+};
