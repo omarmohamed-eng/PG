@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>خطة العلاج</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { background: var(--bg); }
+  .wrap { max-width: 520px; margin: 0 auto; padding: 28px 16px 60px; }
+  .pub-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 10px; }
+  .big-no { font-size: 64px; font-weight: 700; line-height: 1; color: var(--brand); }
+  .sig { width: 100%; height: 150px; border: 1.5px dashed var(--line); border-radius: 14px; background: #fff; display: block; }
+  .w100 { width: 100%; justify-content: center; }
+
+</style>
+<script src="/js/en.js"></script>
+<script src="/js/i18n.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="pub-head"><div class="brand"><div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><span id="cname"></span></div><div id="lang"></div></div>
+  <div class="card" id="box"><div class="empty">جاري التحميل...</div></div>
+</div>
+<script src="/js/sigpad.js"></script>
+<script>
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+document.getElementById('lang').innerHTML = langSwitch();
+const $ = (s) => document.querySelector(s);
+const EN = window.LANG === 'en';
+const fmt = (d) => new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString(EN ? 'en-GB' : 'ar-SA-u-ca-gregory-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
+const post = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'حدث خطأ'); return d; };
+const token = location.pathname.split('/').pop();
+const money = (n) => `${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
+async function load() {
+  const r = await fetch('/api/public/plan/' + token); const d = await r.json();
+  const box = $('#box');
+  if (!r.ok) { box.innerHTML = `<div class="empty">${esc(d.error)}</div>`; return; }
+  $('#cname').textContent = EN && d.clinic.name_en ? d.clinic.name_en : d.clinic.name;
+  const phases = [...new Set(d.items.map((i) => i.phase))];
+  box.innerHTML = `<h2 style="margin-bottom:2px">${esc(d.title)}</h2><div class="muted small">${esc(d.patient)}${d.doctor ? ' · ' + esc(d.doctor) : ''}</div>
+    ${d.notes ? `<p class="small" style="margin-top:10px">${esc(d.notes)}</p>` : ''}
+    ${phases.map((ph) => `<div class="xs muted" style="margin-top:14px;font-weight:600">المرحلة <span class="num">${ph}</span></div><div class="list">${d.items.filter((i) => i.phase === ph).map((i) => `<div><div class="grow">${esc(i.description)}${i.tooth ? ` <span class="badge plain num">سن ${esc(i.tooth)}</span>` : ''}${i.qty > 1 ? ` <span class="xs muted">× <span class="num">${i.qty}</span></span>` : ''}</div><b>${money(i.qty * i.price)}</b></div>`).join('')}</div>`).join('')}
+    <table class="totals" style="margin-top:14px"><tbody><tr><td>المجموع</td><td>${money(d.subtotal)}</td></tr>${d.discount ? `<tr><td>الخصم</td><td>${money(d.discount)}</td></tr>` : ''}<tr class="grand"><td>الإجمالي قبل الضريبة</td><td>${money(d.total)}</td></tr></tbody></table>
+    <p class="xs muted">الأسعار تقديرية وقد تتغير حسب ما يظهر أثناء العلاج. تضاف ضريبة القيمة المضافة عند إصدار الفاتورة إن وجدت.</p>
+    <div id="act"></div>`;
+  const act = $('#act');
+  if (d.status === 'accepted' || d.status === 'done') { act.innerHTML = `<div class="note brand"><div>تمت الموافقة والتوقيع باسم <b>${esc(d.signed_name)}</b> بتاريخ <span class="num">${esc((d.signed_at || '').slice(0, 16))}</span></div></div>`; return; }
+  if (d.status === 'declined') { act.innerHTML = '<div class="note"><div>تم الاعتذار عن هذه الخطة. تواصل مع العيادة لأي تعديل.</div></div>'; return; }
+  act.innerHTML = `<h3 style="margin-top:16px">الموافقة والتوقيع</h3><div class="field"><label>الاسم الكامل</label><input id="nm"></div><canvas class="sig" id="sig"></canvas>
+    <div class="row between" style="margin:6px 0 12px"><span class="xs muted">وقّع بإصبعك داخل المربع</span><a class="small" id="clr">مسح</a></div>
+    <button class="btn primary w100" id="ok">أوافق على الخطة</button><button class="btn ghost w100" id="no" style="margin-top:8px">لا أرغب الآن</button>`;
+  const pad = sigPad($('#sig'));
+  $('#clr').onclick = () => pad.clear();
+  $('#ok').onclick = async () => { if (pad.empty()) return alert(window.tr ? tr('وقّع داخل المربع أولاً') : 'وقّع داخل المربع أولاً'); try { await post(`/api/public/plan/${token}/sign`, { name: $('#nm').value, signature: pad.toDataURL(), decision: 'accept' }); load(); } catch (e) { alert(e.message); } };
+  $('#no').onclick = async () => { if (!confirm('تأكيد الاعتذار عن الخطة؟')) return; try { await post(`/api/public/plan/${token}/sign`, { decision: 'decline' }); load(); } catch (e) { alert(e.message); } };
+}
+load();
+</script>
+</body>
+</html>

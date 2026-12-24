@@ -255,6 +255,9 @@ db.transaction(() => {
   // dentist and cosmetic appointments today and tomorrow
   [[dentist, byName('تنظيف أسنان'), 0, '10:00', 'confirmed', patients[12]], [dentist, byName('حشوة تجميلية'), 0, '11:00', 'booked', dentalPt], [dentist, byName('علاج عصب'), 1, '12:00', 'booked', patients[2]], [docs[2], byName('حقن بوتوكس'), 0, '13:00', 'booked', patients[5]]]
     .forEach(([d, sv, day, time, st, pt]) => { const aid = a.run(cid, pt.id, d, sv.id, `${riyadh(day)} ${time}`, sv.dur, st, 'reception').lastInsertRowid; if (sv.resource) db.prepare('UPDATE appointments SET resource_id=? WHERE id=?').run(sv.resource, aid); });
+  // each doctor works in their own room, so the rooms view is full for today and the coming days
+  db.prepare(`UPDATE appointments SET resource_id=(SELECT r.id FROM resources r JOIN users u ON u.room=r.name AND u.clinic_id=r.clinic_id WHERE u.id=appointments.doctor_id)
+    WHERE clinic_id=? AND resource_id IS NULL AND substr(start_at,1,10)>=?`).run(cid, riyadh(-1));
   // queue numbers for today's arrivals; the done and in-visit ones were called
   const todayRows = db.prepare("SELECT id, status, start_at, arrived_at FROM appointments WHERE clinic_id=? AND substr(start_at,1,10)=? AND status IN ('done','in_visit','arrived') ORDER BY COALESCE(arrived_at, start_at)").all(cid, riyadh());
   todayRows.forEach((r, n) => db.prepare('UPDATE appointments SET queue_no=?, called_at=? WHERE id=?').run(n + 1, r.status === 'arrived' ? null : `${r.start_at}:00`, r.id));

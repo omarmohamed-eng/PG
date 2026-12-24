@@ -3,6 +3,7 @@
 // signed consents, dental chart, face and body map, before/after photos.
 const crypto = require('crypto');
 const db = require('./db');
+const QRCode = require('qrcode');
 
 const token = () => crypto.randomBytes(18).toString('base64url');
 const FDI = new Set([11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 23, 24, 25, 26, 27, 28, 31, 32, 33, 34, 35, 36, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48,
@@ -54,6 +55,23 @@ module.exports = function features(app, h) {
       FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN users u ON u.id=a.doctor_id LEFT JOIN services s ON s.id=a.service_id
       WHERE a.clinic_id=? AND a.resource_id IS NOT NULL AND a.start_at LIKE ? AND a.status NOT IN ('cancelled','no_show') ORDER BY a.start_at`).all(cid, date + '%');
     return { date, resources: resources.map((r) => ({ ...r, appointments: appts.filter((a) => a.resource_id === r.id) })) };
+  }));
+
+  // One appointment with what the visit screen and the detail card need.
+  app.get('/api/appointments/:id', auth, wrap((req) => {
+    const a = db.prepare(`SELECT a.*, p.name patient_name, p.phone, p.file_no, u.name doctor_name, u.room doctor_room, s.name service_name, s.instructions, s.consent_id, r.name resource_name,
+        (SELECT id FROM visits v WHERE v.appointment_id=a.id) visit_id
+      FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN users u ON u.id=a.doctor_id LEFT JOIN services s ON s.id=a.service_id LEFT JOIN resources r ON r.id=a.resource_id
+      WHERE a.id=? AND a.clinic_id=?`).get(req.params.id, req.user.clinic_id);
+    if (!a) throw new HttpError(404, 'الموعد غير موجود');
+    a.intake = a.intake ? JSON.parse(a.intake) : null;
+    return a;
+  }));
+  // QR image for links the clinic prints or shows (check-in poster, plan link).
+  app.post('/api/qr', auth, wrap(async (req) => {
+    const text = String(req.body?.text || '');
+    if (!/^https?:\/\//.test(text) || text.length > 500) throw new HttpError(400, 'رابط غير صالح');
+    return { image: await QRCode.toDataURL(text, { margin: 1, width: 360 }) };
   }));
 
   /* ---------- 116 recurring: cancel the rest of a series ---------- */
@@ -135,14 +153,14 @@ module.exports = function features(app, h) {
     return { token: ptokenFor(a) };
   }));
   const publicAppt = (t) => {
-    const a = t && db.prepare(`SELECT a.*, p.name patient_name, p.allergies, p.chronic, u.name doctor_name, u.room doctor_room, s.name service_name, c.name clinic_name, c.slug, r.name resource_name
+    const a = t && db.prepare(`SELECT a.*, p.name patient_name, p.allergies, p.chronic, u.name doctor_name, u.room doctor_room, s.name service_name, c.name clinic_name, c.name_en clinic_en, c.slug, r.name resource_name
       FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN users u ON u.id=a.doctor_id JOIN clinics c ON c.id=a.clinic_id
       LEFT JOIN services s ON s.id=a.service_id LEFT JOIN resources r ON r.id=a.resource_id WHERE a.ptoken=?`).get(String(t));
     if (!a) throw new HttpError(404, 'الرابط غير صحيح');
     return a;
   };
   const publicView = (a) => ({
-    clinic: a.clinic_name, patient: firstName(a.patient_name), start_at: a.start_at, doctor: a.doctor_name, service: a.service_name,
+    clinic: a.clinic_name, clinic_en: a.clinic_en, patient: firstName(a.patient_name), start_at: a.start_at, doctor: a.doctor_name, service: a.service_name,
     status: a.status, queue_no: a.queue_no, intake_done: !!a.intake_at, can_checkin: canCheckIn(a), room: a.resource_name || a.doctor_room,
   });
   // Check-in opens 2 hours before the appointment, on its day.

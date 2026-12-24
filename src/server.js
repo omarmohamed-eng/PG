@@ -964,6 +964,8 @@ const features = require('./features')(app, { auth, role, wrap, HttpError, audit
 app.use('/api', (req, res) => res.status(404).json({ error: 'غير موجود' }));
 app.get('/book/:slug', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'book.html')));
 app.get('/rate/:token', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'rate.html')));
+for (const [route, file] of [['/a/:token', 'appt.html'], ['/checkin/:slug', 'checkin.html'], ['/plan/:token', 'plan.html'], ['/tv/:token', 'tv.html']])
+  app.get(route, (req, res) => res.sendFile(path.join(__dirname, '..', 'public', file)));
 app.use((err, req, res, next) => {
   const status = err.status || 500;
   if (status === 500) console.error(err);

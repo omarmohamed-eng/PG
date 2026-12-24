@@ -67,7 +67,7 @@ routes.patient = async (view, id) => {
   const invHtml = d.invoices.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>الرقم</th><th>التاريخ</th><th>الإجمالي</th><th>حصة المريض</th><th>الحالة</th></tr></thead><tbody>${d.invoices.map((i) => `<tr class="click" onclick="location.hash='#/invoice/${i.id}'"><td><b class="num">${i.invoice_no}</b></td><td data-l="التاريخ" class="small">${fmtDate(i.issued_at)}</td><td data-l="الإجمالي">${money(i.total)}</td><td data-l="حصة المريض">${money(i.patient_share)}</td><td>${badge(INV_STATUS, i.status)}</td></tr>`).join('')}</tbody></table></div>` : emptyBox('لا توجد فواتير', 'inv');
   const ordersHtml = d.orders.length ? `<div class="list">${d.orders.map((o) => orderRow(o)).join('')}</div>` : emptyBox('لا توجد تحاليل أو أشعة', 'lab');
   const apptsHtml = d.appointments.length ? `<div class="list">${d.appointments.slice(0, 12).map((a) => `<div><b class="num small" style="width:112px">${a.start_at.slice(0, 16)}</b><div class="grow"><b>${esc(a.doctor_name)}</b><div class="xs muted">${esc(a.service_name || '')}</div></div>${badge(STATUS, a.status)}</div>`).join('')}</div>` : emptyBox('لا توجد مواعيد', 'cal');
-  const tabs = [['overview', 'نظرة عامة'], ['visits', `الزيارات (${d.visits.length})`], ['orders', `التحاليل والأشعة (${d.orders.length})`], ['files', `المرفقات (${d.attachments.length})`], ['invoices', `الفواتير (${d.invoices.length})`], ['appts', 'المواعيد']];
+  const tabs = [['overview', 'نظرة عامة'], ['visits', `الزيارات (${d.visits.length})`], ['orders', `التحاليل والأشعة (${d.orders.length})`], ['files', `المرفقات (${d.attachments.length})`], ['invoices', `الفواتير (${d.invoices.length})`], ['appts', 'المواعيد'], ['plans', 'خطط العلاج'], ['packages', 'الباقات'], ['teeth', 'الأسنان'], ['map', 'خريطة الوجه والجسم'], ['photos', 'قبل وبعد'], ['consents', 'الموافقات']];
   const body = { files: attachmentsHtml(d), visits: `<div class="card">${visitsHtml}</div>`, orders: `<div class="card">${ordersHtml}</div>`, invoices: `<div class="card flush">${invHtml}</div>`, appts: `<div class="card">${apptsHtml}</div>`,
     overview: `<div class="grid g21"><div>${vitalsHtml(d.visits)}<div class="card"><div class="card-h"><h2>آخر الزيارات</h2><a class="small" onclick="state.ptab='visits';route()">الكل</a></div>${d.visits.length ? `<div class="list">${d.visits.slice(0, 3).map((v) => `<a href="#/visit/${v.id}" style="color:inherit"><div class="chip-ic c-brand" style="width:36px;height:36px">${ic('heart')}</div><div class="grow"><b>${esc(v.diagnosis || 'كشف بدون تشخيص')}</b><div class="xs muted">${fmtDate(v.created_at)} · ${esc(v.doctor_name)}</div></div>${ic('left')}</a>`).join('')}</div>` : emptyBox('لا توجد زيارات سابقة', 'heart')}</div></div>
       <div><div class="card mb"><div class="card-h"><h2>البيانات الشخصية</h2></div><dl class="dl"><dt>الهوية</dt><dd><span class="num">${esc(p.national_id || 'غير مسجل')}</span></dd><dt>الجوال</dt><dd><span class="num">${esc(p.phone || '')}</span></dd><dt>تاريخ الميلاد</dt><dd><span class="num">${esc(p.birth_date || '')}</span></dd><dt>المدينة</dt><dd>${esc(p.city || '')}</dd><dt>فصيلة الدم</dt><dd><span class="num">${esc(p.blood_type || '')}</span></dd></dl></div>
@@ -84,8 +84,9 @@ routes.patient = async (view, id) => {
         <div><div class="xs muted">الموعد القادم</div><b>${next ? `${fmtShort(next.start_at)} · <span class="num">${next.start_at.slice(11, 16)}</span>` : 'لا يوجد'}</b></div>
         <div><div class="xs muted">الرصيد المستحق</div><b style="font-size:18px;color:${d.balance > 0 ? 'var(--red)' : 'inherit'}">${money(d.balance)}</b></div>
       </div></div>
-    <div class="tabs no-print">${tabs.map((t) => `<a data-tab="${t[0]}" class="${t[0] === tab ? 'active' : ''}">${t[1]}</a>`).join('')}</div>${body[tab]}`;
+    <div class="tabs no-print">${tabs.map((t) => `<a data-tab="${t[0]}" class="${t[0] === tab ? 'active' : ''}">${t[1]}</a>`).join('')}</div>${body[tab] ?? '<div id="xtab"></div>'}`;
   $$('[data-tab]').forEach((a) => (a.onclick = () => { state.ptab = a.dataset.tab; route(); }));
+  if (!(tab in body)) patientTab(tab, p);
 };
 window.walkIn = async (patientId) => { try { const r = await api('/visits', { body: { patient_id: patientId } }); location.hash = '#/visit/' + r.id; } catch (e) { fail(e); } };
 
@@ -122,11 +123,12 @@ routes.visit = async (view, id) => {
     </fieldset></form>
     <div>
       <div class="card mb"><div class="card-h"><h2>التحاليل والأشعة</h2>${canEdit ? `<button class="btn sm soft" onclick="orderForm(${v.id})">${ic('plus')}طلب</button>` : ''}</div>${v.orders.length ? `<div class="list">${v.orders.map((o) => `<div><div class="grow"><b>${esc(o.name)}</b>${o.result ? `<div class="xs muted">${esc(o.result)}</div>` : ''}</div>${orderBadge(o)}</div>`).join('')}</div>` : '<div class="small muted">لم يُطلب شيء في هذه الزيارة</div>'}</div>
-      <div class="card mb"><div class="card-h"><h2>ملخص المريض</h2></div><dl class="dl"><dt>أمراض مزمنة</dt><dd>${esc(p.chronic || 'لا يوجد')}</dd><dt>فصيلة الدم</dt><dd><span class="num">${esc(p.blood_type || '')}</span></dd><dt>التأمين</dt><dd>${esc(p.insurer_name || 'نقدي')}</dd></dl></div>
+      <div id="vx"></div>      <div class="card mb"><div class="card-h"><h2>ملخص المريض</h2></div><dl class="dl"><dt>أمراض مزمنة</dt><dd>${esc(p.chronic || 'لا يوجد')}</dd><dt>فصيلة الدم</dt><dd><span class="num">${esc(p.blood_type || '')}</span></dd><dt>التأمين</dt><dd>${esc(p.insurer_name || 'نقدي')}</dd></dl></div>
       <div class="card"><div class="card-h"><h2>زيارات سابقة</h2></div>${prev.length ? `<div class="list">${prev.map((x) => `<a href="#/visit/${x.id}" style="color:inherit"><div class="grow"><b>${esc(x.diagnosis || 'كشف')}</b><div class="xs muted">${fmtDate(x.created_at)} · ${esc(x.doctor_name)}</div></div></a>`).join('')}</div>` : '<div class="small muted">هذه أول زيارة</div>'}</div>
     </div></div>
     <div id="sheet" class="hidden"></div>`;
   state.curPatient = p; state.curVisit = v;
+  visitExtras(v);
   if (canEdit) {
     $('#addrx').onclick = () => $('#rx').insertAdjacentHTML('beforeend', rxRow());
     $('#rxTpl').onchange = (e) => { const t = templates.find((x) => String(x.id) === e.target.value); if (!t) return; const empty = [...$('#rx').rows].every((tr) => !$('[name=drug]', tr).value.trim()); if (empty) $('#rx').innerHTML = ''; $('#rx').insertAdjacentHTML('beforeend', t.items.map(rxRow).join('')); e.target.value = ''; toast('تمت إضافة أدوية القالب'); };

@@ -64,15 +64,16 @@ function apptActions(a, compact) {
 }
 const apptRow = (a) => `<div style="cursor:pointer" onclick="apptDetail(${a.id})"><b class="num" style="width:44px">${a.start_at.slice(11, 16)}</b>${avatar(a.patient_name)}<div class="grow"><b>${esc(a.patient_name)}</b><div class="xs muted">${esc(a.doctor_name)}${a.service_name ? ' · ' + esc(a.service_name) : ''}</div></div>${badge(STATUS, a.status)}<span class="row nowrap hide-sm" style="gap:6px">${apptActions(a, true)}</span></div>`;
 
-window.setAppt = async (id, status) => { try { await api('/appointments/' + id, { method: 'PATCH', body: { status } }); closeModal(); toast('تم التحديث'); route(); } catch (e) { fail(e); } };
+window.setAppt = async (id, status) => { try { const r = await api('/appointments/' + id, { method: 'PATCH', body: { status } }); closeModal(); toast('تم التحديث'); await route(); if (r && r.waitlistMatches) waitlistOffer(id); } catch (e) { fail(e); } };
 window.startVisit = async (appointmentId) => { try { const r = await api('/visits', { body: { appointment_id: appointmentId } }); closeModal(); location.hash = '#/visit/' + r.id; } catch (e) { fail(e); } };
 window.apptDetail = (id) => {
   const a = (state.dayAppts || []).find((x) => x.id === id);
   if (!a) return;
   modal(`<div class="row between nowrap" style="margin-bottom:14px">${who(a.patient_name, `ملف <span class="num">${a.file_no}</span> · <span class="num">${esc(a.phone || '')}</span>`)}${badge(STATUS, a.status)}</div>
     <dl class="dl"><dt>الموعد</dt><dd>${fmtDate(a.start_at)} · <span class="num">${a.start_at.slice(11, 16)}</span> (<span class="num">${a.duration_min}</span> د)</dd><dt>الطبيب</dt><dd>${esc(a.doctor_name)}</dd><dt>الخدمة</dt><dd>${esc(a.service_name || 'غير محدد')}</dd><dt>المصدر</dt><dd>${a.source === 'online' ? 'حجز إلكتروني' : 'الاستقبال'}</dd>${a.notes ? `<dt>ملاحظات</dt><dd>${esc(a.notes)}</dd>` : ''}</dl>
-    ${a.rating ? `<div class="note brand mt">${ic('star')}<div>تقييم المريض: <b class="num">${a.rating}/5</b>${a.rating_comment ? ' · ' + esc(a.rating_comment) : ''}</div></div>` : ''}
+    <div id="apx"></div>${a.rating ? `<div class="note brand mt">${ic('star')}<div>تقييم المريض: <b class="num">${a.rating}/5</b>${a.rating_comment ? ' · ' + esc(a.rating_comment) : ''}</div></div>` : ''}
     <div class="modal-foot">${apptActions(a)}${['booked', 'confirmed'].includes(a.status) ? `<button class="btn sm" onclick="reschedule(${a.id})">${ic('clock')}تغيير الوقت</button>` : ''}${a.status === 'done' && a.rate_token && !a.rating ? waBtn(a.phone, `شكراً لزيارتك ${state.clinic.name}. يسعدنا تقييمك للزيارة: ${(window.API_BASE || location.origin)}/rate/${a.rate_token}`, 'طلب تقييم', 'sm') : waBtn(a.phone, remindText(a), 'تذكير واتساب', 'sm')}<a class="btn sm ghost" href="#/patient/${a.patient_id}" onclick="closeModal()">ملف المريض</a></div>`);
+  apptExtras(id);
 };
 
 /* ---------- appointments page: calendar / list / board ---------- */
@@ -85,15 +86,17 @@ routes.appointments = async (view) => {
   state.dayAppts = list;
   const live = list.filter((a) => a.status !== 'cancelled');
   view.innerHTML = `
-    ${pageHead('المواعيد', `${fmtDate(date)} · ${hijri(date)} · <span class="num">${live.length}</span> موعد`, `<button class="btn primary" onclick="apptForm()">${ic('plus')}موعد جديد</button>`)}
+    ${pageHead('المواعيد', `${fmtDate(date)} · ${hijri(date)} · <span class="num">${live.length}</span> موعد`, `<button class="btn hide-sm" onclick="openTv()">${ic('board')}شاشة الانتظار</button><button class="btn primary" onclick="apptForm()">${ic('plus')}موعد جديد</button>`)}
     <div class="row between mb no-print">
-      <div class="seg">${[['calendar', 'cal', 'التقويم'], ['list', 'list', 'القائمة'], ['board', 'board', 'الانتظار']].map((m) => `<a data-mode="${m[0]}" class="${mode === m[0] ? 'active' : ''}">${ic(m[1])}${m[2]}</a>`).join('')}</div>
+      <div class="seg">${[['calendar', 'cal', 'التقويم'], ['list', 'list', 'القائمة'], ['board', 'board', 'الانتظار'], ['rooms', 'box', 'الغرف والأجهزة'], ['waitlist', 'clock', 'قائمة الانتظار']].map((m) => `<a data-mode="${m[0]}" class="${mode === m[0] ? 'active' : ''}">${ic(m[1])}${m[2]}</a>`).join('')}</div>
       <div class="row">${dateNav(date)}<button class="btn" id="todayBtn">اليوم</button><select id="doc" style="width:170px">${opts(L.doctors, doc, undefined, 'كل الأطباء')}</select></div>
     </div>
     <div id="apptBody"></div>`;
   const body = $('#apptBody');
   if (mode === 'calendar') body.innerHTML = calendarView(live, doc ? L.doctors.filter((d) => String(d.id) === String(doc)) : L.doctors, date);
   else if (mode === 'board') body.innerHTML = boardView(list);
+  else if (mode === 'rooms') body.innerHTML = await roomsView(date);
+  else if (mode === 'waitlist') body.innerHTML = await waitlistView();
   else body.innerHTML = `<div class="card flush">${list.length ? `<div class="list" style="padding:2px 18px">${list.map(apptRow).join('')}</div>` : emptyBox('لا توجد مواعيد في هذا اليوم', 'cal')}</div>`;
   const go = (d) => { state.apptDate = d; route(); };
   $('#date').onchange = (e) => go(e.target.value); $('#prev').onclick = () => go(addDays(date, -1)); $('#next').onclick = () => go(addDays(date, 1)); $('#todayBtn').onclick = () => go(todayStr());
@@ -126,7 +129,7 @@ function boardView(list) {
   return `<div class="board">${lanes.map(([title, sts, color]) => { const items = list.filter((a) => sts.includes(a.status));
     return `<div class="lane"><div class="lane-h"><span>${title}</span><span class="badge plain ${color.replace('c-', 'b-').replace('b-amber', 'b-warn').replace('b-blue', 'b-info').replace('b-green', 'b-ok')}">${items.length}</span></div>
       ${items.map((a) => { const wait = a.status === 'arrived' && a.arrived_at ? Math.max(0, nowM - toMin(a.arrived_at.slice(11, 16))) : null;
-        return `<div class="ticket" onclick="apptDetail(${a.id})"><div class="row between nowrap"><b>${esc(a.patient_name)}</b><span class="num small muted">${a.start_at.slice(11, 16)}</span></div><div class="xs muted">${esc(a.doctor_name)}${a.service_name ? ' · ' + esc(a.service_name) : ''}</div>${wait !== null ? `<div class="xs" style="color:${wait > 20 ? 'var(--red)' : 'var(--amber)'};margin-top:4px">ينتظر منذ <span class="num">${wait}</span> دقيقة</div>` : ''}<div class="acts">${apptActions(a, true)}</div></div>`; }).join('') || '<div class="xs muted" style="text-align:center;padding:18px 0">لا يوجد</div>'}</div>`; }).join('')}</div>`;
+        return `<div class="ticket" onclick="apptDetail(${a.id})"><div class="row between nowrap"><b>${a.queue_no ? `<span class="qno num">${a.queue_no}</span>` : ''}${esc(a.patient_name)}</b><span class="num small muted">${a.start_at.slice(11, 16)}</span></div><div class="xs muted">${esc(a.doctor_name)}${a.service_name ? ' · ' + esc(a.service_name) : ''}</div>${wait !== null ? `<div class="xs" style="color:${wait > 20 ? 'var(--red)' : 'var(--amber)'};margin-top:4px">ينتظر منذ <span class="num">${wait}</span> دقيقة</div>` : ''}<div class="acts">${apptActions(a, true)}${['arrived', 'in_visit'].includes(a.status) ? `<button class="btn sm soft" onclick="event.stopPropagation();callPatient(${a.id})">${ic('bell')}${a.called_at ? 'نداء مرة أخرى' : 'نداء'}</button>` : ''}</div></div>`; }).join('') || '<div class="xs muted" style="text-align:center;padding:18px 0">لا يوجد</div>'}</div>`; }).join('')}</div>`;
 }
 
 window.apptForm = async (patient, preset = {}) => {
@@ -139,13 +142,18 @@ window.apptForm = async (patient, preset = {}) => {
     <div id="newp" class="hidden grid g2" style="gap:10px"><div class="field"><label>اسم المريض الجديد</label><input name="np_name"></div><div class="field"><label>الجوال</label><input name="np_phone" dir="ltr" placeholder="05xxxxxxxx"></div></div>`}
     <div class="grid g2" style="gap:10px">
       <div class="field"><label>الطبيب</label><select name="doctor_id" required>${opts(L.doctors, preset.doctor_id || (state.me.role === 'doctor' ? state.me.id : ''), (d) => d.name + (d.specialty ? ' - ' + d.specialty : ''))}</select></div>
-      <div class="field"><label>الخدمة</label><select name="service_id">${opts(L.services.filter((s) => s.active), '', (s) => `${s.name} (${s.price} ر.س)`)}</select></div>
+      <div class="field"><label>الخدمة</label><select name="service_id">${opts(L.services.filter((s) => s.active), preset.service_id || '', (s) => `${s.name} (${s.price} ر.س)`)}</select></div>
       <div class="field"><label>التاريخ</label><input type="date" name="date" value="${preset.date || state.apptDate || todayStr()}" required></div>
       <div class="field"><label>الوقت</label><input type="time" name="time" required step="300" value="${preset.time || ''}"></div>
+      ${L.resources && L.resources.length ? `<div class="field"><label>الغرفة أو الجهاز</label><select name="resource_id">${opts(L.resources, '', (r) => r.name, 'بدون')}</select></div>` : ''}
+      <div class="field"><label>التكرار</label><div class="row nowrap" style="gap:6px"><select name="every_weeks">${[['', 'مرة واحدة'], ['1', 'كل أسبوع'], ['2', 'كل أسبوعين'], ['3', 'كل 3 أسابيع'], ['4', 'كل 4 أسابيع']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select><select name="count" style="width:96px" disabled>${[2, 3, 4, 5, 6, 8, 10, 12].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n} مرات</option>`).join('')}</select></div></div>
     </div>
     <div class="field"><label>ملاحظات</label><input name="notes"></div>
     <div class="modal-foot"><button class="btn primary">حفظ الموعد</button><button type="button" class="btn ghost" onclick="closeModal()">إلغاء</button></div></form>`);
   const f = $('#af');
+  const syncRes = () => { if (!f.resource_id) return; const s = L.services.find((x) => String(x.id) === f.service_id.value); f.resource_id.value = s && s.resource_id ? s.resource_id : ''; };
+  f.service_id.onchange = syncRes; syncRes();
+  f.every_weeks.onchange = () => (f.count.disabled = !f.every_weeks.value);
   if (!patient) {
     let timer;
     $('#pq').focus();
@@ -164,9 +172,10 @@ window.apptForm = async (patient, preset = {}) => {
   f.onsubmit = async (e) => {
     e.preventDefault();
     const d = formData(f);
-    const body = { doctor_id: d.doctor_id, service_id: d.service_id, start_at: `${d.date} ${d.time}`, notes: d.notes };
+    const body = { doctor_id: d.doctor_id, service_id: d.service_id, start_at: `${d.date} ${d.time}`, notes: d.notes, resource_id: d.resource_id || null };
+    if (d.every_weeks) body.repeat = { every_weeks: Number(d.every_weeks), count: Number(d.count) };
     if (d.patient_id) body.patient_id = d.patient_id; else if (d.np_name) body.new_patient = { name: d.np_name, phone: d.np_phone }; else return toast('اختر المريض', true);
-    try { await api('/appointments', { body }); closeModal(); toast('تم حفظ الموعد'); if (preset.onSaved) await preset.onSaved().catch(() => {}); state.apptDate = d.date; if (location.hash.startsWith('#/appointments')) route(); else location.hash = '#/appointments'; } catch (err) { fail(err); }
+    try { const r = await api('/appointments', { body }); closeModal(); toast(r.skipped && r.skipped.length ? `تم حجز ${r.created.length} مواعيد، وتم تخطي ${r.skipped.length} لتعارضها` : r.created.length > 1 ? `تم حجز ${r.created.length} مواعيد` : 'تم حفظ الموعد'); if (preset.onSaved) await preset.onSaved().catch(() => {}); state.apptDate = d.date; if (location.hash.startsWith('#/appointments')) route(); else location.hash = '#/appointments'; } catch (err) { fail(err); }
   };
 };
 
