@@ -263,5 +263,146 @@ addColumn('invoices', 'zatca_status', "TEXT NOT NULL DEFAULT 'not_reported'");
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_invoice_icv ON invoices(clinic_id, icv)');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_rate_token ON appointments(rate_token)');
 
+// ---------- January feature set (rooms, waitlist, check-in, packages, plans, consents, charts, photos) ----------
+db.exec(`
+CREATE TABLE IF NOT EXISTS resources (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'room' CHECK (kind IN ('room','device')),
+  active INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS waitlist (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  doctor_id INTEGER REFERENCES users(id),
+  service_id INTEGER REFERENCES services(id),
+  from_date TEXT, to_date TEXT,
+  part_of_day TEXT NOT NULL DEFAULT 'any' CHECK (part_of_day IN ('any','morning','evening')),
+  notes TEXT,
+  status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','offered','booked','removed')),
+  offered_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS package_types (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  name TEXT NOT NULL,
+  service_id INTEGER REFERENCES services(id),
+  sessions INTEGER NOT NULL,
+  valid_days INTEGER NOT NULL DEFAULT 365,
+  price REAL NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS patient_packages (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  type_id INTEGER REFERENCES package_types(id),
+  name TEXT NOT NULL,
+  service_id INTEGER REFERENCES services(id),
+  sessions INTEGER NOT NULL,
+  expires_on TEXT NOT NULL,
+  invoice_id INTEGER REFERENCES invoices(id),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','finished','expired','cancelled')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS package_uses (
+  id INTEGER PRIMARY KEY,
+  package_id INTEGER NOT NULL REFERENCES patient_packages(id) ON DELETE CASCADE,
+  appointment_id INTEGER REFERENCES appointments(id),
+  user_id INTEGER,
+  used_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS plans (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  doctor_id INTEGER REFERENCES users(id),
+  title TEXT NOT NULL,
+  notes TEXT,
+  discount REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','sent','accepted','declined','done')),
+  token TEXT UNIQUE,
+  signature TEXT, signed_name TEXT, signed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS plan_items (
+  id INTEGER PRIMARY KEY,
+  plan_id INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+  phase INTEGER NOT NULL DEFAULT 1,
+  description TEXT NOT NULL,
+  service_id INTEGER REFERENCES services(id),
+  tooth TEXT,
+  qty REAL NOT NULL DEFAULT 1,
+  price REAL NOT NULL DEFAULT 0,
+  done INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS consent_templates (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  title TEXT NOT NULL,
+  body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS consents (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  template_id INTEGER REFERENCES consent_templates(id),
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  signed_name TEXT NOT NULL,
+  signature TEXT NOT NULL,
+  witness_id INTEGER REFERENCES users(id),
+  signed_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS teeth (
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  tooth TEXT NOT NULL,
+  condition TEXT NOT NULL,
+  notes TEXT,
+  updated_by INTEGER,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (patient_id, tooth)
+);
+CREATE TABLE IF NOT EXISTS body_maps (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER REFERENCES visits(id),
+  map TEXT NOT NULL CHECK (map IN ('face','body')),
+  points TEXT NOT NULL,
+  notes TEXT,
+  user_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_waitlist ON waitlist(clinic_id, status);
+CREATE INDEX IF NOT EXISTS idx_ppk ON patient_packages(patient_id);
+CREATE INDEX IF NOT EXISTS idx_plans ON plans(patient_id);
+CREATE INDEX IF NOT EXISTS idx_consents ON consents(patient_id);
+CREATE INDEX IF NOT EXISTS idx_bodymaps ON body_maps(patient_id);
+`);
+addColumn('appointments', 'resource_id', 'INTEGER');
+addColumn('appointments', 'series_id', 'TEXT');
+addColumn('appointments', 'ptoken', 'TEXT');
+addColumn('appointments', 'queue_no', 'INTEGER');
+addColumn('appointments', 'called_at', 'TEXT');
+addColumn('appointments', 'intake', 'TEXT');
+addColumn('appointments', 'intake_at', 'TEXT');
+addColumn('appointments', 'package_use_id', 'INTEGER');
+addColumn('services', 'resource_id', 'INTEGER');
+addColumn('services', 'instructions', 'TEXT');
+addColumn('services', 'consent_id', 'INTEGER');
+addColumn('users', 'room', 'TEXT');
+addColumn('clinics', 'tv_token', 'TEXT');
+addColumn('attachments', 'kind', "TEXT NOT NULL DEFAULT 'file'");
+addColumn('attachments', 'area', 'TEXT');
+addColumn('attachments', 'stage', 'TEXT');
+addColumn('attachments', 'taken_on', 'TEXT');
+addColumn('patients', 'photo_consent', 'INTEGER NOT NULL DEFAULT 0');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_appt_ptoken ON appointments(ptoken)');
+
 db.dataDir = dataDir;
 module.exports = db;

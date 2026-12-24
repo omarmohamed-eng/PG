@@ -298,8 +298,8 @@ async function loadPhotos() {
 }
 async function lookups(fresh) {
   if (fresh || !state.cache.users) {
-    const [users, services, insurers] = await Promise.all([api('/users'), api('/services'), api('/insurers')]);
-    Object.assign(state.cache, { users, services, insurers, doctors: users.filter((u) => u.role === 'doctor' && u.active) });
+    const [users, services, insurers, resources] = await Promise.all([api('/users'), api('/services'), api('/insurers'), api('/resources')]);
+    Object.assign(state.cache, { users, services, insurers, resources: resources.filter((r) => r.active), doctors: users.filter((u) => u.role === 'doctor' && u.active) });
   }
   return state.cache;
 }

@@ -170,7 +170,7 @@ app.put('/api/clinic', auth, role('admin'), wrap((req) => {
 
 // ---------- users ----------
 app.get('/api/users', auth, wrap((req) =>
-  db.prepare('SELECT id,name,email,role,specialty,active,commission_pct,photo FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
+  db.prepare('SELECT id,name,email,role,specialty,active,commission_pct,photo,room FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
 
 // A profile photo is either one of the bundled images or a small JPEG the browser resized before upload.
 function cleanPhoto(v) {
@@ -191,7 +191,7 @@ app.post('/api/users', auth, role('admin'), wrap((req) => {
 }));
 
 app.put('/api/users/:id', auth, role('admin'), wrap((req) => {
-  const f = pick(req.body, ['name', 'role', 'specialty', 'active', 'commission_pct']);
+  const f = pick(req.body, ['name', 'role', 'specialty', 'active', 'commission_pct', 'room']);
   if (req.body.photo !== undefined) f.photo = cleanPhoto(req.body.photo);
   if (req.body.password) f.password_hash = bcrypt.hashSync(req.body.password, 10);
   updateRow('users', req.params.id, req.user.clinic_id, f);
@@ -200,7 +200,7 @@ app.put('/api/users/:id', auth, role('admin'), wrap((req) => {
 }));
 
 // ---------- services & insurers ----------
-for (const [table, fields] of [['services', ['name', 'code', 'price', 'duration_min', 'active']],
+for (const [table, fields] of [['services', ['name', 'code', 'price', 'duration_min', 'active', 'resource_id', 'instructions', 'consent_id']],
   ['insurers', ['name', 'coverage_pct', 'max_copay']]]) {
   app.get(`/api/${table}`, auth, wrap((req) =>
     db.prepare(`SELECT * FROM ${table} WHERE clinic_id=? ORDER BY name`).all(req.user.clinic_id)));
@@ -267,7 +267,7 @@ app.get('/api/patients/:id', auth, wrap((req) => {
   const invoices = db.prepare('SELECT * FROM invoices WHERE patient_id=? AND clinic_id=? ORDER BY id DESC').all(p.id, cid).map(({ inv_xml, ...r }) => r);
   const orders = db.prepare('SELECT * FROM orders WHERE patient_id=? AND clinic_id=? ORDER BY id DESC').all(p.id, cid);
   const balance = db.prepare("SELECT COALESCE(SUM(patient_share-paid),0) n FROM invoices WHERE patient_id=? AND clinic_id=? AND status IN ('issued','partial')").get(p.id, cid).n;
-  const attachments = db.prepare('SELECT id,name,mime,size,created_at FROM attachments WHERE patient_id=? AND clinic_id=? ORDER BY id DESC').all(p.id, cid);
+  const attachments = db.prepare("SELECT id,name,mime,size,created_at FROM attachments WHERE patient_id=? AND clinic_id=? AND kind='file' ORDER BY id DESC").all(p.id, cid);
   return { patient: p, visits, appointments, invoices, orders, balance, attachments };
 }));
 
@@ -306,35 +306,64 @@ app.get('/api/appointments', auth, wrap((req) => {
     WHERE a.clinic_id=? AND a.start_at LIKE ?${extra} ORDER BY a.start_at`).all(...params);
 }));
 
+const nextQueueNo = (cid, day) => db.prepare("SELECT COALESCE(MAX(queue_no),0)+1 n FROM appointments WHERE clinic_id=? AND substr(start_at,1,10)=?").get(cid, day).n;
+function assertResourceFree(clinicId, resourceId, startAt, duration, excludeId = 0) {
+  if (!resourceId) return;
+  const end = addMinutes(startAt, duration);
+  const clash = db.prepare(`SELECT a.id, r.name FROM appointments a JOIN resources r ON r.id=a.resource_id WHERE a.clinic_id=? AND a.resource_id=? AND a.id<>?
+    AND a.status NOT IN ('cancelled','no_show')
+    AND a.start_at < ? AND strftime('%Y-%m-%d %H:%M', datetime(a.start_at, '+' || a.duration_min || ' minutes')) > ?`)
+    .get(clinicId, resourceId, excludeId, end, startAt);
+  if (clash) throw new HttpError(409, `${clash.name} محجوز في هذا الوقت`);
+}
+
 app.post('/api/appointments', auth, wrap((req) => {
   const cid = req.user.clinic_id;
-  let { patient_id, doctor_id, service_id, start_at, duration_min, notes, new_patient } = req.body || {};
+  let { patient_id, doctor_id, service_id, start_at, duration_min, notes, new_patient, resource_id, repeat } = req.body || {};
   if (!patient_id && new_patient) patient_id = createPatient(cid, pick(new_patient, PATIENT_FIELDS)).id;
   if (!patient_id || !doctor_id || !start_at) throw new HttpError(400, 'اختر المريض والطبيب والوقت');
   if (!db.prepare("SELECT 1 FROM users WHERE id=? AND clinic_id=? AND role='doctor'").get(doctor_id, cid)) throw new HttpError(400, 'الطبيب غير صحيح');
   if (!db.prepare('SELECT 1 FROM patients WHERE id=? AND clinic_id=?').get(patient_id, cid)) throw new HttpError(400, 'المريض غير صحيح');
   const svc = service_id ? db.prepare('SELECT * FROM services WHERE id=? AND clinic_id=?').get(service_id, cid) : null;
   duration_min = duration_min || svc?.duration_min || 20;
+  resource_id = resource_id === '' || resource_id === 0 ? null : (resource_id || svc?.resource_id || null);
+  if (resource_id && !db.prepare('SELECT 1 FROM resources WHERE id=? AND clinic_id=? AND active=1').get(resource_id, cid)) throw new HttpError(400, 'الغرفة أو الجهاز غير صحيح');
   start_at = start_at.replace('T', ' ').slice(0, 16);
-  assertFree(cid, doctor_id, start_at, duration_min);
-  const info = db.prepare(`INSERT INTO appointments (clinic_id,patient_id,doctor_id,service_id,start_at,duration_min,notes)
-    VALUES (?,?,?,?,?,?,?)`).run(cid, patient_id, doctor_id, service_id || null, start_at, duration_min, notes || null);
-  audit(req, 'create', 'appointment', info.lastInsertRowid);
-  return { id: info.lastInsertRowid, patient_id };
+  // Recurring: every N weeks, up to 12 times. The first must be free; later clashes are skipped and reported.
+  const every = Math.min(12, Math.max(0, Number(repeat?.every_weeks) || 0));
+  const count = every ? Math.min(12, Math.max(1, Number(repeat?.count) || 1)) : 1;
+  const series = count > 1 ? crypto.randomUUID() : null;
+  const ins = db.prepare(`INSERT INTO appointments (clinic_id,patient_id,doctor_id,service_id,start_at,duration_min,notes,resource_id,series_id)
+    VALUES (?,?,?,?,?,?,?,?,?)`);
+  const created = [], skipped = [];
+  db.transaction(() => {
+    for (let i = 0; i < count; i++) {
+      const at = i ? addMinutes(start_at, i * every * 7 * 1440) : start_at;
+      try { assertFree(cid, doctor_id, at, duration_min); assertResourceFree(cid, resource_id, at, duration_min); }
+      catch (e) { if (!i) throw e; skipped.push({ start_at: at, reason: e.message }); continue; }
+      created.push({ id: ins.run(cid, patient_id, doctor_id, service_id || null, at, duration_min, notes || null, resource_id, series).lastInsertRowid, start_at: at });
+    }
+  })();
+  for (const c of created) audit(req, 'create', 'appointment', c.id);
+  return { id: created[0].id, patient_id, created, skipped, series_id: series };
 }));
 
 app.patch('/api/appointments/:id', auth, wrap((req) => {
   const cid = req.user.clinic_id;
   const a = db.prepare('SELECT * FROM appointments WHERE id=? AND clinic_id=?').get(req.params.id, cid);
   if (!a) throw new HttpError(404, 'الموعد غير موجود');
-  const f = pick(req.body, ['status', 'start_at', 'doctor_id', 'notes']);
-  if (f.start_at || f.doctor_id) {
+  const f = pick(req.body, ['status', 'start_at', 'doctor_id', 'notes', 'resource_id']);
+  if (f.start_at || f.doctor_id || f.resource_id) {
     f.start_at = (f.start_at || a.start_at).replace('T', ' ').slice(0, 16);
     assertFree(cid, f.doctor_id || a.doctor_id, f.start_at, a.duration_min, a.id);
+    assertResourceFree(cid, f.resource_id === undefined ? a.resource_id : f.resource_id, f.start_at, a.duration_min, a.id);
   }
   if (f.status === 'arrived' && !a.arrived_at) f.arrived_at = nowLocal();
+  if (f.status === 'arrived' && !a.queue_no) f.queue_no = nextQueueNo(cid, a.start_at.slice(0, 10));
   updateRow('appointments', a.id, cid, f);
   audit(req, 'update', 'appointment', a.id);
+  // A freed slot: tell the front desk who on the waitlist could take it.
+  if (f.status === 'cancelled') return { ok: true, waitlistMatches: features.waitlistMatches(cid, { ...a, ...f }).length };
   return { ok: true };
 }));
 
@@ -424,15 +453,15 @@ app.post('/api/invoices/preview', auth, wrap((req) => {
   return computeInvoice(clinic, patient, insurer, items, req.body.discount);
 }));
 
-app.post('/api/invoices', auth, role('admin', 'reception', 'accountant', 'doctor'), wrap((req) => {
-  const cid = req.user.clinic_id;
-  const { patient_id, visit_id, use_insurance, discount, paid, pay_method } = req.body || {};
+// Issue a tax invoice: totals, VAT, insurance share, ZATCA QR and the e-invoice chain, in one transaction.
+function issueInvoice(cid, body) {
+  const { patient_id, visit_id, use_insurance, discount, paid, pay_method } = body || {};
   const clinic = db.prepare('SELECT * FROM clinics WHERE id=?').get(cid);
   const patient = db.prepare('SELECT * FROM patients WHERE id=? AND clinic_id=?').get(patient_id, cid);
   if (!patient) throw new HttpError(400, 'المريض غير صحيح');
   if (visit_id && db.prepare('SELECT 1 FROM invoices WHERE visit_id=? AND status<>\'void\'').get(visit_id)) throw new HttpError(409, 'هذه الزيارة لها فاتورة بالفعل');
   const svcStmt = db.prepare('SELECT * FROM services WHERE id=? AND clinic_id=?');
-  const items = (req.body.items || []).map((it) => {
+  const items = (body.items || []).map((it) => {
     const svc = it.service_id ? svcStmt.get(it.service_id, cid) : null;
     const qty = Number(it.qty) || 1;
     const unit = it.unit_price != null && it.unit_price !== '' ? Number(it.unit_price) : (svc?.price ?? 0);
@@ -459,8 +488,12 @@ app.post('/api/invoices', auth, role('admin', 'reception', 'accountant', 'doctor
     einvoice.chainInvoice(info.lastInsertRowid);
     return info.lastInsertRowid;
   })();
-  audit(req, 'create', 'invoice', id);
-  return { id, invoice_no: invoiceNo };
+  return { id, invoice_no: invoiceNo, total: c.total };
+}
+app.post('/api/invoices', auth, role('admin', 'reception', 'accountant', 'doctor'), wrap((req) => {
+  const out = issueInvoice(req.user.clinic_id, req.body);
+  audit(req, 'create', 'invoice', out.id);
+  return { id: out.id, invoice_no: out.invoice_no };
 }));
 
 app.get('/api/invoices', auth, wrap((req) => {
@@ -617,13 +650,19 @@ app.post('/api/stock/:id/move', auth, wrap((req) => {
 const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 app.post('/api/patients/:id/attachments', auth, wrap((req) => {
   const cid = req.user.clinic_id;
-  if (!db.prepare('SELECT 1 FROM patients WHERE id=? AND clinic_id=?').get(req.params.id, cid)) throw new HttpError(404, 'المريض غير موجود');
+  const pt = db.prepare('SELECT photo_consent FROM patients WHERE id=? AND clinic_id=?').get(req.params.id, cid);
+  if (!pt) throw new HttpError(404, 'المريض غير موجود');
   const { name, mime, data } = req.body || {};
+  const photo = req.body?.kind === 'photo';
+  if (photo && !pt.photo_consent) throw new HttpError(409, 'يلزم توقيع المريض على موافقة التصوير أولاً');
+  if (photo && !/^image\//.test(mime || '')) throw new HttpError(400, 'صور قبل وبعد يجب أن تكون صورة');
+  const stage = photo && ['before', 'after', 'progress'].includes(req.body.stage) ? req.body.stage : null;
   if (!name || !ALLOWED_MIME.includes(mime)) throw new HttpError(400, 'الملفات المسموحة: صور JPG و PNG وملفات PDF');
   const buf = Buffer.from(String(data || ''), 'base64');
   if (!buf.length || buf.length > 5 * 1024 * 1024) throw new HttpError(400, 'حجم الملف يجب ألا يتجاوز 5 ميجابايت');
-  const info = db.prepare('INSERT INTO attachments (clinic_id,patient_id,name,mime,size,data,uploaded_by) VALUES (?,?,?,?,?,?,?)')
-    .run(cid, req.params.id, String(name).slice(0, 120), mime, buf.length, buf, req.user.id);
+  const info = db.prepare('INSERT INTO attachments (clinic_id,patient_id,name,mime,size,data,uploaded_by,kind,area,stage,taken_on) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    .run(cid, req.params.id, String(name).slice(0, 120), mime, buf.length, buf, req.user.id, photo ? 'photo' : 'file',
+      photo ? String(req.body.area || '').slice(0, 40) || null : null, stage, photo ? (/^\d{4}-\d{2}-\d{2}$/.test(req.body.taken_on || '') ? req.body.taken_on : today()) : null);
   audit(req, 'upload', 'attachment', info.lastInsertRowid);
   return { id: info.lastInsertRowid };
 }));
@@ -921,6 +960,7 @@ app.post('/api/public/:slug/book', wrap((req) => {
 }));
 
 // ---------- errors & SPA ----------
+const features = require('./features')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, addMinutes, assertFree, assertResourceFree, nextQueueNo, issueInvoice });
 app.use('/api', (req, res) => res.status(404).json({ error: 'غير موجود' }));
 app.get('/book/:slug', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'book.html')));
 app.get('/rate/:token', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'rate.html')));
