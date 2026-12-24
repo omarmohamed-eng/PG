@@ -1,5 +1,5 @@
 // Who may see and do what. Site roles: owner, admin, member, guest. Project roles: admin, member, viewer.
-import { all, get, J } from './db.js';
+import { all, get, J, idOfKey } from './db.js';
 import { denied, missing } from './util.js';
 
 const RANK = { viewer: 1, member: 2, admin: 3 };
@@ -54,7 +54,7 @@ export function visibleSql(u) {
   return `(i.project_id IN (${ids.join(',') || 0}) AND ${sec})`;
 }
 export function seeItem(u, idOrKey) {
-  const i = typeof idOrKey === 'number' || /^\d+$/.test(idOrKey) ? get('SELECT * FROM items WHERE id=?', Number(idOrKey)) : get('SELECT * FROM items WHERE key=?', idOrKey);
+  const i = typeof idOrKey === 'number' || /^\d+$/.test(idOrKey) ? get('SELECT * FROM items WHERE id=?', Number(idOrKey)) : get('SELECT * FROM items WHERE id=?', idOfKey(idOrKey));
   if (!i || !get(`SELECT 1 FROM items i WHERE i.id=? AND ${visibleSql(u)}`, i.id)) throw missing('no_item');
   return i;
 }

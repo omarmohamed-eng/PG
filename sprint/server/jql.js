@@ -1,6 +1,6 @@
 // The search language: status = "In review" AND assignee = currentUser() ORDER BY priority DESC
 // Parses to a tree, then to parameterised SQL over items i. Names are matched without case.
-import { all } from './db.js';
+import { all, idOfKey, J } from './db.js';
 import { addDays, bad, dayOf, dow, minutes, norm, startOf, today, weekStart, isDay } from './util.js';
 
 const PRI = { highest: 1, critical: 1, blocker: 1, high: 2, major: 2, medium: 3, normal: 3, low: 4, minor: 4, lowest: 5, trivial: 5 };
@@ -129,11 +129,11 @@ export function compile(src, user) {
     if (v.fn) fail(`${v.fn}() does not return items`, v.at);
     return [one(v)];
   };
-  const one = (v) => { const r = all('SELECT id FROM items WHERE key=?', String(v.v)); if (!r.length) fail(`There is no item ${v.v}`, v.at); return r[0].id; };
+  const one = (v) => idOfKey(v.v) ?? fail(`There is no item ${v.v}`, v.at);
   const cmp = (col, op, x, n) => { if (!['=', '!=', '>', '<', '>=', '<='].includes(op)) fail(`${n.name} does not work with ${op}`, n.at); return op === '!=' ? `(${col} IS NULL OR ${col}<>${q(x)})` : `${col}${op}${q(x)}`; };
   // For set-like fields: which items have any of the values.
   const sets = {
-    project: (l) => inList('i.project_id', l.flatMap((v) => ids(all('SELECT id, name, key FROM projects'), v, 'project', (r) => [r.name, r.key]))),
+    project: (l) => inList('i.project_id', l.flatMap((v) => ids(all('SELECT id, name, key, options FROM projects'), v, 'project', (r) => [r.name, r.key, ...(J(r.options, {}).oldKeys || [])]))),
     type: (l) => inList('i.type_id', l.flatMap((v) => v.fn === 'standardissuetypes' ? all('SELECT id FROM types WHERE level>=0').map((r) => r.id) : v.fn === 'subtaskissuetypes' ? all('SELECT id FROM types WHERE level<0').map((r) => r.id) : ids(all('SELECT id, name FROM types'), v, 'type'))),
     status: (l) => inList('i.status_id', l.flatMap((v) => ids(all('SELECT id, name FROM statuses'), v, 'status'))),
     category: (l) => `s.cat IN (${l.map((v) => { const c = { 'to do': 'todo', todo: 'todo', new: 'todo', 'in progress': 'prog', prog: 'prog', indeterminate: 'prog', done: 'done' }[norm(v.v)]; if (!c) fail('Use "To Do", "In Progress" or Done', v.at); return `'${c}'`; }).join(',')})`,

@@ -1,7 +1,7 @@
 // Items: everything that can happen to one, with permission checks, history, notifications and events.
 import fs from 'node:fs';
 import path from 'node:path';
-import { all, dataDir, get, insert, J, run, tx, update, val } from './db.js';
+import { all, dataDir, get, insert, J, run, tx, update, val, rekey } from './db.js';
 import { can, isAdmin, need, project, roleIn, seeItem, visibleSql } from './access.js';
 import { emit, poke, touched } from './bus.js';
 import { bad, cleanHtml, day, denied, mentions, minutes, missing, norm, now, num, plain, today, uniq } from './util.js';
@@ -318,7 +318,7 @@ export function transfer(ctx, id, { projectId, typeId, statusId }) {
       const ns = (x.id === it.id && statusId && inProject('statuses', Number(statusId), to.id, 'no_status')) || f.statuses.map((s) => status(s.id)).find((s) => norm(s.name) === norm(st.name)) || f.statuses.map((s) => status(s.id)).find((s) => s.cat === st.cat) || status(f.start); const n = val('SELECT seq FROM projects WHERE id=?', to.id) + 1; run('UPDATE projects SET seq=? WHERE id=?', n, to.id);
       const match = (table, link, col) => { const names = all(`SELECT t.name FROM ${link} x JOIN ${table} t ON t.id=x.${col} WHERE x.item_id=?`, x.id).map((r) => norm(r.name)); run(`DELETE FROM ${link} WHERE item_id=?`, x.id); return all(`SELECT id, name FROM ${table} WHERE project_id=?`, to.id).filter((r) => names.includes(norm(r.name))).map((r) => r.id); };
       match('components', 'item_components', 'component_id').forEach((c) => run('INSERT INTO item_components VALUES (?,?)', x.id, c)); match('versions', 'item_versions', 'version_id').forEach((v) => run("INSERT INTO item_versions VALUES (?,?,'fix')", x.id, v)); const keep = J(x.fields, {}); for (const fid of Object.keys(keep)) if (get('SELECT project_id FROM fields WHERE id=?', Number(fid))?.project_id) delete keep[fid];
-      const key = `${to.key}-${n}`; log(ctx, x.id, 'project', x.project_id, to.id, x.key, key); update('items', x.id, { project_id: to.id, num: n, key, type_id: nt.id, status_id: ns.id, sprint_id: null, security_id: null, parent_id: parentId, fields: keep, rank: n * 1024, updated_at: now() }); refreshSearch(x.id); for (const c of all('SELECT * FROM items WHERE parent_id=?', x.id)) if (typeOf(c.type_id).level < 0) go(c, x.id);
+      const key = `${to.key}-${n}`; log(ctx, x.id, 'project', x.project_id, to.id, x.key, key); rekey(x.id, x.key, key); update('items', x.id, { project_id: to.id, num: n, key, type_id: nt.id, status_id: ns.id, sprint_id: null, security_id: null, parent_id: parentId, fields: keep, rank: n * 1024, updated_at: now() }); refreshSearch(x.id); for (const c of all('SELECT * FROM items WHERE parent_id=?', x.id)) if (typeOf(c.type_id).level < 0) go(c, x.id);
     }; go(it, it.parent_id); touched([it.id], to.id); fire(ctx, 'item.transferred', get('SELECT * FROM items WHERE id=?', it.id)); return it.id;
   });
 }

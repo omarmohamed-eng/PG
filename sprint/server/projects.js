@@ -1,10 +1,11 @@
 // Projects and what belongs to them: people, types, statuses, workflow, board, fields, sprints and releases.
-import { all, get, insert, J, run, tx, update, val } from './db.js';
+import { all, get, insert, J, rekey, run, tx, update, val } from './db.js';
 import { ACTIONS, can, isAdmin, need, project, roleIn } from './access.js';
 import { audit } from './audit.js';
 import { emit, metaChanged, touched } from './bus.js';
 import { change, flowOf, log, notify, refreshSearch } from './items.js';
 import { TEMPLATES } from './templates.js';
+import { placeFlow } from '../shared/flow.js';
 import { addDays, bad, day, denied, missing, norm, now, num, today, token, uniq } from './util.js';
 
 const text = (v, max, code) => { const s = String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max); if (!s && code) throw bad(code); return s || null; };
@@ -48,7 +49,7 @@ export function build(projectId, shape, at = now()) {
   const st = new Map(shape.statuses.map(([name, cat], n) => [name, insert('statuses', { project_id: projectId, name, cat, sort: n })])); const s = (n) => st.get(n);
   if (shape.workflows) for (const w of shape.workflows) insert('workflows', { project_id: projectId, name: w.name, types: w.types.map((t) => types.get(t)), updated_at: at, doc: { start: s(w.start), statuses: w.statuses.map((x) => ({ id: s(x.name), x: x.x, y: x.y, ...(x.approval ? { approval: { ...x.approval, yes: s(x.approval.yes), no: s(x.approval.no) } } : {}) })), transitions: w.transitions.map((t) => ({ ...t, from: t.from ? t.from.map(s) : null, to: s(t.to) })) } });
   else {
-    const doc = { start: s(shape.statuses[0][0]), statuses: shape.statuses.map(([name, , ap], n) => ({ id: s(name), x: 60 + n * 210, y: 150 + (n % 2) * 90, ...(ap ? { approval: { ...ap, yes: s(ap.yes), no: s(ap.no) } } : {}) })) };
+    const at_ = placeFlow(shape.statuses.length, !!shape.moves); const doc = { start: s(shape.statuses[0][0]), statuses: shape.statuses.map(([name, , ap], n) => ({ id: s(name), ...at_[n], ...(ap ? { approval: { ...ap, yes: s(ap.yes), no: s(ap.no) } } : {}) })) };
     doc.transitions = shape.moves ? shape.moves.map(([name, from, to, rules], n) => ({ id: `t${n + 1}`, name, from: from.map(s), to: s(to), ...(rules ? { rules } : {}) })) : shape.statuses.map(([name], n) => ({ id: `t${n + 1}`, name, from: null, to: s(name) })); insert('workflows', { project_id: projectId, name: 'Workflow', types: [], doc, updated_at: at });
   }
   if (shape.boards) shape.boards.forEach((b, n) => insert('boards', { project_id: projectId, name: b.name, jql: b.jql, sort: n, config: { ...b.config, columns: b.config.columns.map((c) => ({ ...c, statuses: c.statuses.map(s).filter(Boolean) })) } }));
@@ -89,10 +90,10 @@ export function copyProject(ctx, id, { name, key, items = false, sandbox = false
 export function changeProject(ctx, id, b) {
   const p = need(ctx.user, Number(id), 'manage'); const row = {};
   tx(() => {
-    if (b.name !== undefined) row.name = text(b.name, 80, 'name_needed'); if (b.description !== undefined) row.description = text(b.description, 2000); if (b.leadId !== undefined) row.lead_id = b.leadId; if (b.color !== undefined) row.color = num(b.color); if (b.kind !== undefined) { if (!['scrum', 'kanban'].includes(b.kind)) throw bad('bad_kind'); row.kind = b.kind; }
+    if (b.name !== undefined) row.name = text(b.name, 80, 'name_needed'); if (b.description !== undefined) row.description = text(b.description, 2000); if (b.leadId !== undefined) row.lead_id = b.leadId; if (b.color !== undefined) row.color = num(b.color); if (b.icon !== undefined) row.icon = /^[a-z0-9-]{2,40}$/.test(b.icon || '') ? b.icon : null; if (b.kind !== undefined) { if (!['scrum', 'kanban'].includes(b.kind)) throw bad('bad_kind'); row.kind = b.kind; }
     if (b.access !== undefined) { if (!['open', 'limited', 'private'].includes(b.access)) throw bad('bad_access'); row.access = b.access; if (b.access !== p.access) audit(ctx, 'access', 'project access changed', p.name, `${p.access} > ${b.access}`); } if (b.estimate !== undefined) row.estimate = b.estimate === 'time' ? 'time' : 'points'; if (b.defaultAssignee !== undefined) row.default_assignee = b.defaultAssignee === 'lead' ? 'lead' : 'none';
     if (b.perms) { const c = J(p.perms, {}); for (const [k, v] of Object.entries(b.perms)) if (k in ACTIONS && k !== 'manage' && ['viewer', 'member', 'admin'].includes(v)) c[k] = v; row.perms = c; audit(ctx, 'access', 'permissions changed', p.name, b.perms); } if (b.options) row.options = { ...J(p.options, {}), ...b.options }; if (b.tabs !== undefined) row.tabs = b.tabs;
-    if (b.key && b.key.toUpperCase() !== p.key) { row.key = checkKey(b.key, p.id); update('projects', p.id, row); for (const i of all('SELECT id, num FROM items WHERE project_id=?', p.id)) { update('items', i.id, { key: `${row.key}-${i.num}` }); refreshSearch(i.id); } audit(ctx, 'project', 'key changed', p.name, `${p.key} > ${row.key}`); }
+    if (b.key && b.key.toUpperCase() !== p.key) { row.key = checkKey(b.key, p.id); const o = row.options || J(p.options, {}); row.options = { ...o, oldKeys: uniq([...(o.oldKeys || []), p.key]).filter((k) => k !== row.key) }; update('projects', p.id, row); for (const i of all('SELECT id, num, key FROM items WHERE project_id=?', p.id)) { rekey(i.id, i.key, `${row.key}-${i.num}`); update('items', i.id, { key: `${row.key}-${i.num}` }); refreshSearch(i.id); } audit(ctx, 'project', 'key changed', p.name, `${p.key} > ${row.key}`); }
     update('projects', p.id, row);
   }); metaChanged(p.id);
 }

@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS projects (
   description TEXT, lead_id INTEGER, color INTEGER NOT NULL DEFAULT 0, icon TEXT,
   access TEXT NOT NULL DEFAULT 'open' CHECK (access IN ('open','limited','private')), seq INTEGER NOT NULL DEFAULT 0,
   estimate TEXT NOT NULL DEFAULT 'points' CHECK (estimate IN ('points','time')), default_assignee TEXT NOT NULL DEFAULT 'none',
-  perms TEXT NOT NULL DEFAULT '{}', options TEXT NOT NULL DEFAULT '{}', share_token TEXT UNIQUE, sandbox_of INTEGER, archived_at TEXT, created_at TEXT NOT NULL, created_by INTEGER);
+  perms TEXT NOT NULL DEFAULT '{}', options TEXT NOT NULL DEFAULT '{}', tabs TEXT, share_token TEXT UNIQUE, sandbox_of INTEGER, archived_at TEXT, created_at TEXT NOT NULL, created_by INTEGER);
 CREATE TABLE IF NOT EXISTS project_members (project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   role TEXT NOT NULL CHECK (role IN ('admin','member','viewer')), PRIMARY KEY (project_id, user_id));
 CREATE TABLE IF NOT EXISTS types (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, name TEXT NOT NULL, icon TEXT NOT NULL, color TEXT NOT NULL,
@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS item_sprints (item_id INTEGER NOT NULL REFERENCES ite
 CREATE TABLE IF NOT EXISTS item_labels (item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, label TEXT NOT NULL COLLATE NOCASE, PRIMARY KEY (item_id, label));
 CREATE TABLE IF NOT EXISTS item_components (item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, component_id INTEGER NOT NULL, PRIMARY KEY (item_id, component_id));
 CREATE TABLE IF NOT EXISTS item_versions (item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, version_id INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'fix', PRIMARY KEY (item_id, version_id, kind));
+CREATE TABLE IF NOT EXISTS old_keys (key TEXT PRIMARY KEY COLLATE NOCASE, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS links (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, from_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, to_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, created_at TEXT NOT NULL, UNIQUE (kind, from_id, to_id));
 CREATE INDEX IF NOT EXISTS links_to ON links (to_id);
 CREATE TABLE IF NOT EXISTS web_links (id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, title TEXT NOT NULL, url TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -135,6 +136,9 @@ export function tx(fn) {
 }
 
 export const J = (s, d) => { if (s == null || s === '') return d; try { return JSON.parse(s); } catch { return d; } };
+/** The item with this key. A key it had before a move or a rename still finds it. */
+export const idOfKey = (key) => val('SELECT id FROM items WHERE key=?', String(key)) ?? val('SELECT item_id FROM old_keys WHERE key=?', String(key)) ?? null;
+export const rekey = (id, from, to) => { run('INSERT OR REPLACE INTO old_keys VALUES (?,?)', from, id); run('DELETE FROM old_keys WHERE key=?', to); };
 export const setting = (key, d) => J(val('SELECT value FROM settings WHERE key=?', key), d);
 export const setSetting = (key, v) => run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value', key, JSON.stringify(v));
 
@@ -146,5 +150,17 @@ export function open(file) {
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   db.function('norm', { deterministic: true }, (s) => norm(s));
   db.exec(SCHEMA);
+  grow();
   return db;
+}
+/** Adds the columns a newer version brought, so a database from an older one opens as it is. */
+function grow() {
+  const fresh = new DatabaseSync(':memory:');
+  fresh.exec(SCHEMA);
+  const cols = (d, table) => d.prepare(`PRAGMA table_info(${table})`).all();
+  for (const { name } of fresh.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all()) {
+    const have = new Set(cols(db, name).map((c) => c.name));
+    for (const c of cols(fresh, name)) if (!have.has(c.name)) db.exec(`ALTER TABLE ${name} ADD COLUMN ${c.name} ${c.type}${c.dflt_value == null ? '' : `${c.notnull ? ' NOT NULL' : ''} DEFAULT ${c.dflt_value}`}`);
+  }
+  fresh.close();
 }

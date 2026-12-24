@@ -1,7 +1,7 @@
 // Code hosting: GitHub (and anything that sends the same webhook) tells us about branches, commits, pull requests, builds and releases.
 // Items are found by their key in a branch name, commit message or pull request title.
 import crypto from 'node:crypto';
-import { all, get, insert, J, run, tx, update, val } from './db.js';
+import { all, get, idOfKey, insert, J, run, tx, update, val } from './db.js';
 import { isAdmin, seeItem, visibleProjects, visibleSql } from './access.js';
 import { audit } from './audit.js';
 import { emit, metaChanged, touched } from './bus.js';
@@ -10,7 +10,7 @@ import { bad, denied, esc, minutes, missing, norm, now, token, uniq } from './ut
 
 const KEY = /\b([A-Z][A-Z0-9]{1,9}-\d{1,7})\b/gi;
 export const keysIn = (...texts) => uniq(texts.flatMap((t) => [...String(t ?? '').replace(/_/g, ' ').matchAll(KEY)].map((m) => m[1].toUpperCase())));
-const idsOf = (...texts) => keysIn(...texts).map((k) => get('SELECT id FROM items WHERE key=?', k)?.id).filter(Boolean);
+const idsOf = (...texts) => uniq(keysIn(...texts).map(idOfKey).filter(Boolean));
 const link = (devId, ids) => { for (const i of ids) run('INSERT OR IGNORE INTO dev_items VALUES (?,?)', devId, i); touched(ids); };
 function put(repo, kind, ref, row, ids) {
   const old = get('SELECT * FROM dev WHERE repo_id=? AND kind=? AND ref=?', repo.id, kind, String(ref)); const data = { ...J(old?.data, {}), ...(row.data || {}) }; let id;
