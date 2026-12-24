@@ -456,7 +456,7 @@ window.photoCompare = async () => {
   const lastA = [...photos].reverse().find((x) => x.stage === 'after' && x.area === firstB.area) || photos[photos.length - 1];
   modal(`<h2>${ic('board')}مقارنة قبل وبعد</h2><div class="grid g2" style="gap:10px"><div class="field"><label>الصورة الأولى</label><select id="pa">${photos.map((x) => `<option value="${x.id}" ${x.id === firstB.id ? 'selected' : ''}>${esc(label(x))}</option>`).join('')}</select></div><div class="field"><label>الصورة الثانية</label><select id="pb">${photos.map((x) => `<option value="${x.id}" ${x.id === lastA.id ? 'selected' : ''}>${esc(label(x))}</option>`).join('')}</select></div></div>
     <div class="cmp" id="cmp" dir="ltr"><img id="ia" alt=""><div class="cmp-top" id="ct"><img id="ib" alt=""></div><div class="cmp-bar" id="cb"></div><span class="cmp-l">قبل</span><span class="cmp-r">بعد</span></div>
-    <input type="range" id="cr" min="0" max="100" value="50" style="width:100%;margin-top:10px">
+    <input type="range" id="cr" dir="ltr" min="0" max="100" value="50" style="width:100%;margin-top:10px">
     <div class="modal-foot"><button class="btn ghost" onclick="closeModal()">إغلاق</button></div>`, true);
   const load = async () => { $('#ia').src = await photoUrl($('#pa').value); $('#ib').src = await photoUrl($('#pb').value); };
   const move = (v) => { $('#ct').style.clipPath = `inset(0 0 0 ${v}%)`; $('#cb').style.left = v + '%'; };

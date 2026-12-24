@@ -241,6 +241,12 @@ db.transaction(() => {
   const photoT = db.prepare("SELECT id, body FROM consent_templates WHERE clinic_id=? AND title='موافقة على التصوير الطبي'").get(cid);
   consent.run(cid, pkgPatient.id, photoT.id, 'موافقة على التصوير الطبي', photoT.body.replaceAll('{name}', 'ريم ناصر الغامدي').replaceAll('{date}', riyadh(-40)), 'ريم ناصر الغامدي', signature(3), docs[2], `${riyadh(-40)} 15:56:00`);
   db.prepare('UPDATE patients SET photo_consent=1 WHERE id=?').run(pkgPatient.id);
+  // before/after photos of the same area and angle (AI-generated demo images, not a real patient)
+  const photoIns = db.prepare('INSERT INTO attachments (clinic_id,patient_id,name,mime,size,data,uploaded_by,kind,area,stage,taken_on,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
+  [['before', -60], ['after', -3]].forEach(([stage, day]) => {
+    const buf = require('fs').readFileSync(require('path').join(__dirname, 'demo-photos', `face-${stage}.jpg`));
+    photoIns.run(cid, pkgPatient.id, `الوجه-${stage}-${riyadh(day)}.jpg`, 'image/jpeg', buf.length, buf, docs[2], 'photo', 'الوجه', stage, riyadh(day), `${riyadh(day)} 16:20:00`);
+  });
   // face map: botox units
   db.prepare("INSERT INTO body_maps (clinic_id,patient_id,map,points,notes,user_id,created_at) VALUES (?,?,?,?,?,?,?)").run(cid, patients[5].id, 'face', JSON.stringify([
     { x: 42, y: 22, product: 'بوتوكس', qty: 4, unit: 'وحدة', note: 'الجبهة يمين' }, { x: 50, y: 20, product: 'بوتوكس', qty: 4, unit: 'وحدة', note: 'الجبهة وسط' }, { x: 58, y: 22, product: 'بوتوكس', qty: 4, unit: 'وحدة', note: 'الجبهة يسار' },
