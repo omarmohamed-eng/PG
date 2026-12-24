@@ -541,6 +541,21 @@ db.transaction(() => {
     // patient portal link for the demo patient
     db.prepare('UPDATE patients SET portal_token=? WHERE id=?').run(require('crypto').randomBytes(16).toString('hex'), patients[0].id);
   }
+  // ---------- two branches: Olaya (internal medicine, paediatrics) and Narjis (dermatology) ----------
+  {
+    const br = db.prepare('INSERT INTO branches (clinic_id,name,city,address,phone) VALUES (?,?,?,?,?)');
+    const olaya = br.run(cid, 'فرع العليا', 'الرياض', 'حي العليا، طريق الملك فهد', '0112345678').lastInsertRowid;
+    const narjis = br.run(cid, 'فرع النرجس', 'الرياض', 'حي النرجس، طريق أبو بكر الصديق', '0112345679').lastInsertRowid;
+    const setB = db.prepare('UPDATE users SET branch_id=? WHERE id=?');
+    setB.run(olaya, docs[0]); setB.run(olaya, docs[1]); setB.run(narjis, docs[2]);
+    db.prepare("UPDATE users SET branch_id=? WHERE clinic_id=? AND role='reception'").run(olaya, cid);
+    db.prepare("UPDATE users SET branch_id=? WHERE clinic_id=? AND role='doctor' AND branch_id IS NULL").run(narjis, cid);
+    db.prepare("UPDATE expenses SET branch_id=? WHERE clinic_id=? AND category IN ('إيجار','كهرباء ومياه')").run(olaya, cid);
+    db.prepare(`INSERT INTO expenses (clinic_id,spent_on,category,description,amount,pay_method,vat,branch_id)
+      SELECT clinic_id, spent_on, category, 'إيجار فرع النرجس', 7130, pay_method, 930, ? FROM expenses WHERE clinic_id=? AND category='إيجار' AND branch_id=?`).run(narjis, cid, olaya);
+    db.prepare(`INSERT INTO expenses (clinic_id,spent_on,category,description,amount,pay_method,vat,branch_id)
+      SELECT clinic_id, spent_on, 'مستلزمات طبية', 'مستلزمات ليزر وحقن فرع النرجس', 4600, pay_method, 600, ? FROM expenses WHERE clinic_id=? AND category='إيجار' AND branch_id=?`).run(narjis, cid, olaya);
+  }
   // ---------- charts: a diabetic's sugar and pressure, a toddler's growth, a pregnancy ----------
   {
     const rd = db.prepare('INSERT INTO patient_readings (clinic_id,patient_id,kind,v1,v2,context,taken_at,source) VALUES (?,?,?,?,?,?,?,?)');

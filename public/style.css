@@ -527,3 +527,12 @@ td.num, th.num { display: table-cell; }
 .pin-dots.shake { animation: pinshake .4s; } @keyframes pinshake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
 .pin-pad { display: grid; grid-template-columns: repeat(3, 84px); gap: 14px; } .pin-pad button { height: 84px; border-radius: 50%; border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.07); color: #fff; font-size: 28px; font-weight: 600; cursor: pointer; font-family: inherit; } .pin-pad button:active { background: rgba(255,255,255,.2); }
 .kiosk-foot { text-align: center; color: #6f86a3; font-size: 12.5px; }
+
+/* ---------- branches ---------- */
+.branch-pick { display: inline-flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 0 4px 0 10px; height: 40px; color: var(--ink-2); }
+[dir="rtl"] .branch-pick { padding: 0 10px 0 4px; }
+.branch-pick .ic { width: 16px; height: 16px; color: var(--brand); } .branch-pick select { border: 0; background: transparent; padding: 6px 4px; width: auto; font-weight: 600; box-shadow: none; }
+.br-card h2 { margin: 0; } .br-card.best { border-color: color-mix(in srgb, var(--green) 45%, var(--line)); }
+.br-nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 10px; } .br-nums span { display: block; font-size: 12px; color: var(--muted); } .br-nums b { font-size: 18px; white-space: nowrap; } .br-nums small { font-size: 11px; color: var(--muted); font-weight: 500; }
+.br-mini { display: flex; gap: 16px; font-size: 13px; color: var(--muted); } .br-mini b { color: var(--ink); }
+@media (max-width: 760px) { .br-nums { grid-template-columns: 1fr 1fr; } .branch-pick { display: none; } }

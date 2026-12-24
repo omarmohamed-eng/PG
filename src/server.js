@@ -144,6 +144,7 @@ app.post('/api/login', wrap((req) => {
 }));
 
 const loginMod = require('./login')(app, { auth, role, wrap, HttpError, newSession, audit });
+const branchMod = require('./branches')(app, { auth, role, wrap, HttpError, audit });
 
 app.post('/api/logout', auth, wrap((req) => {
   db.prepare('DELETE FROM sessions WHERE token=?').run(req.token);
@@ -176,7 +177,7 @@ app.put('/api/clinic', auth, role('admin'), wrap((req) => {
 
 // ---------- users ----------
 app.get('/api/users', auth, wrap((req) =>
-  db.prepare('SELECT id,name,email,phone,role,specialty,active,commission_pct,base_salary,photo,room,license_no,stamp,(pin_hash IS NOT NULL) has_pin FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
+  db.prepare('SELECT id,name,email,phone,branch_id,role,specialty,active,commission_pct,base_salary,photo,room,license_no,stamp,(pin_hash IS NOT NULL) has_pin FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
 
 // A profile photo is either one of the bundled images or a small JPEG the browser resized before upload.
 function cleanPhoto(v) {
@@ -325,6 +326,7 @@ app.get('/api/appointments', auth, wrap((req) => {
   const params = [req.user.clinic_id, date + '%'];
   let extra = '';
   if (req.query.doctor_id) { extra = ' AND a.doctor_id=?'; params.push(req.query.doctor_id); }
+  if (req.query.branch) { extra += ' AND u.branch_id=?'; params.push(Number(req.query.branch)); }
   return db.prepare(`SELECT a.*, p.name patient_name, p.phone, p.file_no, p.gender, u.name doctor_name, s.name service_name,
       (SELECT id FROM visits v WHERE v.appointment_id=a.id) visit_id
     FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN users u ON u.id=a.doctor_id
@@ -648,8 +650,9 @@ app.post('/api/expenses', auth, role('admin', 'accountant'), wrap((req) => {
   const vat = round2(Number(f.vat) || 0);
   if (vat < 0 || vat > Number(f.amount)) throw new HttpError(400, 'ضريبة المشتريات غير صحيحة');
   ownerMod.assertOpen(req.user.clinic_id, f.spent_on || today());
-  const info = db.prepare('INSERT INTO expenses (clinic_id,spent_on,category,description,amount,pay_method,created_by,vat) VALUES (?,?,?,?,?,?,?,?)')
-    .run(req.user.clinic_id, f.spent_on || today(), f.category, f.description || null, round2(f.amount), f.pay_method || null, req.user.id, vat);
+  const branch = branchMod.own(req.user.clinic_id, req.body.branch_id);
+  const info = db.prepare('INSERT INTO expenses (clinic_id,spent_on,category,description,amount,pay_method,created_by,vat,branch_id) VALUES (?,?,?,?,?,?,?,?,?)')
+    .run(req.user.clinic_id, f.spent_on || today(), f.category, f.description || null, round2(f.amount), f.pay_method || null, req.user.id, vat, branch);
   audit(req, 'create', 'expense', info.lastInsertRowid);
   return { id: info.lastInsertRowid };
 }));

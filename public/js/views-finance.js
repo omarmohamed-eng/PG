@@ -188,7 +188,7 @@ routes.settings = async (view, tab = 'clinic') => {
   const L = await lookups(true);
   const c = state.clinic;
   const v = (k) => esc(c[k] ?? '');
-  const tabs = [['clinic', 'بيانات العيادة'], ['users', 'المستخدمون'], ['services', 'الخدمات والأسعار'], ['insurers', 'شركات التأمين'], ['rooms', 'الغرف وشاشة الانتظار'], ['packages', 'الباقات'], ['consents', 'نماذج الموافقات'], ['prints', 'المطبوعات والقوالب'], ['licenses', 'التراخيص'], ['import', 'استيراد البيانات'], ['einvoice', 'الفاتورة الإلكترونية'], ['backup', 'النسخ الاحتياطي'], ['audit', 'سجل النشاط']];
+  const tabs = [['clinic', 'بيانات العيادة'], ['users', 'المستخدمون'], ['branches', 'الفروع'], ['services', 'الخدمات والأسعار'], ['insurers', 'شركات التأمين'], ['rooms', 'الغرف وشاشة الانتظار'], ['packages', 'الباقات'], ['consents', 'نماذج الموافقات'], ['prints', 'المطبوعات والقوالب'], ['licenses', 'التراخيص'], ['import', 'استيراد البيانات'], ['einvoice', 'الفاتورة الإلكترونية'], ['backup', 'النسخ الاحتياطي'], ['audit', 'سجل النشاط']];
   let body = '';
   if (tab === 'clinic') body = `<form id="cf" class="card"><div class="grid g2" style="gap:10px">
       <div class="field"><label>اسم العيادة (عربي)</label><input name="name" value="${v('name')}" required></div><div class="field"><label>اسم العيادة (إنجليزي)</label><input name="name_en" value="${v('name_en')}" dir="ltr"></div>
@@ -215,7 +215,9 @@ routes.settings = async (view, tab = 'clinic') => {
       ${L.services.map((s) => `<tr><td><b>${esc(s.name)}</b> ${s.active ? '' : '<span class="badge b-bad">موقوفة</span>'}</td><td class="num">${esc(s.code || '')}</td><td>${money(s.price)}</td><td><span class="num">${s.duration_min}</span> د</td><td><button class="btn sm ghost" onclick="serviceForm(${s.id})">${ic('edit')}</button></td></tr>`).join('')}</tbody></table></div></div>`;
   if (tab === 'insurers') body = `<div class="card flush"><div class="card-h" style="padding-bottom:14px"><h2>شركات التأمين</h2><button class="btn primary sm" onclick="simpleForm('insurers')">${ic('plus')}شركة</button></div>${L.insurers.length ? `<div class="table-wrap"><table><thead><tr><th>الشركة</th><th>نسبة التغطية</th><th>حد التحمل الأقصى</th><th></th></tr></thead><tbody>
       ${L.insurers.map((s) => `<tr><td><b>${esc(s.name)}</b></td><td><span class="num">${s.coverage_pct}%</span></td><td>${s.max_copay != null ? money(s.max_copay) : '<span class="muted">بدون حد</span>'}</td><td><button class="btn sm ghost" onclick="simpleForm('insurers',${s.id})">${ic('edit')}</button></td></tr>`).join('')}</tbody></table></div>` : emptyBox('لم تُضف شركات تأمين بعد', 'shield')}</div>`;
+  if (tab === 'branches') body = '<div id="brbox"></div>';
   view.innerHTML = `${pageHead('الإعدادات', 'بيانات العيادة والمستخدمون والأسعار')}<div class="tabs">${tabs.map((t) => `<a href="#/settings/${t[0]}" class="${t[0] === tab ? 'active' : ''}">${t[1]}</a>`).join('')}</div>${body}`;
+  if (tab === 'branches' && window.branchesTab) branchesTab($('#brbox'), L);
   if (tab === 'clinic') $('#cf').onsubmit = async (e) => { e.preventDefault(); try { state.clinic = await api('/clinic', { method: 'PUT', body: formData(e.target) }); toast('تم الحفظ'); shell(); route(); } catch (err) { fail(err); } };
 };
 window.setUserPhone = async (id, cur) => { const v = prompt('رقم جوال الموظف للدخول برمز التحقق (05XXXXXXXX)، اتركه فاضي للإلغاء', cur); if (v === null) return; try { await api('/users/' + id, { method: 'PUT', body: { phone: v.trim() } }); toast('تم الحفظ'); route(); } catch (e) { fail(e); } };
