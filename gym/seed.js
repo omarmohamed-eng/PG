@@ -90,9 +90,13 @@ function seed(db = open()) {
       if ((d * 3 + i) % 4 === 0 || (d === 0 && i % 2 === 0)) run('INSERT OR IGNORE INTO checkins (gym_id, member_id, day, at) VALUES (?,?,?,?)', gym, id, addDays(t, -d), `${addDays(t, -d)} ${String(6 + (i * 7) % 15).padStart(2, '0')}:${String((i * 13) % 60).padStart(2, '0')}:00`);
     }
   });
+  // حضور الشهور اللي فاتت عشان التقارير وساعات الذروة تبان واقعية
+  const allM = db.prepare("SELECT id FROM users WHERE gym_id = ? AND role = 'member'").all(gym).map((r) => r.id);
+  const HRS = [6, 7, 8, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 22];
+  allM.forEach((mid, j) => { for (let d = 30; d <= 175; d++) if ((d + j) % 4 === 0) { const day = addDays(t, -d), h = HRS[(d * 3 + j * 5) % HRS.length]; run('INSERT OR IGNORE INTO checkins (gym_id, member_id, day, at) VALUES (?,?,?,?)', gym, mid, day, `${day} ${String(h).padStart(2, '0')}:${String((d * 7 + j) % 60).padStart(2, '0')}:00`); } });
   // دخل الشهور السابقة حتى يظهر الرسم البياني
   const first = db.prepare("SELECT id FROM users WHERE phone = '0500000014'").get().id;
-  [[150, 9200], [120, 11400], [90, 10800], [60, 13900], [35, 3200]].forEach(([ago, amount]) =>
+  [[150, 17800], [120, 19600], [90, 18900], [60, 21400], [35, 13500]].forEach(([ago, amount]) =>
     run('INSERT INTO payments (gym_id, member_id, amount, method, paid_on, note) VALUES (?,?,?,?,?,?)', gym, first, amount, 'شبكة', addDays(t, -ago), 'اشتراكات سابقة'));
 
   [['كروس فت', 'السبت', '18:00', 12, 0, 'cross'], ['يوغا', 'الأحد', '19:30', 15, 1, 'yoga'], ['كروس فت', 'الاثنين', '18:00', 12, 0, 'cross'], ['لياقة جماعية', 'الاثنين', '20:00', 20, 1, 'group'], ['لياقة جماعية', 'الثلاثاء', '20:00', 20, 1, 'group'], ['تحمّل وكارديو', 'الخميس', '18:30', 10, 0, 'cardio']]
@@ -133,6 +137,83 @@ function seed(db = open()) {
     run('INSERT INTO gender_hours (gym_id, weekday, gender, start, end) VALUES (?,?,?,?,?)', gym, d, 'ذكر', '05:00', '02:00');
     run('INSERT INTO gender_hours (gym_id, weekday, gender, start, end) VALUES (?,?,?,?,?)', gym, d, 'أنثى', d === 5 ? '14:00' : '08:00', '22:00');
   }
+
+  // ---------- الدفعة الكبيرة ----------
+  const owner = uid('0500000001'), [c1, c2] = coaches;
+  db.prepare("UPDATE gyms SET vat_number = '310123456700003' WHERE id = ?").run(gym);
+  run("INSERT INTO users (gym_id, role, name, phone, password_hash, perm) VALUES (?,'owner',?,?,?,'reception')", gym, 'منى الشهري', '0500000004', pw);
+  // متجر
+  const prods = [['واي بروتين 2 كجم', 'مكملات', 320, 230, 14, 5], ['كرياتين 300 جم', 'مكملات', 140, 90, 4, 5], ['بار بروتين', 'سناكس', 12, 6, 60, 15], ['مياه 600 مل', 'مشروبات', 3, 1, 120, 30],
+    ['مشروب طاقة', 'مشروبات', 9, 4, 40, 12], ['منشفة الصالة', 'إكسسوارات', 35, 15, 22, 5], ['قفازات تمرين', 'إكسسوارات', 60, 28, 9, 4], ['شيكر', 'إكسسوارات', 25, 9, 3, 5]]
+    .map(([n, c, p, co, st, mi]) => ({ id: run('INSERT INTO products (gym_id, name, category, price, cost, stock, min_stock) VALUES (?,?,?,?,?,?,?)', gym, n, c, p, co, st, mi), n, p, co }));
+  const memberIds2 = db.prepare("SELECT id FROM users WHERE gym_id = ? AND role = 'member' ORDER BY id").all(gym).map((r) => r.id);
+  for (let d = 0; d < 26; d++) {
+    for (let k = 0; k < 2 + (d % 3); k++) {
+      const pr = prods[(d * 3 + k * 5) % prods.length], qty = pr.p < 15 ? 1 + ((d + k) % 3) : 1, day = addDays(t, -d), mid = memberIds2[(d * 7 + k) % memberIds2.length];
+      const sid = run('INSERT INTO sales (gym_id, member_id, total, cost, method, day, by_user, at) VALUES (?,?,?,?,?,?,?,?)', gym, mid, pr.p * qty, pr.co * qty, k % 2 ? 'شبكة' : 'نقدي', day, owner, day + ' 18:00:00');
+      run('INSERT INTO sale_items (sale_id, product_id, name, qty, price) VALUES (?,?,?,?,?)', sid, pr.id, pr.n, qty, pr.p);
+      run("INSERT INTO payments (gym_id, member_id, amount, method, paid_on, note, kind) VALUES (?,?,?,?,?,?,'shop')", gym, mid, pr.p * qty, k % 2 ? 'شبكة' : 'نقدي', day, 'متجر: ' + pr.n + ' × ' + qty);
+    }
+  }
+  // مصروفات آخر 6 شهور
+  for (let i = 0; i < 6; i++) {
+    const day = new Date(Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 1 - i, 2)).toISOString().slice(0, 10);
+    [['إيجار', 6000], ['رواتب', 5200], ['كهرباء ومياه', 900 + i * 60], ['تسويق', i % 2 ? 400 : 700], ['نظافة', 450]].forEach(([c, a]) => run('INSERT INTO expenses (gym_id, category, amount, day) VALUES (?,?,?,?)', gym, c, a, day));
+  }
+  // تدريب شخصي
+  const pk = [['8 حصص', 8, 1200, 40], ['12 حصة', 12, 1650, 40], ['24 حصة', 24, 3000, 35]].map(([n, se, p, c]) => ({ id: run('INSERT INTO pt_packages (gym_id, name, sessions, price, commission) VALUES (?,?,?,?,?)', gym, n, se, p, c), n, se, p, c }));
+  [[fahad, c1, 1, 7], [uid('0500000012'), c2, 0, 5], [uid('0500000014'), c1, 2, 10]].forEach(([mid, cid, pi, used]) => {
+    const p = pk[pi], start = addDays(t, -22);
+    const ps = run('INSERT INTO pt_subs (gym_id, member_id, coach_id, name, sessions, price, commission, created_day) VALUES (?,?,?,?,?,?,?,?)', gym, mid, cid, p.n, p.se, p.p, p.c, start);
+    run("INSERT INTO payments (gym_id, member_id, amount, method, paid_on, note, kind) VALUES (?,?,?,?,?,?,'pt')", gym, mid, p.p, 'شبكة', start, 'تدريب شخصي: ' + p.n);
+    for (let k = 0; k < used; k++) run('INSERT INTO pt_sessions (pt_sub_id, day, note) VALUES (?,?,?)', ps, addDays(start, 1 + k * 3 > 22 ? 22 : 1 + k * 2), ['صدر وترايسبس', 'أرجل', 'ظهر', 'كارديو وبطن'][k % 4]);
+  });
+  // أكواد خصم
+  run("INSERT INTO codes (gym_id, code, kind, value, max_uses, used, expires) VALUES (?,?,?,?,?,?,?)", gym, 'RAMADAN25', 'pct', 25, 100, 12, addDays(t, 60));
+  run("INSERT INTO codes (gym_id, code, kind, value, max_uses, used, expires) VALUES (?,?,?,?,?,?,?)", gym, 'NEW50', 'amount', 50, 0, 4, null);
+  // عملاء محتملين
+  [['بدر العتيبي', '0503330001', 'إنستجرام', 'new', 0, 'سأل عن باقة 3 شهور'], ['خالد المالكي', '0503330002', 'زيارة', 'contacted', 0, 'هيجي يجرب يوم الأحد'], ['أسماء القرشي', '0503330003', 'سناب شات', 'trial', 1, 'جربت حصة اليوغا وعجبتها'],
+    ['منصور الدوسري', '0503330004', 'جوجل', 'new', -1, 'اتصل يسأل عن المواعيد'], ['رنا السبيعي', '0503330005', 'صاحبة عضوة', 'lost', 5, 'السعر عالي عليها'], ['سعود الحربي', '0503330006', 'زيارة', 'contacted', 2, 'محتاج تدريب شخصي']]
+    .forEach(([n, p, src, st, nd, note]) => run('INSERT INTO leads (gym_id, name, phone, source, status, note, next_day, created_at) VALUES (?,?,?,?,?,?,?,?)', gym, n, p, src, st, note, addDays(t, nd), addDays(t, -3 - nd) + ' 10:00:00'));
+  // تحديات
+  const mStart = t.slice(0, 8) + '01';
+  run('INSERT INTO challenges (gym_id, title, kind, target, start_day, end_day, reward, photo) VALUES (?,?,?,?,?,?,?,?)', gym, 'تحدي 20 يوم حضور', 'checkins', 20, mStart, addDays(mStart, 30), 'شيكر + أسبوع مجاني', 'cardio');
+  run('INSERT INTO challenges (gym_id, title, kind, target, start_day, end_day, reward, photo) VALUES (?,?,?,?,?,?,?,?)', gym, 'خلّص 10 تمارين من برنامجك', 'workouts', 10, addDays(t, -10), addDays(t, 20), 'بار بروتين لكل واحد يكمل', 'chest');
+  // حضور الحصص وقائمة انتظار للحصة المكتملة
+  const cls = db.prepare('SELECT * FROM classes WHERE gym_id = ? ORDER BY id').all(gym);
+  cls.forEach((c) => db.prepare('SELECT member_id FROM bookings WHERE class_id = ?').all(c.id).slice(0, 5).forEach((b, j) => run('INSERT OR IGNORE INTO class_attendance (class_id, member_id, day) VALUES (?,?,?)', c.id, b.member_id, addDays(t, -7 + (j % 2)))));
+  const full = cls.find((c) => db.prepare('SELECT COUNT(*) v FROM bookings WHERE class_id = ?').get(c.id).v >= c.capacity);
+  if (full) memberIds2.filter((id) => !db.prepare('SELECT 1 FROM bookings WHERE class_id = ? AND member_id = ?').get(full.id, id)).slice(0, 3).forEach((id) => run('INSERT OR IGNORE INTO class_waitlist (class_id, member_id) VALUES (?,?)', full.id, id));
+  // قياسات InBody لفهد
+  db.prepare('UPDATE progress SET body_fat = ?, muscle = ?, water = ?, visceral = ?, waist = ? WHERE member_id = ? AND id = (SELECT MIN(id) FROM progress WHERE member_id = ?)').run(19.5, 33.2, 55.1, 8, 86, fahad, fahad);
+  db.prepare('UPDATE progress SET body_fat = ?, muscle = ?, water = ?, visceral = ?, waist = ? WHERE member_id = ? AND id = (SELECT MAX(id) FROM progress WHERE member_id = ?)').run(16.8, 35.6, 57.4, 6, 82, fahad, fahad);
+  // قوالب تمارين
+  [['ضغط علوي للمبتدئين', 'chest', [['بنش برس', '3', '12', '40 كجم'], ['ضغط دمبل مائل', '3', '12', '12 كجم'], ['تفتيح كيبل', '3', '15', '10 كجم']]],
+    ['يوم أرجل قوي', 'legs', [['سكوات', '5', '5', '90 كجم'], ['رفعة رومانية', '4', '8', '70 كجم'], ['طعنات دمبل', '3', '12', '16 كجم'], ['سمانة واقف', '4', '15', '40 كجم']]],
+    ['كارديو حرق 30 دقيقة', 'cardio', [['مشي سريع مائل', '1', '10 د', ''], ['دراجة فترات', '6', '1 د', ''], ['حبل مقاومة', '4', '40 ث', '']]]]
+    .forEach(([title, f, ex], k) => run('INSERT INTO workout_templates (gym_id, coach_id, title, focus, exercises) VALUES (?,?,?,?,?)', gym, k === 2 ? c2 : c1, title, f, JSON.stringify(ex.map(([n, se, r, w]) => ({ name: n, sets: se, reps: r, weight: w })))));
+  // أجهزة
+  [['جهاز مشي 1', 'الكارديو', 'ok', -20, 90], ['جهاز مشي 2', 'الكارديو', 'broken', -40, 90], ['دراجة ثابتة', 'الكارديو', 'ok', -95, 90], ['جهاز ضغط الأرجل', 'الأوزان', 'ok', -10, 120],
+    ['كيبل كروس', 'الأوزان', 'maintenance', -130, 120], ['جهاز سحب أمامي', 'الأوزان', 'ok', -60, 120], ['تكييف الصالة الرئيسية', 'عام', 'ok', -170, 180]]
+    .forEach(([n, a, st, ls, ev]) => { const id = run('INSERT INTO equipment (gym_id, name, area, status, last_service, every_days) VALUES (?,?,?,?,?,?)', gym, n, a, st, addDays(t, ls), ev); if (st === 'broken') run('INSERT INTO equipment_logs (equipment_id, day, kind, note, by_user) VALUES (?,?,?,?,?)', id, addDays(t, -1), 'broken', 'السير بيقف فجأة', c1); });
+  // تقييمات المدربين
+  const m0 = t.slice(0, 7);
+  [[c1, fahad, 5, 'كابتن سلطان محترم جداً وبيتابع معايا كل تمرين'], [c1, uid('0500000014'), 5, ''], [c1, uid('0500000011'), 4, 'ممتاز بس يا ريت متابعة أكتر للأكل'], [c2, uid('0500000012'), 5, 'كابتن ريم غيرت حياتي'], [c2, uid('0500000013'), 4, '']]
+    .forEach(([c, m, st, cm]) => run('INSERT INTO coach_ratings (gym_id, coach_id, member_id, stars, comment, month) VALUES (?,?,?,?,?,?)', gym, c, m, st, cm, m0));
+  // أعياد ميلاد
+  db.prepare('UPDATE users SET birthday = ? WHERE id = ?').run(String(+t.slice(0, 4) - 27) + t.slice(4), uid('0500000013'));
+  db.prepare('UPDATE users SET birthday = ? WHERE id = ?').run(String(+t.slice(0, 4) - 31) + addDays(t, 3).slice(4), uid('0500000014'));
+  db.prepare('UPDATE users SET birthday = ? WHERE id = ?').run('1998-03-14', fahad);
+  // سجل عمليات تجريبي
+  [['POST', '/members/' + fahad + '/subscriptions', -2], ['POST', '/sales', -1], ['POST', '/freezes/1/approve', -1], ['PUT', '/settings', 0]].forEach(([m, p, d]) => run('INSERT INTO audit (gym_id, user_id, method, path, at) VALUES (?,?,?,?,?)', gym, owner, m, p, addDays(t, d) + ' 09:30:00'));
+  // تنبيهات تجريبية
+  const nt = (u, icon, title, body, link, hrs) => run("INSERT INTO notifications (gym_id, user_id, icon, title, body, link, created_at) VALUES (?,?,?,?,?,?,datetime('now', ?))", gym, u, icon, title, body, link, `-${hrs} hours`);
+  nt(owner, 'refresh-cw', 'طلب تجديد جديد', 'فيصل العتيبي · 3 شهور', '#/requests', 2);
+  nt(owner, 'snowflake', 'طلب تجميد جديد', 'عبدالله الشهري · 10', '#/requests', 5);
+  nt(owner, 'circle-alert', 'جهاز عطلان', 'جهاز مشي 2 · السير بيقف فجأة', '#/equipment', 20);
+  nt(owner, 'circle-alert', 'منتج قرب يخلص', 'شيكر · 3', '#/shop', 26);
+  nt(fahad, 'dumbbell', 'اتسجلت حصة تدريب شخصي', 'باقي 5', '#/pt', 3);
+  nt(fahad, 'trophy', 'تحدي جديد: خلّص 10 تمارين من برنامجك', 'بار بروتين لكل واحد يكمل', '#/challenges', 30);
   return true;
 }
 

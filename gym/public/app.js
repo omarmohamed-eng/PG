@@ -232,23 +232,28 @@ function loginView(mode = 'login') {
 
 /* ---------- الهيكل ---------- */
 const NAV = {
-  owner: [['', 'layout-dashboard', 'الرئيسية'], ['members', 'users', 'الأعضاء'], ['attendance', 'scan-line', 'الحضور'], ['requests', 'inbox', 'الطلبات', 'd-only'], ['retention', 'user-x', 'بطلوا ييجوا', 'd-only'], ['coaches', 'dumbbell', 'المدربين', 'd-only'], ['classes', 'calendar-days', 'الحصص', 'd-only'], ['money', 'wallet', 'المالية'], ['settings', 'settings', 'الإعدادات', 'd-only'], ['more', 'grid-2x2', 'المزيد', 'm-only']],
-  coach: [['', 'users', 'متدربيني'], ['classes', 'calendar-days', 'الحصص'], ['account', 'user', 'حسابي']],
-  member: [['', 'house', 'الرئيسية'], ['workouts', 'dumbbell', 'برنامجي'], ['diet', 'salad', 'الأكل'], ['progress', 'chart-line', 'تقدمي'], ['classes', 'calendar-days', 'الحصص', 'd-only'], ['plan', 'credit-card', 'اشتراكي', 'd-only'], ['invite', 'gift', 'هات صاحبك', 'd-only'], ['account', 'user', 'حسابي']],
+  owner: [['', 'layout-dashboard', 'الرئيسية'], ['members', 'users', 'الأعضاء'], ['attendance', 'scan-line', 'الحضور'], ['shop', 'shopping-bag', 'المتجر'], ['requests', 'inbox', 'الطلبات', 'd-only'],
+    ['#', '', 'المبيعات والمتابعة'], ['leads', 'user-plus', 'عملاء محتملين', 'd-only'], ['retention', 'user-x', 'بطلوا ييجوا', 'd-only'], ['challenges', 'trophy', 'التحديات', 'd-only'],
+    ['#', '', 'الفريق والتشغيل'], ['coaches', 'dumbbell', 'المدربين', 'd-only'], ['classes', 'calendar-days', 'الحصص', 'd-only'], ['templates', 'list-checks', 'قوالب التمارين', 'd-only'], ['equipment', 'wrench', 'الأجهزة', 'd-only'],
+    ['#', '', 'الإدارة', 'full'], ['money', 'wallet', 'المالية', 'd-only full'], ['reports', 'chart-column', 'التقارير', 'd-only full'], ['settings', 'settings', 'الإعدادات', 'd-only full'], ['more', 'grid-2x2', 'المزيد', 'm-only']],
+  coach: [['', 'users', 'متدربيني'], ['classes', 'calendar-days', 'الحصص'], ['templates', 'list-checks', 'القوالب'], ['challenges', 'trophy', 'التحديات', 'd-only'], ['equipment', 'wrench', 'الأجهزة', 'd-only'], ['account', 'user', 'حسابي']],
+  member: [['', 'house', 'الرئيسية'], ['workouts', 'dumbbell', 'برنامجي'], ['diet', 'salad', 'الأكل'], ['progress', 'chart-line', 'تقدمي'], ['classes', 'calendar-days', 'الحصص', 'd-only'], ['challenges', 'trophy', 'التحديات', 'd-only'], ['pt', 'dumbbell', 'التدريب الشخصي', 'd-only'], ['plan', 'credit-card', 'اشتراكي', 'd-only'], ['invite', 'gift', 'هات صاحبك', 'd-only'], ['account', 'user', 'حسابي']],
 };
 function shell(page, html) {
   const u = state.me;
   $('#app').innerHTML = `<div class="shell">
     <aside class="side">
       <div class="brand"><span class="brand-mark">${icon('dumbbell', 22)}</span><span><b>${esc(state.gym.name)}</b><small>${esc(state.gym.city || '')}</small></span></div>
-      <nav>${NAV[u.role].map(([p, ic, l, c = '']) => `<a href="#/${p}" class="${c} ${p === page ? 'on' : ''}">${icon(ic, 21)}<span>${l}</span>${p === 'requests' && state.badge ? `<i class="badge num">${state.badge}</i>` : ''}${p === 'more' && state.badge ? '<i class="dot"></i>' : ''}</a>`).join('')}</nav>
+      <nav>${NAV[u.role].filter(([, , , c = '']) => !(u.perm === 'reception' && c.includes('full'))).map(([p, ic, l, c = '']) => p === '#' ? `<span class="nav-sec d-only">${l}</span>` : `<a href="#/${p}" class="${c} ${p === page ? 'on' : ''}">${icon(ic, 21)}<span>${l}</span>${p === 'requests' && state.badge ? `<i class="badge num">${state.badge}</i>` : ''}${p === 'more' && state.badge ? '<i class="dot"></i>' : ''}</a>`).join('')}</nav>
       <div class="me"><a href="#/account">${av(u, 38)}<span style="min-width:0"><b>${esc(u.name)}</b><small>${ROLE[u.role]}</small></span></a><button data-out title="خروج">${icon('log-out', 18)}</button></div>
     </aside>
     <main class="main">${html}</main></div>`;
   on('[data-out]', async () => { await api('/logout', 'POST'); state.me = null; route(); });
   countUp($('#app'));
 }
-const head = (title, sub, actions = '') => `<div class="head"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div><div class="head-actions">${actions}${langBtn()}</div></div>`;
+const bellBtn = () => `<button class="ibtn bell" data-bell title="${tr('التنبيهات')}">${icon('bell', 19)}${state.unread ? `<i class="badge num">${state.unread > 9 ? '9+' : state.unread}</i>` : ''}</button>`;
+const head = (title, sub, actions = '') => `<div class="head"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div><div class="head-actions">${actions}${bellBtn()}${langBtn()}</div></div>`;
+document.addEventListener('click', (e) => { if (e.target.closest('[data-bell]')) openNotifications(); });
 
 /* ---------- المالك ---------- */
 async function ownerHome() {
@@ -280,10 +285,12 @@ async function ownerHome() {
       <div class="card"><div class="ch"><h2>تحتاج تجديد</h2></div>${people(d.expired, 'bad', 'كل الاشتراكات سارية')}</div>
       <div class="card"><div class="ch"><h2>الأكثر التزاماً هذا الشهر</h2></div>${d.top.length ? `<div class="list">${d.top.map((r, i) => `<a href="#/member/${r.id}"><span class="who"><span class="rank num">${i + 1}</span>${av(r)}<span><b>${esc(r.name)}</b></span></span><span class="tag acc"><span class="num">${r.n}</span> ${L('يوم', 'days')}</span></a>`).join('')}</div>` : empty('trophy', 'لا يوجد حضور بعد')}</div>
     </section>
+    <div id="bdays"></div>
     <section class="card"><div class="ch"><h2>${icon('user-x', 18)} بطلوا ييجوا</h2><span style="display:flex;gap:8px;align-items:center">${d.frozen_now ? `<span class="tag">${icon('snowflake', 13)} <span class="num">${d.frozen_now}</span> ${L('مجمّد', 'frozen')}</span>` : ''}<a href="#/retention">${L(`الكل (<span class="num">${d.at_risk_count}</span>)`, `All (<span class="num">${d.at_risk_count}</span>)`)}</a></span></div>
       ${d.at_risk.length ? `<div class="list risk">${d.at_risk.map(riskRow).join('')}</div>` : empty('circle-check', 'كل الأعضاء بييجوا بانتظام')}</section>`);
   wireWa();
   $('#add').onclick = () => memberForm();
+  birthdaysCard().then((h) => { const b = $('#bdays'); if (b && h) { b.innerHTML = h; translateNode(b); } });
 }
 
 async function memberForm(m, pre = {}) {
@@ -296,6 +303,7 @@ async function memberForm(m, pre = {}) {
     { name: 'coach_id', label: 'المدرب', type: 'select', value: m?.coach_id ?? '', options: [['', 'بدون مدرب'], ...coaches.map((c) => [c.id, c.name])] },
     { name: 'gender', label: 'النوع', type: 'select', value: m?.gender ?? '', options: [['', '—'], ['ذكر', 'ذكر'], ['أنثى', 'أنثى']] },
     { name: 'goal', label: 'الهدف', value: m?.goal, placeholder: 'مثال: تخسيس 5 كيلو' },
+    { name: 'birthday', label: 'تاريخ الميلاد (اختياري، عشان نهنيه)', type: 'date', value: m?.birthday ?? '' },
   ], async (d) => {
     if (m && !d.password) delete d.password;
     if (m) await api('/members/' + m.id, 'PUT', d);
@@ -401,13 +409,13 @@ async function coachesPage() {
 
 async function moneyPage() {
   const [plans, pays, d] = await Promise.all([api('/plans'), api('/payments'), api('/owner/dashboard')]);
-  shell('money', `${head('المالية', 'الباقات والمدفوعات', `<button class="btn" id="add">${icon('plus', 18)} باقة جديدة</button>`)}
+  shell('money', `${head('المالية', 'الباقات والمدفوعات', `<button class="btn" id="add">${icon('plus', 18)} باقة جديدة</button>`)}${isFull() ? chipsNav('money', FIN_TABS, '') : ''}
     <div class="grid g3">${statCard('wallet', L(`دخل ${MONTHS[+state.today.slice(5, 7) - 1]}`, `${tr(MONTHS[+state.today.slice(5, 7) - 1])} revenue`), moneyBig(d.revenue_month), '', '', d.months.map((m) => m.total))}${statCard('banknote', 'الشهر الماضي', money(d.revenue_prev), '')}${statCard('circle-alert', 'مبالغ لم تُحصّل', money(d.due_total), '')}</div>
     <div class="ch" style="margin:6px 0 -4px"><h2>الباقات</h2></div>
     <div class="grid g3">${plans.map((p) => `<div class="card"><div class="row"><span class="tag acc"><span class="num">${p.days}</span> ${L('يوم', 'days')}</span><button class="ibtn" style="width:32px;height:32px;color:var(--bad)" data-del="${p.id}" title="حذف">${icon('trash-2', 15)}</button></div>
       <h2 style="margin-top:12px">${esc(p.name)}</h2><div class="stat" style="padding:0"><b>${money(p.price)}</b></div></div>`).join('')}</div>
-    <div class="card"><div class="ch"><h2>آخر المدفوعات</h2></div><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>العضو</th><th class="hide-m">الباقة</th><th class="hide-m">الطريقة</th><th>المبلغ</th></tr></thead><tbody>
-    ${pays.map((p) => `<tr><td>${dateAr(p.paid_on)}</td><td><b style="font-weight:600">${esc(p.member_name)}</b></td><td class="hide-m">${esc(p.plan_name || p.note || '—')}</td><td class="hide-m"><span class="tag">${esc(p.method)}</span></td><td><b>${money(p.amount)}</b></td></tr>`).join('') || `<tr><td colspan="5">${empty('wallet', 'لا يوجد مدفوعات')}</td></tr>`}</tbody></table></div></div>`);
+    <div class="card"><div class="ch"><h2>آخر المدفوعات</h2></div><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>العضو</th><th class="hide-m">الباقة</th><th class="hide-m">الطريقة</th><th>المبلغ</th><th></th></tr></thead><tbody>
+    ${pays.map((p) => `<tr><td>${dateAr(p.paid_on)}</td><td><b style="font-weight:600">${esc(p.member_name)}</b></td><td class="hide-m">${p.kind && p.kind !== 'sub' ? `<span class="tag ${p.kind === 'pt' ? 'acc' : ''}">${tr(p.kind === 'pt' ? 'تدريب شخصي' : 'المتجر')}</span> ` : ''}${esc(p.plan_name || p.note || '—')}</td><td class="hide-m"><span class="tag">${esc(p.method)}</span></td><td><b>${money(p.amount)}</b></td><td style="text-align:end"><a class="ibtn" style="width:32px;height:32px" href="#/invoice/${p.id}" title="فاتورة">${icon('receipt', 15)}</a></td></tr>`).join('') || `<tr><td colspan="6">${empty('wallet', 'لا يوجد مدفوعات')}</td></tr>`}</tbody></table></div></div>`);
   $('#add').onclick = () => form('باقة جديدة', [
     { name: 'name', label: 'اسم الباقة', required: true, placeholder: 'مثال: 6 شهور' },
     { name: 'days', label: 'المدة بالأيام', type: 'number', required: true }, { name: 'price', label: 'السعر', type: 'number', step: 'any', required: true },
@@ -417,7 +425,7 @@ async function moneyPage() {
 
 function morePage() {
   const item = (href, ic, l, s) => `<a href="#/${href}">${`<span class="who"><span class="stat-ic" style="margin:0">${icon(ic)}</span><span><b>${l}</b><small>${s}</small></span></span>`}${icon('chevron-left', 18)}</a>`;
-  shell('more', `${head('المزيد', '')}<div class="card"><div class="list">${item('requests', 'inbox', L(`الطلبات${state.badge ? ` (<span class="num">${state.badge}</span>)` : ''}`, `Requests${state.badge ? ` (<span class="num">${state.badge}</span>)` : ''}`), 'تجميد وتجديد ودعوات')}${item('retention', 'user-x', 'بطلوا ييجوا', 'الغايبين ورسالة واتساب جاهزة')}${item('coaches', 'dumbbell', 'المدربين', 'إضافة المدربين ومتابعتهم')}${item('classes', 'calendar-days', 'الحصص', 'جدول الحصص الجماعية')}${item('settings', 'settings', 'إعدادات الصالة', 'أوقات الرجال والسيدات، التجميد، المكافآت')}${item('account', 'user', 'حسابي', 'الصورة، كلمة السر، شكل التطبيق')}</div></div>`);
+  shell('more', `${head('المزيد', '')}<div class="card"><div class="list">${item('requests', 'inbox', L(`الطلبات${state.badge ? ` (<span class="num">${state.badge}</span>)` : ''}`, `Requests${state.badge ? ` (<span class="num">${state.badge}</span>)` : ''}`), 'تجميد وتجديد ودعوات')}${item('retention', 'user-x', 'بطلوا ييجوا', 'الغايبين ورسالة واتساب جاهزة')}${item('shop', 'shopping-bag', 'المتجر', 'بيع سريع ومخزون')}${item('leads', 'user-plus', 'العملاء المحتملين', 'متابعة اللي سألوا ولسه ما اشتركوش')}${item('challenges', 'trophy', 'التحديات', 'لوحة الأبطال والجوايز')}${isFull() ? item('reports', 'chart-column', 'التقارير', 'ساعات الذروة، التجديد، تصدير Excel') : ''}${item('templates', 'list-checks', 'قوالب التمارين', 'برامج جاهزة توزعها بضغطة')}${item('equipment', 'wrench', 'الأجهزة والصيانة', 'الأعطال ومواعيد الصيانة')}${item('coaches', 'dumbbell', 'المدربين', 'إضافة المدربين ومتابعتهم')}${item('classes', 'calendar-days', 'الحصص', 'جدول الحصص الجماعية')}${isFull() ? item('settings', 'settings', 'إعدادات الصالة', 'الأوقات، العقد، الموظفين، الرقم الضريبي') : ''}${item('account', 'user', 'حسابي', 'الصورة، كلمة السر، شكل التطبيق')}</div></div>`);
 }
 
 /* ---------- الحصص (للجميع) ---------- */
@@ -431,7 +439,8 @@ async function classesPage() {
       const full = c.booked >= c.capacity, can = u.role === 'owner' || (u.role === 'coach' && c.coach_id === u.id);
       return `<div class="pcard"><div class="pcard-img" style="${ph(classPhoto(c))}"><div class="corner">${c.mine ? `<span class="tag" style="background:var(--accent);color:var(--on-accent)">محجوزة</span>` : ''}<span class="tag">${tr(d === todayName() ? 'اليوم' : d)} · ${time12(c.time)}</span></div><h2>${esc(c.title)}</h2><small>${esc(c.coach_name || 'بدون مدرب')}</small></div>
         <div class="pcard-body"><div class="row small"><span class="muted">${full ? 'مكتملة' : L(`باقي <span class="num">${c.capacity - c.booked}</span> مكان`, `<span class="num">${c.capacity - c.booked}</span> spots left`)}</span><b class="num">${c.booked}/${c.capacity}</b></div><div class="meter"><i style="width:${Math.min(100, c.booked / c.capacity * 100)}%"></i></div>
-        ${u.role === 'member' ? `<button class="btn ${c.mine ? 'danger' : full ? 'ghost' : ''}" data-book="${c.id}" ${!c.mine && full ? 'disabled' : ''}>${c.mine ? 'إلغاء الحجز' : full ? 'مكتملة' : 'احجز مكانك'}</button>` : can ? `<button class="btn ghost sm" data-del="${c.id}" style="align-self:flex-start;color:var(--bad)">${icon('trash-2', 15)} حذف</button>` : ''}</div></div>`;
+        ${u.role === 'member' ? (!c.mine && full ? `<button class="btn ${c.my_wait ? 'line' : 'ghost'}" data-wait="${c.id}">${icon('hourglass', 16)} ${c.my_wait ? L(`في قائمة الانتظار (رقم ${c.my_wait})`, `On waitlist (#${c.my_wait})`) : L('انضم لقائمة الانتظار', 'Join the waitlist')}</button>` : `<button class="btn ${c.mine ? 'danger' : ''}" data-book="${c.id}">${c.mine ? 'إلغاء الحجز' : 'احجز مكانك'}</button>`)
+          : `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-roster="${c.id}">${icon('users', 15)} ${L('الحاضرين', 'Roster')}${c.waiting ? ` · ${L('انتظار', 'waitlist')} <span class="num">${c.waiting}</span>` : ''}</button>${can ? `<button class="btn ghost sm" data-del="${c.id}" style="color:var(--bad)">${icon('trash-2', 15)} حذف</button>` : ''}</div>`}</div></div>`;
     })).join('')}</div>` : `<div class="card">${empty('calendar-days', 'لا يوجد حصص في الجدول')}</div>`}`);
   if ($('#add')) $('#add').onclick = () => form('حصة جديدة', [
     { name: 'title', label: 'اسم الحصة', required: true, placeholder: 'مثال: كروس فت' },
@@ -442,6 +451,8 @@ async function classesPage() {
     { html: photoPick('photo', 'group') },
   ], (d) => api('/classes', 'POST', d));
   on('[data-book]', (b) => act(async () => { const r = await api(`/classes/${b.dataset.book}/book`, 'POST'); toast(r.booked ? 'تم الحجز' : 'تم إلغاء الحجز'); }));
+  on('[data-wait]', (b) => act(async () => { const r = await api(`/classes/${b.dataset.wait}/waitlist`, 'POST'); toast(r.waiting ? L(`انضميت لقائمة الانتظار، دورك رقم ${r.position}. هنبلغك أول ما يفضى مكان`, `You're #${r.position} on the waitlist. We'll notify you when a spot opens`) : 'اتشالت من قائمة الانتظار'); }));
+  on('[data-roster]', (b) => rosterSheet(b.dataset.roster));
   on('[data-del]', (b) => confirm(tr('حذف الحصة؟')) && act(() => api('/classes/' + b.dataset.del, 'DELETE')));
 }
 
@@ -475,7 +486,10 @@ function workoutForm(memberId, w) {
   } });
 }
 const progressForm = (memberId) => form('تسجيل قياس جديد', [
-  { name: 'weight', label: 'الوزن (كجم)', type: 'number', step: '0.1' }, { name: 'body_fat', label: 'نسبة الدهون % (اختياري)', type: 'number', step: '0.1' },
+  { html: '<div class="two">' }, { name: 'weight', label: 'الوزن (كجم)', type: 'number', step: '0.1' }, { name: 'body_fat', label: 'نسبة الدهون %', type: 'number', step: '0.1' }, { html: '</div>' },
+  { html: `<details class="more-f"><summary>${icon('ruler', 15)} ${tr('قياسات InBody (اختياري)')}</summary><div class="two">` },
+  { name: 'muscle', label: 'كتلة العضل (كجم)', type: 'number', step: '0.1' }, { name: 'water', label: 'نسبة الماء %', type: 'number', step: '0.1' },
+  { name: 'waist', label: 'محيط الوسط (سم)', type: 'number', step: '0.1' }, { name: 'visceral', label: 'الدهون الحشوية', type: 'number', step: '1' }, { html: '</div></details>' },
   { name: 'note', label: 'ملاحظة', placeholder: 'اختياري' },
 ], (d) => api(`/members/${memberId}/progress`, 'POST', d));
 const progressTable = (rows) => (rows.length ? `<div class="card"><div class="ch"><h2>سجل القياسات</h2></div><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الوزن</th><th>الدهون</th><th>ملاحظة</th></tr></thead><tbody>${[...rows].reverse().map((p) => `<tr><td>${dateAr(p.day)}</td><td><b class="num">${p.weight ?? '—'}</b></td><td class="num">${p.body_fat != null ? p.body_fat + '%' : '—'}</td><td class="muted">${esc(p.note || '')}</td></tr>`).join('')}</tbody></table></div></div>` : '');
@@ -497,7 +511,7 @@ let memberTab = 'info';
 async function memberPage(id) {
   const owner = state.me.role === 'owner';
   const d = await api('/members/' + id), m = d.member, s = d.subscription;
-  const tabs = [['info', 'الاشتراك'], ['workouts', 'التمارين'], ['diet', 'الأكل'], ['progress', 'التقدم']];
+  const tabs = [['info', 'الاشتراك'], ['workouts', 'التمارين'], ['diet', 'الأكل'], ['progress', 'التقدم'], ['pt', 'التدريب الشخصي']];
   let body = '';
   if (memberTab === 'info') {
     const total = s ? Math.max(1, Math.round((Date.parse(s.end_date) - Date.parse(s.start_date)) / 864e5) + 1) : 1;
@@ -512,19 +526,22 @@ async function memberPage(id) {
         <div><span>المدرب</span><span>${esc(d.coach?.name || 'بدون مدرب')}</span></div>
         <div><span>الهدف</span><span>${esc(m.goal || '—')}</span></div>
         <div><span>حضور هذا الشهر</span><b class="num">${d.checkins_month}</b></div>
-        <div><span>تمارين آخر 7 أيام</span><b class="num">${d.workouts_done_week}</b></div></div></div></div>
-      ${owner && d.subscriptions.length ? `<div class="card"><div class="ch"><h2>سجل الاشتراكات</h2></div><div class="table-wrap"><table><thead><tr><th>الباقة</th><th>من</th><th>إلى</th><th>السعر</th><th>المدفوع</th></tr></thead><tbody>${d.subscriptions.map((x) => `<tr><td><b style="font-weight:600">${esc(x.plan_name)}</b></td><td>${dateAr(x.start_date)}</td><td>${dateAr(x.end_date)}</td><td>${money(x.price)}</td><td>${money(x.paid)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+        <div><span>تمارين آخر 7 أيام</span><b class="num">${d.workouts_done_week}</b></div>${m.birthday ? `<div><span>${tr('تاريخ الميلاد')}</span><span>${dateAr(m.birthday)}</span></div>` : ''}</div></div></div>
+      ${healthCard(d)}
+      ${owner && d.subscriptions.length ? `<div class="card"><div class="ch"><h2>سجل الاشتراكات</h2></div><div class="table-wrap"><table><thead><tr><th>الباقة</th><th>من</th><th>إلى</th><th>السعر</th><th>المدفوع</th></tr></thead><tbody>${d.subscriptions.map((x) => `<tr><td><b style="font-weight:600">${esc(x.plan_name)}</b></td><td>${dateAr(x.start_date)}</td><td>${dateAr(x.end_date)}</td><td>${money(x.price)}</td><td>${money(x.paid)}${x.discount ? `<br><small class="tag acc" data-raw>${esc(x.code)} −${n(x.discount)}</small>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
   } else if (memberTab === 'workouts') {
     body = `<div class="row"><span class="muted">برنامج التمرين الأسبوعي</span><button class="btn" id="addw">${icon('plus', 18)} تمرين</button></div>
       ${d.workouts.length ? `<div class="grid g3">${d.workouts.map((w) => workoutCard(w, 'edit')).join('')}</div>` : `<div class="card">${empty('dumbbell', 'لم يُكتب برنامج تمرين بعد')}</div>`}`;
   } else if (memberTab === 'diet') {
     body = `<div class="row"><span class="muted">النظام الغذائي (كل وجبة في سطر، مثل: الفطور: بيض وشوفان)</span><button class="btn" id="diet">${icon('pencil', 17)} ${d.diet ? 'تعديل' : 'كتابة النظام'}</button></div>${dietView(d.diet)}`;
+  } else if (memberTab === 'pt') {
+    body = memberPtTab(d, id);
   } else {
-    body = `${weightCard(d.progress, `<button class="btn" id="addp">${icon('plus', 18)} قياس</button>`)}${progressTable(d.progress)}`;
+    body = `${weightCard(d.progress, `<button class="btn" id="addp">${icon('plus', 18)} قياس</button>`)}${inbodyCards(d.progress)}${photosCard(d, id)}${progressTable(d.progress)}`;
   }
   shell('members', `<a class="back" href="#/${owner ? 'members' : ''}">${icon('arrow-right', 16)} رجوع للقائمة</a>
     <div class="card profile"><span class="av-edit">${av(m, 88)}${owner ? `<button id="photo" title="تغيير الصورة">${icon('camera', 15)}</button>` : ''}</span>
-      <div class="info"><h1>${esc(m.name)}</h1><div class="tags">${subTag(s)}${m.goal ? `<span class="tag acc">${icon('target', 13)} ${esc(m.goal)}</span>` : ''}${d.checked_in_today ? '<span class="tag ok">في الصالة اليوم</span>' : ''}${s?.freeze?.now ? `<span class="tag">${icon('snowflake', 13)} ${L('مجمّد', 'Frozen')}</span>` : ''}${m.gender ? `<span class="tag">${icon(m.gender === 'أنثى' ? 'venus' : 'mars', 13)} ${m.gender === 'أنثى' ? tr('قسم السيدات') : tr('قسم الرجال')}</span>` : ''}${d.streak > 1 ? `<span class="tag">${icon('flame', 13)} <span class="num">${d.streak}</span> ${L('أيام متتالية', 'day streak')}</span>` : ''}</div></div>
+      <div class="info"><h1>${esc(m.name)}</h1><div class="tags">${subTag(s)}${m.goal ? `<span class="tag acc">${icon('target', 13)} ${esc(m.goal)}</span>` : ''}${d.checked_in_today ? '<span class="tag ok">في الصالة اليوم</span>' : ''}${s?.freeze?.now ? `<span class="tag">${icon('snowflake', 13)} ${L('مجمّد', 'Frozen')}</span>` : ''}${m.gender ? `<span class="tag">${icon(m.gender === 'أنثى' ? 'venus' : 'mars', 13)} ${m.gender === 'أنثى' ? tr('قسم السيدات') : tr('قسم الرجال')}</span>` : ''}${d.streak > 1 ? `<span class="tag">${icon('flame', 13)} <span class="num">${d.streak}</span> ${L('أيام متتالية', 'day streak')}</span>` : ''}${d.health?.answers?.some((a) => a.yes) ? `<span class="tag warn">${icon('heart-pulse', 13)} ${tr('ملاحظة صحية')}</span>` : ''}${d.pt?.some((p) => p.used < p.sessions) ? `<span class="tag acc">${icon('dumbbell', 13)} ${tr('تدريب شخصي')}</span>` : ''}</div></div>
       ${owner ? `<div class="head-actions"><button class="btn line" id="edit">${icon('pencil', 16)} تعديل</button><button class="btn danger" id="del">إيقاف</button></div>` : ''}</div>
     <div class="chips">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === memberTab ? 'on' : ''}">${l}</button>`).join('')}</div>${body}`);
   on('[data-tab]', (b) => { memberTab = b.dataset.tab; route(); });
@@ -540,6 +557,7 @@ async function memberPage(id) {
       { name: 'plan_id', label: 'الباقة', type: 'select', options: plans.map((p) => [p.id, `${tr(p.name)} · ${n(p.price)} ${tr(state.gym.currency)}`]) },
       { name: 'paid', label: 'المبلغ المدفوع الآن (اتركه فارغاً إذا دفع كامل السعر)', type: 'number', step: 'any' },
       { name: 'method', label: 'طريقة الدفع', type: 'select', options: methods },
+      { name: 'code', label: 'كود خصم (اختياري)', ltr: true, value: d.renewal?.code || '' },
     ], async (v) => { const r = await api(`/members/${id}/subscriptions`, 'POST', v); toast(L('تم الاشتراك حتى ', 'Subscribed until ') + r.end_date.split('-').reverse().join('/')); }, { ok: 'تأكيد الاشتراك' });
   });
   on('#freeze', () => form('تجميد الاشتراك', [
@@ -553,16 +571,22 @@ async function memberPage(id) {
   on('[data-delw]', (b) => confirm(tr('حذف التمرين؟')) && act(() => api('/workouts/' + b.dataset.delw, 'DELETE')));
   on('#diet', () => form('النظام الغذائي', [{ name: 'diet', label: 'كل وجبة في سطر', type: 'textarea', value: d.diet, placeholder: 'الفطور: 3 بيضات + شوفان' }], (v) => api(`/members/${id}/diet`, 'PUT', v)));
   on('#addp', () => progressForm(id));
+  wireMemberExtras(d, id);
 }
 
 /* ---------- المدرب ---------- */
 async function coachHome() {
-  const d = await api('/coach/dashboard');
+  const [d, pt] = await Promise.all([api('/coach/dashboard'), api('/coach/pt')]);
   d.members.sort((a, b) => (b.workouts ? 1 : 0) - (a.workouts ? 1 : 0) || (b.here_today ? 1 : 0) - (a.here_today ? 1 : 0));
   const here = d.members.filter((m) => m.here_today).length, noPlan = d.members.filter((m) => !m.workouts).length;
   shell('', `${head(`${tr(greet())}${L('، كابتن', ', Coach')} ${esc(first(state.me.name))}`, `${tr(todayName())} ${dateAr(state.today)}`)}
     <section class="banner" style="${ph('hall')}"><div><small>متدربوك في الصالة الآن</small><b class="big"><span class="num count">${here}</span> <span>${L('من', 'of')} <span class="num">${d.members.length}</span></span></b><p>${noPlan ? L(`<span class="num">${noPlan}</span> متدرب بدون برنامج تمرين`, `<span class="num">${noPlan}</span> trainees have no workout plan`) : 'كل متدربيك عندهم برنامج تمرين'}</p></div>
       <div class="faces">${d.members.slice(0, 5).map((m) => av(m, 42)).join('')}</div></section>
+    <section class="grid g3">${statCard('dumbbell', 'حصص خاصة الشهر ده', `<span class="num count">${pt.sessions_month}</span>`, L(`<span class="num">${pt.clients.filter((c) => c.used < c.sessions).length}</span> متدرب عنده باقة شغالة`, `<span class="num">${pt.clients.filter((c) => c.used < c.sessions).length}</span> clients with an active package`), 'flat')}
+      ${statCard('wallet', 'عمولتك الشهر ده', moneyBig(pt.commission_month), L('بتتحسب على كل حصة بتسجلها', 'Counted per session you log'), 'flat')}
+      ${statCard('star', 'تقييم المتدربين', pt.rating.avg ? `<span class="num">${pt.rating.avg}</span> <em>/ 5</em>` : '—', pt.rating.n ? L(`من <span class="num">${pt.rating.n}</span> تقييم`, `from <span class="num">${pt.rating.n}</span> ratings`) : L('لسه مفيش تقييمات', 'No ratings yet'), 'flat')}</section>
+    ${pt.clients.length ? `<div class="card"><div class="ch"><h2>${icon('dumbbell', 18)} ${L('التدريب الشخصي', 'Personal training')}</h2></div><div class="list">${pt.clients.map((c) => `<a href="#/member/${c.member_id}" data-pt>${who({ id: c.member_id, name: c.name, photo_v: c.photo_v }, L(`<span class="num">${c.sessions - c.used}</span> حصة باقية من <span class="num">${c.sessions}</span>`, `<span class="num">${c.sessions - c.used}</span> of <span class="num">${c.sessions}</span> sessions left`), 40)}<div class="sess sm">${Array.from({ length: c.sessions }, (_, i) => `<i class="${i < c.used ? 'on' : ''}"></i>`).join('')}</div></a>`).join('')}</div></div>` : ''}
+    ${pt.reviews.length ? `<div class="card"><div class="ch"><h2>${icon('star', 18)} ${L('آراء متدربينك', 'What your trainees say')}</h2></div><div class="list">${pt.reviews.map((r) => `<div><span><span class="stars-sm">${'★'.repeat(r.stars)}</span> ${esc(r.comment)}</span><small class="muted">${esc(first(r.name))}</small></div>`).join('')}</div></div>` : ''}
     <div class="ch" style="margin:6px 0 -4px"><h2>متدربيني</h2><a href="#/classes">${L('حصصي', 'My classes')} (<span class="num">${d.classes.length}</span>)</a></div>
     <div class="grid g2">${d.members.map((m) => {
       const diff = m.weight != null && m.weight_start != null ? Math.round((m.weight - m.weight_start) * 10) / 10 : null;
@@ -589,21 +613,22 @@ async function memberHome(page) {
       <div class="mini"><div class="card"><span class="stat-ic">${icon('calendar-check', 17)}</span><b class="num">${d.checkins_month}</b><small>حضور هذا الشهر</small></div>
         <div class="card"><span class="stat-ic">${icon('dumbbell', 17)}</span><b class="num">${d.workouts_done_week}</b><small>تمارين آخر 7 أيام</small></div>
         <div class="card"><span class="stat-ic">${icon('flame', 17)}</span><b class="num">${d.streak}</b><small>أيام متتالية</small></div></div>
-      ${weightCard(d.progress)}${progressTable(d.progress)}`;
+      ${weightCard(d.progress)}${inbodyCards(d.progress)}${photosCard({ photos: d.photos || [] }, me.id)}${progressTable(d.progress)}`;
   } else {
     const classes = await api('/classes');
     const total = s ? Math.max(1, Math.round((Date.parse(s.end_date) - Date.parse(s.start_date)) / 864e5) + 1) : 1;
     const w = d.workouts.find((x) => x.day === todayName()), wd = weightDelta(d.progress);
     const start = WEEK.indexOf(todayName()), sorted = [...classes].sort((a, b) => ((WEEK.indexOf(a.day) - start + 7) % 7) - ((WEEK.indexOf(b.day) - start + 7) % 7) || a.time.localeCompare(b.time));
     body = `<section class="mhero" style="${ph(w ? focusOf(w) : 'hall')}">
-        <div class="row">${who(me, '', 46, 'أهلاً بعودتك')}<span style="display:flex;gap:8px">${langBtn()}<button class="ibtn" id="qr2" title="رمز الدخول">${icon('qr-code', 19)}</button></span></div>
+        <div class="row">${who(me, '', 46, 'أهلاً بعودتك')}<span style="display:flex;gap:8px">${bellBtn()}${langBtn()}<button class="ibtn" id="qr2" title="رمز الدخول">${icon('qr-code', 19)}</button></span></div>
         <div>${w ? `<span class="kick">${L('تمرين اليوم', "Today's workout")} · ${tr(todayName())}</span><h2>${esc(w.title)}</h2><div class="meta"><span>${icon('list-checks', 15)} <span class="num">${w.exercises.length}</span> ${L('تمارين', 'exercises')}</span><span>${icon('clock', 15)} ${L('حوالي', 'About')} <span class="num">${w.exercises.length * 12 + 10}</span> ${L('دقيقة', 'min')}</span>${w.done_today ? `<span>${icon('circle-check', 15)} تم اليوم</span>` : ''}</div><a class="btn" href="#/workouts">${icon('play', 16)} ${w.done_today ? 'عرض التمرين' : 'ابدأ التمرين'}</a>`
           : `<span class="kick">${tr(todayName())}</span><h2>يوم راحة</h2><div class="meta"><span>لا يوجد تمرين في برنامجك اليوم</span></div><a class="btn" href="#/workouts">${icon('dumbbell', 16)} برنامجي كامل</a>`}</div></section>
       <div class="card subcard">${s && s.started ? `${ring(s.days_left / total, s.days_left, tr('يوم'))}<div class="st"><small>${L('اشتراكك', 'Your plan')} · ${esc(tr(s.plan_name))}</small><b>${L('ينتهي', 'Ends')} ${dateAr(s.end_date)}</b>${(s.days_left <= 7 ? subTag(s) : `<span class="tag ok">${L('ساري', 'Active')}</span>`)}${s.due ? ` <span class="tag warn">${L('عليك', 'Due')} ${money(s.due)}</span>` : ''}</div>`
         : `${ring(0, 0, tr('يوم'))}<div class="st"><small>اشتراكك</small><b>${s ? L('يبدأ ', 'Starts ') + dateAr(s.start_date) : 'لا يوجد اشتراك ساري'}</b><span class="tag bad">${s ? 'لم يبدأ' : 'راجع الاستقبال للتجديد'}</span></div>`}
         <button class="qrbtn" id="qr">${icon('qr-code', 26)}${L('دخول', 'Entry')}</button></div>
+      ${!me.signed_at ? `<a class="notice act" href="#/contract">${icon('pen-line', 20)}<span><b>${L('وقّع عقد الاشتراك', 'Sign your membership contract')}</b><small>${L('دقيقة واحدة من موبايلك: الشروط والإقرار الصحي', 'One minute: terms and health form')}</small></span>${icon('chevron-left', 18)}</a>` : ''}
       ${s?.freeze?.now ? `<div class="notice">${icon('snowflake', 20)}<span><b>${L('اشتراكك مجمّد', 'Your plan is frozen')}</b><small>${L('لحد', 'until')} ${dateAr(s.freeze.end_date)}</small></span></div>` : ''}
-      <div class="quick"><a href="#/plan">${icon('refresh-cw', 20)}<span>${d.renewal ? L('طلبك وصل', 'Request sent') : L('جدّد', 'Renew')}</span></a><a href="#/plan">${icon('snowflake', 20)}<span>${s?.freeze?.status === 'pending' ? L('مستني الموافقة', 'Pending') : L('جمّد', 'Freeze')}</span></a><a href="#/invite">${icon('gift', 20)}<span>${L('هات صاحبك', 'Invite')}</span></a><a href="#/classes">${icon('calendar-days', 20)}<span>${L('الحصص', 'Classes')}</span></a></div>
+      <div class="quick"><a href="#/plan">${icon('refresh-cw', 20)}<span>${d.renewal ? L('طلبك وصل', 'Request sent') : L('جدّد', 'Renew')}</span></a><a href="#/plan">${icon('snowflake', 20)}<span>${s?.freeze?.status === 'pending' ? L('مستني الموافقة', 'Pending') : L('جمّد', 'Freeze')}</span></a><a href="#/invite">${icon('gift', 20)}<span>${L('هات صاحبك', 'Invite')}</span></a><a href="#/classes">${icon('calendar-days', 20)}<span>${L('الحصص', 'Classes')}</span></a><a href="#/challenges">${icon('trophy', 20)}<span>${L('التحديات', 'Challenges')}</span></a><a href="#/pt">${icon('dumbbell', 20)}<span>${L('مدرب خاص', 'Personal')}</span></a><a href="#/progress">${icon('image-plus', 20)}<span>${L('قبل وبعد', 'Before/after')}</span></a><a href="#/contract">${icon('file-text', 20)}<span>${L('العقد', 'Contract')}</span></a></div>
       <button class="btn big ${d.checked_in_today ? 'ghost' : ''}" id="in" ${d.checked_in_today ? 'disabled' : ''}>${icon(d.checked_in_today ? 'circle-check' : 'scan-line', 19)} ${d.checked_in_today ? 'سجّلت حضورك اليوم' : 'سجّل حضوري الآن'}</button>
       <div class="card"><div class="ch"><h2>أسبوعك</h2><span class="tag acc">${icon('flame', 13)} <span class="num">${d.streak}</span> ${L('أيام متتالية', 'day streak')}</span></div><div class="week">${[6, 5, 4, 3, 2, 1, 0].map((k) => { const day = new Date(Date.parse(state.today) - k * 864e5).toISOString().slice(0, 10), hit = d.checkins.includes(day); return `<div class="${hit ? 'hit' : ''} ${k ? '' : 'now'}"><span>${tr(dayName(day)).slice(0, lang === 'en' ? 3 : 20).replace('ال', '')}</span><i>${hit ? icon('check', 16) : `<span class="num">${+day.slice(8)}</span>`}</i></div>`; }).join('')}</div></div>
       <div class="mini"><div class="card"><span class="stat-ic">${icon('calendar-check', 17)}</span><b class="num">${d.checkins_month}</b><small>حضور هذا الشهر</small></div>
@@ -612,12 +637,14 @@ async function memberHome(page) {
       ${sorted.length ? `<div class="ch" style="margin-bottom:-4px"><h2>حصص قريبة</h2><a href="#/classes">الكل</a></div><div class="rail">${sorted.slice(0, 6).map((c) => `<a class="rc" href="#/classes" style="${ph(classPhoto(c))}">${c.mine ? '<span class="tag">محجوزة</span>' : ''}<b>${esc(c.title)}</b><small>${tr(c.day === todayName() ? 'اليوم' : c.day)} ${time12(c.time)}</small></a>`).join('')}</div>` : ''}
       <a class="promo" href="#/invite" style="${ph('group')}"><span class="kick">${icon('gift', 15)} ${L('هات صاحبك', 'Bring a friend')}</span><b>${L(`صاحبك يتمرن يوم ببلاش، وأنت تاخد ${state.gym.referral_days} يوم هدية`, `Your friend trains free for a day, you get ${state.gym.referral_days} days`)}</b>${icon('chevron-left', 20)}</a>
       ${d.hours.length ? `<div class="card row"><span class="who"><span class="stat-ic" style="margin:0">${icon('clock')}</span><span><small>${L('مواعيد قسمك النهارده', "Your section today")}</small><b>${(() => { const k = new Date(state.today + 'T00:00:00Z').getUTCDay(), rows = d.hours.filter((h) => h.weekday === k); return rows.length ? hoursText(rows) : L('مقفول النهارده', 'Closed today'); })()}</b></span></span><a class="link small" href="#/plan">${L('كل الأيام', 'All days')}</a></div>` : ''}
-      ${d.coach ? `<div class="card row">${who(d.coach, '', 46, 'مدربك')}<a class="ibtn" href="tel:${esc(d.coach.phone)}" title="اتصال">${icon('phone', 18)}</a></div>` : ''}`;
+      ${d.coach ? `<div class="card row">${who(d.coach, '', 46, 'مدربك')}<span style="display:flex;gap:8px"><button class="btn ghost sm" id="rate">${icon('star', 15)} ${L('قيّم مدربك', 'Rate')}</button><a class="ibtn" href="tel:${esc(d.coach.phone)}" title="اتصال">${icon('phone', 18)}</a></span></div>` : ''}`;
   }
   shell(page, body);
   on('#in', () => act(() => api('/member/checkin', 'POST'), 'تم تسجيل حضورك، تمرين موفق'));
   on('#qr, #qr2', () => showQr().catch((e) => toast(e.message)));
   on('#addp', () => progressForm(me.id));
+  on('#rate', () => rateCoach(d.coach));
+  if (page === 'progress') wireMemberExtras({ member: me }, me.id);
   on('[data-done]', (b) => act(async () => { const r = await api(`/workouts/${b.dataset.done}/done`, 'POST'); toast(r.done ? 'عاش يا بطل' : 'تم الإلغاء'); }));
 }
 
@@ -627,7 +654,8 @@ function accountPage() {
     <div class="card profile"><span class="av-edit">${av(u, 88)}<button id="photo" title="تغيير الصورة">${icon('camera', 15)}</button></span><div class="info"><h1>${esc(u.name)}</h1><p class="muted num">${esc(u.phone)}</p></div></div>
     <div class="card"><div class="ch"><h2>${icon('palette', 18)} شكل التطبيق</h2></div><div class="grid g3">${THEMES.map(([k, l, bg, ac]) => `<button class="btn ${k === theme ? '' : 'line'}" data-theme="${k}" style="justify-content:flex-start"><span style="width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg, ${bg} 50%, ${ac} 50%);border:1px solid var(--line)"></span>${l}</button>`).join('')}</div></div>
     <div class="card"><div class="ch"><h2>اللغة</h2></div><div class="grid g2"><button class="btn ${lang === 'ar' ? '' : 'line'}" data-setlang="ar" data-raw>العربية</button><button class="btn ${lang === 'en' ? '' : 'line'}" data-setlang="en" data-raw>English</button></div></div>
-    ${u.role === 'member' ? `<div class="card"><div class="list"><a href="#/plan"><span class="who"><span class="stat-ic" style="margin:0">${icon('credit-card')}</span><b>${tr('اشتراكي')}</b></span>${icon('chevron-left', 18)}</a><a href="#/invite"><span class="who"><span class="stat-ic" style="margin:0">${icon('gift')}</span><b>${tr('هات صاحبك')}</b></span>${icon('chevron-left', 18)}</a></div></div>` : ''}
+    ${u.role === 'member' ? `<div class="card"><div class="list"><a href="#/plan"><span class="who"><span class="stat-ic" style="margin:0">${icon('credit-card')}</span><b>${tr('اشتراكي')}</b></span>${icon('chevron-left', 18)}</a><a href="#/invite"><span class="who"><span class="stat-ic" style="margin:0">${icon('gift')}</span><b>${tr('هات صاحبك')}</b></span>${icon('chevron-left', 18)}</a><a href="#/contract"><span class="who"><span class="stat-ic" style="margin:0">${icon('file-text')}</span><b>${tr('عقد الاشتراك')}</b></span>${u.signed_at ? `<span class="tag ok">${tr('موقّع')}</span>` : `<span class="tag warn">${tr('محتاج توقيع')}</span>`}</a></div></div>` : ''}
+    ${u.role === 'owner' && isFull() ? `<div class="card"><div class="list"><a href="#/settings/gym"><span class="who"><span class="stat-ic" style="margin:0">${icon('receipt')}</span><b>${tr('بيانات الصالة والرقم الضريبي')}</b></span>${icon('chevron-left', 18)}</a><a href="#/settings/staff"><span class="who"><span class="stat-ic" style="margin:0">${icon('user-cog')}</span><b>${tr('الموظفين')}</b></span>${icon('chevron-left', 18)}</a><a href="#/settings/audit"><span class="who"><span class="stat-ic" style="margin:0">${icon('history')}</span><b>${tr('سجل العمليات')}</b></span>${icon('chevron-left', 18)}</a></div></div>` : ''}
     <div class="card"><div class="list"><button class="link row" id="pw" style="width:100%;color:var(--ink);font-size:inherit"><span class="who"><span class="stat-ic" style="margin:0">${icon('key-round')}</span><b>تغيير كلمة السر</b></span>${icon('chevron-left', 18)}</button>
       <button class="link row" data-out style="width:100%;color:var(--bad);font-size:inherit"><span class="who"><span class="stat-ic" style="margin:0;color:var(--bad);background:var(--bad-bg)">${icon('log-out')}</span><b>تسجيل الخروج</b></span></button></div></div>`);
   on('#photo', () => pickPhoto('/me/photo'));
@@ -643,12 +671,19 @@ function accountPage() {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 async function route() {
   closeModal();
+  if (state.me) api('/notifications').then((r) => { if (r.unread !== state.unread) { state.unread = r.unread; $$('[data-bell]').forEach((b) => { b.outerHTML = bellBtn(); }); } }).catch(() => {});
   const [, page = '', arg] = location.hash.replace(/^#/, '').split('/');
   if (page === 'i' && arg) return publicInvitePage(arg);
   if (!state.me) return loginView();
   const role = state.me.role;
   try {
+    if (page === 'invoice' && arg) return await invoicePage(arg);
     if (page === 'classes') return await classesPage();
+    if (page === 'challenges') return await challengesPage();
+    if (page === 'contract' && role === 'member') return await contractPage();
+    if (page === 'pt' && role === 'member') return await memberPtPage();
+    if ((page === 'templates') && role !== 'member') return await templatesPage();
+    if ((page === 'equipment') && role !== 'member') return await equipmentPage();
     if (page === 'account') return accountPage();
     if (role === 'member' && page === 'plan') return await memberPlanPage();
     if (role === 'member' && page === 'invite') return await memberInvitePage();
@@ -658,11 +693,14 @@ async function route() {
     if (page === 'members') return await membersPage();
     if (page === 'attendance') return await attendancePage();
     if (page === 'coaches') return await coachesPage();
-    if (page === 'money') return await moneyPage();
+    if (page === 'money') return arg && arg !== 'payments' ? await financeTab(arg) : await moneyPage();
     if (page === 'more') return morePage();
     if (page === 'requests') return await requestsPage();
     if (page === 'retention') return await retentionPage();
-    if (page === 'settings') return await settingsPage();
+    if (page === 'settings') return await settingsHub(arg);
+    if (page === 'shop') return await shopPage();
+    if (page === 'leads') return await leadsPage();
+    if (page === 'reports') return await reportsPage();
     return await ownerHome();
   } catch (e) {
     if (state.me) shell(page, `<div class="card">${empty('circle-alert', esc(e.message))}<p style="text-align:center"><a class="link" href="#/">رجوع للرئيسية</a></p></div>`);

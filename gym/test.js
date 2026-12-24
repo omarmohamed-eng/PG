@@ -1,3 +1,4 @@
+process.env.LOGIN_LIMIT = '100000';
 const test = require('node:test');
 const assert = require('node:assert');
 const { open } = require('./db');
@@ -203,4 +204,115 @@ test('طلب التجديد من التطبيق والمالك يأكده', asyn
   assert.equal(ok.start_date, plus(sub.end_date, 1));
   assert.equal((await owner(`/renewals/${r.body.id}/approve`, 'POST')).status, 404);
   assert.equal((await owner('/members/' + id)).body.subscriptions.length, 2);
+});
+
+test('المتجر: البيع ينقص المخزون ويدخل في الدخل، والمصروفات بتطلع في صافي الربح', async () => {
+  const owner = await client('0500000001');
+  const p = (await owner('/products', 'POST', { name: 'منتج تجربة', price: 20, cost: 8, stock: 3, min_stock: 1 })).body;
+  assert.equal((await owner('/sales', 'POST', { items: [{ product_id: p.id, qty: 5 }] })).status, 400);
+  const sale = (await owner('/sales', 'POST', { items: [{ product_id: p.id, qty: 2 }], method: 'شبكة' })).body;
+  assert.equal(sale.total, 40);
+  assert.equal((await owner('/products')).body.find((x) => x.id === p.id).stock, 1);
+  const before = (await owner('/profit')).body.at(-1);
+  await owner('/expenses', 'POST', { category: 'تجربة', amount: 100 });
+  const after = (await owner('/profit')).body.at(-1);
+  assert.equal(Math.round((before.net - after.net) * 100) / 100, 100);
+  assert.ok((await owner('/notifications')).body.items.some((n) => n.title === 'منتج قرب يخلص'));
+});
+
+test('التدريب الشخصي: الحصص بتتعد وبتخلص، والمدرب يسجل لمتدربينه بس', async () => {
+  const owner = await client('0500000001');
+  const { id, me } = await newMember(owner, '0520000006');
+  const pk = (await owner('/pt-packages', 'POST', { name: 'حصتين', sessions: 2, price: 300, commission: 50 })).body;
+  const coaches = (await owner('/coaches')).body;
+  const pt = (await owner(`/members/${id}/pt`, 'POST', { package_id: pk.id, coach_id: coaches[0].id })).body;
+  const coachPhone = coaches[0].phone, other = coaches.find((c) => c.phone !== coachPhone).phone;
+  assert.equal((await (await client(other))(`/pt/${pt.id}/session`, 'POST')).status, 403);
+  const coach = await client(coachPhone);
+  assert.equal((await coach(`/pt/${pt.id}/session`, 'POST')).body.left, 1);
+  assert.equal((await coach(`/pt/${pt.id}/session`, 'POST')).body.left, 0);
+  assert.equal((await coach(`/pt/${pt.id}/session`, 'POST')).status, 400);
+  assert.ok((await coach('/coach/pt')).body.commission_month >= 300);
+  assert.equal((await me('/member/pt')).body[0].used, 2);
+});
+
+test('كود الخصم بيقلل السعر وبيتعد، والكود الغلط مرفوض', async () => {
+  const owner = await client('0500000001');
+  await owner('/codes', 'POST', { code: 'test10', kind: 'pct', value: 10, max_uses: 1 });
+  const plans = (await owner('/plans')).body;
+  const chk = (await owner(`/codes/check?code=TEST10&plan_id=${plans[0].id}`)).body;
+  assert.equal(chk.price, plans[0].price * 0.9);
+  const m = (await owner('/members', 'POST', { name: 'خصم', phone: '0520000007', password: 'secret1' })).body;
+  const s = (await owner(`/members/${m.id}/subscriptions`, 'POST', { plan_id: plans[0].id, code: 'TEST10' })).body;
+  assert.equal(s.discount, plans[0].price * 0.1);
+  assert.equal((await owner(`/members/${m.id}/subscriptions`, 'POST', { plan_id: plans[0].id, code: 'TEST10' })).status, 400);
+  assert.equal((await owner(`/codes/check?code=NOPE&plan_id=${plans[0].id}`)).status, 400);
+});
+
+test('العميل المحتمل يتقفل لوحده لما يشترك، والاستقبال ممنوع من الفلوس والإعدادات', async () => {
+  const owner = await client('0500000001');
+  await owner('/leads', 'POST', { name: 'عميل', phone: '0520000008', source: 'زيارة' });
+  await owner('/members', 'POST', { name: 'عميل', phone: '0520000008', password: 'secret1' });
+  assert.equal((await owner('/leads')).body.find((l) => l.phone === '0520000008').status, 'won');
+  const rec = await client('0500000004');
+  assert.equal((await rec('/expenses')).status, 403);
+  assert.equal((await rec('/reports')).status, 403);
+  assert.equal((await rec('/settings')).status, 403);
+  assert.equal((await rec('/plans', 'POST', { name: 'x', days: 1, price: 1 })).status, 403);
+  assert.equal((await rec('/members')).status, 200);
+  assert.equal((await rec('/audit')).status, 403);
+  const audit = (await owner('/audit')).body;
+  assert.ok(audit.some((a) => a.path === '/leads' && a.method === 'POST'));
+});
+
+test('قائمة الانتظار: لما حد يلغي، أول واحد في الانتظار ياخد المكان', async () => {
+  const owner = await client('0500000001');
+  const cls = (await owner('/classes', 'POST', { title: 'حصة صغيرة', day: 'السبت', time: '10:00', capacity: 1 })).body;
+  const a = await newMember(owner, '0520000009'), b = await newMember(owner, '0520000010');
+  assert.equal((await a.me(`/classes/${cls.id}/book`, 'POST')).body.booked, true);
+  assert.equal((await b.me(`/classes/${cls.id}/book`, 'POST')).status, 400);
+  assert.equal((await b.me(`/classes/${cls.id}/waitlist`, 'POST')).body.position, 1);
+  await a.me(`/classes/${cls.id}/book`, 'POST');
+  assert.ok((await b.me('/classes')).body.find((c) => c.id === cls.id).mine);
+  assert.ok((await b.me('/notifications')).body.items.some((n) => n.title === 'اتفتح لك مكان في الحصة'));
+  const att = (await owner(`/classes/${cls.id}/attend`, 'POST', { member_id: b.id })).body;
+  assert.equal(att.came, true);
+});
+
+test('التقارير والتصدير والفاتورة والعقد والقوالب والأجهزة والتقييم', async () => {
+  const owner = await client('0500000001');
+  const r = (await owner('/reports')).body;
+  assert.equal(r.heat.length, 7);
+  assert.ok(r.by_kind.length >= 2);
+  const csv = await fetch(base + '/export/members.csv', { headers: { cookie: (await (async () => { const x = await fetch(base + '/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: '0500000001', password: '123456' }) }); return x.headers.get('set-cookie').split(';')[0]; })()) } });
+  assert.equal(csv.status, 200);
+  const bytes = Buffer.from(await csv.arrayBuffer());
+  assert.ok(bytes[0] === 0xef && bytes.slice(3).toString().startsWith('الاسم'));
+  const { id, me } = await newMember(owner, '0520000011');
+  const pays = (await me('/member/payments')).body;
+  const inv = (await me('/invoices/' + pays[0].id)).body;
+  assert.ok(inv.qr.includes('<svg') && inv.vat > 0);
+  const other = (await owner('/payments')).body.find((p) => p.member_id !== id);
+  assert.equal((await me('/invoices/' + other.id)).status, 403);
+  // توقيع العقد
+  const png = 'data:image/png;base64,' + Buffer.alloc(400, 1).toString('base64');
+  assert.equal((await me('/member/sign', 'POST', { signature: png, answers: [false, true] })).status, 200);
+  assert.ok((await owner('/members/' + id)).body.health.answers[1].yes);
+  // قالب يتوزع على متدرب
+  const tp = (await owner('/templates')).body[0];
+  assert.equal((await owner(`/templates/${tp.id}/assign`, 'POST', { member_ids: [id], day: 'الأحد' })).body.assigned, 1);
+  assert.equal((await me('/member/home')).body.workouts.length, 1);
+  // عطل جهاز من المدرب، والتصليح من المالك بيدخل في المصروفات
+  const eq = (await owner('/equipment')).body.find((e) => e.status === 'ok');
+  const coach = await client('0500000002');
+  assert.equal((await coach(`/equipment/${eq.id}/log`, 'POST', { kind: 'broken', note: 'صوت عالي' })).status, 200);
+  assert.equal((await coach(`/equipment/${eq.id}/log`, 'POST', { kind: 'repair', cost: 10 })).status, 403);
+  assert.equal((await owner(`/equipment/${eq.id}/log`, 'POST', { kind: 'repair', cost: 150 })).status, 200);
+  assert.ok((await owner('/expenses')).body.some((e) => e.category === 'صيانة' && e.amount === 150));
+  // تقييم المدرب
+  const fahad = await client('0500000010');
+  assert.equal((await fahad('/member/rate', 'POST', { stars: 4, comment: 'تمام' })).status, 200);
+  assert.equal((await fahad('/member/rate')).body.stars, 4);
+  assert.ok((await owner('/leaderboard')).body.top.length > 0);
+  assert.ok((await owner('/challenges')).body.length >= 2);
 });

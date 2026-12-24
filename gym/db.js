@@ -130,6 +130,122 @@ function open(file) {
     CREATE INDEX IF NOT EXISTS idx_inv_gym ON invites(gym_id, status);
     CREATE INDEX IF NOT EXISTS idx_renew_gym ON renew_requests(gym_id, status);
   `);
+  // الدفعة الكبيرة: متجر، مصروفات، تدريب شخصي، أكواد خصم، عملاء محتملين، تنبيهات، تحديات،
+  // قائمة انتظار الحصص، قياسات InBody، قوالب تمارين، عقد إلكتروني، سجل العمليات
+  addColumn('payments', 'kind', "TEXT NOT NULL DEFAULT 'sub'");
+  addColumn('subscriptions', 'discount', 'REAL NOT NULL DEFAULT 0');
+  addColumn('subscriptions', 'code', "TEXT NOT NULL DEFAULT ''");
+  addColumn('renew_requests', 'code', "TEXT NOT NULL DEFAULT ''");
+  addColumn('progress', 'muscle', 'REAL');
+  addColumn('progress', 'water', 'REAL');
+  addColumn('progress', 'visceral', 'REAL');
+  addColumn('progress', 'waist', 'REAL');
+  addColumn('gyms', 'contract', "TEXT NOT NULL DEFAULT ''");
+  addColumn('users', 'signed_at', 'TEXT');
+  addColumn('users', 'signature', 'BLOB');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS products (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT '', price REAL NOT NULL, cost REAL NOT NULL DEFAULT 0,
+      stock INTEGER NOT NULL DEFAULT 0, min_stock INTEGER NOT NULL DEFAULT 5, active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS sales (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), member_id INTEGER REFERENCES users(id),
+      total REAL NOT NULL, cost REAL NOT NULL DEFAULT 0, method TEXT NOT NULL, day TEXT NOT NULL,
+      at TEXT NOT NULL DEFAULT (datetime('now')), by_user INTEGER REFERENCES users(id)
+    );
+    CREATE TABLE IF NOT EXISTS sale_items (
+      id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+      product_id INTEGER REFERENCES products(id), name TEXT NOT NULL, qty INTEGER NOT NULL, price REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS expenses (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), category TEXT NOT NULL,
+      amount REAL NOT NULL, day TEXT NOT NULL, note TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS pt_packages (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), name TEXT NOT NULL,
+      sessions INTEGER NOT NULL, price REAL NOT NULL, commission REAL NOT NULL DEFAULT 40, active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS pt_subs (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), member_id INTEGER NOT NULL REFERENCES users(id),
+      coach_id INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL, sessions INTEGER NOT NULL,
+      price REAL NOT NULL, commission REAL NOT NULL, created_day TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS pt_sessions (
+      id INTEGER PRIMARY KEY, pt_sub_id INTEGER NOT NULL REFERENCES pt_subs(id), day TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS codes (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), code TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('pct','amount')), value REAL NOT NULL, max_uses INTEGER NOT NULL DEFAULT 0,
+      used INTEGER NOT NULL DEFAULT 0, expires TEXT, active INTEGER NOT NULL DEFAULT 1, UNIQUE (gym_id, code)
+    );
+    CREATE TABLE IF NOT EXISTS leads (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), name TEXT NOT NULL, phone TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','contacted','trial','won','lost')),
+      note TEXT NOT NULL DEFAULT '', next_day TEXT, member_id INTEGER REFERENCES users(id),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS notifications (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), user_id INTEGER NOT NULL REFERENCES users(id),
+      icon TEXT NOT NULL DEFAULT 'bell', title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', link TEXT NOT NULL DEFAULT '',
+      key TEXT, read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS challenges (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), title TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('checkins','workouts')), target INTEGER NOT NULL,
+      start_day TEXT NOT NULL, end_day TEXT NOT NULL, reward TEXT NOT NULL DEFAULT '', photo TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS class_waitlist (
+      id INTEGER PRIMARY KEY, class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+      member_id INTEGER NOT NULL REFERENCES users(id), UNIQUE (class_id, member_id)
+    );
+    CREATE TABLE IF NOT EXISTS class_attendance (
+      id INTEGER PRIMARY KEY, class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+      member_id INTEGER NOT NULL REFERENCES users(id), day TEXT NOT NULL, UNIQUE (class_id, member_id, day)
+    );
+    CREATE TABLE IF NOT EXISTS progress_photos (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), member_id INTEGER NOT NULL REFERENCES users(id),
+      day TEXT NOT NULL, photo BLOB NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS workout_templates (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), coach_id INTEGER REFERENCES users(id),
+      title TEXT NOT NULL, focus TEXT NOT NULL DEFAULT '', exercises TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS audit (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), user_id INTEGER REFERENCES users(id),
+      method TEXT NOT NULL, path TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_notif_key ON notifications(user_id, key);
+    CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, read);
+    CREATE INDEX IF NOT EXISTS idx_sales_gym ON sales(gym_id, day);
+    CREATE INDEX IF NOT EXISTS idx_exp_gym ON expenses(gym_id, day);
+    CREATE INDEX IF NOT EXISTS idx_audit_gym ON audit(gym_id, at);
+    CREATE INDEX IF NOT EXISTS idx_leads_gym ON leads(gym_id, status);
+  `);
+  // موظفين الاستقبال، الأجهزة، تقييم المدربين، الإقرار الصحي، أعياد الميلاد، الفاتورة الضريبية
+  addColumn('users', 'perm', "TEXT NOT NULL DEFAULT ''");
+  addColumn('users', 'birthday', 'TEXT');
+  addColumn('users', 'health', "TEXT NOT NULL DEFAULT ''");
+  addColumn('gyms', 'vat_number', "TEXT NOT NULL DEFAULT ''");
+  addColumn('gyms', 'vat_rate', 'REAL NOT NULL DEFAULT 15');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS equipment (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), name TEXT NOT NULL, area TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok','broken','maintenance')),
+      last_service TEXT, every_days INTEGER NOT NULL DEFAULT 90, note TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS equipment_logs (
+      id INTEGER PRIMARY KEY, equipment_id INTEGER NOT NULL REFERENCES equipment(id), day TEXT NOT NULL,
+      kind TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', cost REAL NOT NULL DEFAULT 0, by_user INTEGER REFERENCES users(id)
+    );
+    CREATE TABLE IF NOT EXISTS coach_ratings (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), coach_id INTEGER NOT NULL REFERENCES users(id),
+      member_id INTEGER NOT NULL REFERENCES users(id), stars INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
+      comment TEXT NOT NULL DEFAULT '', month TEXT NOT NULL, UNIQUE (coach_id, member_id, month)
+    );
+  `);
   return db;
 }
 

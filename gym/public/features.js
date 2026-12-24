@@ -118,7 +118,7 @@ async function settingsPage() {
 
 /* ---------- المتدرب: اشتراكي (تجديد وتجميد) ---------- */
 async function memberPlanPage() {
-  const [d, plans] = await Promise.all([api('/member/home'), api('/member/plans')]);
+  const [d, plans, pays] = await Promise.all([api('/member/home'), api('/member/plans'), api('/member/payments')]);
   const s = d.subscription, fr = s?.freeze, pending = d.freezes.find((f) => f.status === 'pending');
   const fTag = { pending: ['warn', 'مستني الموافقة'], approved: ['ok', 'اتوافق عليه'], rejected: ['bad', 'اترفض'], cancelled: ['', 'اتلغى'] };
   shell('plan', `${head('اشتراكي', s ? `${esc(tr(s.plan_name))} · ${L('ينتهي', 'ends')} ${dateAr(s.end_date)}` : 'لا يوجد اشتراك ساري')}
@@ -133,8 +133,15 @@ async function memberPlanPage() {
       : s ? `<form id="ff"><div class="err" hidden></div><div class="two"><label>من يوم<input name="start_date" type="date" required min="${state.today}" max="${s.end_date}" value="${plusDays(state.today, 1)}"></label><label>كام يوم<input name="days" type="number" min="1" max="${state.gym.freeze_max}" value="7" required></label></div>
         <label>السبب<input name="reason" placeholder="مثال: سفر، إصابة، امتحانات"></label><button class="btn">${icon('snowflake', 17)} اطلب التجميد</button></form>` : empty('snowflake', 'التجميد متاح لما يكون عندك اشتراك ساري')}</div>
       <div class="card"><div class="ch"><h2>طلباتي</h2></div>${d.freezes.length ? `<div class="list">${d.freezes.map((f) => `<div><span><b>${daysWord(f.days)}</b> <small class="muted">${dateAr(f.start_date)} – ${dateAr(f.end_date)}</small></span><span class="tag ${fTag[f.status][0]}">${fTag[f.status][1]}</span></div>`).join('')}</div>` : empty('snowflake', 'ما طلبتش تجميد قبل كده')}</div></div>
+    ${pays.length ? `<div class="card"><div class="ch"><h2>${icon('receipt', 18)} ${L('فواتيري', 'My invoices')}</h2></div><div class="list">${pays.map((p) => `<a href="#/invoice/${p.id}"><span><b>${esc(tr(p.label || (p.kind === 'shop' ? 'المتجر' : 'اشتراك')))}</b><small class="muted" style="display:block">${dateAr(p.paid_on)} · ${esc(tr(p.method))}</small></span><span style="display:flex;gap:10px;align-items:center"><b>${money(p.amount)}</b>${icon('chevron-left', 16)}</span></a>`).join('')}</div></div>` : ''}
     ${d.hours.length ? `<div class="card"><div class="ch"><h2>${icon('clock', 18)} ${L('مواعيد قسمك', 'Your section hours')}</h2></div><div class="kv-list">${[6, 0, 1, 2, 3, 4, 5].map((k) => { const rows = d.hours.filter((h) => h.weekday === k); return `<div><span>${tr(WD[k])}${WD[k] === todayName() ? ` <span class="tag acc">${tr('اليوم')}</span>` : ''}</span><span>${rows.length ? hoursText(rows) : `<span class="muted">${L('مقفول', 'Closed')}</span>`}</span></div>`; }).join('')}</div></div>` : ''}`);
-  on('[data-plan]', (b) => { const p = plans.find((x) => x.id === +b.dataset.plan); confirm(L(`تطلب تجديد ${p.name} بـ ${n(p.price)} ${state.gym.currency}؟`, `Request ${tr(p.name)} for ${n(p.price)} ${tr(state.gym.currency)}?`)) && act(() => api('/member/renewals', 'POST', { plan_id: p.id }), 'وصل طلبك للاستقبال'); });
+  on('[data-plan]', (b) => {
+    const p = plans.find((x) => x.id === +b.dataset.plan);
+    form(L(`تجديد ${p.name}`, `Renew: ${tr(p.name)}`), [{ html: `<div class="cart-total" style="margin-top:0"><span>${tr('السعر')}</span><b id="cp">${money(p.price)}</b></div>` },
+      { html: `<label>${tr('كود خصم (لو معاك)')}<span style="display:flex;gap:8px"><input name="code" dir="ltr" placeholder="RAMADAN25" style="text-transform:uppercase"><button type="button" class="btn line" id="chk">${tr('تطبيق')}</button></span></label><p class="small" id="cmsg" style="margin:-6px 0 12px"></p>` }],
+    async (v) => { await api('/member/renewals', 'POST', { plan_id: p.id, code: v.code.trim() }); toast('وصل طلبك للاستقبال'); },
+    { ok: 'اطلب التجديد', setup: (f) => { $('#chk', f).onclick = async () => { const c = f.code.value.trim(), msg = $('#cmsg', f); if (!c) return; try { const r = await api(`/codes/check?plan_id=${p.id}&code=${encodeURIComponent(c)}`); $('#cp', f).innerHTML = `<s class="muted" style="font-weight:400">${n(p.price)}</s> ${money(r.price)}`; msg.className = 'small ok-ink'; msg.textContent = L(`تم! وفّرت ${n(r.off, 2)} ${state.gym.currency}`, `Done! You save ${n(r.off, 2)} ${tr(state.gym.currency)}`); } catch (e) { msg.className = 'small bad-ink'; msg.textContent = e.message; } }; } });
+  });
   on('#cancelR', () => act(() => api('/member/renewals/' + d.renewal.id, 'DELETE'), 'اتلغى الطلب'));
   on('[data-fc]', (b) => act(() => api('/member/freezes/' + b.dataset.fc, 'DELETE'), 'اتلغى الطلب'));
   const ff = $('#ff');
