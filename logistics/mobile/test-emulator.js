@@ -8,7 +8,7 @@ async function page() {
     try {
       const pid = adb('shell', 'pidof', APP).trim(); adb('forward', 'tcp:9333', `localabstract:webview_devtools_remote_${pid}`);
       const t = (await (await fetch('http://127.0.0.1:9333/json', { signal: AbortSignal.timeout(5000) })).json()).find((x) => x.type === 'page' && x.url.includes(':4100'));
-      if (t) { const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; }); return ws; }
+      if (t) { const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; }); if (await run(ws, `document.readyState === 'complete' && location.origin !== 'null' && !!document.querySelector('.roles, #view h2')`)) return ws; ws.close(); }
     } catch { /* التطبيق لسه بيفتح */ }
     await wait(2000);
   }
