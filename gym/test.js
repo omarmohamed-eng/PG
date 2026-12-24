@@ -316,3 +316,23 @@ test('التقارير والتصدير والفاتورة والعقد والق
   assert.ok((await owner('/leaderboard')).body.top.length > 0);
   assert.ok((await owner('/challenges')).body.length >= 2);
 });
+
+test('جلسة تمرين بالأوزان: تتسجل، تطلع رقم قياسي، والمدرب يشوفها', async () => {
+  const me = await client('0500000010'), coach = await client('0500000002'), other = await client('0500000011');
+  const home = (await me('/member/home')).body, w = home.workouts[0], ex = w.exercises[0].name;
+  const before = (await me('/member/training')).body, best = before.records.find((r) => r.exercise === ex);
+  assert.ok(best && before.history.length > 0);
+  const last = (await me('/member/last-sets?names=' + encodeURIComponent(ex))).body;
+  assert.ok(last[ex].length > 0);
+  assert.equal((await me('/member/sessions', 'POST', { workout_id: w.id, sets: [] })).status, 400);
+  const r = (await me('/member/sessions', 'POST', { workout_id: w.id, duration: 1800, sets: [{ exercise: ex, set_no: 1, weight: best.weight + 5, reps: 6 }, { exercise: ex, set_no: 2, weight: best.weight, reps: 8 }] })).body;
+  assert.equal(r.sets, 2);
+  assert.ok(r.prs.some((p) => p.exercise === ex && p.weight === best.weight + 5));
+  assert.ok((await me('/member/home')).body.workouts.find((x) => x.id === w.id).done_today);
+  const t = (await coach('/members/' + home.member.id + '/training')).body;
+  assert.equal(t.history[0].id, r.id);
+  // متدرب تاني ما يقدرش يسجل على برنامج غيره ولا يمسح جلسته
+  assert.equal((await other('/member/sessions', 'POST', { workout_id: w.id, sets: [{ exercise: ex, weight: 10, reps: 5 }] })).status, 404);
+  assert.equal((await other('/member/sessions/' + r.id, 'DELETE')).status, 404);
+  assert.equal((await me('/member/sessions/' + r.id, 'DELETE')).status, 200);
+});

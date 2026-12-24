@@ -208,6 +208,16 @@ function open(file) {
       id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), member_id INTEGER NOT NULL REFERENCES users(id),
       day TEXT NOT NULL, photo BLOB NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS workout_sessions (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), member_id INTEGER NOT NULL REFERENCES users(id),
+      workout_id INTEGER REFERENCES workouts(id) ON DELETE SET NULL, title TEXT NOT NULL DEFAULT '', day TEXT NOT NULL,
+      duration INTEGER NOT NULL DEFAULT 0, volume REAL NOT NULL DEFAULT 0, sets INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS workout_sets (
+      id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES workout_sessions(id) ON DELETE CASCADE, member_id INTEGER NOT NULL REFERENCES users(id),
+      day TEXT NOT NULL, exercise TEXT NOT NULL, set_no INTEGER NOT NULL, weight REAL NOT NULL DEFAULT 0, reps INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS workout_sets_member ON workout_sets (member_id, exercise);
     CREATE TABLE IF NOT EXISTS workout_templates (
       id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), coach_id INTEGER REFERENCES users(id),
       title TEXT NOT NULL, focus TEXT NOT NULL DEFAULT '', exercises TEXT NOT NULL DEFAULT '[]',

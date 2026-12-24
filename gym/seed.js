@@ -206,6 +206,15 @@ function seed(db = open()) {
   db.prepare('UPDATE users SET birthday = ? WHERE id = ?').run('1998-03-14', fahad);
   // سجل عمليات تجريبي
   [['POST', '/members/' + fahad + '/subscriptions', -2], ['POST', '/sales', -1], ['POST', '/freezes/1/approve', -1], ['PUT', '/settings', 0]].forEach(([m, p, d]) => run('INSERT INTO audit (gym_id, user_id, method, path, at) VALUES (?,?,?,?,?)', gym, owner, m, p, addDays(t, d) + ' 09:30:00'));
+  // جلسات تمرين بالأوزان لفهد (أرقام قياسية وحجم أسبوعي)
+  const fw = db.prepare('SELECT id, title, exercises FROM workouts WHERE member_id = ? ORDER BY id').all(fahad);
+  for (let k = 0; k < 18; k++) {
+    const wk = fw[k % fw.length], ago = 52 - k * 3, day = addDays(t, -ago), ex = JSON.parse(wk.exercises), sets = [];
+    ex.forEach((e) => { const base = parseFloat(e.weight) || 20, w = Math.round((base * (0.85 + k * 0.012)) * 2) / 2; for (let sn = 1; sn <= (+e.sets || 3); sn++) sets.push([e.name, sn, w, Math.max(5, (+e.reps || 10) - (sn > 2 ? 2 : 0))]); });
+    const vol = sets.reduce((a, x) => a + x[2] * x[3], 0);
+    const sid = run('INSERT INTO workout_sessions (gym_id, member_id, workout_id, title, day, duration, volume, sets) VALUES (?,?,?,?,?,?,?,?)', gym, fahad, wk.id, wk.title, day, 2700 + (k % 4) * 300, vol, sets.length);
+    sets.forEach((x) => run('INSERT INTO workout_sets (session_id, member_id, day, exercise, set_no, weight, reps) VALUES (?,?,?,?,?,?,?)', sid, fahad, day, ...x));
+  }
   // تنبيهات تجريبية
   const nt = (u, icon, title, body, link, hrs) => run("INSERT INTO notifications (gym_id, user_id, icon, title, body, link, created_at) VALUES (?,?,?,?,?,?,datetime('now', ?))", gym, u, icon, title, body, link, `-${hrs} hours`);
   nt(owner, 'refresh-cw', 'طلب تجديد جديد', 'فيصل العتيبي · 3 شهور', '#/requests', 2);

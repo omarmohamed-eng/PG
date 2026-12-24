@@ -953,6 +953,7 @@ function createApp(db = open()) {
 
   require('./extra')(app, { db, q, auth, memberFor, coachInGym, currentSub, subView, HttpError, bad, text, isDay, today, addDays, daysBetween, nowLocal,
     publicUser, cleanPhone, photoKey, notify, ownersOf, codeDiscount, parseExercises, hoursFor, hashPassword });
+  require('./train')(app, { db, q, auth, memberFor, HttpError, bad, text, today, notify });
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'غير موجود')));
   app.use(express.static(path.join(__dirname, 'public')));
   app.use((err, _req, res, _next) => {

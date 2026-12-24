@@ -440,3 +440,28 @@ details.more-f { margin-bottom: 12px; } details.more-f summary { cursor: pointer
 .apk-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--soft); color: var(--accent-ink); border: 1px solid var(--line); border-radius: 99px; padding: 6px 14px; font-size: 13px; font-weight: 600; margin-bottom: 14px; }
 .apk-card { display: flex; justify-content: space-between; align-items: center; }
 html.native .login-photo { min-height: 34vh; }
+/* جلسة التمرين */
+.sess-head { position: relative; border-radius: var(--r); overflow: hidden; padding: 26px 22px 30px; background: var(--shade), var(--ph) center/cover; --deg: 0deg; color: #fff; }
+.sess-head h1 { margin: 4px 0 8px; font-size: 26px; } .sess-head .kick { color: var(--kicker); font-size: 13px; font-weight: 600; }
+.sess-head .meta { display: flex; gap: 16px; font-size: 14px; opacity: .9; } .sess-head .meta span { display: inline-flex; gap: 6px; align-items: center; }
+.sess-bar { position: absolute; inset-inline: 0; bottom: 0; height: 5px; background: rgba(255, 255, 255, .15); } .sess-bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.sx .ch h2 { display: flex; align-items: center; gap: 10px; }
+.sx-n { width: 28px; height: 28px; border-radius: 9px; background: var(--soft); color: var(--accent-ink); display: inline-grid; place-items: center; font-size: 14px; }
+.sx-tip { background: var(--soft); border-radius: 12px; padding: 10px 12px; font-size: 13.5px; line-height: 1.8; margin-bottom: 10px; }
+.sx-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr) 48px; gap: 8px; align-items: center; padding: 5px 0; }
+.sx-row input { width: 100%; min-width: 0; margin: 0; text-align: center; padding: 10px 6px; font-size: 16px; font-weight: 600; }
+.sx-h { font-size: 12px; color: var(--muted); padding-bottom: 0; } .sx-h span { text-align: center; } .sx-row > span:first-child { text-align: center; color: var(--muted); font-weight: 700; }
+.sx-ok { height: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--card2); color: var(--muted); display: grid; place-items: center; padding: 0; }
+.sx-row.done .sx-ok { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.sx-row.done input { background: var(--ok-bg); border-color: transparent; }
+.rest { position: fixed; inset-inline: 16px; bottom: 20px; z-index: 30; max-width: 520px; margin: 0 auto; background: var(--card); border: 1px solid var(--accent); border-radius: 18px; padding: 12px 14px; display: flex; gap: 10px; align-items: center; box-shadow: 0 10px 40px rgba(0, 0, 0, .45); }
+.rest > div { flex: 1; } .rest small { display: block; color: var(--muted); font-size: 12px; } .rest b { font-size: 26px; color: var(--accent-ink); }
+.rest .ibtn { width: 46px; font-weight: 700; font-size: 13px; }
+@media (max-width: 900px) { .rest { bottom: 84px; } }
+.done-sheet { text-align: center; } .done-ic { width: 76px; height: 76px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; margin: 4px auto 12px; animation: pop .5s ease; }
+@keyframes pop { 0% { transform: scale(.4); } 70% { transform: scale(1.12); } 100% { transform: scale(1); } }
+.pr-box { display: flex; gap: 12px; align-items: flex-start; text-align: start; background: color-mix(in srgb, #f5c542 14%, var(--card)); border: 1px solid color-mix(in srgb, #f5c542 50%, var(--line)); color: var(--ink); border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; }
+.pr-box .ic { color: #f5c542; flex: none; } .pr-box small { display: block; color: var(--muted); }
+details.sess-row summary { display: flex; justify-content: space-between; align-items: center; cursor: pointer; list-style: none; gap: 10px; } details.sess-row summary::-webkit-details-marker { display: none; }
+.sess-detail { padding: 10px 0 2px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; } .sess-detail > div { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); }
+.pcard.lib .pcard-img { min-height: 130px; }
