@@ -8,5 +8,5 @@ export type OpenMode = 'side' | 'center' | 'full'
 export const openRow = (id: string, mode: OpenMode = 'side', e?: { metaKey?: boolean; ctrlKey?: boolean; button?: number; shiftKey?: boolean } | null, isNew = false) => {
   if (isNew) fresh.id = id
   if (e?.metaKey || e?.ctrlKey || e?.button === 1 || mode === 'full') return openPage(id, e as any)
-  setQuery({ peek: id, m: mode === 'center' ? 'c' : undefined }, !!(parse() as any).peek)
+  setQuery({ peek: id, m: mode === 'center' ? 'center' : undefined }, !!(parse() as any).peek)
 }

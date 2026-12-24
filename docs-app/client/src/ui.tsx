@@ -18,7 +18,7 @@ export const Fwd = (p: { size?: number }) => (rtl() ? <ChevronLeft {...p} size={
 
 /* ---------- floating things ---------- */
 export type Anchor = Element | { x: number; y: number } | DOMRect | null
-export interface PopO { side?: Placement; cls?: string; w?: number | string; onClose?: () => void; gap?: number; match?: boolean; quiet?: boolean; bare?: boolean; fixed?: boolean; id?: string }
+export interface PopO { side?: Placement; cls?: string; w?: number | string; onClose?: () => void; gap?: number; match?: boolean; quiet?: boolean; bare?: boolean; fixed?: boolean; id?: string; over?: boolean }
 interface PopE { n: number; anchor: Anchor; render: (close: () => void) => ReactNode; o: PopO; under?: number }
 let pops: PopE[] = []
 let pn = 0
@@ -55,7 +55,7 @@ function PopBox({ e }: { e: PopE }) {
       if (e.anchor instanceof Element && !e.anchor.isConnected) { if (!el.style.left) { el.style.left = innerWidth / 2 - el.offsetWidth / 2 + 'px'; el.style.top = '80px' } return }
       computePosition(v, el, {
         placement: e.o.side || 'bottom-start', strategy: 'fixed',
-        middleware: [offset(e.o.gap ?? 6), flip({ padding: 8, fallbackAxisSideDirection: 'end' }), shift({ padding: 8 }), size({ padding: 8, apply({ availableHeight, rects }) { el.style.maxHeight = Math.max(140, availableHeight) + 'px'; if (e.o.match) el.style.minWidth = rects.reference.width + 'px' } })],
+        middleware: [offset(e.o.over ? ({ rects }) => -rects.reference.height : e.o.gap ?? 6), ...(e.o.over ? [] : [flip({ padding: 8, fallbackAxisSideDirection: 'end' })]), shift({ padding: 8, crossAxis: !!e.o.over }), size({ padding: 8, apply({ availableHeight, rects }) { el.style.maxHeight = Math.max(140, availableHeight) + 'px'; if (e.o.match) el.style.minWidth = rects.reference.width + 'px' } })],
       }).then((p) => { el.style.left = Math.round(p.x) + 'px'; el.style.top = Math.round(p.y) + 'px'; el.style.visibility = 'visible' })
     }
     return e.o.fixed ? (put(), undefined) : autoUpdate(v as any, el, put, { ancestorScroll: e.anchor instanceof Element })

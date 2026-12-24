@@ -33,6 +33,8 @@ export interface Prop {
   formula?: { src: string }
   relation?: { db: string; limit?: 1 | 0; back?: string }
   rollup?: { rel: string; prop: string; fn: AggFn; show?: 'number' | 'bar' | 'ring'; color?: Color; max?: number }
+  /** Sent with rollups: how the column on the other side looks. Never saved. */
+  far?: { type: PropType; name: string; opts?: Opt[]; num?: Prop['num']; date?: Prop['date'] }
   uid?: { prefix?: string }
   button?: { label?: string; color?: Color; actions: Action[] }
   ai?: { kind: 'summary' | 'keywords' | 'translate' | 'custom'; prompt?: string; lang?: string; auto?: boolean }

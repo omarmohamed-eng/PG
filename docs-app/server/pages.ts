@@ -5,7 +5,7 @@ import { LEVELS } from '../shared/types.ts'
 import { emptyDoc, walkDoc, type J } from '../shared/schema.ts'
 import { all, get, js, newId, run, tx } from './db.ts'
 import { can, canSeeSpace, Deny, hiddenProps, isAdmin, levelFor, need, needRole, roleIn, spaceLevel, spaceRole } from './access.ts'
-import { below, byPos, chain, dbs, dropGrant, dropPage, grants, groups, inTrash, isRow, kids, pages, roles, saveDb, savePage, saveView, setGrant, spaces, users, viewsOf, views, wss, type PRec } from './store.ts'
+import { below, byPos, chain, dbs, dropGrant, dropPage, grants, groups, inTrash, isRow, kids, pages, roles, saveDb, savePage, saveView, setGrant, spaces, users, viewsOf, views, wss, type DbRec, type PRec } from './store.ts'
 import { addChildBlock, indexTitle, loose, putDoc, readDoc, removeChildBlock, snap, snapRead, writeDoc } from './docs.ts'
 import { arr, audit, bad, def, email, hashPass, limit, obj, oneOf, optStr, secret, sha, str, type Ctx } from './rpc.ts'
 import { metaOut, rowOut, safeSettings, touch } from './rt.ts'
@@ -110,7 +110,9 @@ export function recent(uid: string, ws: string, n = 20) {
 export function favsOf(uid: string, ws: string): PageMeta[] {
   return all('SELECT page,pos FROM favs WHERE user=? ORDER BY pos', uid).map((f) => pages.get(f.page)).filter((p): p is PRec => !!p && p.ws === ws && !inTrash(p.id) && can(levelFor(uid, p.id, { link: true }), 'view')).map((p) => metaOut(p, uid))
 }
-export const dbOut = (id: string, uid: string | null, l: Level) => { const d = dbs.get(id)!; const { hide, fixed } = hiddenProps(uid, id, l); return { id, props: d.props.filter((p) => !hide.has(p.id)), settings: safeSettings(d.settings), fixed: [...fixed] } }
+export const dbOut = (id: string, uid: string | null, l: Level) => { const d = dbs.get(id)!; const { hide, fixed } = hiddenProps(uid, id, l); return { id, props: d.props.filter((p) => !hide.has(p.id)).map((p) => (p.type === 'rollup' ? { ...p, far: farOf(d, p) } : p)), settings: safeSettings(d.settings), fixed: [...fixed] } }
+/** The column a rollup reads on the other side, so its values can be drawn the way that column draws them. */
+const farOf = (d: DbRec, p: Prop) => { const rel = d.props.find((q) => q.id === p.rollup?.rel); const t = rel?.relation ? dbs.get(rel.relation.db)?.props.find((q) => q.id === p.rollup?.prop) : null; return t ? { type: t.type, opts: t.opts, num: t.num, date: t.date, name: t.name } : undefined }
 
 /** Home of a page: puts someone where they left off. */
 def({

@@ -165,13 +165,17 @@ export function putRow(db: string, r: Row) {
 }
 let minute = Date.now()
 setInterval(() => { minute = Date.now(); bump('minute') }, 60000)
+let seen: Env | null = null, seenAt = ''
 /** The surroundings a filter or formula needs: who is looking, what day it is, and how to name things. */
 export function env(): Env {
+  const key = `${minute}|${S.me?.id}|${S.me?.prefs?.tz}|${S.me?.prefs?.weekStart}|${lang}`
+  if (seen && key === seenAt) return seen
   const tz = S.me?.prefs?.tz || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-  return {
+  seenAt = key
+  return (seen = {
     me: S.me?.id, now: toWall(minute, tz), lang, tz, weekStart: S.me?.prefs?.weekStart ?? 0, user: (id) => S.people.get(id),
-    page: (id) => { for (const d of S.dbs.values()) { const r = d.rows.get(id); if (r) return r } const p = refOf(id); return p && !p.none && !p.trashed ? { title: p.title, icon: p.icon } : undefined },
-  }
+    page: (id) => { for (const d of S.dbs.values()) { const r = d.rows?.get(id); if (r) return r } const p = refOf(id); return p && !p.none && !p.trashed ? { title: p.title, icon: p.icon } : undefined },
+  })
 }
 
 /* ---------- starting ---------- */

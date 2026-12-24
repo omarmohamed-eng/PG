@@ -10,7 +10,7 @@ import type { DateVal } from '../../../shared/types.ts'
 import { call, copyText, pickFiles } from '../api.ts'
 import { L, lang, rtl, size } from '../i18n.ts'
 import { env, oops, person, refOf, S, toast, tryIt, UNTITLED, useT } from '../store.ts'
-import { ask, cx, drag, Face, Grow, Ib, menu, modal, PIcon, pop, Safe, Spin, type Item } from '../ui.tsx'
+import { cx, drag, Face, Grow, Ib, menu, modal, PIcon, pop, Safe, Spin, type Item } from '../ui.tsx'
 import { DatePick, pickIcon, colorItems, cname } from '../pickers.tsx'
 import { copyLink, pageItems } from '../actions.tsx'
 import { openPage } from '../route.ts'
@@ -250,12 +250,7 @@ function ButtonB({ ed, node, id, set }: BP) {
   const r = useRef<HTMLDivElement>(null)
   const settings = () => import('../db/acts.tsx').then((m) => m.buttonWin({ label: a.label, icon: a.icon, c: a.c, acts: a.acts, page: ed.id }, (v) => set(v)))
   useEffect(() => { if (once(id)) settings() }, [])
-  const run = async () => {
-    if (!a.acts?.length) { if (ed.o.edit) settings(); return }
-    for (const x of a.acts) if (x.k === 'confirm' && !(await ask({ title: x.msg || L('تأكيد', 'Are you sure?'), yes: x.yes, no: x.no }))) return
-    setBusy(true)
-    try { const o = await call('button.run', { page: ed.id, block: id }); if (o.open) openPage(o.open); else if (o.url) window.open(safeLink(o.url), '_blank', 'noopener'); else toast(L('تم', 'Done')) } catch (e) { oops(e) } finally { setBusy(false) }
-  }
+  const run = async () => { if (!a.acts?.length) { if (ed.o.edit) settings(); return } setBusy(true); await (await import('../db/cells.tsx')).runActs(a.acts, { page: ed.id, block: id }); setBusy(false) }
   return <div className="btnb" ref={r}><button className={cx('btn line c-' + (a.c || 'default'), a.c && a.c !== 'default' && 'tint')} data-go disabled={busy} onClick={run}>{busy ? <Spin size={16} /> : a.icon ? <PIcon icon={a.icon} s={17} /> : <MousePointerClick size={16} />}<span dir="auto">{a.label || L('زرار جديد', 'New button')}</span></button>{ed.o.edit && <Ib className="b-set" tip={L('إعدادات الزرار', 'Edit button')} onClick={settings}><Settings2 size={15} /></Ib>}</div>
 }
 
