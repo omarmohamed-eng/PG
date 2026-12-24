@@ -1,0 +1,13 @@
+services:
+  sales-desk:
+    build: .
+    container_name: digitell-sales
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+    networks: [digitell_default]
+    mem_limit: 768m
+networks:
+  digitell_default:
+    external: true

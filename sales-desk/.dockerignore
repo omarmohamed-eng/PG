@@ -1,0 +1,7 @@
+data
+node_modules
+.env
+*.csv
+*.db*
+test
+tools/*.png

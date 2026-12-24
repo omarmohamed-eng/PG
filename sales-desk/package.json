@@ -1,0 +1,9 @@
+{
+  "name": "digitell-sales-desk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DigiTell sales follow-up: call desk, companies, deals, quotes, sequences, rules and reports",
+  "main": "server.js",
+  "engines": { "node": ">=22.13" },
+  "scripts": { "start": "node server.js", "test": "node --test" }
+}
