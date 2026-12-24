@@ -404,5 +404,107 @@ addColumn('attachments', 'taken_on', 'TEXT');
 addColumn('patients', 'photo_consent', 'INTEGER NOT NULL DEFAULT 0');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_appt_ptoken ON appointments(ptoken)');
 
+// January plan, second set: family file, referrals, leads, patient source, material batches, dental lab, licenses.
+db.exec(`
+CREATE TABLE IF NOT EXISTS leads (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  name TEXT NOT NULL,
+  phone TEXT,
+  source TEXT,
+  service_id INTEGER,
+  notes TEXT,
+  status TEXT NOT NULL DEFAULT 'new',
+  assigned_to INTEGER,
+  next_follow_up TEXT,
+  lost_reason TEXT,
+  patient_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now', '+3 hours')),
+  updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS lead_notes (
+  id INTEGER PRIMARY KEY,
+  lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+  user_id INTEGER,
+  note TEXT NOT NULL,
+  at TEXT NOT NULL DEFAULT (datetime('now', '+3 hours'))
+);
+CREATE TABLE IF NOT EXISTS marketing_spend (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  month TEXT NOT NULL,
+  source TEXT NOT NULL,
+  amount REAL NOT NULL DEFAULT 0,
+  UNIQUE (clinic_id, month, source)
+);
+CREATE TABLE IF NOT EXISTS referrals (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  referrer_id INTEGER NOT NULL REFERENCES patients(id),
+  referred_id INTEGER NOT NULL UNIQUE REFERENCES patients(id),
+  reward REAL NOT NULL,
+  referrer_invoice_id INTEGER,
+  referred_invoice_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now', '+3 hours'))
+);
+CREATE TABLE IF NOT EXISTS stock_batches (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id) ON DELETE CASCADE,
+  batch_no TEXT NOT NULL,
+  expires_on TEXT,
+  qty_in REAL NOT NULL,
+  qty_left REAL NOT NULL,
+  received_on TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS batch_uses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  batch_id INTEGER NOT NULL REFERENCES stock_batches(id) ON DELETE CASCADE,
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER,
+  qty REAL NOT NULL,
+  user_id INTEGER,
+  used_at TEXT NOT NULL DEFAULT (datetime('now', '+3 hours'))
+);
+CREATE TABLE IF NOT EXISTS lab_orders (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  doctor_id INTEGER,
+  lab_name TEXT NOT NULL,
+  work_type TEXT NOT NULL,
+  teeth TEXT,
+  shade TEXT,
+  sent_on TEXT NOT NULL,
+  due_on TEXT,
+  received_on TEXT,
+  status TEXT NOT NULL DEFAULT 'sent',
+  cost REAL,
+  notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now', '+3 hours'))
+);
+CREATE TABLE IF NOT EXISTS licenses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  holder TEXT,
+  number TEXT,
+  issuer TEXT,
+  expires_on TEXT NOT NULL,
+  notes TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_leads ON leads(clinic_id, status);
+CREATE INDEX IF NOT EXISTS idx_batches ON stock_batches(item_id);
+CREATE INDEX IF NOT EXISTS idx_batch_uses ON batch_uses(batch_id);
+CREATE INDEX IF NOT EXISTS idx_lab_orders ON lab_orders(clinic_id, status);
+`);
+addColumn('patients', 'family_head_id', 'INTEGER');
+addColumn('patients', 'relation', 'TEXT');
+addColumn('patients', 'source', 'TEXT');
+addColumn('patients', 'referred_by', 'INTEGER');
+addColumn('clinics', 'referral_reward', 'REAL NOT NULL DEFAULT 50');
+
 db.dataDir = dataDir;
 module.exports = db;

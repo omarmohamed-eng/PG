@@ -272,6 +272,83 @@ db.transaction(() => {
   if (withIntake) db.prepare('UPDATE appointments SET intake=?, intake_at=?, ptoken=? WHERE id=?').run(JSON.stringify({ complaint: 'ألم في الركبة اليمنى عند صعود الدرج منذ أسبوعين', allergies: 'السلفا', chronic: 'ضغط دم مرتفع', medications: 'أملوديبين 5mg مرة يومياً', surgeries: 'استئصال الزائدة 2015', smoker: 'لا', pregnant: 'لا ينطبق' }), `${riyadh()} 07:40:00`, require('crypto').randomBytes(18).toString('base64url'), withIntake.id);
   db.prepare('UPDATE clinics SET tv_token=? WHERE id=?').run(require('crypto').randomBytes(18).toString('base64url'), cid);
 
+  // ---------- family, referrals, leads, sources, batches, dental lab, licenses ----------
+  const srcs = ['google', 'snapchat', 'instagram', 'referral', 'walkin', 'tiktok', 'google', 'snapchat', 'whatsapp', 'referral', 'walkin', 'instagram', 'snapchat', 'google', 'insurance', 'tiktok'];
+  patients.forEach((pt, k) => db.prepare('UPDATE patients SET source=? WHERE id=?').run(srcs[k % srcs.length], pt.id));
+  db.prepare('UPDATE patients SET referred_by=? WHERE id IN (?,?)').run(patients[5].id, patients[3].id, patients[9].id);
+  const refIns = db.prepare('INSERT INTO referrals (clinic_id,referrer_id,referred_id,reward,created_at) VALUES (?,?,?,?,?)');
+  refIns.run(cid, patients[5].id, patients[3].id, 50, `${riyadh(-40)} 15:00:00`);
+  refIns.run(cid, patients[5].id, patients[9].id, 50, `${riyadh(-12)} 11:00:00`);
+  // a family: the father pays for his wife and children from one account
+  const head = patients[0].id;
+  const headRow = db.prepare('SELECT phone FROM patients WHERE id=?').get(head);
+  db.prepare("UPDATE patients SET family_head_id=?, relation='زوجة' WHERE id=?").run(head, patients[1].id);
+  const kid = db.prepare(`INSERT INTO patients (clinic_id,file_no,name,gender,birth_date,phone,city,nationality,family_head_id,relation,source) VALUES (?,(SELECT MAX(file_no)+1 FROM patients WHERE clinic_id=?),?,?,?,?,?,?,?,?,?)`);
+  const kid1 = kid.run(cid, cid, 'سارة محمد الحربي', 'أنثى', '2014-09-12', headRow.phone, 'الرياض', 'سعودي', head, 'ابنة', 'google').lastInsertRowid;
+  const kid2 = kid.run(cid, cid, 'عبدالله محمد الحربي', 'ذكر', '2018-02-03', headRow.phone, 'الرياض', 'سعودي', head, 'ابن', 'google').lastInsertRowid;
+  const fv = db.prepare('INSERT INTO visits (clinic_id,patient_id,doctor_id,complaint,diagnosis,icd10,created_at) VALUES (?,?,?,?,?,?,?)');
+  const kidVisit = fv.run(cid, kid1, docs[1], 'حرارة وكحة منذ يومين', 'التهاب الحلق', 'J02.9', `${riyadh(-6)} 17:30:00`).lastInsertRowid;
+  const famInv = db.prepare('SELECT id FROM services WHERE clinic_id=? ORDER BY id LIMIT 1').get(cid).id;
+  const kidInv = db.prepare(`INSERT INTO invoices (clinic_id,invoice_no,patient_id,visit_id,issued_at,subtotal,discount,vat_rate,vat,total,patient_share,paid,status,qr)
+    VALUES (?,?,?,?,?,200,0,0,0,200,200,0,'issued','')`).run(cid, `INV-${riyadh().slice(0, 4)}-${String(db.prepare("SELECT COUNT(*) n FROM invoices WHERE clinic_id=? AND invoice_no LIKE ?").get(cid, `INV-${riyadh().slice(0, 4)}-%`).n + 1).padStart(5, '0')}`, kid1, kidVisit, `${riyadh(-6)} 17:50:00`).lastInsertRowid;
+  db.prepare('INSERT INTO invoice_items (invoice_id,service_id,description,qty,unit_price,line_total) VALUES (?,?,?,?,?,?)').run(kidInv, famInv, 'كشف أطفال', 1, 200, 200);
+  chainInvoice(kidInv);
+  void kid2;
+  // leads: people who asked and have not booked yet
+  const recep = db.prepare("SELECT id FROM users WHERE clinic_id=? AND role='reception' LIMIT 1").get(cid).id;
+  const leadIns = db.prepare('INSERT INTO leads (clinic_id,name,phone,source,service_id,notes,status,assigned_to,next_follow_up,lost_reason,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
+  const noteIns = db.prepare('INSERT INTO lead_notes (lead_id,user_id,note,at) VALUES (?,?,?,?)');
+  [
+    ['نوف سالم العتيبي', '0551203344', 'snapchat', 'حقن بوتوكس', 'سألت عن سعر البوتوكس للجبهة', 'new', riyadh(), null, -1, []],
+    ['أمل حمد الشهري', '0562230011', 'instagram', 'تنظيف بشرة', 'تريد عرض باقة التنظيف', 'contacted', riyadh(-1), null, -4, ['أرسلت لها عرض باقة 4 جلسات، ستقرر بعد الراتب']],
+    ['عادل بدر الجهني', '0543319900', 'google', 'تنظيف أسنان', 'يسأل عن مواعيد المساء', 'contacted', riyadh(1), null, -3, ['اتصلت به، يفضل بعد الساعة 6 مساءً']],
+    ['ريم سعود القحطاني', '0507781122', 'tiktok', 'جلسة ليزر', 'شاهدت فيديو الليزر', 'new', riyadh(), null, 0, []],
+    ['خالد فهد الدوسري', '0598876655', 'whatsapp', 'تاج زيركون', 'يريد عرض سعر لتاجين', 'booked', null, null, -9, ['أرسلت السعر', 'حجز موعد كشف مع د. ريم']],
+    ['جود ماجد العنزي', '0534456677', 'snapchat', 'فيلر (1 مل)', 'سألت عن فيلر الشفايف', 'lost', null, 'السعر مرتفع', -15, ['اتصلت مرتين، قالت السعر أعلى من عيادة أخرى']],
+    ['سامي عبدالله المالكي', '0581239876', 'google', 'كشف عام', 'سأل عن قبول التأمين', 'lost', null, 'لا نقبل تأمينه', -20, ['شركة تأمينه غير متعاقدة معنا']],
+    ['هيا ناصر السبيعي', '0526654433', 'instagram', 'حقن بوتوكس', 'تريد موعد قبل العيد', 'contacted', riyadh(-2), null, -6, ['أرسلت المواعيد المتاحة، لم ترد بعد']],
+    ['فهد علي الغامدي', '0559912345', 'snapchat', 'جلسة ليزر', 'يسأل عن ليزر الرجال', 'booked', null, null, -11, ['حجز أول جلسة']],
+  ].forEach(([name, phone, src, svcName, notes, status, next, lost, day, hist]) => {
+    const sv = db.prepare('SELECT id FROM services WHERE clinic_id=? AND name=?').get(cid, svcName);
+    const at = `${riyadh(day)} ${String(10 + Math.abs(day) % 9).padStart(2, '0')}:15:00`;
+    const lid = leadIns.run(cid, name, phone, src, sv ? sv.id : null, notes, status, recep, next, lost, at, at).lastInsertRowid;
+    hist.forEach((note, i) => noteIns.run(lid, recep, note, `${riyadh(day + i + 1 > 0 ? 0 : day + i + 1)} 12:${String(10 + i * 7).padStart(2, '0')}:00`));
+  });
+  // marketing spend per source, this month and last month
+  const spend = db.prepare('INSERT INTO marketing_spend (clinic_id,month,source,amount) VALUES (?,?,?,?)');
+  const thisMonth = riyadh().slice(0, 7), lastMonth = riyadh(-31).slice(0, 7);
+  [['snapchat', 3000], ['instagram', 1500], ['google', 2000], ['tiktok', 1000]].forEach(([src, amt]) => { spend.run(cid, thisMonth, src, amt); spend.run(cid, lastMonth, src, Math.round(amt * 0.8)); });
+  // injectables tracked by batch: who received which box
+  const itemIns = db.prepare('INSERT INTO stock_items (clinic_id,name,unit,qty,min_qty,cost,expiry) VALUES (?,?,?,?,?,?,?)');
+  const batchIns = db.prepare('INSERT INTO stock_batches (clinic_id,item_id,batch_no,expires_on,qty_in,qty_left,received_on) VALUES (?,?,?,?,?,?,?)');
+  const useIns = db.prepare('INSERT INTO batch_uses (clinic_id,batch_id,patient_id,qty,user_id,used_at) VALUES (?,?,?,?,?,?)');
+  const botox = itemIns.run(cid, 'بوتوكس 100 وحدة', 'عبوة', 0, 2, 950, null).lastInsertRowid;
+  const filler = itemIns.run(cid, 'فيلر هيالورونيك 1 مل', 'حقنة', 0, 3, 600, null).lastInsertRowid;
+  const lido = itemIns.run(cid, 'كريم مخدر موضعي', 'أنبوب', 0, 2, 45, null).lastInsertRowid;
+  const b1 = batchIns.run(cid, botox, 'C3421', riyadh(140), 6, 4, riyadh(-50)).lastInsertRowid;
+  const b2 = batchIns.run(cid, botox, 'B2210', riyadh(18), 2, 2, riyadh(-90)).lastInsertRowid;
+  const b3 = batchIns.run(cid, filler, 'F7781', riyadh(300), 8, 6, riyadh(-30)).lastInsertRowid;
+  batchIns.run(cid, lido, 'L0912', riyadh(200), 5, 4, riyadh(-20));
+  useIns.run(cid, b1, patients[5].id, 1, docs[2], `${riyadh(-14)} 17:05:00`);
+  useIns.run(cid, b1, patients[11].id, 1, docs[2], `${riyadh(-8)} 16:40:00`);
+  useIns.run(cid, b3, patients[5].id, 1, docs[2], `${riyadh(-14)} 17:08:00`);
+  useIns.run(cid, b3, patients[13].id, 1, docs[2], `${riyadh(-5)} 18:00:00`);
+  for (const id of [botox, filler, lido]) db.prepare('UPDATE stock_items SET qty=(SELECT SUM(qty_left) FROM stock_batches WHERE item_id=?), expiry=(SELECT MIN(expires_on) FROM stock_batches WHERE item_id=? AND qty_left>0) WHERE id=?').run(id, id, id);
+  void b2;
+  // dental lab work
+  const lab = db.prepare('INSERT INTO lab_orders (clinic_id,patient_id,doctor_id,lab_name,work_type,teeth,shade,sent_on,due_on,received_on,status,cost,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  lab.run(cid, patients[0].id, dentist, 'معمل الابتسامة الرقمي', 'تاج زيركون', '26', 'A2', riyadh(-6), riyadh(-1), null, 'sent', 450, 'بعد علاج العصب');
+  lab.run(cid, patients[12].id, dentist, 'معمل الدقة لتركيبات الأسنان', 'جسر 3 وحدات', '44-46', 'A3', riyadh(-3), riyadh(4), null, 'sent', 1200, null);
+  lab.run(cid, patients[2].id, dentist, 'معمل الابتسامة الرقمي', 'واقي ليلي', null, null, riyadh(-14), riyadh(-7), riyadh(-8), 'fitted', 300, null);
+  // licenses that expire
+  const lic = db.prepare('INSERT INTO licenses (clinic_id,kind,name,holder,number,issuer,expires_on,notes) VALUES (?,?,?,?,?,?,?,?)');
+  const docNames = db.prepare("SELECT id, name FROM users WHERE clinic_id=? AND role='doctor' ORDER BY id").all(cid);
+  docNames.forEach((d, i) => lic.run(cid, 'doctor', 'التصنيف المهني', d.name, `SCFHS-${17000 + i * 731}`, 'الهيئة السعودية للتخصصات الصحية', i === 1 ? riyadh(25) : riyadh(200 + i * 90), null));
+  lic.run(cid, 'clinic', 'ترخيص المنشأة الصحية', 'مجمع عيادات النخبة الطبي', 'MOH-1-1100-4521', 'وزارة الصحة', riyadh(310), null);
+  lic.run(cid, 'clinic', 'رخصة البلدية', 'مجمع عيادات النخبة الطبي', 'BLD-40-88213', 'أمانة منطقة الرياض', riyadh(52), 'التجديد من منصة بلدي');
+  lic.run(cid, 'clinic', 'شهادة السلامة', 'مجمع عيادات النخبة الطبي', 'CD-221905', 'المديرية العامة للدفاع المدني', riyadh(160), null);
+  lic.run(cid, 'device', 'تسجيل جهاز الليزر', 'جهاز الليزر', 'MDMA-2025-7781', 'الهيئة العامة للغذاء والدواء', riyadh(420), null);
+
   const comments = ['تعامل راقٍ والطبيب شرح الحالة بوضوح', 'الانتظار كان قصيراً والاستقبال ممتاز', null, 'تجربة جيدة، أتمنى توفر مواقف أكثر', 'عيادة نظيفة ومنظمة', null, 'الدكتور استمع لي جيداً'];
   const doneAppts = db.prepare("SELECT id FROM appointments WHERE clinic_id=? AND status='done' ORDER BY start_at DESC").all(cid);
   const rate = db.prepare('UPDATE appointments SET rate_token=?, rating=?, rating_comment=? WHERE id=?');

@@ -25,7 +25,7 @@ app.use('/api', (req, res, next) => {
 });
 const smallJson = express.json({ limit: '1mb' });
 const uploadJson = express.json({ limit: '8mb' });
-app.use((req, res, next) => (/\/attachments$/.test(req.path) ? uploadJson : smallJson)(req, res, next));
+app.use((req, res, next) => (/\/attachments$|^\/api\/import\/parse$/.test(req.path) ? uploadJson : smallJson)(req, res, next));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // ---------- helpers ----------
@@ -156,7 +156,7 @@ app.get('/api/me', auth, wrap((req) => {
 }));
 
 // ---------- clinic settings ----------
-const CLINIC_FIELDS = ['name', 'name_en', 'vat_number', 'cr_number', 'license_number', 'phone', 'city', 'address',
+const CLINIC_FIELDS = ['referral_reward', 'name', 'name_en', 'vat_number', 'cr_number', 'license_number', 'phone', 'city', 'address',
   'vat_rate', 'online_booking', 'open_time', 'close_time', 'slot_min', 'zero_vat_citizens', 'recall_msg',
   'street', 'building_no', 'district', 'postal_code'];
 app.put('/api/clinic', auth, role('admin'), wrap((req) => {
@@ -220,11 +220,13 @@ for (const [table, fields] of [['services', ['name', 'code', 'price', 'duration_
 
 // ---------- patients ----------
 const PATIENT_FIELDS = ['name', 'national_id', 'id_type', 'nationality', 'gender', 'birth_date', 'phone', 'email', 'city',
-  'blood_type', 'allergies', 'chronic', 'insurer_id', 'policy_no', 'member_no', 'insurance_expiry', 'notes'];
+  'blood_type', 'allergies', 'chronic', 'insurer_id', 'policy_no', 'member_no', 'insurance_expiry', 'notes', 'source', 'referred_by'];
+let growth = null; // set once the January growth module is mounted below
 
 function validatePatient(f) {
   if (f.national_id && !/^[12]\d{9}$/.test(f.national_id)) throw new HttpError(400, 'رقم الهوية/الإقامة يجب أن يكون 10 أرقام ويبدأ بـ 1 أو 2');
   if (f.phone && !/^(05\d{8}|\+9665\d{8}|9665\d{8})$/.test(f.phone)) throw new HttpError(400, 'رقم الجوال غير صحيح (مثال 05xxxxxxxx)');
+  if (f.source && growth && !growth.SOURCES.includes(f.source)) throw new HttpError(400, 'مصدر المريض غير صحيح');
 }
 function createPatient(clinicId, f) {
   validatePatient(f);
@@ -246,7 +248,9 @@ app.get('/api/patients', auth, wrap((req) => {
 }));
 
 app.post('/api/patients', auth, wrap((req) => {
-  const r = createPatient(req.user.clinic_id, pick(req.body, PATIENT_FIELDS));
+  const f = pick(req.body, PATIENT_FIELDS);
+  const r = createPatient(req.user.clinic_id, f);
+  growth.onPatientCreated(req.user.clinic_id, r.id, f);
   audit(req, 'create', 'patient', r.id);
   return r;
 }));
@@ -491,7 +495,12 @@ function issueInvoice(cid, body) {
   return { id, invoice_no: invoiceNo, total: c.total };
 }
 app.post('/api/invoices', auth, role('admin', 'reception', 'accountant', 'doctor'), wrap((req) => {
-  const out = issueInvoice(req.user.clinic_id, req.body);
+  const ref = growth.referralDiscount(req.user.clinic_id, req.body.patient_id, req.body.referral_credits);
+  const out = db.transaction(() => {
+    const inv = issueInvoice(req.user.clinic_id, ref.amount ? { ...req.body, discount: round2((Number(req.body.discount) || 0) + ref.amount) } : req.body);
+    ref.mark(inv.id);
+    return inv;
+  })();
   audit(req, 'create', 'invoice', out.id);
   return { id: out.id, invoice_no: out.invoice_no };
 }));
@@ -841,7 +850,7 @@ app.get('/api/alerts', auth, wrap((req) => {
     WHERE a.clinic_id=? AND a.status='booked' AND substr(a.start_at,1,10)=date(?, '+1 day') ORDER BY a.start_at`).all(cid, d);
   const results = db.prepare(`SELECT COUNT(*) n FROM orders WHERE clinic_id=? AND status='ordered'`).get(cid).n;
   const lowStock = db.prepare(`SELECT id,name,qty,min_qty,unit,expiry FROM stock_items WHERE clinic_id=? AND (qty <= min_qty OR (expiry IS NOT NULL AND expiry <= date(?, '+30 days'))) ORDER BY name LIMIT 20`).all(cid, d);
-  return { followups, insurance, unconfirmed, pendingOrders: results, lowStock };
+  return { followups, insurance, unconfirmed, pendingOrders: results, lowStock, ...growth.alerts(cid) };
 }));
 
 // ---------- dashboard & reports ----------
@@ -961,6 +970,7 @@ app.post('/api/public/:slug/book', wrap((req) => {
 
 // ---------- errors & SPA ----------
 const features = require('./features')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, addMinutes, assertFree, assertResourceFree, nextQueueNo, issueInvoice });
+growth = require('./growth')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, assertFree, createPatient });
 app.use('/api', (req, res) => res.status(404).json({ error: 'غير موجود' }));
 app.get('/book/:slug', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'book.html')));
 app.get('/rate/:token', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'rate.html')));
