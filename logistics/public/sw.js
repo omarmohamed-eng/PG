@@ -1,6 +1,6 @@
 // الواجهة تفتح بدون إنترنت. البيانات (/api) لا تُخزَّن حتى لا تظهر أرقام قديمة.
-const CACHE = 'logistics-v1';
-const SHELL = ['/', '/style.css', '/js/icons.js', '/js/maps.js', '/js/en.js', '/js/core.js', '/js/staff.js', '/js/field.js', '/manifest.webmanifest', '/icons/icon-192.png'];
+const CACHE = 'logistics-v2';
+const SHELL = ['/', '/style.css', '/js/icons.js', '/js/en.js', '/js/core.js', '/js/live.js', '/js/staff.js', '/js/field.js', '/js/map.js', '/js/pallets.js', '/js/app.js', '/vendor/leaflet.js', '/vendor/leaflet.css', '/vendor/jsqr.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

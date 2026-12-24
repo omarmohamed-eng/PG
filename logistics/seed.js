@@ -1,5 +1,5 @@
 // بيانات تجريبية: شركة في مصر وشركة في السعودية. كل الأسماء والأرقام وهمية.
-const { crypto, hashPassword, addDays } = require('./lib/util');
+const { crypto, hashPassword, addDays, distance } = require('./lib/util');
 const { COUNTRIES } = require('./lib/countries');
 
 const DATA = {
@@ -23,7 +23,26 @@ const DATA = {
   },
 };
 
-function seed(db) {
+// نقاط تقريبية على الطرق الرئيسية، لحركة الشاحنات التجريبية فقط
+const ROADS = {
+  'الإسكندرية|القاهرة': [[31.2, 29.92], [31.02, 29.8], [30.86, 29.93], [30.62, 30.17], [30.4, 30.42], [30.2, 30.7], [30.07, 30.98], [30.04, 31.24]],
+  'أسيوط|القاهرة': [[27.18, 31.18], [27.56, 30.8], [28.1, 30.75], [28.65, 30.84], [29.07, 31.09], [29.34, 31.2], [29.7, 31.27], [30.04, 31.24]],
+  'القاهرة|طنطا': [[30.04, 31.24], [30.18, 31.21], [30.46, 31.18], [30.56, 31.15], [30.79, 31]],
+  'جدة|الرياض': [[21.49, 39.19], [21.43, 39.75], [21.27, 40.42], [22.1, 41.6], [22.72, 42.17], [23.5, 43.6], [24.05, 45.27], [24.47, 46.27], [24.71, 46.72]],
+  'بريدة|الرياض': [[26.33, 43.97], [26.1, 44.1], [25.9, 45.35], [25.3, 45.95], [24.71, 46.72]],
+  'الرياض|أبها': [[24.71, 46.72], [24.15, 47.3], [23.52, 46.84], [22.28, 46.73], [20.46, 45.57], [20.49, 44.8], [19.53, 43.5], [18.3, 42.73], [18.22, 42.5]],
+};
+const xy = ([lat, lng]) => ({ lat, lng });
+function along(road, f) {
+  const d = road.slice(1).map((p, i) => distance(xy(road[i]), xy(p))), all = d.reduce((a, b) => a + b, 0);
+  let left = Math.max(0, Math.min(1, f)) * all, i = 0;
+  while (i < d.length - 1 && left > d[i]) left -= d[i++];
+  const k = left / d[i], a = road[i], b = road[i + 1];
+  return { lat: a[0] + (b[0] - a[0]) * k, lng: a[1] + (b[1] - a[1]) * k, km: all / 1000, heading: Math.round((Math.atan2((b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180), b[0] - a[0]) * 180 / Math.PI + 360) % 360) };
+}
+const point = (p, speed, at) => ({ lat: p.lat, lng: p.lng, speed, heading: p.heading ?? null, accuracy: 8, battery: null, at });
+
+function seed(db, G = require('./lib/gps').gps((sql) => db.prepare(sql))) {
   let x = 20261224;
   const rnd = () => ((x = (x * 48271) % 2147483647) - 1) / 2147483646;
   const pick = (a) => a[Math.floor(rnd() * a.length)], int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
@@ -114,8 +133,9 @@ function seed(db) {
       return t;
     };
     trip(0, d.other[1], d.city, 'done', 90, -80); trip(1, d.city, d.other[0], 'done', 70, -60); trip(2, d.ports[0], d.city, 'done', 50, -40);
-    trip(3, d.ports[0], d.city, 'road', 5, 2.5); trip(4, d.other[2], d.city, 'road', 4, 3.5); trip(5, d.city, d.other[3], 'road', 8, -1.5);
-    trip(6, d.city, d.other[1], 'planned', 0, 16);
+    const [r1, r2, r3] = cc === 'EG' ? [[2, 1.2], [3, 2.6], [4, -1.5]] : [[8, 5], [2, 2.8], [22, -1.5]];
+    const live = [trip(3, d.ports[0], d.city, 'road', ...r1), trip(4, d.other[2], d.city, 'road', ...r2), trip(5, d.city, d.other[3], 'road', ...r3)];
+    const plan = trip(6, d.city, d.other[1], 'planned', 0, 16);
     ship({ service: 'container', stage: 'source', from: d.ports[0], h: 2, free: 12 }); ship({ stage: 'courier', courier: couriers[3], area: d.areas[3], h: 3, confirmed: 1 }); ship({ stage: 'delivered', courier: couriers[0], h: 26, closed: 0.1 }); ship({ stage: 'warehouse', h: 2, confirmed: 1 });
     // المخزون والطلبات
     const items = [['عطر الندى 100 مل', 1], ['عطر الندى 50 مل', 1], ['بخور فاخر', 1], ['قهوة مختصة 250 جم', 2], ['قهوة مختصة 1 كجم', 2], ['لعبة تركيب', 4]].map(([name, c], i) => run('INSERT INTO items (company_id, client_id, name, barcode, min_qty) VALUES (?,?,?,?,?)', co, clients[c], name, `62200000${cc === 'EG' ? 1 : 2}${100 + i}`, 40));
@@ -128,11 +148,73 @@ function seed(db) {
     const any = db.prepare("SELECT id, client_id FROM shipments WHERE company_id = ? AND stage = 'returned' LIMIT 2").all(co);
     any.forEach((s, i) => run('INSERT INTO tickets (company_id, shipment_id, client_id, source, text, due, created_at) VALUES (?,?,?,?,?,?,?)', co, s.id, s.client_id, 'receiver', ['الشحنة وصلت متأخرة يومين', 'الكرتونة وصلت مفتوحة'][i], addDays(today, 1 + i * 4), ago(130 - i * 90)));
     db.prepare('UPDATE companies SET seq = ? WHERE id = ?').run(seq, co);
+    // بلتات: على الطريق، ونص محمّلة، ومجمّعة طرود، ومخزنة
+    let plt = 1000;
+    const pallet = (kind, status, o = {}) => { const code = `PLT-${++plt}`, id = run('INSERT INTO pallets (company_id, code, kind, shipment_id, no, total, status, warehouse_id, bin, trip_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', co, code, kind, o.ship || null, o.no || null, o.total || null, status, o.wh || null, o.bin || null, o.trip || null, ago(6)); run("INSERT INTO pallet_moves (company_id, pallet_id, kind, note, user_id, at) VALUES (?,?,'created',?,?,?)", co, id, o.bin || null, admin, ago(6)); return { id, code }; };
+    const loadsOf = (t) => db.prepare('SELECT id FROM shipments WHERE trip_id = ? ORDER BY id').all(t);
+    for (const t of live) for (const x of loadsOf(t)) { const n = int(4, 8); db.prepare('UPDATE shipments SET pieces = ? WHERE id = ?').run(n, x.id); for (let i = 1; i <= n; i++) pallet('load', 'road', { ship: x.id, no: i, total: n, trip: t }); }
+    loadsOf(plan).forEach((x, k) => { db.prepare('UPDATE shipments SET pieces = 6 WHERE id = ?').run(x.id); for (let i = 1; i <= 6; i++) { const on = k === 0 || (k === 1 && i <= 4); pallet('load', on ? 'loaded' : 'open', { ship: x.id, no: i, total: 6, trip: on ? plan : null }); } });
+    const mix = pallet('mixed', 'stored', { wh, bin: 'D-01-01' }); pallet('mixed', 'open', { wh });
+    for (const x of db.prepare("SELECT id, code FROM shipments WHERE company_id = ? AND stage = 'warehouse' AND service = 'parcel' ORDER BY id LIMIT 6").all(co)) { db.prepare('UPDATE shipments SET pallet_id = ? WHERE id = ?').run(mix.id, x.id); run("INSERT INTO pallet_moves (company_id, pallet_id, kind, note, user_id, at) VALUES (?,?,'added',?,?,?)", co, mix.id, x.code, admin, ago(3)); }
+    [0, 0, 3, 4].forEach((k, i) => { const bin = `P-0${i + 1}-01`, p = pallet('stock', 'stored', { wh, bin }); run('INSERT INTO stock (company_id, item_id, warehouse_id, bin, lot, expiry, pallet, qty) VALUES (?,?,?,?,?,?,?,?)', co, items[k], wh, bin, 'L9', addDays(today, 420), p.code, 240); });
+    db.prepare('UPDATE companies SET plt_seq = ? WHERE id = ?').run(plt, co);
+    // أثر حركة الشاحنات من وقت التحرك حتى الآن. الثالثة واقفة على الطريق
+    live.forEach((tid, i) => {
+      const t = db.prepare('SELECT * FROM trips WHERE id = ?').get(tid), road = ROADS[`${t.from_city}|${t.to_city}`], v = { id: t.vehicle_id }, a = Date.parse(t.departed_at), b = Date.parse(t.eta), end = i === 2 ? Date.now() - 95 * 6e4 : Date.now(), stop = 0.78;
+      const n = 160; for (let k = 0; k <= n; k++) { const at = a + (end - a) * k / n, f = i === 2 ? stop * k / n : (at - a) / (b - a), p = along(road, f); G.record(co, { vehicle: v }, point(p, i === 2 ? (k === n ? 0 : 74) : Math.round(p.km / ((b - a) / 36e5) + Math.sin(k) * 9), new Date(at)), 'sim'); }
+      if (i === 2) for (let k = 9; k >= 0; k--) G.record(co, { vehicle: v }, point(along(road, stop), 0, new Date(Date.now() - k * 10 * 6e4)), 'sim');
+    });
+    for (const v of vehicles) if (!db.prepare('SELECT loc_at FROM vehicles WHERE id = ?').get(v).loc_at) G.record(co, { vehicle: { id: v } }, point({ lat: clat + 0.012, lng: clng + 0.01 }, 0, new Date()), 'sim');
     // ترتيب المحطات
     for (const c of couriers) db.prepare("SELECT id FROM shipments WHERE courier_id = ? AND stage = 'courier' ORDER BY to_area, lat").all(c).forEach((s, i) => db.prepare('UPDATE shipments SET stop_no = ? WHERE id = ?').run(i + 1, s.id));
+    // مسار المناديب اليوم بين العناوين اللي سلّموها
+    for (const c of couriers) {
+      const done = db.prepare("SELECT lat, lng, closed_at FROM shipments WHERE courier_id = ? AND stage = 'delivered' AND closed_at > ? AND lat IS NOT NULL ORDER BY closed_at").all(c, ago(3));
+      let prev = { lat: clat, lng: clng, t: Date.now() - 2.9 * 36e5 };
+      for (const x of done) { const t = Date.parse(x.closed_at); for (let k = 1; k <= 6; k++) G.record(co, { user: { id: c } }, point({ lat: prev.lat + (x.lat - prev.lat) * k / 6, lng: prev.lng + (x.lng - prev.lng) * k / 6 }, k === 6 ? 0 : 32, new Date(prev.t + (t - prev.t) * k / 6)), 'sim'); prev = { ...x, t }; }
+      G.record(co, { user: { id: c } }, point(prev, 18, new Date()), 'sim');
+    }
   };
   db.exec('BEGIN');
   try { makeCompany('EG'); makeCompany('SA'); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+// حركة تجريبية كل 10 ثواني. أي شاحنة أو مندوب بيبعت موقع حقيقي لا تلمسه المحاكاة
+function tick(db, G) {
+  const q = (sql) => db.prepare(sql), busy = (r) => r.loc_src && r.loc_src !== 'sim' && Date.now() - Date.parse(r.loc_at) < 10 * 6e4;
+  for (const t of q("SELECT t.*, v.loc_src, v.loc_at, v.speed FROM trips t JOIN vehicles v ON v.id = t.vehicle_id JOIN companies c ON c.id = t.company_id WHERE c.demo = 1 AND t.status = 'road'").all()) {
+    const road = ROADS[`${t.from_city}|${t.to_city}`]; if (!road || busy(t)) continue;
+    let a = Date.parse(t.departed_at), b = Date.parse(t.eta), f = (Date.now() - a) / (b - a);
+    if (f > 1) { const last = q('SELECT lat, lng FROM vehicles WHERE id = ?').get(t.vehicle_id); G.record(t.company_id, { vehicle: { id: t.vehicle_id } }, point(last, 0, new Date()), 'sim'); continue; }
+    if (f > 0.95) { // وصلت تقريباً: تبدأ الطريق من الأول عشان التجربة تفضل حية
+      const len = b - a; a = Date.now() - len * 0.1; b = a + len; f = 0.1;
+      q('DELETE FROM positions WHERE trip_id = ?').run(t.id); q('UPDATE trips SET departed_at = ?, eta = ? WHERE id = ?').run(new Date(a).toISOString(), new Date(b).toISOString(), t.id);
+    }
+    const p = along(road, f); G.record(t.company_id, { vehicle: { id: t.vehicle_id } }, point(p, Math.round(p.km / ((b - a) / 36e5) + Math.sin(Date.now() / 6e4) * 7), new Date()), 'sim');
+  }
+  for (const u of q("SELECT u.* FROM users u JOIN companies c ON c.id = u.company_id WHERE c.demo = 1 AND u.role = 'courier' AND u.active = 1 AND u.lat IS NOT NULL").all()) {
+    if (busy(u)) continue;
+    const next = q("SELECT lat, lng FROM shipments WHERE courier_id = ? AND stage = 'courier' AND flag IS NULL AND lat IS NOT NULL ORDER BY stop_no LIMIT 1").get(u.id), d = next ? distance(u, next) : 0, k = d > 120 ? 60 / d : 0;
+    G.record(u.company_id, { user: u }, point(next ? { lat: u.lat + (next.lat - u.lat) * k, lng: u.lng + (next.lng - u.lng) * k } : u, k ? 22 : 0, new Date()), 'sim');
+  }
+}
+function wipe(db) {
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name);
+  db.exec('PRAGMA foreign_keys = OFF; BEGIN');
+  try {
+    db.exec('DELETE FROM order_lines WHERE order_id IN (SELECT id FROM orders WHERE company_id IN (SELECT id FROM companies WHERE demo = 1)); DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE company_id IN (SELECT id FROM companies WHERE demo = 1));');
+    for (const t of tables) if (db.prepare(`PRAGMA table_info(${t})`).all().some((c) => c.name === 'company_id')) db.exec(`DELETE FROM ${t} WHERE company_id IN (SELECT id FROM companies WHERE demo = 1)`);
+    db.exec('DELETE FROM companies WHERE demo = 1; COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; } finally { db.exec('PRAGMA foreign_keys = ON'); }
+}
+// الشركات التجريبية ترجع لحالتها الأولى كل يوم. الشركات الحقيقية لا تتأثر
+function keepFresh(db, G) {
+  const check = () => {
+    const c = db.prepare('SELECT MIN(created_at) d FROM companies WHERE demo = 1').get().d, age = c ? (Date.now() - Date.parse(c)) / 36e5 - 2000 : Infinity;
+    if (age > 30 || (age > 12 && new Date().getUTCHours() === 2)) { if (c) wipe(db); seed(db, G); }
+  };
+  check(); setInterval(() => { try { check(); } catch (e) { console.error(e); } }, 6e5).unref();
+  setInterval(() => { try { tick(db, G); } catch (e) { console.error(e); } }, 10000).unref();
 }
 
 if (require.main === module) {
@@ -140,4 +222,4 @@ if (require.main === module) {
   if (db.prepare('SELECT 1 FROM companies LIMIT 1').get()) { console.log('قاعدة البيانات فيها بيانات بالفعل، لم يتغير شيء'); process.exit(0); }
   seed(db); console.log('تمت إضافة البيانات التجريبية. شغّل البرنامج بـ DEMO=1');
 }
-module.exports = { seed };
+module.exports = { seed, tick, wipe, keepFresh };

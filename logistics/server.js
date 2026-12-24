@@ -4,6 +4,7 @@ const QRCode = require('qrcode');
 const { open } = require('./db');
 const U = require('./lib/util');
 const C = require('./lib/countries');
+const { gps: makeGps, parse: parseGps } = require('./lib/gps');
 const { HttpError, bad, text, need, phone, money, num, day, coords, distance, now, addDays, crypto } = U;
 
 const SESSION_DAYS = 30;
@@ -12,12 +13,16 @@ const REASONS = ['noanswer', 'refused', 'postponed', 'address', 'nomoney', 'clos
 
 function createApp(db = open(), opts = {}) {
   const demo = opts.demo ?? process.env.DEMO === '1';
+  // خرائط الشوارع: OpenStreetMap افتراضياً، وتتغير لمزود مدفوع من غير تعديل الكود
+  const tiles = process.env.MAP_TILES || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  const tileHost = new URL(tiles.replace('{s}', 'a')).origin.replace('//a.', '//*.');
+  const mapCfg = { url: tiles, attr: process.env.MAP_ATTR || '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' };
   const app = express();
   app.disable('x-powered-by');
   if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1);
   app.use((req, res, next) => {
-    res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin',
-      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });
+    res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Content-Security-Policy': `default-src 'self'; img-src 'self' data: blob: ${tileHost}; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'` });
     if (req.path.startsWith('/api')) res.set('Cache-Control', 'no-store');
     next();
   });
@@ -38,6 +43,19 @@ function createApp(db = open(), opts = {}) {
     q('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?,?,?)').run(U.sha(token), userId, new Date(Date.now() + SESSION_DAYS * 864e5).toISOString());
     res.setHeader('Set-Cookie', `sid=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
   }
+  const G = makeGps(q);
+  // المفتاح في الرابط يخص شاحنة واحدة، أو الشركة كلها مع رقم الجهاز (IMEI) لأجهزة التتبع
+  app.all('/api/gps/:key', (req, res) => {
+    const key = String(req.params.key), p = parseGps(req.query, req.body);
+    let v = q('SELECT id, company_id FROM vehicles WHERE gps_key = ? AND active = 1').get(key);
+    if (!v) {
+      const c = q('SELECT id FROM companies WHERE gps_key = ?').get(key);
+      v = c && p.id && q('SELECT id, company_id FROM vehicles WHERE company_id = ? AND gps_id = ? AND active = 1').get(c.id, String(p.id));
+    }
+    if (!v) { throttle(`gps:${req.ip}`, 200); throw new HttpError(404, 'جهاز غير معروف'); }
+    if (!G.record(v.company_id, { vehicle: v }, p, 'device')) throw bad('موقع غير صحيح');
+    res.json({ ok: true });
+  });
   app.use('/api', (req, _res, next) => {
     // أي تعديل لازم يكون JSON من نفس الموقع، لمنع الطلبات من مواقع أخرى
     if (req.method !== 'GET' && !req.is('application/json')) return next(bad('طلب غير صحيح'));
@@ -129,7 +147,7 @@ function createApp(db = open(), opts = {}) {
   }
 
   // ---------- الدخول ----------
-  app.get('/api/public', (_req, res) => res.json({ demo }));
+  app.get('/api/public', (_req, res) => res.json({ demo, map: mapCfg }));
   app.post('/api/register', (req, res) => {
     throttle('reg:' + req.ip);
     const b = req.body || {}, c = C.COUNTRIES[b.country];
@@ -184,11 +202,51 @@ function createApp(db = open(), opts = {}) {
     q('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').run(req.user.id, U.sha(cookie(req)));
     res.json({ ok: true });
   });
+  // موبايل السائق يحدّث مكان الشاحنة التي يقود بها الآن
   app.post('/api/me/location', auth('courier', 'driver'), (req, res) => {
-    const l = coords(req.body);
-    if (l.lat !== null) q('UPDATE users SET lat = ?, lng = ?, loc_at = ? WHERE id = ?').run(l.lat, l.lng, now(), req.user.id);
-    res.json({ ok: true });
+    const b = req.body || {}, list = (Array.isArray(b.points) ? b.points : [b]).slice(-300);
+    const v = req.user.role === 'driver' ? q("SELECT v.id FROM trips t JOIN vehicles v ON v.id = t.vehicle_id WHERE t.driver_id = ? AND t.status = 'road' ORDER BY t.id DESC LIMIT 1").get(req.user.id) : null;
+    let ok = 0;
+    tx(() => { for (const x of list) {
+      const n = (k) => (Number.isFinite(x?.[k]) ? x[k] : null), p = { lat: n('lat'), lng: n('lng'), speed: n('speed') === null ? null : n('speed') * 3.6, heading: n('heading'), accuracy: n('accuracy'), battery: null, at: new Date(n('at') || Date.now()) };
+      if (Number.isNaN(p.at.getTime())) continue;
+      if (G.record(req.co.id, { user: req.user }, p, 'phone')) ok++;
+      if (v) G.record(req.co.id, { vehicle: v }, p, 'phone');
+    } });
+    res.json({ ok, vehicle: !!v });
   });
+
+  // ---------- الخريطة المباشرة ----------
+  const cityXY = (co, c) => C.COUNTRIES[co.country].cities[c];
+  const destOf = (co, t) => { const w = t.warehouse_id && q('SELECT lat, lng FROM warehouses WHERE id = ?').get(t.warehouse_id); return w?.lat != null ? [w.lat, w.lng] : cityXY(co, t.to_city); };
+  app.get('/api/live', auth('admin', 'ops', 'warehouse'), (req, res) => {
+    const co = req.co;
+    const trucks = q('SELECT * FROM vehicles WHERE company_id = ? AND active = 1 ORDER BY id').all(co.id).map((v) => {
+      const t = q("SELECT t.id, t.code, t.from_city, t.to_city, t.eta, t.warehouse_id, u.name driver, u.phone FROM trips t JOIN users u ON u.id = t.driver_id WHERE t.vehicle_id = ? AND t.status = 'road'").get(v.id);
+      return { id: v.id, plate: v.plate, type: v.type, ...G.pub(v), trip: t || null, left: t ? G.remaining(v, destOf(co, t)) : null };
+    });
+    const people = q("SELECT * FROM users WHERE company_id = ? AND role = 'courier' AND active = 1 ORDER BY id").all(co.id).map((u) => ({ id: u.id, name: u.name, phone: u.phone, ...G.pub(u),
+      open: q("SELECT COUNT(*) n FROM shipments WHERE courier_id = ? AND stage = 'courier'").get(u.id).n }));
+    res.json({ trucks, couriers: people, warehouses: q('SELECT id, name, city, lat, lng FROM warehouses WHERE company_id = ?').all(co.id) });
+  });
+  app.get('/api/trips/:id/path', auth('admin', 'ops', 'driver'), (req, res) => {
+    const t = tripFor(req, req.params.id), v = q('SELECT * FROM vehicles WHERE id = ?').get(t.vehicle_id);
+    res.json({ ...G.path('trip_id = ?', t.id), from: cityXY(req.co, t.from_city), to: destOf(req.co, t), live: t.status === 'road' ? { ...G.pub(v), left: G.remaining(v, destOf(req.co, t)) } : null });
+  });
+  app.get('/api/couriers/:id/path', auth('admin', 'ops'), (req, res) => {
+    const u = person(req, req.params.id, 'courier');
+    res.json({ ...G.path('user_id = ? AND at >= ?', u.id, dayStart(req.co, today(req.co))), live: G.pub(u),
+      stops: q("SELECT id, code, to_name, lat, lng, stop_no, stage, flag FROM shipments WHERE courier_id = ? AND lat IS NOT NULL AND (stage = 'courier' OR (stage = 'delivered' AND closed_at >= ?)) ORDER BY stop_no").all(u.id, dayStart(req.co, today(req.co))) });
+  });
+  // مكان الشحنة الآن: من الشاحنة أو من المندوب
+  function liveOf(co, s) {
+    if (s.stage === 'road' && s.trip_id) {
+      const t = q('SELECT * FROM trips WHERE id = ?').get(s.trip_id), v = q('SELECT * FROM vehicles WHERE id = ?').get(t.vehicle_id);
+      return v.lat === null ? null : { kind: 'truck', ...G.pub(v), dest: destOf(co, t), left: G.remaining(v, destOf(co, t)) };
+    }
+    if (s.stage === 'courier' && !s.flag) { const u = q('SELECT * FROM users WHERE id = ?').get(s.courier_id); return u.lat === null ? null : { kind: 'courier', ...G.pub(u), dest: s.lat != null ? [s.lat, s.lng] : null }; }
+    return null;
+  }
 
   // ---------- الرئيسية ----------
   function alerts(req) {
@@ -199,6 +257,15 @@ function createApp(db = open(), opts = {}) {
       push('high', 'fake', 'محاولة تسليم مشكوك فيها', `${a.code} · ${a.courier}`, `#/shipments/${a.shipment_id}`);
     for (const r of q("SELECT t.*, u.name driver FROM trips t JOIN users u ON u.id = t.driver_id WHERE t.company_id = ? AND t.status = 'road' AND t.eta < ? ORDER BY t.eta LIMIT 5").all(co.id, now()))
       push('high', 'late', 'شاحنة متأخرة عن موعدها', `${r.from_city} ← ${r.to_city} · ${r.driver}`, `#/trips/${r.id}`);
+    for (const r of q("SELECT t.id trip, t.from_city, t.to_city, t.departed_at, t.warehouse_id, t.eta teta, v.* FROM trips t JOIN vehicles v ON v.id = t.vehicle_id WHERE t.company_id = ? AND t.status = 'road'").all(co.id)) {
+      const st = G.state(r), still = G.stillMin(r), left = G.remaining(r, destOf(co, r)), name = `${r.plate} · ${r.from_city} ← ${r.to_city}`;
+      if (st === 'none' || (st === 'offline' && Date.now() - Date.parse(r.loc_at) > 30 * 6e4)) push('mid', 'gps', st === 'none' ? 'شاحنة على الطريق من غير GPS' : 'إشارة GPS مقطوعة', name, `#/trips/${r.trip}`);
+      else if (left && left.km <= 3) push('low', 'gps', 'شاحنة قربت توصل', name, `#/trips/${r.trip}`);
+      else if (still >= 45) push('high', 'gps', 'شاحنة واقفة من فترة', `${name} · ${still} دقيقة`, `#/trips/${r.trip}`);
+      else if (left && Date.parse(left.eta) > Date.parse(r.teta) + 45 * 6e4 && r.teta > now()) push('mid', 'late', 'شاحنة هتتأخر حسب مكانها', name, `#/trips/${r.trip}`);
+    }
+    for (const r of q("SELECT t.id, t.code, COUNT(*) n FROM pallets p JOIN trips t ON t.id = p.trip_id WHERE p.company_id = ? AND p.status = 'road' AND t.status = 'done' GROUP BY t.id LIMIT 5").all(co.id))
+      push('high', 'pallet', 'بلتات لم تُستلم بعد وصول الرحلة', `${r.code} · ${r.n} بلتة`, `#/trips/${r.id}`);
     for (const u of q("SELECT id, name FROM users WHERE company_id = ? AND role = 'courier' AND active = 1").all(co.id)) {
       const cash = cashInHand(u.id);
       if (cash >= co.cod_limit) push('high', 'cash', 'عهدة وصلت الحد الأقصى', u.name, '#/cash');
@@ -233,8 +300,8 @@ function createApp(db = open(), opts = {}) {
     const co = req.co, t = today(co), t0 = dayStart(co, t);
     const delivered = q("SELECT COUNT(*) n, COALESCE(SUM(collected),0) cash FROM shipments WHERE company_id = ? AND stage = 'delivered' AND closed_at >= ?").get(co.id, t0);
     const failed = q('SELECT COUNT(*) n FROM attempts WHERE company_id = ? AND at >= ?').get(co.id, t0).n;
-    const trips = q(`SELECT t.id, t.code, t.from_city, t.to_city, t.eta, t.departed_at, u.name driver, (SELECT COUNT(*) FROM shipments s WHERE s.trip_id = t.id) loads
-      FROM trips t JOIN users u ON u.id = t.driver_id WHERE t.company_id = ? AND t.status = 'road' ORDER BY t.eta LIMIT 12`).all(co.id);
+    const trips = q(`SELECT t.id, t.code, t.from_city, t.to_city, t.eta, t.departed_at, u.name driver, v.lat, v.lng, v.loc_at, (SELECT COUNT(*) FROM shipments s WHERE s.trip_id = t.id) loads
+      FROM trips t JOIN users u ON u.id = t.driver_id JOIN vehicles v ON v.id = t.vehicle_id WHERE t.company_id = ? AND t.status = 'road' ORDER BY t.eta LIMIT 12`).all(co.id);
     const week = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6)).map((d) => ({
       day: d, n: q("SELECT COUNT(*) n FROM shipments WHERE company_id = ? AND stage = 'delivered' AND closed_at >= ? AND closed_at < ?").get(co.id, dayStart(co, d), dayStart(co, addDays(d, 1))).n }));
     const openShips = q("SELECT * FROM shipments WHERE company_id = ? AND stage IN ('source','warehouse','courier','road')").all(co.id);
@@ -287,7 +354,9 @@ function createApp(db = open(), opts = {}) {
   app.get('/api/shipments/:id', auth(), (req, res) => {
     const s0 = shipFor(req, req.params.id);
     const s = q(`${SHIP} WHERE s.id = ?`).get(s0.id);
-    res.json({ ...view(req, s),
+    res.json({ ...view(req, s), live: liveOf(req.co, s),
+      pallets: q('SELECT code, no, total, status, bin FROM pallets WHERE shipment_id = ? AND status <> ? ORDER BY no').all(s.id, 'void'),
+      pallet: s.pallet_id ? q('SELECT code FROM pallets WHERE id = ?').get(s.pallet_id).code : null,
       events: q('SELECT e.kind, e.note, e.at, u.name user FROM events e LEFT JOIN users u ON u.id = e.user_id WHERE e.shipment_id = ? ORDER BY e.id').all(s.id),
       tries: q('SELECT a.id, a.reason, a.distance, a.suspicious, a.disputed, a.at, u.name courier FROM attempts a JOIN users u ON u.id = a.courier_id WHERE a.shipment_id = ? ORDER BY a.id').all(s.id) });
   });
@@ -324,14 +393,14 @@ function createApp(db = open(), opts = {}) {
     const s = shipFor(req, req.params.id);
     if (!['source', 'warehouse'].includes(s.stage) || (req.user.role === 'client' && s.stage !== 'source')) throw bad('لا يمكن الإلغاء بعد خروج الشحنة');
     if (s.trip_id && q("SELECT 1 FROM trips WHERE id = ? AND status = 'planned'").get(s.trip_id)) q('UPDATE shipments SET trip_id = NULL WHERE id = ?').run(s.id);
-    q("UPDATE shipments SET stage = 'cancelled', closed_at = ?, flag = NULL WHERE id = ?").run(now(), s.id); event(s, 'cancelled', text(req.body?.note), req.user.id);
+    q("UPDATE shipments SET stage = 'cancelled', closed_at = ?, flag = NULL, pallet_id = NULL WHERE id = ?").run(now(), s.id); event(s, 'cancelled', text(req.body?.note), req.user.id); q("UPDATE pallets SET status = 'void', trip_id = NULL WHERE shipment_id = ?").run(s.id);
     res.json({ ok: true });
   });
   // رجوع الشحنة للتاجر
   app.post('/api/shipments/:id/return', auth(...STAFF), (req, res) => {
     const s = shipFor(req, req.params.id);
     if (s.stage !== 'warehouse') throw bad('استلم الشحنة في المستودع أولاً ثم سلّمها للتاجر');
-    q("UPDATE shipments SET stage = 'returned', closed_at = ?, flag = NULL, courier_id = NULL WHERE id = ?").run(now(), s.id); event(s, 'returned', text(req.body?.note), req.user.id);
+    q("UPDATE shipments SET stage = 'returned', closed_at = ?, flag = NULL, courier_id = NULL, pallet_id = NULL WHERE id = ?").run(now(), s.id); event(s, 'returned', text(req.body?.note), req.user.id);
     res.json({ ok: true });
   });
   app.get('/api/shipments/:id/label', auth('admin', 'ops', 'warehouse', 'client'), async (req, res, next) => {
@@ -342,18 +411,164 @@ function createApp(db = open(), opts = {}) {
   });
 
   // ---------- المستودع: استلام بالكود ----------
-  app.post('/api/scan/receive', auth('admin', 'ops', 'warehouse'), (req, res) => {
-    const s = q('SELECT * FROM shipments WHERE company_id = ? AND code = ?').get(req.co.id, U.digits(req.body?.code).toUpperCase());
-    if (!s) throw new HttpError(404, 'لا توجد شحنة بهذا الكود');
+  const codeOf = (v) => U.digits(v).toUpperCase();
+  const findShip = (req, code) => { const s = q('SELECT * FROM shipments WHERE company_id = ? AND code = ?').get(req.co.id, code); if (!s) throw new HttpError(404, 'لا توجد شحنة بهذا الكود'); return s; };
+  function receive(req, s, w) {
     if (['delivered', 'returned', 'cancelled'].includes(s.stage)) throw bad('الشحنة مقفولة');
-    const w = own(req, 'warehouses', req.body.warehouse_id || req.user.warehouse_id);
-    if (s.stage === 'warehouse' && s.warehouse_id === w.id) throw bad('الشحنة مستلمة من قبل');
     const flag = s.attempts >= req.co.max_attempts ? 'toreturn' : s.flag;
-    tx(() => {
-      q("UPDATE shipments SET stage = 'warehouse', warehouse_id = ?, courier_id = NULL, stop_no = NULL, trip_id = NULL, flag = ? WHERE id = ?").run(w.id, flag, s.id);
-      event(s, 'received', w.name, req.user.id);
-    });
+    q("UPDATE shipments SET stage = 'warehouse', warehouse_id = ?, courier_id = NULL, stop_no = NULL, trip_id = NULL, flag = ? WHERE id = ?").run(w.id, flag, s.id);
+    event(s, 'received', w.name, req.user.id);
+    return flag;
+  }
+  app.post('/api/scan/receive', auth('admin', 'ops', 'warehouse'), (req, res) => {
+    const code = codeOf(req.body?.code), w = own(req, 'warehouses', req.body?.warehouse_id || req.user.warehouse_id);
+    if (code.startsWith('PLT-')) return res.json(tx(() => receivePallet(req, palletFor(req, code), w)));
+    const s = findShip(req, code);
+    if (s.stage === 'warehouse' && s.warehouse_id === w.id) throw bad('الشحنة مستلمة من قبل');
+    const flag = tx(() => { if (s.pallet_id) q('UPDATE shipments SET pallet_id = NULL WHERE id = ?').run(s.id); return receive(req, s, w); });
     res.json({ id: s.id, code: s.code, to_name: s.to_name, to_city: s.to_city, from: s.stage, flag });
+  });
+
+  // ---------- البلتات ----------
+  const DOCK = ['admin', 'ops', 'warehouse'];
+  const pmove = (req, p, kind, note) => q('INSERT INTO pallet_moves (company_id, pallet_id, kind, note, user_id, at) VALUES (?,?,?,?,?,?)').run(req.co.id, p.id, kind, note || null, req.user.id, now());
+  function palletFor(req, code) {
+    const p = q("SELECT * FROM pallets WHERE company_id = ? AND code = ? AND status <> 'void'").get(req.co.id, codeOf(code));
+    if (!p) throw new HttpError(404, 'لا توجد بلتة بهذا الكود');
+    return p;
+  }
+  function newPallet(req, o) {
+    q('UPDATE companies SET plt_seq = plt_seq + 1 WHERE id = ?').run(req.co.id);
+    const code = `PLT-${q('SELECT plt_seq v FROM companies WHERE id = ?').get(req.co.id).v}`;
+    const p = { id: id(q('INSERT INTO pallets (company_id, code, kind, shipment_id, no, total, status, warehouse_id, bin, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(req.co.id, code, o.kind, o.shipment_id || null, o.no || null, o.total || null, o.status, o.warehouse_id || null, o.bin || null, now())), code };
+    pmove(req, p, 'created', o.bin); return p;
+  }
+  const parcelsOn = (p) => q('SELECT * FROM shipments WHERE pallet_id = ? ORDER BY id').all(p.id);
+  function palletView(p) {
+    const s = p.shipment_id ? q('SELECT s.id, s.code, s.to_name, s.to_city, s.content, c.name client FROM shipments s JOIN clients c ON c.id = s.client_id WHERE s.id = ?').get(p.shipment_id) : null;
+    const stock = p.kind === 'stock' ? q('SELECT i.name, i.barcode, c.name client, s.qty, s.lot, s.expiry FROM stock s JOIN items i ON i.id = s.item_id JOIN clients c ON c.id = i.client_id WHERE s.company_id = ? AND s.pallet = ? AND s.qty > 0').all(p.company_id, p.code) : [];
+    const parcels = p.kind === 'mixed' ? parcelsOn(p).map((x) => ({ id: x.id, code: x.code, to_name: x.to_name, to_city: x.to_city })) : [];
+    return { ...p, shipment: s, stock, parcels, warehouse: p.warehouse_id ? q('SELECT name FROM warehouses WHERE id = ?').get(p.warehouse_id).name : null, trip: p.trip_id ? q('SELECT code FROM trips WHERE id = ?').get(p.trip_id).code : null };
+  }
+  app.get('/api/pallets', auth(...DOCK), (req, res) => {
+    const f = req.query, w = ["p.company_id = ?", "p.status <> 'void'"], a = [req.co.id];
+    if (f.status) { w.push('p.status = ?'); a.push(String(f.status)); } else w.push("p.status <> 'delivered'");
+    if (f.kind) { w.push('p.kind = ?'); a.push(String(f.kind)); }
+    if (f.q) { const t = `%${codeOf(text(f.q, 40)).replace(/[%_\\]/g, '\\$&')}%`; w.push("(p.code LIKE ? ESCAPE '\\' OR p.bin LIKE ? ESCAPE '\\' OR s.code LIKE ? ESCAPE '\\')"); a.push(t, t, t); }
+    const page = Math.max(0, Math.floor(Number(f.page) || 0)), from = `FROM pallets p LEFT JOIN shipments s ON s.id = p.shipment_id WHERE ${w.join(' AND ')}`;
+    res.json({ total: q(`SELECT COUNT(*) n ${from}`).get(...a).n, rows: q(`SELECT p.* ${from} ORDER BY p.id DESC LIMIT 60 OFFSET ?`).all(...a, page * 60).map(palletView) });
+  });
+  app.get('/api/pallets/:code', auth(...DOCK, 'driver'), (req, res) => {
+    const p = palletFor(req, req.params.code);
+    if (req.user.role === 'driver' && !(p.trip_id && q('SELECT 1 FROM trips WHERE id = ? AND driver_id = ?').get(p.trip_id, req.user.id))) throw new HttpError(404, 'لا توجد بلتة بهذا الكود');
+    res.json({ ...palletView(p), moves: q('SELECT m.kind, m.note, m.at, u.name user FROM pallet_moves m LEFT JOIN users u ON u.id = m.user_id WHERE m.pallet_id = ? ORDER BY m.id DESC LIMIT 100').all(p.id) });
+  });
+  const howMany = (v, max = 200) => num(v, { min: 1, max, int: true, name: 'عدد البلتات' });
+  // بلتات فاضية لتجميع الطرود
+  app.post('/api/pallets', auth(...DOCK), (req, res) => {
+    const w = own(req, 'warehouses', req.body?.warehouse_id || req.user.warehouse_id), n = howMany(req.body?.count || 1);
+    res.json({ codes: tx(() => Array.from({ length: n }, () => newPallet(req, { kind: 'mixed', status: 'open', warehouse_id: w.id }).code)) });
+  });
+  // بلتات شحنة نقل: كل بلتة لها رقمها من الإجمالي
+  app.post('/api/shipments/:id/pallets', auth(...DOCK), (req, res) => {
+    const s = shipFor(req, req.params.id), n = howMany(req.body?.count);
+    if (s.service === 'parcel') throw bad('الطرود تتجمع على بلتة من شاشة المسح');
+    if (!['source', 'warehouse'].includes(s.stage)) throw bad('الشحنة خرجت، اطبع البلتات قبل التحميل');
+    const old = q("SELECT * FROM pallets WHERE shipment_id = ? AND status <> 'void'").all(s.id);
+    if (old.some((p) => p.status === 'loaded')) throw bad('فيه بلتات اتحملت بالفعل');
+    res.json({ codes: tx(() => {
+      for (const p of old) { q("UPDATE pallets SET status = 'void' WHERE id = ?").run(p.id); pmove(req, p, 'void'); }
+      const wh = s.stage === 'warehouse';
+      return Array.from({ length: n }, (_, i) => newPallet(req, { kind: 'load', status: wh ? 'stored' : 'open', shipment_id: s.id, no: i + 1, total: n, warehouse_id: wh ? s.warehouse_id : null }).code);
+    }) });
+  });
+  app.post('/api/pallets/:code/add', auth(...DOCK), (req, res) => {
+    const p = palletFor(req, req.params.code), s = findShip(req, codeOf(req.body?.code));
+    if (p.kind !== 'mixed') throw bad('البلتة دي مش لتجميع الطرود');
+    if (!['open', 'stored'].includes(p.status)) throw bad('البلتة خرجت من المستودع');
+    if (s.service !== 'parcel') throw bad('التجميع للطرود فقط');
+    if (s.stage !== 'warehouse' || s.warehouse_id !== p.warehouse_id) throw bad('الشحنة مش في نفس المستودع');
+    if (s.trip_id) throw bad(`${s.code}: محمّلة على رحلة`);
+    if (s.pallet_id === p.id) throw bad('الشحنة على البلتة بالفعل');
+    const city = parcelsOn(p)[0]?.to_city;
+    if (city && city !== s.to_city) throw bad(`البلتة رايحة ${city} والشحنة رايحة ${s.to_city}`);
+    tx(() => { q('UPDATE shipments SET pallet_id = ? WHERE id = ?').run(p.id, s.id); pmove(req, p, 'added', s.code); event(s, 'pallet', p.code, req.user.id); });
+    res.json(palletView(p));
+  });
+  app.post('/api/pallets/:code/remove', auth(...DOCK), (req, res) => {
+    const p = palletFor(req, req.params.code), s = findShip(req, codeOf(req.body?.code));
+    if (s.pallet_id !== p.id) throw bad('الشحنة مش على البلتة دي');
+    if (!['open', 'stored'].includes(p.status)) throw bad('البلتة خرجت من المستودع');
+    tx(() => { q('UPDATE shipments SET pallet_id = NULL WHERE id = ?').run(s.id); pmove(req, p, 'removed', s.code); });
+    res.json(palletView(p));
+  });
+  // تسكين أو نقل بين الرفوف، ورصيد البضاعة يتحرك مع البلتة
+  app.post('/api/pallets/:code/put', auth(...DOCK), (req, res) => {
+    const p = palletFor(req, req.params.code), bin = need(U.digits(req.body?.bin), 'امسح كود الرف', 24).toUpperCase().replace(/^BIN:/, '');
+    if (!['open', 'stored'].includes(p.status) || !p.warehouse_id) throw bad('استلم البلتة في المستودع أولاً');
+    if (/^(PLT|SH)-/.test(bin)) throw bad('ده مش كود رف');
+    tx(() => {
+      q("UPDATE pallets SET bin = ?, status = 'stored' WHERE id = ?").run(bin, p.id);
+      if (p.kind === 'stock') q('UPDATE stock SET bin = ? WHERE company_id = ? AND pallet = ?').run(bin, req.co.id, p.code);
+      pmove(req, p, 'put', p.bin && p.bin !== bin ? `${p.bin} ← ${bin}` : bin);
+    });
+    res.json(palletView(palletFor(req, p.code)));
+  });
+  app.post('/api/pallets/:code/void', auth(...DOCK), (req, res) => {
+    const p = palletFor(req, req.params.code);
+    if (p.kind !== 'mixed' || parcelsOn(p).length || !['open', 'stored'].includes(p.status)) throw bad('تقدر تلغي البلتة الفاضية بس');
+    tx(() => { q("UPDATE pallets SET status = 'void' WHERE id = ?").run(p.id); pmove(req, p, 'void'); });
+    res.json({ ok: true });
+  });
+  function receivePallet(req, p, w) {
+    if (p.kind === 'stock') throw bad('دي بلتة مخزون، استخدم التسكين');
+    if (p.status === 'delivered') throw bad('البلتة اتسلمت للعميل');
+    if (p.status === 'loaded') throw bad('الرحلة لسه ما تحركتش');
+    if (p.status === 'road' && q('SELECT status FROM trips WHERE id = ?').get(p.trip_id).status === 'road') throw bad('سجّل وصول الرحلة الأول');
+    if (p.status === 'stored' && p.warehouse_id === w.id) throw bad('البلتة مستلمة من قبل');
+    q("UPDATE pallets SET status = 'stored', warehouse_id = ?, bin = NULL, trip_id = NULL WHERE id = ?").run(w.id, p.id); pmove(req, p, 'received', w.name);
+    if (p.kind === 'mixed') { const list = parcelsOn(p); for (const s of list) if (!(s.stage === 'warehouse' && s.warehouse_id === w.id)) receive(req, s, w); return { code: p.code, to_name: `${list.length} شحنة`, to_city: list[0]?.to_city || '', pallet: true, got: 1, all: 1 }; }
+    const s = q('SELECT * FROM shipments WHERE id = ?').get(p.shipment_id);
+    if (s.stage !== 'warehouse' || s.warehouse_id !== w.id) receive(req, s, w);
+    const got = q("SELECT COUNT(*) n FROM pallets WHERE shipment_id = ? AND status = 'stored' AND warehouse_id = ?").get(s.id, w.id).n;
+    return { id: s.id, code: p.code, to_name: s.to_name, to_city: s.to_city, pallet: true, got, all: p.total };
+  }
+  // تحميل بالمسح: بلتة كاملة أو شحنة واحدة
+  app.post('/api/trips/:id/load', auth(...DOCK, 'driver'), (req, res) => {
+    const t = tripFor(req, req.params.id), code = codeOf(req.body?.code);
+    if (t.status !== 'planned') throw bad('الرحلة بدأت من قبل');
+    tx(() => {
+      const attach = (s) => { if (s.trip_id === t.id) return; if (req.user.role === 'driver') throw bad(`${s.code}: مش على رحلتك`); checkLoad(req, t, [s.id]); q('UPDATE shipments SET trip_id = ? WHERE id = ?').run(t.id, s.id); event(s, 'loaded', t.code, req.user.id); };
+      if (!code.startsWith('PLT-')) { const s = findShip(req, code); if (s.trip_id === t.id) throw bad('الشحنة على الرحلة بالفعل'); if (q("SELECT 1 FROM pallets WHERE shipment_id = ? AND status <> 'void'").get(s.id)) throw bad('الشحنة دي على بلتات، امسح كل بلتة'); if (s.pallet_id) throw bad('الشحنة على بلتة، امسح البلتة'); attach(s); return; }
+      const p = palletFor(req, code);
+      if (p.kind === 'stock') throw bad('دي بلتة مخزون، اعمل لها طلب أو شحنة الأول');
+      if (p.status === 'loaded' && p.trip_id === t.id) throw bad('البلتة محمّلة بالفعل');
+      if (!['open', 'stored'].includes(p.status)) throw bad('البلتة مش متاحة للتحميل');
+      if (p.kind === 'load') attach(q('SELECT * FROM shipments WHERE id = ?').get(p.shipment_id));
+      else { const list = parcelsOn(p); if (!list.length) throw bad('البلتة فاضية'); list.forEach(attach); }
+      q("UPDATE pallets SET status = 'loaded', trip_id = ?, bin = NULL WHERE id = ?").run(t.id, p.id); pmove(req, p, 'loaded', t.code);
+    });
+    res.json(loadState(t));
+  });
+  // كم بلتة اتحملت من المطلوب لكل شحنة على الرحلة
+  function loadState(t) {
+    const rows = q("SELECT s.code, s.to_name, COUNT(p.id) total, SUM(p.status IN ('loaded','road') AND p.trip_id = s.trip_id) loaded FROM shipments s JOIN pallets p ON p.shipment_id = s.id AND p.status <> 'void' WHERE s.trip_id = ? GROUP BY s.id").all(t.id);
+    const mixed = q("SELECT COUNT(*) n FROM pallets WHERE trip_id = ? AND kind = 'mixed'").get(t.id).n;
+    return { rows, mixed, loaded: rows.reduce((a, r) => a + r.loaded, 0) + mixed, total: rows.reduce((a, r) => a + r.total, 0) + mixed };
+  }
+  // بيانات الملصقات: بلتات، رفوف، أصناف
+  app.post('/api/labels', auth(...DOCK), async (req, res, next) => {
+    try {
+      const b = req.body || {}, list = (Array.isArray(b.codes) ? b.codes : []).slice(0, 200).map((x) => text(x, 40)), svg = (v) => QRCode.toString(v, { type: 'svg', margin: 0 });
+      if (!list.length) throw bad('اختر ملصق واحد على الأقل');
+      const out = [];
+      for (const c of list) {
+        if (b.type === 'bin') { const bin = codeOf(c); out.push({ type: 'bin', code: bin, qr: await svg(`BIN:${bin}`) }); }
+        else if (b.type === 'item') { const i = q('SELECT i.*, c.name client FROM items i JOIN clients c ON c.id = i.client_id WHERE i.company_id = ? AND i.barcode = ?').get(req.co.id, c); if (!i) throw new HttpError(404, 'لا يوجد صنف بهذا الباركود'); out.push({ type: 'item', code: i.barcode, name: i.name, client: i.client, qr: await svg(i.barcode) }); }
+        else { const p = palletView(palletFor(req, c)); out.push({ type: 'pallet', ...p, company: req.co.name, qr: await svg(p.code) }); }
+      }
+      res.json(out);
+    } catch (e) { next(e); }
   });
 
   // ---------- الرحلات ----------
@@ -405,7 +620,7 @@ function createApp(db = open(), opts = {}) {
     const t = q(`${TRIP} WHERE t.id = ?`).get(tripFor(req, req.params.id).id);
     const ships = q(`${SHIP} WHERE s.id IN (SELECT shipment_id FROM events WHERE company_id = ? AND kind = 'loaded' AND note = ?) ORDER BY s.id`).all(req.co.id, t.code);
     const expenses = q('SELECT id, kind, amount, note, at FROM trip_expenses WHERE trip_id = ? ORDER BY id').all(t.id);
-    const out = { ...t, loads: ships.length, weight: ships.reduce((a, s) => a + s.weight, 0), shipments: ships.map((s) => view(req, s)), expenses };
+    const out = { ...t, loads: ships.length, weight: ships.reduce((a, s) => a + s.weight, 0), shipments: ships.map((s) => view(req, s)), expenses, pallets: loadState(t), waiting: q("SELECT code FROM pallets WHERE trip_id = ? AND status = 'road'").all(t.id).map((p) => p.code) };
     if (req.user.role === 'driver') { delete out.partner_cost; return res.json(out); }
     out.revenue = ships.filter((s) => s.stage !== 'cancelled').reduce((a, s) => a + s.price, 0);
     out.cost = expenses.reduce((a, e) => a + e.amount, 0) + t.partner_cost;
@@ -428,7 +643,10 @@ function createApp(db = open(), opts = {}) {
     const ships = q('SELECT * FROM shipments WHERE trip_id = ?').all(t.id);
     if (!ships.length) throw bad('لا توجد شحنات على الرحلة');
     for (const s of ships) { const m = C.missing(req.co.country, s).find((x) => x.blocks); if (m) throw bad(`${s.code}: ${m.text}`); }
+    const L = loadState(t);
+    if (L.loaded < L.total && !(req.body?.force && STAFF.includes(req.user.role))) throw bad(`ناقص ${L.total - L.loaded} بلتة لم تتحمل`);
     tx(() => {
+      q("UPDATE pallets SET status = 'road' WHERE trip_id = ? AND status = 'loaded'").run(t.id);
       const eta = new Date(Math.max(Date.parse(t.eta), Date.now() + t.km / 80 * 36e5)).toISOString();
       q("UPDATE trips SET status = 'road', departed_at = ?, eta = ? WHERE id = ?").run(now(), eta, t.id);
       for (const s of ships) { q("UPDATE shipments SET stage = 'road' WHERE id = ?").run(s.id); event(s, 'departed', `${t.from_city} ← ${t.to_city}`, req.user.id); }
@@ -448,6 +666,7 @@ function createApp(db = open(), opts = {}) {
         else {
           if (s.cod) throw bad(`${s.code}: عليها تحصيل، وصّلها للمستودع وسلّمها مع مندوب`);
           q("UPDATE shipments SET stage = 'delivered', closed_at = ?, flag = NULL WHERE id = ?").run(now(), s.id); event(s, 'delivered', receiver, req.user.id);
+          q("UPDATE pallets SET status = 'delivered' WHERE trip_id = ? AND status = 'road'").run(t.id);
         }
       }
     });
@@ -456,7 +675,7 @@ function createApp(db = open(), opts = {}) {
   app.post('/api/trips/:id/cancel', auth(...STAFF), (req, res) => {
     const t = tripFor(req, req.params.id);
     if (t.status !== 'planned') throw bad('لا يمكن إلغاء رحلة بدأت');
-    tx(() => { q('UPDATE shipments SET trip_id = NULL WHERE trip_id = ?').run(t.id); q("UPDATE trips SET status = 'cancelled' WHERE id = ?").run(t.id); });
+    tx(() => { q("UPDATE pallets SET trip_id = NULL, status = CASE WHEN warehouse_id IS NULL THEN 'open' ELSE 'stored' END WHERE trip_id = ?").run(t.id); q('UPDATE shipments SET trip_id = NULL WHERE trip_id = ?').run(t.id); q("UPDATE trips SET status = 'cancelled' WHERE id = ?").run(t.id); });
     res.json({ ok: true });
   });
   app.post('/api/trips/:id/expenses', auth('admin', 'ops', 'driver'), (req, res) => {
@@ -487,7 +706,7 @@ function createApp(db = open(), opts = {}) {
     const m = C.missing(req.co.country, s).find((x) => x.blocks);
     if (m) throw bad(`${s.code}: ${m.text}`);
     if (cashInHand(courier.id) >= req.co.cod_limit) throw bad(`${courier.name} لازم يورّد العهدة قبل استلام شحنات جديدة`);
-    q("UPDATE shipments SET stage = 'courier', courier_id = ?, flag = NULL WHERE id = ?").run(courier.id, s.id);
+    q("UPDATE shipments SET stage = 'courier', courier_id = ?, flag = NULL, pallet_id = NULL WHERE id = ?").run(courier.id, s.id);
     event(s, 'assigned', courier.name, req.user.id);
   }
   // ترتيب المحطات: الأقرب ثم الأقرب بداية من المستودع. الشحنات بلا موقع في الآخر حسب الحي.
@@ -686,13 +905,15 @@ function createApp(db = open(), opts = {}) {
     const b = req.body || {}, item = q('SELECT * FROM items WHERE company_id = ? AND barcode = ?').get(req.co.id, U.digits(b.barcode));
     if (!item) throw new HttpError(404, 'لا يوجد صنف بهذا الباركود');
     const w = own(req, 'warehouses', b.warehouse_id || req.user.warehouse_id), bin = need(b.bin, 'اكتب مكان الرف', 20).toUpperCase(), qty = num(b.qty, { min: 1, int: true, name: 'الكمية' }), lot = text(b.lot, 30), exp = day(b.expiry);
-    tx(() => {
-      const old = q('SELECT expiry FROM stock WHERE item_id = ? AND warehouse_id = ? AND bin = ? AND lot = ?').get(item.id, w.id, bin, lot);
-      if (old && (old.expiry || null) !== exp) throw bad('نفس الرف فيه تاريخ صلاحية مختلف، اكتب رقم دفعة مختلف');
-      q('INSERT INTO stock (company_id, item_id, warehouse_id, bin, lot, expiry, qty) VALUES (?,?,?,?,?,?,?) ON CONFLICT (item_id, warehouse_id, bin, lot) DO UPDATE SET qty = qty + excluded.qty').run(req.co.id, item.id, w.id, bin, lot, exp, qty);
-      move(req, item.id, w.id, bin, qty, 'in', lot);
+    const n = b.pallets ? howMany(b.pallets) : 0;
+    const codes = tx(() => {
+      const old = q("SELECT expiry FROM stock WHERE item_id = ? AND warehouse_id = ? AND bin = ? AND lot = ? AND pallet = ''").get(item.id, w.id, bin, lot);
+      if (!n && old && (old.expiry || null) !== exp) throw bad('نفس الرف فيه تاريخ صلاحية مختلف، اكتب رقم دفعة مختلف');
+      const add = (plt) => { q('INSERT INTO stock (company_id, item_id, warehouse_id, bin, lot, expiry, pallet, qty) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (item_id, warehouse_id, bin, lot, pallet) DO UPDATE SET qty = qty + excluded.qty').run(req.co.id, item.id, w.id, bin, lot, exp, plt, qty); move(req, item.id, w.id, bin, qty, 'in', plt || lot); };
+      if (!n) { add(''); return []; }
+      return Array.from({ length: n }, () => { const p = newPallet(req, { kind: 'stock', status: 'stored', warehouse_id: w.id, bin }); add(p.code); return p.code; });
     });
-    res.json({ ok: true, name: item.name });
+    res.json({ ok: true, name: item.name, codes });
   });
   app.post('/api/stock/:id/count', auth('admin', 'ops', 'warehouse'), (req, res) => {
     const s = own(req, 'stock', req.params.id), qty = num(req.body?.qty, { int: true, name: 'الكمية' });
@@ -703,7 +924,7 @@ function createApp(db = open(), opts = {}) {
     - q("SELECT COALESCE(SUM(l.qty - l.picked),0) v FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE l.item_id = ? AND o.warehouse_id = ? AND o.status IN ('new','picking')").get(item, wh).v;
   function orderView(o) {
     return { ...o, dest: JSON.parse(o.dest), lines: q('SELECT l.*, i.name, i.barcode FROM order_lines l JOIN items i ON i.id = l.item_id WHERE l.order_id = ?').all(o.id).map((l) => ({
-      ...l, bin: q('SELECT bin, lot, expiry FROM stock WHERE item_id = ? AND warehouse_id = ? AND qty > 0 ORDER BY expiry IS NULL, expiry, bin LIMIT 1').get(l.item_id, o.warehouse_id) || null })) };
+      ...l, bin: q('SELECT bin, lot, expiry, pallet FROM stock WHERE item_id = ? AND warehouse_id = ? AND qty > 0 ORDER BY expiry IS NULL, expiry, bin LIMIT 1').get(l.item_id, o.warehouse_id) || null })) };
   }
   app.get('/api/orders', auth('admin', 'ops', 'warehouse', 'client'), (req, res) => {
     const m = clientScope(req);
@@ -798,10 +1019,30 @@ function createApp(db = open(), opts = {}) {
     });
   });
   app.get('/api/vehicles', auth(...STAFF), (req, res) => res.json(q(`SELECT v.*, (SELECT code FROM trips t WHERE t.vehicle_id = v.id AND t.status = 'road' LIMIT 1) trip,
-    (SELECT COALESCE(SUM(e.amount),0) FROM trip_expenses e JOIN trips t ON t.id = e.trip_id WHERE t.vehicle_id = v.id) spent FROM vehicles v WHERE v.company_id = ? ORDER BY v.id`).all(req.co.id)));
+    (SELECT COALESCE(SUM(e.amount),0) FROM trip_expenses e JOIN trips t ON t.id = e.trip_id WHERE t.vehicle_id = v.id) spent FROM vehicles v WHERE v.company_id = ? ORDER BY v.id`).all(req.co.id).map((v) => { const g = G.pub(v); delete v.gps_key; return { ...v, gps: g }; })));
   const vehicleValues = (b) => [need(b.plate, 'اكتب رقم اللوحة', 20), need(b.type, 'اكتب نوع الشاحنة', 40), num(b.max_kg, { min: 1, max: 100000, int: true, name: 'الحمولة' }), b.owner === 'partner' ? 'partner' : 'own', text(b.partner_name, 80), day(b.license_exp), day(b.insurance_exp), day(b.inspection_exp), num(b.odometer || 0, { max: 1e7, int: true, name: 'العداد' }), b.service_km ? num(b.service_km, { max: 1e7, int: true, name: 'موعد الصيانة' }) : null];
   app.post('/api/vehicles', auth(...STAFF), (req, res) => { q('INSERT INTO vehicles (plate, type, max_kg, owner, partner_name, license_exp, insurance_exp, inspection_exp, odometer, service_km, company_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(...vehicleValues(req.body || {}), req.co.id); res.json({ ok: true }); });
   app.put('/api/vehicles/:id', auth(...STAFF), (req, res) => { const v = own(req, 'vehicles', req.params.id); q('UPDATE vehicles SET plate=?, type=?, max_kg=?, owner=?, partner_name=?, license_exp=?, insurance_exp=?, inspection_exp=?, odometer=?, service_km=? WHERE id=?').run(...vehicleValues(req.body || {}), v.id); res.json({ ok: true }); });
+  // بيانات ربط GPS: المفتاح يظهر للمدير والعمليات فقط ويتغير عند الحاجة
+  app.get('/api/vehicles/:id/gps', auth(...STAFF), async (req, res, next) => {
+    try {
+      const v = own(req, 'vehicles', req.params.id), base = `${req.protocol}://${req.get('host')}/api/gps/`;
+      if (!v.gps_key) { v.gps_key = crypto.randomBytes(12).toString('hex'); q('UPDATE vehicles SET gps_key = ? WHERE id = ?').run(v.gps_key, v.id); }
+      let ck = req.co.gps_key;
+      if (!ck) { ck = crypto.randomBytes(16).toString('hex'); q('UPDATE companies SET gps_key = ? WHERE id = ?').run(ck, req.co.id); }
+      res.json({ plate: v.plate, url: base + v.gps_key, company_url: base + ck, gps_id: v.gps_id, ...G.pub(v), qr: await QRCode.toString(base + v.gps_key, { type: 'svg', margin: 0 }) });
+    } catch (e) { next(e); }
+  });
+  app.post('/api/vehicles/:id/gps', auth('admin'), (req, res) => {
+    const v = own(req, 'vehicles', req.params.id), b = req.body || {};
+    if (b.reset) q('UPDATE vehicles SET gps_key = ? WHERE id = ?').run(crypto.randomBytes(12).toString('hex'), v.id);
+    if (b.gps_id !== undefined) {
+      const x = text(U.digits(b.gps_id), 40) || null;
+      if (x && q('SELECT 1 FROM vehicles WHERE company_id = ? AND gps_id = ? AND id <> ?').get(req.co.id, x, v.id)) throw bad('رقم الجهاز مسجل على شاحنة تانية');
+      q('UPDATE vehicles SET gps_id = ? WHERE id = ?').run(x, v.id);
+    }
+    res.json({ ok: true });
+  });
   app.get('/api/clients', auth(...STAFF), (req, res) => res.json(q("SELECT c.*, (SELECT COUNT(*) FROM shipments s WHERE s.client_id = c.id) shipments, (SELECT COUNT(*) FROM shipments s WHERE s.client_id = c.id AND s.stage = 'delivered') delivered, (SELECT COUNT(*) FROM shipments s WHERE s.client_id = c.id AND s.stage = 'returned') returned FROM clients c WHERE c.company_id = ? ORDER BY c.id DESC").all(req.co.id)));
   const clientValues = (req) => { const b = req.body || {}; return [need(b.name, 'اكتب اسم العميل', 80), text(b.contact, 80), phone(b.phone), text(b.city, 40), text(b.vat_no, 20), num(b.settle_days || 7, { min: 1, max: 60, int: true, name: 'أيام التسوية' })]; };
   app.post('/api/clients', auth(...STAFF), (req, res) => res.json({ id: id(q('INSERT INTO clients (name, contact, phone, city, vat_no, settle_days, company_id, created_at) VALUES (?,?,?,?,?,?,?,?)').run(...clientValues(req), req.co.id, now())) }));
@@ -856,6 +1097,12 @@ function createApp(db = open(), opts = {}) {
     res.json({ ok: true });
   });
 
+  app.patch('/api/warehouses/:id', auth('admin'), (req, res) => {
+    const w = own(req, 'warehouses', req.params.id), l = coords(req.body);
+    q('UPDATE warehouses SET name = ?, lat = COALESCE(?, lat), lng = COALESCE(?, lng) WHERE id = ?').run(need(req.body?.name, 'اكتب اسم المستودع', 80), l.lat, l.lng, w.id);
+    res.json({ ok: true });
+  });
+
   // ---------- التقارير ----------
   app.get('/api/reports', auth(...STAFF), (req, res) => {
     const co = req.co, t = today(co), days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30, from = dayStart(co, addDays(t, 1 - days));
@@ -881,10 +1128,12 @@ function createApp(db = open(), opts = {}) {
   app.get('/api/track/:token', (req, res) => {
     const { s, co } = tracked(req), u = s.stage === 'courier' ? q('SELECT name, phone, lat, lng, loc_at FROM users WHERE id = ?').get(s.courier_id) : null;
     const ahead = u && !s.flag ? q("SELECT COUNT(*) n FROM shipments WHERE courier_id = ? AND stage = 'courier' AND flag IS NULL AND stop_no < ?").get(s.courier_id, s.stop_no || 0).n : null;
+    // المستلم يشوف المندوب لما يقرب منه فقط، حفاظاً على خصوصية باقي العملاء
+    const lv = liveOf(co, s), live = lv && lv.state !== 'none' && lv.state !== 'offline' && (lv.kind === 'truck' || ahead <= 3) ? { kind: lv.kind, lat: lv.lat, lng: lv.lng, loc_at: lv.loc_at, dest: lv.dest, left: lv.left || null } : null;
     const last = q('SELECT id, reason, at, disputed FROM attempts WHERE shipment_id = ? ORDER BY id DESC LIMIT 1').get(s.id);
     res.json({
       company: co.name, company_phone: co.phone, country: co.country, currency: C.COUNTRIES[co.country].currency, today: today(co), code: s.code, stage: s.stage, flag: s.flag, client: s.client, name: s.to_name.split(' ')[0],
-      from_city: s.from_city, to_city: s.to_city, cod: s.cod, confirmed: s.confirmed, promised: s.promised, eta: s.stage === 'road' ? s.eta : null, landmark: s.landmark, nat_address: s.nat_address, has_location: s.lat != null,
+      from_city: s.from_city, to_city: s.to_city, cod: s.cod, confirmed: s.confirmed, promised: s.promised, eta: s.stage === 'road' ? s.eta : null, live, city: cityXY(co, s.to_city), at: s.lat != null ? [s.lat, s.lng] : null, landmark: s.landmark, nat_address: s.nat_address, has_location: s.lat != null,
       otp: s.stage === 'courier' && co.require_otp ? s.otp : null, courier: u && { name: u.name.split(' ')[0], phone: u.phone, ahead }, attempt: last || null, rating: s.rating,
       events: q("SELECT kind, at FROM events WHERE shipment_id = ? AND kind IN ('created','confirmed','departed','arrived','received','assigned','failed','delivered','returned','rescheduled') ORDER BY id").all(s.id),
     });
@@ -928,13 +1177,15 @@ function createApp(db = open(), opts = {}) {
     if (status >= 500) console.error(err);
     res.status(status).json({ error: status >= 500 ? 'حدث خطأ، حاول مرة أخرى' : err instanceof HttpError ? err.message : 'طلب غير صحيح' });
   });
+  app.locals.gps = G;
   return app;
 }
 
 if (require.main === module) {
   const db = open();
-  if (process.env.DEMO === '1' && !db.prepare('SELECT 1 FROM companies LIMIT 1').get()) require('./seed').seed(db);
+  const app = createApp(db);
+  if (process.env.DEMO === '1') require('./seed').keepFresh(db, app.locals.gps);
   const port = Number(process.env.PORT) || 3000;
-  createApp(db).listen(port, () => console.log(`http://localhost:${port}`));
+  app.listen(port, () => console.log(`http://localhost:${port}`));
 }
 module.exports = { createApp };

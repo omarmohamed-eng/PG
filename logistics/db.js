@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS companies (
   phone TEXT, vat_no TEXT, address TEXT, vat_rate REAL NOT NULL, cod_limit INTEGER NOT NULL,
   fake_radius INTEGER NOT NULL DEFAULT 500, max_attempts INTEGER NOT NULL DEFAULT 3,
   require_otp INTEGER NOT NULL DEFAULT 0, demo INTEGER NOT NULL DEFAULT 0,
+  gps_key TEXT, plt_seq INTEGER NOT NULL DEFAULT 1000,
   seq INTEGER NOT NULL DEFAULT 1000, inv_seq INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
@@ -27,14 +28,19 @@ CREATE TABLE IF NOT EXISTS vehicles (
   plate TEXT NOT NULL, type TEXT NOT NULL, max_kg INTEGER NOT NULL,
   owner TEXT NOT NULL DEFAULT 'own' CHECK (owner IN ('own','partner')), partner_name TEXT,
   license_exp TEXT, insurance_exp TEXT, inspection_exp TEXT,
-  odometer INTEGER NOT NULL DEFAULT 0, service_km INTEGER, active INTEGER NOT NULL DEFAULT 1
+  odometer INTEGER NOT NULL DEFAULT 0, service_km INTEGER,
+  gps_key TEXT UNIQUE, gps_id TEXT, lat REAL, lng REAL, loc_at TEXT,
+  speed REAL, heading REAL, battery INTEGER, loc_src TEXT, still_lat REAL, still_lng REAL, still_since TEXT,
+  active INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id),
   role TEXT NOT NULL CHECK (role IN ('admin','ops','warehouse','driver','courier','client')),
   name TEXT NOT NULL, phone TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
   client_id INTEGER REFERENCES clients(id), warehouse_id INTEGER REFERENCES warehouses(id), areas TEXT,
-  lat REAL, lng REAL, loc_at TEXT, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
+  lat REAL, lng REAL, loc_at TEXT,
+  speed REAL, heading REAL, battery INTEGER, loc_src TEXT, still_lat REAL, still_lng REAL, still_since TEXT,
+  active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires_at TEXT NOT NULL
@@ -72,6 +78,27 @@ CREATE TABLE IF NOT EXISTS settlements (
   invoice_id INTEGER NOT NULL REFERENCES invoices(id), cod INTEGER NOT NULL, fees INTEGER NOT NULL, net INTEGER NOT NULL,
   count INTEGER NOT NULL, status TEXT NOT NULL CHECK (status IN ('due','paid')), ref TEXT, created_at TEXT NOT NULL, paid_at TEXT
 );
+-- البلتة: load تخص شحنة نقل واحدة، mixed تجمع طرود، stock بضاعة مخزنة (محتواها في جدول stock)
+CREATE TABLE IF NOT EXISTS pallets (
+  id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id), code TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('load','mixed','stock')), shipment_id INTEGER REFERENCES shipments(id), no INTEGER, total INTEGER,
+  status TEXT NOT NULL CHECK (status IN ('open','stored','loaded','road','delivered','void')),
+  warehouse_id INTEGER REFERENCES warehouses(id), bin TEXT, trip_id INTEGER REFERENCES trips(id), created_at TEXT NOT NULL, UNIQUE (company_id, code)
+);
+CREATE INDEX IF NOT EXISTS ix_pallet_ship ON pallets (shipment_id);
+CREATE INDEX IF NOT EXISTS ix_pallet_trip ON pallets (trip_id);
+CREATE TABLE IF NOT EXISTS pallet_moves (
+  id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, pallet_id INTEGER NOT NULL REFERENCES pallets(id), kind TEXT NOT NULL, note TEXT, user_id INTEGER, at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_pallet_moves ON pallet_moves (pallet_id);
+CREATE TABLE IF NOT EXISTS positions (
+  id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, vehicle_id INTEGER, user_id INTEGER, trip_id INTEGER,
+  lat REAL NOT NULL, lng REAL NOT NULL, speed REAL, heading REAL, src TEXT NOT NULL, at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_pos_vehicle ON positions (vehicle_id, at);
+CREATE INDEX IF NOT EXISTS ix_pos_user ON positions (user_id, at);
+CREATE INDEX IF NOT EXISTS ix_pos_trip ON positions (trip_id, at);
+CREATE INDEX IF NOT EXISTS ix_pos_at ON positions (at);
 CREATE TABLE IF NOT EXISTS shipments (
   id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id), code TEXT NOT NULL,
   client_id INTEGER NOT NULL REFERENCES clients(id),
@@ -84,7 +111,7 @@ CREATE TABLE IF NOT EXISTS shipments (
   cod INTEGER NOT NULL DEFAULT 0, price INTEGER NOT NULL, cod_fee INTEGER NOT NULL DEFAULT 0, return_fee INTEGER NOT NULL DEFAULT 0,
   confirmed INTEGER NOT NULL DEFAULT 0, promised TEXT, otp TEXT NOT NULL, track TEXT NOT NULL UNIQUE,
   courier_id INTEGER REFERENCES users(id), stop_no INTEGER, trip_id INTEGER REFERENCES trips(id), warehouse_id INTEGER REFERENCES warehouses(id),
-  attempts INTEGER NOT NULL DEFAULT 0, paid_by TEXT, collected INTEGER NOT NULL DEFAULT 0,
+  pallet_id INTEGER REFERENCES pallets(id), attempts INTEGER NOT NULL DEFAULT 0, paid_by TEXT, collected INTEGER NOT NULL DEFAULT 0,
   handover_id INTEGER REFERENCES cash_handovers(id), settlement_id INTEGER REFERENCES settlements(id), invoice_id INTEGER REFERENCES invoices(id),
   rating INTEGER, rating_note TEXT, notes TEXT, created_at TEXT NOT NULL, closed_at TEXT, UNIQUE (company_id, code)
 );
@@ -108,7 +135,7 @@ CREATE TABLE IF NOT EXISTS items (
 CREATE TABLE IF NOT EXISTS stock (
   id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, item_id INTEGER NOT NULL REFERENCES items(id),
   warehouse_id INTEGER NOT NULL REFERENCES warehouses(id), bin TEXT NOT NULL, lot TEXT NOT NULL DEFAULT '', expiry TEXT,
-  qty INTEGER NOT NULL CHECK (qty >= 0), UNIQUE (item_id, warehouse_id, bin, lot)
+  pallet TEXT NOT NULL DEFAULT '', qty INTEGER NOT NULL CHECK (qty >= 0), UNIQUE (item_id, warehouse_id, bin, lot, pallet)
 );
 CREATE TABLE IF NOT EXISTS stock_moves (
   id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, item_id INTEGER NOT NULL, warehouse_id INTEGER NOT NULL,
