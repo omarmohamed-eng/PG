@@ -32,7 +32,7 @@ function taxCategory(tag, rate, withReason = true) {
 const PAYMENT_CODE = { 'نقدي': '10', 'مدى': '48', 'بطاقة': '48', 'تحويل': '42', 'Apple Pay': '48' };
 
 /**
- * invoice: { doc_type ('invoice' | 'credit'), ref_invoice_no and credit_reason for a credit note, invoice_no, issued_at 'YYYY-MM-DD HH:MM:SS' (Riyadh), subtotal, discount, vat_rate, vat, total, paid, pay_method }
+ * invoice: { doc_type ('invoice' | 'credit' | 'debit'), ref_invoice_no and credit_reason for a credit note, invoice_no, issued_at 'YYYY-MM-DD HH:MM:SS' (Riyadh), subtotal, discount, vat_rate, vat, total, paid, pay_method }
  * items:   [{ description, qty, unit_price, line_total }]
  * seller:  { name, vat_number, cr_number, street, building_no, district, city, postal_code }
  * buyer:   { name } (optional for simplified invoices)
@@ -42,6 +42,7 @@ function buildInvoiceXml({ invoice, items, seller, buyer, chain }) {
   const [date, time] = String(invoice.issued_at).split(' ');
   const rate = Number(invoice.vat_rate);
   const credit = invoice.doc_type === 'credit';
+  const note = credit || invoice.doc_type === 'debit'; // credit and debit notes point at the original invoice and give a reason
   const lines = items.map((it, i) => {
     const lineVat = Math.round(Number(it.line_total) * rate) / 100;
     return el('cac:InvoiceLine', txt('cbc:ID', i + 1) + txt('cbc:InvoicedQuantity', it.qty, { unitCode: 'PCE' }) + money('cbc:LineExtensionAmount', it.line_total)
@@ -56,9 +57,9 @@ function buildInvoiceXml({ invoice, items, seller, buyer, chain }) {
   return el('Invoice',
     txt('cbc:ProfileID', 'reporting:1.0') + txt('cbc:ID', invoice.invoice_no) + txt('cbc:UUID', chain.uuid)
     + txt('cbc:IssueDate', date) + txt('cbc:IssueTime', (time || '00:00:00').slice(0, 8))
-    + txt('cbc:InvoiceTypeCode', credit ? '381' : '388', { name: '0200000' }) // 388 tax invoice, 381 credit note, 02 = simplified (B2C)
+    + txt('cbc:InvoiceTypeCode', credit ? '381' : invoice.doc_type === 'debit' ? '383' : '388', { name: '0200000' }) // 388 invoice, 381 credit, 383 debit; 02 = simplified (B2C)
     + txt('cbc:DocumentCurrencyCode', 'SAR') + txt('cbc:TaxCurrencyCode', 'SAR')
-    + (credit ? el('cac:BillingReference', el('cac:InvoiceDocumentReference', txt('cbc:ID', invoice.ref_invoice_no || ''))) : '')
+    + (note ? el('cac:BillingReference', el('cac:InvoiceDocumentReference', txt('cbc:ID', invoice.ref_invoice_no || ''))) : '')
     + el('cac:AdditionalDocumentReference', txt('cbc:ID', 'ICV') + txt('cbc:UUID', chain.icv))
     + el('cac:AdditionalDocumentReference', txt('cbc:ID', 'PIH') + el('cac:Attachment', txt('cbc:EmbeddedDocumentBinaryObject', chain.pih, { mimeCode: 'text/plain' })))
     + el('cac:AccountingSupplierParty', el('cac:Party',
@@ -67,7 +68,7 @@ function buildInvoiceXml({ invoice, items, seller, buyer, chain }) {
       + el('cac:PartyLegalEntity', txt('cbc:RegistrationName', seller.name))))
     + el('cac:AccountingCustomerParty', el('cac:Party', el('cac:PartyLegalEntity', txt('cbc:RegistrationName', (buyer && buyer.name) || ''))))
     + el('cac:Delivery', txt('cbc:ActualDeliveryDate', date))
-    + el('cac:PaymentMeans', txt('cbc:PaymentMeansCode', PAYMENT_CODE[invoice.pay_method] || '10') + (credit ? txt('cbc:InstructionNote', invoice.credit_reason || 'Correction') : ''))
+    + el('cac:PaymentMeans', txt('cbc:PaymentMeansCode', PAYMENT_CODE[invoice.pay_method] || '10') + (note ? txt('cbc:InstructionNote', invoice.credit_reason || 'Correction') : ''))
     + (Number(invoice.discount) > 0 ? el('cac:AllowanceCharge', txt('cbc:ChargeIndicator', 'false') + txt('cbc:AllowanceChargeReason', 'discount')
       + money('cbc:Amount', invoice.discount) + taxCategory('cac:TaxCategory', rate, false)) : '')
     + el('cac:TaxTotal', money('cbc:TaxAmount', invoice.vat))
