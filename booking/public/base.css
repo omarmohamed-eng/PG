@@ -1,0 +1,43 @@
+@font-face{font-family:Readex;font-weight:400;font-display:swap;src:url(/fonts/readex-pro-arabic-400-normal.woff2) format('woff2');unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:Readex;font-weight:400;font-display:swap;src:url(/fonts/readex-pro-latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-200B,U+2010-206F,U+20AC,U+2122}
+@font-face{font-family:Readex;font-weight:500;font-display:swap;src:url(/fonts/readex-pro-arabic-500-normal.woff2) format('woff2');unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:Readex;font-weight:500;font-display:swap;src:url(/fonts/readex-pro-latin-500-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-200B,U+2010-206F,U+20AC,U+2122}
+@font-face{font-family:Readex;font-weight:600;font-display:swap;src:url(/fonts/readex-pro-arabic-600-normal.woff2) format('woff2');unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:Readex;font-weight:600;font-display:swap;src:url(/fonts/readex-pro-latin-600-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-200B,U+2010-206F,U+20AC,U+2122}
+@font-face{font-family:Readex;font-weight:700;font-display:swap;src:url(/fonts/readex-pro-arabic-700-normal.woff2) format('woff2');unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:Readex;font-weight:700;font-display:swap;src:url(/fonts/readex-pro-latin-700-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-200B,U+2010-206F,U+20AC,U+2122}
+
+:root { --bg: #1B2230; --ink: #F4F1EA; --soft: #C3CAD6; --dim: #7D889E; --panel: #0E1626; --card: #1E283B; --card2: #28344B; --line: #ffffff1c; --gold: #E9C58B; --dark: #1B2230; --bad: #F2A093; --good: #93D3B0; color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: Readex, Tahoma, sans-serif; font-size: 16px; line-height: 1.6; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; text-align: inherit; }
+button:disabled { cursor: default; opacity: .55; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.ic { width: 20px; height: 20px; flex: none; display: block; }
+.row { display: flex; align-items: center; gap: 12px; }
+.sp { justify-content: space-between; }
+.g { flex: 1; min-width: 0; }
+.soft { color: var(--soft); }
+.small { font-size: 14px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 46px; padding: 10px 18px; border-radius: 13px; background: var(--gold); color: var(--dark); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.btn:hover { background: #F2D5A4; }
+.btn.alt { background: var(--card2); color: var(--ink); }
+.btn.alt:hover { background: #334260; }
+.btn.bad { background: #4A2B2C; color: #FFD0C7; }
+.btn.wide { width: 100%; min-height: 54px; font-size: 17px; }
+.av { border-radius: 50%; object-fit: cover; flex: none; display: grid; place-items: center; background: var(--card2); color: var(--gold); font-weight: 600; }
+label { display: block; }
+.lb { display: block; font-size: 14px; color: var(--soft); margin-bottom: 6px; }
+.in { width: 100%; min-height: 48px; border-radius: 12px; border: 1px solid #ffffff2b; background: #ffffff0d; padding: 10px 14px; }
+select.in { background-color: #1a2436; }
+textarea.in { min-height: 92px; resize: vertical; }
+.in:focus { outline: 2px solid var(--gold); outline-offset: 0; }
+.err { color: var(--bad); display: flex; gap: 8px; align-items: center; font-size: 15px; }
+[hidden] { display: none !important; }
+[dir=ltr] .flip { transform: scaleX(-1); }
+.spin { width: 30px; height: 30px; border: 3px solid var(--line); border-top-color: var(--gold); border-radius: 50%; animation: spin .8s linear infinite; margin: 40px auto; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
