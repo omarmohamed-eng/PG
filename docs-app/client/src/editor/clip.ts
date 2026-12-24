@@ -3,14 +3,14 @@ import { Fragment, Slice, type Node } from 'prosemirror-model'
 import { NodeSelection, TextSelection } from 'prosemirror-state'
 import { CellSelection, handlePaste as pasteCells } from 'prosemirror-tables'
 import { schema, bid, cleanDoc, type J } from '../../../shared/schema.ts'
-import { blocksOf, extKind, findAll, fromDom, isEl, textOf } from '../../../shared/html2blocks.ts'
+import { blocksOf, extKind, fromDom, textOf } from '../../../shared/html2blocks.ts'
 import { toHtml, toMd, type RenderO } from '../../../shared/render.ts'
 import { fmtDate } from '../../../shared/dates.ts'
 import { upload } from '../api.ts'
 import { lang } from '../i18n.ts'
-import { env, nameOf, oops, refOf, S } from '../store.ts'
+import { env, oops, refOf, S } from '../store.ts'
 import { pagePath } from '../route.ts'
-import { blockAt, build, cutSel, find, flatten, fresh, fromJ, inCell, insertBlocks, isText, lineOf, picked, place, plainSlice, removeIds, roots, type Drop } from './pm.ts'
+import { blockAt, build, cutSel, find, flatten, fresh, fromJ, inCell, insertBlocks, isText, lineOf, picked, place, plainSlice, roots, type Drop } from './pm.ts'
 import { hooks, type Ed } from './ed.ts'
 import { fullUrl, isUrl } from './embeds.ts'
 
@@ -157,7 +157,7 @@ hooks.paste = (ed, e) => {
   const lines = raw.split('\n')
   if (lines.length === 1 || inCell($f)) { ed.stop(); if (inCell($f) && raw.includes('\t')) { const rows = raw.replace(/\n$/, '').split('\n').map((r) => r.split('\t')); if (cellsIn(ed, { type: 'table', content: rows.map((r) => ({ type: 'table_row', content: r.map((c) => ({ type: 'table_cell', content: [{ type: 'line', content: c ? [{ type: 'text', text: c }] : [] }] })) })) })) return true } ed.view.dispatch(ed.state.tr.replaceSelection(plainSlice(raw.replace(/\n+/g, ' '))).scrollIntoView()); return true }
   if (raw.includes('\t') && lines.filter((l) => l).every((l) => l.includes('\t'))) { const rows = lines.filter((l) => l).map((r) => r.split('\t')); pasteBlocks(ed, [{ type: 'table', attrs: { id: bid(), head: true }, content: rows.map((r) => ({ type: 'table_row', content: r.map((c) => ({ type: 'table_cell', content: [{ type: 'line', content: c ? [{ type: 'text', text: c }] : [] }] })) })) }]); return true }
-  pasteBlocks(ed, lines.filter((l, i) => l.trim() || (i && lines[i - 1].trim() && false)).map((l) => ({ type: 'blk', attrs: { id: bid(), t: 'p' }, content: [{ type: 'line', content: l ? [{ type: 'text', text: l }] : [] }] })))
+  pasteBlocks(ed, lines.filter((l) => l.trim()).map((l) => ({ type: 'blk', attrs: { id: bid(), t: 'p' }, content: [{ type: 'line', content: l ? [{ type: 'text', text: l }] : [] }] })))
   return true
 }
 /** Cells pasted into a table fill the cells from the cursor on, adding rows and columns as needed. */
@@ -197,4 +197,3 @@ hooks.drop = (ed, e) => {
   putFiles(ed, files, at)
   return true
 }
-export { isEl, findAll, nameOf, removeIds }

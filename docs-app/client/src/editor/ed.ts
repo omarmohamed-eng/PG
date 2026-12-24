@@ -8,7 +8,7 @@ import { baseKeymap, chainCommands, selectNodeBackward, selectNodeForward } from
 import { gapCursor } from 'prosemirror-gapcursor'
 import { InputRule, inputRules } from 'prosemirror-inputrules'
 import { CellSelection, columnResizing, goToNextCell, tableEditing, TableView, updateColumnsOnResize } from 'prosemirror-tables'
-import { initProseMirrorDoc, redo, undo, yCursorPlugin, ySyncPlugin, ySyncPluginKey, yUndoPlugin, yUndoPluginKey } from 'y-prosemirror'
+import { absolutePositionToRelativePosition, initProseMirrorDoc, redo, relativePositionToAbsolutePosition, undo, yCursorPlugin, ySyncPlugin, ySyncPluginKey, yUndoPlugin, yUndoPluginKey } from 'y-prosemirror'
 import { schema, type J, type TextType } from '../../../shared/schema.ts'
 import type { Doc } from '../live.ts'
 import { S } from '../store.ts'
@@ -50,6 +50,8 @@ export class Ed {
   /** Lists that open while typing take the arrow keys and Enter first. */
   keyer: null | ((e: KeyboardEvent) => boolean) = null
   dead = false
+  /** Words kept lit while a box about them (a comment, a link, the assistant) has the keyboard. */
+  private lit: { a: any; b: any; from: number; to: number } | null = null
   private subs = new Map<string, Set<() => void>>()
   private vers = new Map<string, number>()
   private wait = new Set<Topic>()
@@ -106,6 +108,23 @@ export class Ed {
     if (o.focus) this.view.focus()
     return true
   }
+  hold(from = this.state.selection.from, to = this.state.selection.to) {
+    const y = ySyncPluginKey.getState(this.state)?.binding
+    const rel = (p: number) => (y ? absolutePositionToRelativePosition(p, y.type, y.mapping) : null)
+    this.lit = { a: rel(from), b: rel(to), from, to }
+    this.redraw()
+  }
+  /** Where the kept words are now, after whatever others typed meanwhile. */
+  held(): [number, number] | null {
+    const l = this.lit
+    if (!l) return null
+    const y = ySyncPluginKey.getState(this.state)?.binding
+    if (!y || !l.a) return [l.from, l.to]
+    const a = relativePositionToAbsolutePosition(y.doc, y.type, l.a, y.mapping), b = relativePositionToAbsolutePosition(y.doc, y.type, l.b, y.mapping)
+    return a == null || b == null || b <= a ? null : [a, b]
+  }
+  release() { if (!this.lit) return; this.lit = null; if (!this.dead) this.redraw() }
+  redraw() { this.view.dispatch(this.state.tr.setMeta('sug', 1)) }
   /** Ends the current undo step, so the next change can be undone by itself. */
   stop() { yUndoPluginKey.getState(this.state)?.undoManager?.stopCapturing() }
   run(c: Command) { return c(this.state, (tr) => this.view.dispatch(tr), this.view) }
@@ -179,6 +198,8 @@ export class Ed {
           const ids = picked(s)
           for (const id of ids) { const f = find(s.doc, id); if (f) out.push(Decoration.node(f.pos, f.pos + f.node.nodeSize, { class: 'picked' })) }
           if (!ids.length && ed.o.edit && s.selection.empty) { const f = blockAt(s.selection.$from); if (f && isText(f.node) && !lineOf(f.node).content.size) out.push(Decoration.node(f.pos, f.pos + f.node.nodeSize, { class: 'here' })) }
+          const lit = ed.view && ed.held()
+          if (lit && lit[1] <= s.doc.content.size) out.push(Decoration.inline(lit[0], lit[1], { class: 'held' }))
           if (ed.sug) { const a = ed.sug.from, b = Math.min(s.selection.head, s.doc.content.size); if (b > a) out.push(Decoration.inline(a, b, { class: 'sug' + (b - a === 1 ? ' only' : ''), 'data-ph': L('اكتب للبحث', 'Type to search') })) }
           return DecorationSet.create(s.doc, out)
         },

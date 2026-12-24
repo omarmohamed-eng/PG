@@ -198,6 +198,7 @@ export function index(id: string, json: J, by: string | null, fresh: boolean) {
     if (n.type === 'media' && at.k === 'image' && !img && at.src) img = at.src
     if (n.type === 'page' && at.pid) { links.push({ dst: at.pid, kind: at.link ? 'link' : 'child', block: at.id, txt: '' }); if (!at.link) placed.add(at.pid) }
     if (n.type === 'db' && at.db) { links.push({ dst: at.db, kind: at.link ? 'link' : 'child', block: at.id, txt: '' }); if (!at.link) placed.add(at.db) }
+    if (n.type === 'synced' && at.sid) links.push({ dst: at.sid, kind: 'sync', block: at.id, txt: '' })
     if (n.type === 'mention' && at.id) links.push({ dst: at.id, kind: at.k, block: b?.attrs?.id || '', txt: b ? docText(b).slice(0, 200) : '', uid: at.uid })
     if (n.type === 'mention' && at.k === 'date' && at.d?.rem) links.push({ dst: at.uid || '', kind: 'date', block: b?.attrs?.id || '', txt: b ? docText(b).slice(0, 200) : '', d: at.d })
   })

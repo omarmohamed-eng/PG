@@ -17,6 +17,7 @@ import { tasksOn } from './tasks.ts'
 import './pages.ts'
 import './data.ts'
 import './social.ts'
+import { htmlBlock, HTML_CSP } from './blocks.ts'
 import { extra } from './more.ts'
 
 loadAll()
@@ -78,6 +79,15 @@ app.post('/api/upload', own, wrap(async (req) => {
   return takeUpload(req, w.uid, ws, page)
 }))
 app.get(['/f/:id', '/f/:id/:name'], (req, res, next) => { try { sendFile(req, res, who(req.headers.cookie)?.uid || null) } catch (e) { next(e) } })
+app.get('/x/:page/:block', (req, res, next) => {
+  try {
+    const h = htmlBlock(who(req.headers.cookie)?.uid || null, String(req.params.page), String(req.params.block))
+    if (h == null) throw new Deny('not_found', 404)
+    res.setHeader('Content-Security-Policy', HTML_CSP)
+    res.setHeader('Cache-Control', 'no-store')
+    res.type('html').send('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">' + h)
+  } catch (e) { next(e) }
+})
 extra(app, { wrap, own, json, originOf })
 
 /* ---------- the browser app ---------- */

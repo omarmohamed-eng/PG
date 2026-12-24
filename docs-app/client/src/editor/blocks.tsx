@@ -1,20 +1,18 @@
 // Every block that is more than text: pictures, links, files, code, formulas, pages, buttons, tables and the rest.
-import { createElement, memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createElement, memo, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Bell, BookOpen, Captions, ChevronDown, ChevronLeft, ChevronRight, Code, Copy, Download, Eraser, ExternalLink, Eye, FileText, GripHorizontal, GripVertical, Image as ImageI, Link2, Maximize2, MessageSquare, MoreHorizontal, MousePointerClick, Music, Paintbrush, PanelTop, Pencil, Play, Plus, RefreshCw, Repeat, Settings2, SquareSplitVertical, Trash2, Unlink, Upload, Video, WrapText, X } from 'lucide-react'
+import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Bell, Captions, ChevronDown, ChevronLeft, ChevronRight, Code, Copy, Download, Eraser, ExternalLink, Eye, FileText, GripHorizontal, GripVertical, Image as ImageI, Link2, Maximize2, MessageSquare, MoreHorizontal, MousePointerClick, Music, Paintbrush, PanelTop, Pencil, Plus, RefreshCw, Settings2, SquareSplitVertical, Trash2, Unlink, Upload, Video, WrapText, X } from 'lucide-react'
 import { CellSelection, TableMap, addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow, moveTableColumn, moveTableRow } from 'prosemirror-tables'
-import { schema, bid, safeLink } from '../../../shared/schema.ts'
-import { extKind } from '../../../shared/html2blocks.ts'
+import { schema, safeLink } from '../../../shared/schema.ts'
 import { fmtDate, parseWall, startOfDay } from '../../../shared/dates.ts'
 import { plain } from '../../../shared/render.ts'
 import type { DateVal } from '../../../shared/types.ts'
-import { call } from '../api.ts'
-import { copyText, pickFiles } from '../api.ts'
+import { call, copyText, pickFiles } from '../api.ts'
 import { L, lang, rtl, size } from '../i18n.ts'
-import { env, nameOf, oops, person, refOf, S, toast, tryIt, UNTITLED, useT } from '../store.ts'
+import { env, oops, person, refOf, S, toast, tryIt, UNTITLED, useT } from '../store.ts'
 import { ask, cx, drag, Face, Grow, Ib, menu, modal, PIcon, pop, Safe, Spin, type Item } from '../ui.tsx'
 import { DatePick, pickIcon, colorItems, cname } from '../pickers.tsx'
-import { copyLink, pageItems, setPage } from '../actions.tsx'
+import { copyLink, pageItems } from '../actions.tsx'
 import { openPage } from '../route.ts'
 import { caretIn, find, fresh as freshNode, fromJ, lineOf, newBlk } from './pm.ts'
 import { openTab, tabAt, VIEWS, type BP, type Ed } from './ed.ts'
@@ -296,7 +294,7 @@ function LiveHtml({ ed, id, code }: { ed: Ed; id: string; code: string }) {
   // Someone's own HTML runs from a separate address with no access to the app.
   const [v, setV] = useState(0)
   useEffect(() => { const t = setTimeout(() => setV((n) => n + 1), 1600); return () => clearTimeout(t) }, [code])
-  return <Framed src={`/x/${ed.id}/${id}?v=${v}`} h={ed.state.doc.nodeAt(0) ? 340 : 340} sandbox={false} title="HTML" />
+  return <Framed src={`/x/${ed.id}/${id}?v=${v}`} h={340} sandbox={false} title="HTML" />
 }
 function CodeHead({ ed, node, id, set }: BP) {
   const a = node.attrs, edit = ed.o.edit
@@ -384,10 +382,11 @@ function Grid({ ed, node, id, set, pos }: BP) {
     e.preventDefault(); e.stopPropagation()
     const el = e.currentTarget
     const g = r.current!.closest('.gridb')!
+    const flip = getComputedStyle(g).direction === 'rtl'
     let to = i
     hold.current = true
     const cells = axis === 'r' ? [...g.querySelectorAll('tbody > tr')] : [...(g.querySelector('tbody > tr')?.children || [])]
-    drag(e, (_x, _y, ev) => { to = cells.findIndex((c) => { const b = c.getBoundingClientRect(); return axis === 'r' ? ev.clientY < b.bottom : rtl() === (getComputedStyle(g).direction === 'rtl') && getComputedStyle(g).direction === 'rtl' ? ev.clientX > b.left : ev.clientX < b.right }); if (to < 0) to = cells.length - 1; cells.forEach((c, k) => c.classList.toggle('drop-' + axis, k === to && k !== i)) }, (moved) => {
+    drag(e, (_x, _y, ev) => { to = cells.findIndex((c) => { const b = c.getBoundingClientRect(); return axis === 'r' ? ev.clientY < b.bottom : flip ? ev.clientX > b.left : ev.clientX < b.right }); if (to < 0) to = cells.length - 1; cells.forEach((c, k) => c.classList.toggle('drop-' + axis, k === to && k !== i)) }, (moved) => {
       cells.forEach((c) => c.classList.remove('drop-' + axis))
       hold.current = false
       if (!moved) { opts(axis, i, el); return }
@@ -410,4 +409,3 @@ function DbB({ ed, node, id }: BP) {
 }
 
 Object.assign(VIEWS, { divider: () => <hr />, media: Media, bookmark: Bookmark, embed: Embed, math: MathB, imath: MathI, toc: Toc, crumbs: CrumbsB, page: PageB, db: DbB, button: ButtonB, synced: Synced, pre: CodeHead, tabs: TabsHead, table: Grid, mention: Mention, calloutIcon: ({ node }: BP) => <PIcon icon={node.attrs.icon} s={20} /> })
-export { extKind, BookOpen, Play, Repeat, nameOf, setPage, useMemo, bid }
