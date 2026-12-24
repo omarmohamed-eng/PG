@@ -836,3 +836,6 @@ input.sw:checked { background: var(--accent); } input.sw:checked::after { inset-
 @media (min-width: 901px) { .tasks .list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; } .tasks .list > *:nth-child(2) { border-top: 0; padding-top: 0; } }
 button.card.quick-cta { width: 100%; text-align: start; font: inherit; cursor: pointer; }
 .mextra { display: flex; flex-direction: column; gap: 14px; } .mextra:empty { display: none; }
+.chat-f .rec[hidden], .chat-f input[hidden] { display: none !important; } .chat-f { align-items: center; } .chat-f input { min-width: 0; }
+.vs-type .btn { flex: none; padding-inline: 16px; } .vs-type input { min-width: 0; }
+.vs-type input, .chat-f input { border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; background: var(--input); color: var(--ink); font-size: 15px; }
