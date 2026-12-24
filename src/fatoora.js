@@ -18,6 +18,8 @@ const ENVS = {
   production: { url: 'https://gw-fatoora.zatca.gov.sa/e-invoicing/core', template: 'ZATCA-Code-Signing' },
 };
 const SANDBOX_OTP = '123345';
+// The sandbox's production certificate only accepts its own test VAT number, so sandbox documents carry it.
+const SANDBOX_VAT = '399999999900003';
 
 /* ---------- minimal DER ---------- */
 function len(n) {
@@ -240,4 +242,4 @@ function summarize(res) {
   };
 }
 
-module.exports = { ENVS, SANDBOX_OTP, makeKey, buildCsr, certInfo, signInvoice, signedProperties, qrTlv, api, certFromToken, summarize, readTlv };
+module.exports = { ENVS, SANDBOX_OTP, SANDBOX_VAT, makeKey, buildCsr, certInfo, signInvoice, signedProperties, qrTlv, api, certFromToken, summarize, readTlv };

@@ -55,7 +55,7 @@ test('a clinic links to Fatoora, then every invoice is signed with a phase-2 QR 
     assert.strictEqual(r.status, 400, 'needs the national address first');
 
     const me = (await call('/me', { token: a })).data;
-    await call('/clinic', { token: a, method: 'PUT', body: { ...me.clinic, vat_number: '399999999900003', cr_number: '1010010000', street: 'King Fahd Road', building_no: '1234', district: 'Olaya', city: 'Riyadh', postal_code: '12345' } });
+    await call('/clinic', { token: a, method: 'PUT', body: { ...me.clinic, vat_number: '310123456700003', cr_number: '1010010000', street: 'King Fahd Road', building_no: '1234', district: 'Olaya', city: 'Riyadh', postal_code: '12345' } });
     r = await call('/fatoora/onboard', { token: a, body: { env: 'sandbox' } });
     assert.strictEqual(r.status, 200, JSON.stringify(r.data));
     assert.deepStrictEqual(r.data.checks.map((c) => c.kind), ['invoice', 'credit', 'debit']);
@@ -73,25 +73,30 @@ test('a clinic links to Fatoora, then every invoice is signed with a phase-2 QR 
     const row = db.prepare('SELECT * FROM invoices WHERE id=?').get(inv.id);
     assert.strictEqual(row.zatca_status, 'pending');
     assert.match(row.signed_xml, /<ds:SignatureValue>/);
-    assert.ok(row.signed_xml.includes(`<ds:DigestValue>${row.inv_hash}</ds:DigestValue>`));
+    // In the sandbox the copy sent to ZATCA carries ZATCA's test VAT number; the chain copy keeps the clinic's own.
+    assert.match(row.inv_xml, /<cbc:CompanyID>310123456700003<\/cbc:CompanyID>/);
+    assert.match(row.signed_xml, /<cbc:CompanyID>399999999900003<\/cbc:CompanyID>/);
+    assert.ok(row.zatca_hash && row.zatca_hash !== row.inv_hash);
+    assert.ok(row.signed_xml.includes(`<ds:DigestValue>${row.zatca_hash}</ds:DigestValue>`));
     // QR tags 1-9; tag 7 is the signature over the invoice hash, made with the clinic's own key.
     const q = Buffer.from(row.qr, 'base64');
     const tags = {};
     for (let i = 0; i < q.length; i += 2 + q[i + 1]) tags[q[i]] = q.subarray(i + 2, i + 2 + q[i + 1]);
     assert.deepStrictEqual(Object.keys(tags).map(Number), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    assert.strictEqual(tags[6].toString(), row.inv_hash);
+    assert.strictEqual(tags[6].toString(), row.zatca_hash);
+    assert.strictEqual(tags[2].toString(), '399999999900003');
     const egs = db.prepare('SELECT private_key FROM zatca_egs').get();
-    assert.ok(crypto.verify('sha256', Buffer.from(row.inv_hash, 'base64'), crypto.createPublicKey(egs.private_key), Buffer.from(tags[7].toString(), 'base64')));
+    assert.ok(crypto.verify('sha256', Buffer.from(row.zatca_hash, 'base64'), crypto.createPublicKey(egs.private_key), Buffer.from(tags[7].toString(), 'base64')));
     // Removing the signature parts gives back exactly the hashed invoice.
     const unsigned = row.signed_xml.replace(/^<\?xml[^>]*>\n/, '').replace(/<ext:UBLExtensions>.*<\/ext:UBLExtensions>/s, '')
       .replace(/<cac:AdditionalDocumentReference><cbc:ID>QR<\/cbc:ID>.*?<\/cac:AdditionalDocumentReference>/s, '').replace(/<cac:Signature>.*?<\/cac:Signature>/s, '');
-    assert.strictEqual(z.invoiceHash(unsigned), row.inv_hash);
+    assert.strictEqual(z.invoiceHash(unsigned), row.zatca_hash);
 
     r = await call('/fatoora/report', { token: a, body: {} });
     assert.strictEqual(r.data.reported, 1);
     const sent = calls.filter((c) => c.p === '/invoices/reporting/single').pop();
     assert.strictEqual(sent.headers['Clearance-Status'], '0');
-    assert.strictEqual(sent.body.invoiceHash, row.inv_hash);
+    assert.strictEqual(sent.body.invoiceHash, row.zatca_hash);
     assert.strictEqual(Buffer.from(sent.body.invoice, 'base64').toString(), row.signed_xml);
     assert.strictEqual(db.prepare('SELECT zatca_status FROM invoices WHERE id=?').get(inv.id).zatca_status, 'reported');
 

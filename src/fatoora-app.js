@@ -20,9 +20,17 @@ module.exports = function mount(app, { auth, role, wrap, HttpError, audit, nowLo
     const egs = egsOf(inv.clinic_id);
     if (!egs || egs.status !== 'active') return;
     const c = clinicOf(inv.clinic_id);
-    const out = f.signInvoice({ xml: inv.inv_xml, hash: inv.inv_hash, keyPem: egs.private_key, certB64: f.certFromToken(egs.prod_token),
-      qr: { sellerName: c.name, vatNumber: c.vat_number, timestamp: issueTs(inv.issued_at), total: inv.total, vat: inv.vat } });
-    db.prepare("UPDATE invoices SET signed_xml=?, qr=?, zatca_status='pending' WHERE id=?").run(out.xml, out.qr, inv.id);
+    let xml = inv.inv_xml;
+    let hash = inv.inv_hash;
+    let vat = c.vat_number;
+    if (egs.env === 'sandbox') { // sandbox copies carry ZATCA's test VAT number; the chain copy keeps the clinic's own
+      vat = f.SANDBOX_VAT;
+      xml = xml.split(`<cbc:CompanyID>${c.vat_number}</cbc:CompanyID>`).join(`<cbc:CompanyID>${vat}</cbc:CompanyID>`);
+      hash = z.invoiceHash(xml);
+    }
+    const out = f.signInvoice({ xml, hash, keyPem: egs.private_key, certB64: f.certFromToken(egs.prod_token),
+      qr: { sellerName: c.name, vatNumber: vat, timestamp: issueTs(inv.issued_at), total: inv.total, vat: inv.vat } });
+    db.prepare("UPDATE invoices SET signed_xml=?, qr=?, zatca_hash=?, zatca_status='pending' WHERE id=?").run(out.xml, out.qr, hash === inv.inv_hash ? null : hash, inv.id);
   }
   einvoice.setSigner(sign);
 
@@ -39,8 +47,9 @@ module.exports = function mount(app, { auth, role, wrap, HttpError, audit, nowLo
   }
 
   async function onboard(cid, env, otp) {
-    const c = clinicOf(cid);
-    if (z.readiness(c).some((r) => !r.ok)) throw new HttpError(400, 'أكمل بيانات المنشأة والعنوان الوطني أولاً من تبويب بيانات العيادة');
+    const real = clinicOf(cid);
+    const c = env === 'sandbox' ? { ...real, vat_number: f.SANDBOX_VAT } : real;
+    if (z.readiness(real).some((r) => !r.ok)) throw new HttpError(400, 'أكمل بيانات المنشأة والعنوان الوطني أولاً من تبويب بيانات العيادة');
     const save = (fields) => {
       const cols = Object.keys(fields);
       db.prepare(`INSERT INTO zatca_egs (clinic_id, ${cols.join(',')}, updated_at) VALUES (?, ${cols.map(() => '?').join(',')}, ?)
@@ -92,7 +101,7 @@ module.exports = function mount(app, { auth, role, wrap, HttpError, audit, nowLo
     if (running) return running;
     running = (async () => {
       const out = { reported: 0, warning: 0, rejected: 0, failed: 0 };
-      const rows = db.prepare(`SELECT i.id, i.clinic_id, i.uuid, i.inv_hash, i.signed_xml FROM invoices i
+      const rows = db.prepare(`SELECT i.id, i.clinic_id, i.uuid, COALESCE(i.zatca_hash, i.inv_hash) inv_hash, i.signed_xml FROM invoices i
         JOIN zatca_egs e ON e.clinic_id=i.clinic_id AND e.status='active'
         WHERE i.zatca_status='pending' AND i.signed_xml IS NOT NULL ${cid ? 'AND i.clinic_id=?' : ''} ORDER BY i.clinic_id, i.icv LIMIT 200`).all(...(cid ? [cid] : []));
       for (const row of rows) {

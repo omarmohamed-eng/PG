@@ -274,6 +274,7 @@ addColumn('invoices', 'signed_xml', 'TEXT');
 addColumn('invoices', 'zatca_response', 'TEXT');
 addColumn('invoices', 'zatca_reported_at', 'TEXT');
 addColumn('invoices', 'zatca_tries', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('invoices', 'zatca_hash', 'TEXT'); // hash of the copy sent to ZATCA when it differs from the chain copy (sandbox)
 db.exec("CREATE INDEX IF NOT EXISTS idx_invoice_zatca ON invoices(zatca_status)");
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_rate_token ON appointments(rate_token)');
 

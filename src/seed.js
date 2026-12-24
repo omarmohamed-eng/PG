@@ -51,13 +51,20 @@ db.transaction(() => {
     ['عمر طارق البلوي', 'ذكر', 'سعودي'], ['دانة فيصل العمري', 'أنثى', 'سعودي'], ['حسن أحمد سليمان', 'ذكر', 'سوداني'],
     ['شهد عبدالعزيز الرشيد', 'أنثى', 'سعودي'],
   ];
+  // Demo ID numbers with a valid check digit (ZATCA flags IDs that fail it): 1 = citizen, 2 = resident.
+  const saudiId = (first, n) => {
+    const body = first + String(10000000 + n * 7919317).slice(0, 8);
+    let sum = 0;
+    for (let i = 0; i < 9; i++) { let d = +body[i]; if (i % 2 === 0) { d *= 2; if (d > 9) d -= 9; } sum += d; }
+    return body + ((10 - (sum % 10)) % 10);
+  };
   const p = db.prepare(`INSERT INTO patients (clinic_id,file_no,name,national_id,id_type,nationality,gender,birth_date,phone,city,blood_type,allergies,chronic,insurer_id,policy_no,member_no,insurance_expiry,created_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now', ?))`);
   const bloods = ['O+', 'A+', 'B+', 'AB+', 'O-', 'A-'];
   const patients = names.map(([name, gender, nat], k) => {
     const saudi = nat === 'سعودي';
     const ins = k % 3 === 0 ? null : insurers[k % 3];
-    const id = p.run(cid, 1001 + k, name, (saudi ? '1' : '2') + String(100000000 + k * 7919317).slice(0, 9), saudi ? 'national' : 'iqama', nat, gender,
+    const id = p.run(cid, 1001 + k, name, saudiId(saudi ? '1' : '2', k), saudi ? 'national' : 'iqama', nat, gender,
       `${1965 + (k * 5) % 50}-${String(1 + k % 12).padStart(2, '0')}-${String(1 + (k * 3) % 27).padStart(2, '0')}`,
       '05' + String(50000000 + k * 1234567).slice(0, 8), 'الرياض', bloods[k % 6],
       k % 5 === 1 ? 'بنسلين' : null, k % 4 === 2 ? 'سكري من النوع الثاني' : k % 7 === 3 ? 'ضغط دم مرتفع' : null,
@@ -148,7 +155,7 @@ db.transaction(() => {
   [['نوف سالم القحطاني', 'أنثى', 'سعودي', 215, 1, 150], ['ماجد حمد الدوسري', 'ذكر', 'سعودي', 250, 2, null], ['أمل عادل العتيبي', 'أنثى', 'سعودي', 300, 3, null],
     ['بدر ناصر الشهري', 'ذكر', 'سعودي', 95, 4, 35], ['سارة منصور الجهني', 'أنثى', 'سعودي', 330, 0, null]].forEach(([name, gender, nat, ago, c, fuAfter], j) => {
     const n = 40 + j;
-    const pid = p.run(cid, 1001 + names.length + j, name, '1' + String(100000000 + n * 7919317).slice(0, 9), 'national', nat, gender,
+    const pid = p.run(cid, 1001 + names.length + j, name, saudiId('1', n), 'national', nat, gender,
       `${1970 + j * 6}-0${1 + j}-1${j}`, '05' + String(60000000 + n * 1234567).slice(0, 8), 'الرياض', bloods[j % 6], null, c === 1 ? 'سكري من النوع الثاني' : null,
       null, null, null, null, `-${ago + 30} days`).lastInsertRowid;
     const cs = cases[c];
