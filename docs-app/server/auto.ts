@@ -108,7 +108,7 @@ export async function runActions(acts: Action[], r: Run): Promise<Out> {
       const x = d?.props.find((q) => q.name === body || '#' + q.id === body)
       if (x && r.page) return cellText(x, rowOut(r.page, calc(), new Set()) as Row, env)
       if (/^(title|page|الصفحة)$/i.test(body)) return r.page?.title || ''
-      if (/^(url|link|لينك)$/i.test(body)) return r.page ? `${r.c.origin || process.env.PUBLIC_URL || ''}/${r.page.id}` : ''
+      if (/^(url|link|لينك)$/i.test(body)) return r.page ? `${r.c.origin || process.env.PUBLIC_URL || ''}/p/${r.page.id}` : ''
       if (/^(today|النهارده)$/i.test(body)) return wallDay(env.now)
       if (/^(me|person|انا|أنا)$/i.test(body)) return users.get(r.who || r.c.uid)?.name || ''
       return ''
@@ -171,13 +171,13 @@ export async function runActions(acts: Action[], r: Run): Promise<Out> {
         const d = r.page?.parent ? dbs.get(r.page.parent) : null
         const row = r.page && d ? rowOut(r.page, calc(), new Set()) : null
         const props = d && row ? Object.fromEntries(d.props.filter((x) => !a.props?.length || a.props.includes(x.id)).map((x) => [x.name, { type: x.type, value: x.type === 'title' ? row.title : row.props[x.id] ?? row.c?.[x.id] ?? null, text: cellText(x, row, env) }])) : {}
-        const res = await safeFetch(fill(a.url), { method: 'POST', headers: { 'content-type': 'application/json', ...Object.fromEntries((a.headers || []).filter((h) => /^[\w-]+$/.test(h.k)).map((h) => [h.k, h.v])) }, body: JSON.stringify({ event: 'automation', at: new Date().toISOString(), page: r.page ? { id: r.page.id, title: r.page.title, url: `${r.c.origin || process.env.PUBLIC_URL || ''}/${r.page.id}`, properties: props } : null }), ms: 10000 })
+        const res = await safeFetch(fill(a.url), { method: 'POST', headers: { 'content-type': 'application/json', ...Object.fromEntries((a.headers || []).filter((h) => /^[\w-]+$/.test(h.k)).map((h) => [h.k, h.v])) }, body: JSON.stringify({ event: 'automation', at: new Date().toISOString(), page: r.page ? { id: r.page.id, title: r.page.title, url: `${r.c.origin || process.env.PUBLIC_URL || ''}/p/${r.page.id}`, properties: props } : null }), ms: 10000 })
         if (res.status >= 400) throw new Deny('webhook_' + res.status)
         break
       }
       case 'insert': { if (!r.page) break; need(r.c.uid, r.page.id, 'content'); const bl = JSON.parse(JSON.stringify(a.blocks || []).replace(/"([^"]*\{\{[^"]*\}\}[^"]*)"/g, (_m, s) => JSON.stringify(fill(JSON.parse(`"${s}"`))))); const fresh = bl.map(reId); appendBlocks(r.page.id, fresh.length ? fresh : [B('p')], r.c.uid, a.where === 'top' ? 'top' : a.where === 'above' && r.block ? { before: r.block } : a.where === 'below' && r.block ? { after: r.block } : 'bottom'); break }
       case 'open': { if (a.page) out.open = a.page; else if (a.url) out.url = fill(a.url); break }
-      case 'task': { const { makeTask } = await import('./tasks.ts'); await makeTask(r.c.uid, { title: fill(a.title) || r.page?.title || '', description: r.page ? `${process.env.PUBLIC_URL || ''}/${r.page.id}` : '' }); break }
+      case 'task': { const { makeTask } = await import('./tasks.ts'); await makeTask(r.c.uid, { title: fill(a.title) || r.page?.title || '', description: r.page ? `${process.env.PUBLIC_URL || ''}/p/${r.page.id}` : '' }); break }
       case 'confirm': break
     }
   }
