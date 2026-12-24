@@ -1,0 +1,80 @@
+import crypto from 'node:crypto';
+import { promisify } from 'node:util';
+import sanitize from 'sanitize-html';
+import { setting } from './db.js';
+import { addDays, daysBetween, dow, isDay, range } from '../shared/dates.js';
+export { addDays, daysBetween, dow, isDay, range };
+
+export class Oops extends Error { constructor(status, code, extra) { super(code); this.status = status; this.code = code; this.extra = extra; } }
+export const bad = (code, extra) => new Oops(400, code, extra);
+export const denied = (code = 'no_permission') => new Oops(403, code);
+export const missing = (code = 'not_found') => new Oops(404, code);
+
+export const now = () => new Date().toISOString();
+export const token = (n = 24) => crypto.randomBytes(n).toString('base64url');
+export const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const scrypt = promisify(crypto.scrypt);
+// Same format as DigiTell Ops and DigiTell Tasks: scrypt$<salt>$<key>
+export async function hashPassword(pw) { const salt = crypto.randomBytes(16); return `scrypt$${salt.toString('base64')}$${(await scrypt(pw, salt, 64)).toString('base64')}`; }
+export async function checkPassword(pw, stored) {
+  const [alg, s, k] = (stored || 'scrypt$AAAA$AAAA').split('$');
+  const want = Buffer.from(k || '', 'base64'); const got = await scrypt(String(pw), Buffer.from(s || '', 'base64'), want.length || 1);
+  return alg === 'scrypt' && !!stored && got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+
+// ---- text
+const AR = [[/[\u064B-\u0652\u0670\u0640]/g, ''], [/[أإآٱ]/g, 'ا'], [/ى/g, 'ي'], [/ة/g, 'ه'], [/ؤ/g, 'و'], [/ئ/g, 'ي'], [/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)]];
+/** Case, Arabic letter forms and digits do not matter when searching. */
+export const norm = (s) => AR.reduce((x, [a, b]) => x.replace(a, b), String(s ?? '').toLowerCase()).replace(/\s+/g, ' ').trim();
+export const plain = (html) => sanitize(String(html ?? '').replace(/<(\/p|br|\/li|\/h\d|\/tr)[^>]*>/gi, '\n'), { allowedTags: [], allowedAttributes: {} })
+  .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+export const cleanHtml = (html) => {
+  const out = sanitize(String(html ?? '').slice(0, 400000), {
+    allowedTags: ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'code', 'pre', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'a', 'img', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'colgroup', 'col', 'span', 'label', 'input', 'div', 'mark'],
+    allowedAttributes: { a: ['href', 'target', 'rel'], img: ['src', 'alt', 'width'], span: ['data-type', 'data-id', 'data-label', 'class'], ul: ['data-type'], ol: ['start'], li: ['data-type', 'data-checked'], input: ['type', 'checked', 'disabled'], code: ['class'], th: ['colspan', 'rowspan'], td: ['colspan', 'rowspan'], '*': ['dir'] },
+    allowedClasses: { span: ['mention'], code: ['language-*'] }, allowedSchemes: ['http', 'https', 'mailto'],
+    exclusiveFilter: (f) => f.tag === 'input' && f.attribs.type !== 'checkbox',
+    transformTags: { a: (t, a) => ({ tagName: 'a', attribs: { ...a, target: '_blank', rel: 'noopener noreferrer' } }), img: (t, a) => (/^\/api\/files\/\d+/.test(a.src || '') || /^https:\/\//.test(a.src || '')) ? { tagName: t, attribs: a } : { tagName: 'span', attribs: {} } },
+  });
+  return out === '<p></p>' ? '' : out;
+};
+export const textHtml = (s) => String(s ?? '').trim().split(/\n{2,}/).filter(Boolean).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+export const mentions = (html) => [...String(html).matchAll(/data-type="mention"[^>]*data-id="(\d+)"|data-id="(\d+)"[^>]*data-type="mention"/g)].map((m) => Number(m[1] || m[2]));
+
+// ---- numbers and time
+export const num = (v) => { if (v === null || v === undefined || v === '') return null; const n = Number(v); if (!Number.isFinite(n)) throw bad('bad_number'); return n; };
+/** "1d 4h", "90m", "2.5h", "1w" to minutes. A day is 8 hours and a week 5 days. */
+export function minutes(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return Math.round(v);
+  const s = norm(v); if (/^\d+$/.test(s)) return Number(s);
+  let total = 0, rest = s;
+  rest = rest.replace(/(\d+(?:\.\d+)?)\s*(w|d|h|m)[a-z]*/g, (_, n, u) => { total += n * { w: 2400, d: 480, h: 60, m: 1 }[u]; return ''; });
+  if (rest.trim() || !total) throw bad('bad_duration');
+  return Math.round(total);
+}
+export const day = (v) => { if (v === null || v === undefined || v === '') return null; const s = String(v).slice(0, 10); if (!isDay(s)) throw bad('bad_date'); return s; };
+export const tz = () => setting('tz', process.env.TZ_NAME || 'Africa/Cairo');
+export const weekStart = () => setting('week_start', 0); // 0 = Sunday
+export const weekend = () => setting('weekend', [5, 6]); // Friday and Saturday
+const dtf = new Map();
+/** The calendar day of a moment, where the company is. */
+export function dayOf(iso, zone = tz()) {
+  let f = dtf.get(zone); if (!f) dtf.set(zone, f = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }));
+  return f.format(new Date(iso));
+}
+export const today = () => dayOf(Date.now());
+export const isWorkday = (d) => !weekend().includes(dow(d));
+/** The moment a calendar day starts, as a UTC ISO string. */
+export function startOf(d, zone = tz()) {
+  const guess = Date.parse(`${d}T00:00:00Z`);
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(guess).map((p) => [p.type, Number(p.value)]));
+  const offset = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - guess;
+  return new Date(guess - offset).toISOString();
+}
+export const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+export const pct = (a, p) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.ceil(p / 100 * s.length) - 1)]; };
+export const round = (n, d = 1) => n == null ? null : Math.round(n * 10 ** d) / 10 ** d;
+export const uniq = (a) => [...new Set(a)];
+export const csvCell = (v) => { const s = String(v ?? ''); const safe = /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s) ? `'${s}` : s; return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe; };
