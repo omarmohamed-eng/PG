@@ -15,7 +15,7 @@
   .pub-head img { width: 40px; height: 40px; object-fit: contain; border-radius: 10px; background: #fff; }
   .hero { border-radius: 22px; padding: 22px; color: #fff; background: linear-gradient(135deg, var(--pc, #0e7c86), #0f172a); margin-bottom: 14px; position: relative; overflow: hidden; }
   .hero h1 { font-size: 22px; margin: 0 0 4px; color: #fff; }
-  .hero .mem { display: inline-flex; gap: 6px; align-items: center; background: rgba(255,255,255,.16); border-radius: 99px; padding: 4px 12px; font-size: 13px; margin-top: 10px; }
+  .hero .mem { display: inline-flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; } .hero .mem b { font-weight: 600; white-space: nowrap; } .hero .mem { background: rgba(255,255,255,.16); border-radius: 99px; padding: 4px 12px; font-size: 13px; margin-top: 10px; }
   .hero::after { content: ''; position: absolute; inset-inline-end: -60px; top: -60px; width: 200px; height: 200px; border-radius: 50%; background: rgba(255,255,255,.07); }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
   .stats .card { padding: 14px; text-align: center; } .stats b { display: block; font-size: 18px; margin-top: 4px; }
@@ -91,7 +91,7 @@ function render(d) {
   const inst = d.installments.map((x) => `<div class="li"><div class="chip-ic c-amber" style="width:36px;height:36px">${I.clock}</div><div class="grow"><b>دفعة ${money(x.amount_left)}</b><div class="small muted">موعدها <span class="num">${dmy(x.due_on)}</span></div></div></div>`).join('');
   const visits = d.visits.map((v) => `<div class="li"><div class="grow"><b>${esc(v.diagnosis || 'زيارة')}</b><div class="small muted"><span class="num">${dmy(v.day)}</span> · ${esc(v.doctor_name)}</div></div></div>`).join('');
   $('#box').innerHTML = `<div class="hero"><div class="small" style="opacity:.8">ملف رقم <span class="num">${d.patient.file_no}</span></div><h1>${esc(d.patient.name)}</h1>
-      ${m ? `<span class="mem">★ ${esc(m.plan_name)} · خصم <span class="num">${m.discount_pct}%</span> · حتى <span class="num">${dmy(m.ends_on)}</span></span>` : ''}</div>
+      ${m ? `<span class="mem"><b>★ ${esc(m.plan_name)}</b><b>خصم <span class="num">${m.discount_pct}%</span></b><b>حتى <span class="num">${dmy(m.ends_on)}</span></b></span>` : ''}</div>
     <div class="stats"><div class="card"><span class="small muted">رصيد المحفظة</span><b>${money(d.wallet)}</b></div>
       <div class="card"><span class="small muted">نقاط الولاء</span><b>${d.points == null ? '—' : `<span class="num">${d.points}</span>`}</b>${d.points ? `<span class="xs muted">= ${money(d.points_value)}</span>` : ''}</div>
       <div class="card"><span class="small muted">المستحق عليك</span><b style="color:${d.balance_due > 0.005 ? 'var(--red)' : 'inherit'}">${money(d.balance_due)}</b></div></div>
