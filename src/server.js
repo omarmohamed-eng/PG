@@ -6,6 +6,9 @@ const bcrypt = require('bcryptjs');
 const QRCode = require('qrcode');
 const db = require('./db');
 const { zatcaQr } = require('./zatca');
+const backup = require('./backup');
+const einvoice = require('./einvoice');
+const { readiness: zatcaReadiness } = require('./zatca2');
 
 const app = express();
 // Behind the reverse proxy the client address comes from X-Forwarded-For (needed for login throttling).
@@ -154,7 +157,8 @@ app.get('/api/me', auth, wrap((req) => {
 
 // ---------- clinic settings ----------
 const CLINIC_FIELDS = ['name', 'name_en', 'vat_number', 'cr_number', 'license_number', 'phone', 'city', 'address',
-  'vat_rate', 'online_booking', 'open_time', 'close_time', 'slot_min', 'zero_vat_citizens'];
+  'vat_rate', 'online_booking', 'open_time', 'close_time', 'slot_min', 'zero_vat_citizens', 'recall_msg',
+  'street', 'building_no', 'district', 'postal_code'];
 app.put('/api/clinic', auth, role('admin'), wrap((req) => {
   const f = pick(req.body, CLINIC_FIELDS);
   if (f.vat_number && !/^3\d{13}3$/.test(f.vat_number)) throw new HttpError(400, 'الرقم الضريبي يجب أن يكون 15 رقماً ويبدأ وينتهي بـ 3');
@@ -260,7 +264,7 @@ app.get('/api/patients/:id', auth, wrap((req) => {
   const appointments = db.prepare(`SELECT a.*, u.name doctor_name, s.name service_name FROM appointments a
     JOIN users u ON u.id=a.doctor_id LEFT JOIN services s ON s.id=a.service_id
     WHERE a.patient_id=? AND a.clinic_id=? ORDER BY a.start_at DESC`).all(p.id, cid);
-  const invoices = db.prepare('SELECT * FROM invoices WHERE patient_id=? AND clinic_id=? ORDER BY id DESC').all(p.id, cid);
+  const invoices = db.prepare('SELECT * FROM invoices WHERE patient_id=? AND clinic_id=? ORDER BY id DESC').all(p.id, cid).map(({ inv_xml, ...r }) => r);
   const orders = db.prepare('SELECT * FROM orders WHERE patient_id=? AND clinic_id=? ORDER BY id DESC').all(p.id, cid);
   const balance = db.prepare("SELECT COALESCE(SUM(patient_share-paid),0) n FROM invoices WHERE patient_id=? AND clinic_id=? AND status IN ('issued','partial')").get(p.id, cid).n;
   const attachments = db.prepare('SELECT id,name,mime,size,created_at FROM attachments WHERE patient_id=? AND clinic_id=? ORDER BY id DESC').all(p.id, cid);
@@ -452,6 +456,7 @@ app.post('/api/invoices', auth, role('admin', 'reception', 'accountant', 'doctor
         insurer?.id || null, c.insuranceShare, c.patientShare, paidAmt, pay_method || null, insurer ? 'pending' : null, status, qr);
     const ins = db.prepare('INSERT INTO invoice_items (invoice_id,service_id,description,qty,unit_price,line_total) VALUES (?,?,?,?,?,?)');
     for (const it of items) ins.run(info.lastInsertRowid, it.service_id, it.description, it.qty, it.unit_price, it.line_total);
+    einvoice.chainInvoice(info.lastInsertRowid);
     return info.lastInsertRowid;
   })();
   audit(req, 'create', 'invoice', id);
@@ -463,7 +468,7 @@ app.get('/api/invoices', auth, wrap((req) => {
   const to = req.query.to || today();
   return db.prepare(`SELECT i.*, p.name patient_name, p.file_no, ins.name insurer_name FROM invoices i
     JOIN patients p ON p.id=i.patient_id LEFT JOIN insurers ins ON ins.id=i.insurer_id
-    WHERE i.clinic_id=? AND substr(i.issued_at,1,10) BETWEEN ? AND ? ORDER BY i.id DESC`).all(req.user.clinic_id, from, to);
+    WHERE i.clinic_id=? AND substr(i.issued_at,1,10) BETWEEN ? AND ? ORDER BY i.id DESC`).all(req.user.clinic_id, from, to).map(({ inv_xml, ...r }) => r);
 }));
 
 app.get('/api/invoices/:id', auth, wrap(async (req) => {
@@ -473,6 +478,7 @@ app.get('/api/invoices/:id', auth, wrap(async (req) => {
     FROM invoices i JOIN patients p ON p.id=i.patient_id LEFT JOIN insurers ins ON ins.id=i.insurer_id
     WHERE i.id=? AND i.clinic_id=?`).get(req.params.id, cid);
   if (!inv) throw new HttpError(404, 'الفاتورة غير موجودة');
+  delete inv.inv_xml;
   inv.items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id=?').all(inv.id);
   inv.clinic = db.prepare('SELECT name,name_en,vat_number,cr_number,phone,city,address FROM clinics WHERE id=?').get(cid);
   inv.qr_image = await QRCode.toDataURL(inv.qr, { margin: 1, width: 180 });
@@ -673,6 +679,113 @@ app.post('/api/public/rate/:token', wrap((req) => {
   return { ok: true };
 }));
 
+// ---------- patient recall ----------
+// Patients worth calling back: a follow-up date that passed with nothing booked, or no visit for N months.
+// A patient contacted recently drops off the list for RECALL_QUIET_DAYS; "not interested" removes them for a year.
+const RECALL_QUIET_DAYS = 14;
+const RECALL_OUTCOMES = ['contacted', 'no_answer', 'booked', 'declined'];
+app.get('/api/recall', auth, wrap((req) => {
+  const cid = req.user.clinic_id, d = today();
+  const months = Math.min(36, Math.max(1, Number(req.query.months) || 6));
+  const rows = db.prepare(`
+    WITH last AS (
+      SELECT v.patient_id, MAX(v.created_at) last_visit FROM visits v WHERE v.clinic_id=? GROUP BY v.patient_id
+    ), lv AS (
+      SELECT v.* FROM visits v JOIN last ON last.patient_id=v.patient_id AND last.last_visit=v.created_at WHERE v.clinic_id=?
+    ), fu AS (
+      SELECT v.patient_id, MAX(v.followup_date) followup_date FROM visits v WHERE v.clinic_id=? AND v.followup_date IS NOT NULL GROUP BY v.patient_id
+    ), lc AS (
+      SELECT patient_id, MAX(at) last_contact FROM recall_log WHERE clinic_id=? GROUP BY patient_id
+    )
+    SELECT p.id patient_id, p.name, p.phone, p.file_no, p.gender, lv.created_at last_visit, lv.diagnosis, u.id doctor_id, u.name doctor_name,
+      fu.followup_date, lc.last_contact,
+      (SELECT outcome FROM recall_log r WHERE r.patient_id=p.id ORDER BY r.at DESC, r.id DESC LIMIT 1) last_outcome,
+      (SELECT COUNT(*) FROM recall_log r WHERE r.patient_id=p.id) attempts
+    FROM patients p
+    JOIN lv ON lv.patient_id=p.id
+    JOIN users u ON u.id=lv.doctor_id
+    LEFT JOIN fu ON fu.patient_id=p.id
+    LEFT JOIN lc ON lc.patient_id=p.id
+    WHERE p.clinic_id=?
+      AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id=p.id AND a.status IN ('booked','confirmed','arrived','in_visit') AND substr(a.start_at,1,10) >= ?)
+      AND ((fu.followup_date IS NOT NULL AND fu.followup_date < ? AND fu.followup_date >= substr(lv.created_at,1,10)) OR lv.created_at < date(?, ?))
+      AND (lc.last_contact IS NULL OR lc.last_contact < datetime('now', ?))
+      AND NOT EXISTS (SELECT 1 FROM recall_log r WHERE r.patient_id=p.id AND r.outcome='declined' AND r.at > datetime('now', '-365 days'))
+    ORDER BY COALESCE(fu.followup_date, substr(lv.created_at,1,10))`)
+    .all(cid, cid, cid, cid, cid, d, d, d, `-${months} months`, `-${RECALL_QUIET_DAYS} days`);
+  const list = rows.map((r) => {
+    const overdueFollowup = r.followup_date && r.followup_date < d && r.followup_date >= r.last_visit.slice(0, 10);
+    const since = overdueFollowup ? r.followup_date : r.last_visit.slice(0, 10);
+    return { ...r, reason: overdueFollowup ? 'followup' : 'inactive', days: Math.round((Date.parse(d) - Date.parse(since)) / 864e5) };
+  });
+  // Recall results over the last 90 days: who was contacted, and who booked within 30 days of being contacted.
+  const stats = db.prepare(`
+    SELECT COUNT(DISTINCT r.patient_id) contacted,
+      COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id=r.patient_id AND a.created_at >= r.at AND a.created_at <= datetime(r.at, '+30 days')) THEN r.patient_id END) booked
+    FROM recall_log r WHERE r.clinic_id=? AND r.at > datetime('now', '-90 days')`).get(cid);
+  const week = db.prepare(`SELECT COUNT(*) n FROM recall_log WHERE clinic_id=? AND at > datetime('now', '-7 days')`).get(cid).n;
+  return { months, quietDays: RECALL_QUIET_DAYS, list, stats: { ...stats, week } };
+}));
+
+app.post('/api/recall/:patientId', auth, wrap((req) => {
+  const p = db.prepare('SELECT id FROM patients WHERE id=? AND clinic_id=?').get(req.params.patientId, req.user.clinic_id);
+  if (!p) throw new HttpError(404, 'المريض غير موجود');
+  const outcome = String(req.body.outcome || '');
+  if (!RECALL_OUTCOMES.includes(outcome)) throw new HttpError(400, 'حالة غير صحيحة');
+  const info = db.prepare('INSERT INTO recall_log (clinic_id,patient_id,user_id,outcome,note) VALUES (?,?,?,?,?)')
+    .run(req.user.clinic_id, p.id, req.user.id, outcome, String(req.body.note || '').slice(0, 300) || null);
+  audit(req, 'recall', 'patient', p.id);
+  return { id: info.lastInsertRowid };
+}));
+
+// ---------- e-invoice (ZATCA phase 2 groundwork) ----------
+app.get('/api/invoices/:id/xml', auth, (req, res, next) => {
+  try {
+    const inv = db.prepare('SELECT invoice_no, inv_xml FROM invoices WHERE id=? AND clinic_id=?').get(req.params.id, req.user.clinic_id);
+    if (!inv || !inv.inv_xml) throw new HttpError(404, 'الفاتورة غير موجودة');
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${inv.invoice_no}.xml"`);
+    res.send('<?xml version="1.0" encoding="UTF-8"?>\n' + inv.inv_xml);
+  } catch (e) { next(e); }
+});
+app.get('/api/einvoice/status', auth, role('admin', 'accountant'), wrap((req) => {
+  const clinic = db.prepare('SELECT * FROM clinics WHERE id=?').get(req.user.clinic_id);
+  return { readiness: zatcaReadiness(clinic), chain: einvoice.verifyChain(req.user.clinic_id), onboarded: false };
+}));
+
+// ---------- backups & data export ----------
+app.get('/api/backup/status', auth, role('admin'), wrap(() => backup.status()));
+// Everything this clinic owns, as one JSON file (data portability). Password hashes, sessions and file contents are left out.
+app.get('/api/export/clinic', auth, role('admin'), (req, res, next) => {
+  try {
+    const cid = req.user.clinic_id;
+    const q = (sql) => db.prepare(sql).all(cid);
+    const out = {
+      exported_at: new Date().toISOString(),
+      clinic: db.prepare('SELECT * FROM clinics WHERE id=?').get(cid),
+      users: q('SELECT id,name,email,role,specialty,active,commission_pct,created_at FROM users WHERE clinic_id=?'),
+      services: q('SELECT * FROM services WHERE clinic_id=?'),
+      insurers: q('SELECT * FROM insurers WHERE clinic_id=?'),
+      patients: q('SELECT * FROM patients WHERE clinic_id=?'),
+      appointments: q('SELECT * FROM appointments WHERE clinic_id=?'),
+      visits: q('SELECT * FROM visits WHERE clinic_id=?'),
+      prescriptions: q('SELECT r.* FROM prescriptions r JOIN visits v ON v.id=r.visit_id WHERE v.clinic_id=?'),
+      invoices: q('SELECT * FROM invoices WHERE clinic_id=?'),
+      invoice_items: q('SELECT it.* FROM invoice_items it JOIN invoices i ON i.id=it.invoice_id WHERE i.clinic_id=?'),
+      orders: q('SELECT * FROM orders WHERE clinic_id=?'),
+      expenses: q('SELECT * FROM expenses WHERE clinic_id=?'),
+      stock_items: q('SELECT * FROM stock_items WHERE clinic_id=?'),
+      stock_moves: q('SELECT m.* FROM stock_moves m JOIN stock_items s ON s.id=m.item_id WHERE s.clinic_id=?'),
+      attachments: q('SELECT id,patient_id,name,mime,size,uploaded_by,created_at FROM attachments WHERE clinic_id=?'),
+      rx_templates: q('SELECT * FROM rx_templates WHERE clinic_id=?'),
+      recall_log: q('SELECT * FROM recall_log WHERE clinic_id=?'),
+    };
+    audit(req, 'export', 'clinic', cid);
+    res.setHeader('Content-Disposition', `attachment; filename="clinic-data-${today()}.json"`);
+    res.json(out);
+  } catch (e) { next(e); }
+});
+
 // ---------- alerts ----------
 app.get('/api/alerts', auth, wrap((req) => {
   const cid = req.user.clinic_id;
@@ -822,4 +935,7 @@ module.exports = { app, computeInvoice };
 if (require.main === module) {
   const port = process.env.PORT || 3000;
   app.listen(port, () => console.log(`Clinic app on http://localhost:${port}`));
+  if (process.env.BACKUP_DISABLED !== '1') backup.schedule();
+  const linked = einvoice.backfill();
+  if (linked) console.log(`Linked ${linked} older invoices into the e-invoice chain`);
 }

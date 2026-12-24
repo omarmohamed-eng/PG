@@ -48,10 +48,25 @@
 
   const ATTRS = ['placeholder', 'title', 'aria-label', 'data-l'];
   const skip = (el) => el && el.closest && el.closest('[data-noi18n], script, style, textarea');
-  function textNode(n) { if (skip(n.parentElement)) return; const t = tr(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; }
+  // Remember what we wrote, so a translation that still holds Arabic (a name, a note) is not translated again in a loop.
+  const wrote = new WeakMap();
+  function textNode(n) {
+    if (wrote.get(n) === n.nodeValue || skip(n.parentElement)) return;
+    const t = tr(n.nodeValue);
+    wrote.set(n, t);
+    if (t !== n.nodeValue) n.nodeValue = t;
+  }
   function element(el) {
     if (!el.closest || el.closest('[data-noi18n]')) return;
-    for (const a of ATTRS) { const v = el.getAttribute && el.getAttribute(a); if (v && AR.test(v)) el.setAttribute(a, tr(v)); }
+    let seen = wrote.get(el);
+    for (const a of ATTRS) {
+      const v = el.getAttribute && el.getAttribute(a);
+      if (!v || !AR.test(v) || (seen && seen[a] === v)) continue;
+      const t = tr(v);
+      if (!seen) wrote.set(el, (seen = {}));
+      seen[a] = t;
+      if (t !== v) el.setAttribute(a, t);
+    }
   }
   function walk(root) {
     if (root.nodeType === 3) return textNode(root);

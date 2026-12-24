@@ -269,3 +269,22 @@ img.avatar { object-fit: cover; } .avatar.md { width: 48px; height: 48px; font-s
   .topbar .langsw button { padding: 5px 9px; }
   .auth { grid-template-columns: 1fr; padding: 22px 16px; gap: 20px; align-content: center; } .auth-pitch h1 { font-size: 24px; } .auth-pitch p, .auth-pitch .feat { display: none; } .auth-form { order: 0; } .auth-box { width: 100%; padding: 24px; }
 }
+
+/* voice dictation */
+.field label .mic { margin-inline-start: 6px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--brand); display: inline-grid; place-items: center; cursor: pointer; vertical-align: middle; padding: 0; }
+.field label .mic .ic { width: 13px; height: 13px; }
+.field label .mic.on { background: #ef4444; color: #fff; border-color: #ef4444; animation: micpulse 1.2s infinite; }
+.voice-live { display: flex; gap: 12px; align-items: flex-start; border: 1px dashed var(--line); border-radius: 16px; padding: 14px; min-height: 84px; font-size: 15px; line-height: 1.8; }
+.voice-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--muted); margin-top: 7px; flex: none; }
+.voice-live.on { border-color: #ef4444; } .voice-live.on .voice-dot { background: #ef4444; animation: micpulse 1.2s infinite; }
+.voice-parts { display: grid; gap: 6px; margin-top: 10px; font-size: 14px; }
+.voice-filled { box-shadow: 0 0 0 3px rgba(20,184,166,.35) !important; transition: box-shadow .3s; }
+@keyframes micpulse { 0% { box-shadow: 0 0 0 0 rgba(239,68,68,.5); } 70% { box-shadow: 0 0 0 9px rgba(239,68,68,0); } 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); } }
+
+/* e-invoice */
+.einv-steps { display: grid; gap: 12px; }
+.einv-step { display: flex; gap: 12px; align-items: flex-start; }
+.einv-ic { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--soft, rgba(148,163,184,.15)); color: var(--muted); }
+.einv-step.ok .einv-ic { background: rgba(20,184,166,.15); color: #0f766e; }
+.einv-ic .ic { width: 16px; height: 16px; }
+.einv-note { align-items: center; }

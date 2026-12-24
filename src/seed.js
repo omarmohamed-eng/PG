@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const db = require('./db');
 const { computeInvoice } = require('./server');
 const { zatcaQr } = require('./zatca');
+const { chainInvoice } = require('./einvoice');
 
 if (db.prepare("SELECT 1 FROM clinics WHERE slug='demo'").get()) {
   console.log('Demo clinic already exists.');
@@ -13,8 +14,8 @@ const pw = bcrypt.hashSync(process.env.DEMO_PASSWORD || 'Demo@2026', 10);
 const riyadh = (offsetDays = 0) => new Date(Date.now() + 3 * 3600e3 + offsetDays * 864e5).toISOString().slice(0, 10);
 
 db.transaction(() => {
-  const cid = db.prepare(`INSERT INTO clinics (slug,name,name_en,vat_number,cr_number,license_number,phone,city,address,plan)
-    VALUES ('demo','مجمع عيادات النخبة الطبي','Al Nokhba Medical Clinics','310123456700003','1010123456','MOH-10-45821','0112345678','الرياض','حي العليا، طريق الملك فهد','pro')`).run().lastInsertRowid;
+  const cid = db.prepare(`INSERT INTO clinics (slug,name,name_en,vat_number,cr_number,license_number,phone,city,address,plan,street,building_no,district,postal_code)
+    VALUES ('demo','مجمع عيادات النخبة الطبي','Al Nokhba Medical Clinics','310123456700003','1010123456','MOH-10-45821','0112345678','الرياض','حي العليا، طريق الملك فهد','pro','طريق الملك فهد','7234','العليا','12214')`).run().lastInsertRowid;
 
   const u = db.prepare('INSERT INTO users (clinic_id,name,email,password_hash,role,specialty) VALUES (?,?,?,?,?,?)');
   u.run(cid, 'مدير العيادة', 'admin@demo.sa', pw, 'admin', null);
@@ -99,6 +100,7 @@ db.transaction(() => {
     const iid = inv.run(cid, no, pt.id, vid, at, calc.subtotal, 0, calc.vatRate, calc.vat, calc.total, pt.insurer?.id || null, calc.insuranceShare, calc.patientShare,
       unpaid ? 0 : calc.patientShare, unpaid ? null : (k % 2 ? 'مدى' : 'نقدي'), pt.insurer ? (k % 4 === 0 ? 'approved' : 'pending') : null, unpaid ? 'issued' : 'paid', qr).lastInsertRowid;
     for (const it of items) item.run(iid, it.service.id, it.service.name, 1, it.unit_price, it.unit_price);
+    chainInvoice(iid);
     if (k % 3 === 0) {
       const done = day < riyadh(-1);
       const lab = labs[k % labs.length];
@@ -140,6 +142,19 @@ db.transaction(() => {
     const pt = patients[(n * 3 + 1) % patients.length];
     a.run(cid, pt.id, docs[n % 3], svcs[n % 2].id, `${riyadh(1)} ${String(10 + n).padStart(2, '0')}:00`, 20, 'booked', 'reception');
   }
+
+  // patients who have not been back for months (for the recall list); visits only, no invoices
+  [['نوف سالم القحطاني', 'أنثى', 'سعودي', 215, 1, 150], ['ماجد حمد الدوسري', 'ذكر', 'سعودي', 250, 2, null], ['أمل عادل العتيبي', 'أنثى', 'سعودي', 300, 3, null],
+    ['بدر ناصر الشهري', 'ذكر', 'سعودي', 95, 4, 35], ['سارة منصور الجهني', 'أنثى', 'سعودي', 330, 0, null]].forEach(([name, gender, nat, ago, c, fuAfter], j) => {
+    const n = 40 + j;
+    const pid = p.run(cid, 1001 + names.length + j, name, '1' + String(100000000 + n * 7919317).slice(0, 9), 'national', nat, gender,
+      `${1970 + j * 6}-0${1 + j}-1${j}`, '05' + String(60000000 + n * 1234567).slice(0, 8), 'الرياض', bloods[j % 6], null, c === 1 ? 'سكري من النوع الثاني' : null,
+      null, null, null, null, `-${ago + 30} days`).lastInsertRowid;
+    const cs = cases[c];
+    const vid = v.run(cid, pid, docs[j % 3], null, cs[0], cs[1], cs[2], cs[3], cs[4], '120/80', 78, '36.8', 70, 168, 98, `${riyadh(-ago)} 11:00:00`).lastInsertRowid;
+    for (const r of cs[5]) rx.run(vid, ...r);
+    if (fuAfter) db.prepare('UPDATE visits SET followup_date=? WHERE id=?').run(riyadh(-ago + fuAfter), vid);
+  });
 
   // demo data for inventory, templates, commissions and ratings
   db.prepare("UPDATE users SET commission_pct=? WHERE clinic_id=? AND role='doctor'").run(30, cid);

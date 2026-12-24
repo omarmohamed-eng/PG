@@ -101,7 +101,7 @@ routes.visit = async (view, id) => {
   const canEdit = can('doctor', 'admin');
   const val = (k) => esc(v[k] ?? '');
   const vital = (k, label, ph) => `<div class="field" style="margin:0"><label>${label}</label><input name="${k}" value="${val(k)}" placeholder="${ph}" dir="ltr"></div>`;
-  const rxRow = (r = {}) => `<tr><td><input name="drug" value="${esc(r.drug || '')}" placeholder="اسم الدواء والتركيز"></td><td><input name="dose" value="${esc(r.dose || '')}" placeholder="قرص"></td><td><input name="frequency" value="${esc(r.frequency || '')}" placeholder="3 مرات يومياً"></td><td><input name="duration" value="${esc(r.duration || '')}" placeholder="5 أيام"></td><td><button type="button" class="btn sm ghost danger" onclick="this.closest('tr').remove()">${ic('x')}</button></td></tr>`;
+  const rxRow = window.rxRow = (r = {}) => `<tr><td><input name="drug" value="${esc(r.drug || '')}" placeholder="اسم الدواء والتركيز"></td><td><input name="dose" value="${esc(r.dose || '')}" placeholder="قرص"></td><td><input name="frequency" value="${esc(r.frequency || '')}" placeholder="3 مرات يومياً"></td><td><input name="duration" value="${esc(r.duration || '')}" placeholder="5 أيام"></td><td><button type="button" class="btn sm ghost danger" onclick="this.closest('tr').remove()">${ic('x')}</button></td></tr>`;
   const prev = d.visits.filter((x) => x.id !== v.id).slice(0, 3);
   view.innerHTML = `
     <a href="#/patient/${p.id}" class="crumb no-print">${ic('back')}ملف المريض</a>
@@ -110,7 +110,7 @@ routes.visit = async (view, id) => {
     ${p.allergies ? `<div class="note red mb no-print">${ic('alert')}<div><b>حساسية:</b> ${esc(p.allergies)}</div></div>` : ''}
     <div class="grid g21 no-print"><form id="vf"><fieldset ${canEdit ? '' : 'disabled'} style="border:0;padding:0;margin:0;min-width:0">
       <div class="card mb"><div class="card-h"><h2>العلامات الحيوية</h2></div><div class="grid g6" style="gap:10px">${vital('bp', 'الضغط', '120/80')}${vital('pulse', 'النبض', '72')}${vital('temp', 'الحرارة', '36.8')}${vital('spo2', 'الأكسجين %', '98')}${vital('weight', 'الوزن كجم', '70')}${vital('height', 'الطول سم', '170')}</div></div>
-      <div class="card mb"><div class="card-h"><h2>الكشف</h2></div>
+      <div class="card mb"><div class="card-h"><h2>الكشف</h2>${canEdit ? `<button type="button" class="btn sm soft voice-btn" onclick="dictateVisit()">${ic('mic')}إملاء بالصوت</button>` : ''}</div>
         <div class="field"><label>الشكوى الرئيسية</label><textarea name="complaint">${val('complaint')}</textarea></div>
         <div class="grid g2" style="gap:10px"><div class="field"><label>التاريخ المرضي</label><textarea name="history">${val('history')}</textarea></div><div class="field"><label>الفحص السريري</label><textarea name="exam">${val('exam')}</textarea></div></div>
         <div class="grid g21" style="gap:10px"><div class="field"><label>التشخيص</label><input name="diagnosis" value="${val('diagnosis')}" list="dx" autocomplete="off"><datalist id="dx">${COMMON_DX.map((x) => `<option value="${x[1]}">${x[0]}</option>`).join('')}</datalist></div><div class="field"><label>رمز ICD-10</label><input name="icd10" value="${val('icd10')}" dir="ltr"></div></div>
@@ -132,6 +132,7 @@ routes.visit = async (view, id) => {
     $('#rxTpl').onchange = (e) => { const t = templates.find((x) => String(x.id) === e.target.value); if (!t) return; const empty = [...$('#rx').rows].every((tr) => !$('[name=drug]', tr).value.trim()); if (empty) $('#rx').innerHTML = ''; $('#rx').insertAdjacentHTML('beforeend', t.items.map(rxRow).join('')); e.target.value = ''; toast('تمت إضافة أدوية القالب'); };
     $('#saveTpl').onclick = async () => { const items = state.collectVisit().prescriptions.filter((r) => r.drug); if (!items.length) return toast('أضف دواءً أولاً', true); const name = prompt('اسم القالب (مثال: نزلة برد للبالغين)'); if (!name) return; try { await api('/rx-templates', { body: { name, items } }); toast('تم حفظ القالب'); } catch (err) { fail(err); } };
   }
+  addMics($('#vf'));
   $('#vf').diagnosis.onchange = (e) => { const m = COMMON_DX.find((x) => x[1] === e.target.value); if (m) $('#vf').icd10.value = m[0]; };
   const collect = () => {
     const body = {};

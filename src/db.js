@@ -217,6 +217,16 @@ CREATE TABLE IF NOT EXISTS rx_templates (
   name TEXT NOT NULL,
   items TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS recall_log (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  user_id INTEGER REFERENCES users(id),
+  outcome TEXT NOT NULL,
+  note TEXT,
+  at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_recall_patient ON recall_log(patient_id, at);
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL,
@@ -239,6 +249,19 @@ addColumn('users', 'photo', 'TEXT');
 addColumn('appointments', 'rate_token', 'TEXT');
 addColumn('appointments', 'rating', 'INTEGER');
 addColumn('appointments', 'rating_comment', 'TEXT');
+addColumn('clinics', 'recall_msg', 'TEXT');
+addColumn('clinics', 'street', 'TEXT');
+addColumn('clinics', 'building_no', 'TEXT');
+addColumn('clinics', 'district', 'TEXT');
+addColumn('clinics', 'postal_code', 'TEXT');
+addColumn('invoices', 'uuid', 'TEXT');
+addColumn('invoices', 'icv', 'INTEGER');
+addColumn('invoices', 'pih', 'TEXT');
+addColumn('invoices', 'inv_hash', 'TEXT');
+addColumn('invoices', 'inv_xml', 'TEXT');
+addColumn('invoices', 'zatca_status', "TEXT NOT NULL DEFAULT 'not_reported'");
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_invoice_icv ON invoices(clinic_id, icv)');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_rate_token ON appointments(rate_token)');
 
+db.dataDir = dataDir;
 module.exports = db;

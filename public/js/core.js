@@ -42,6 +42,7 @@ const ICONS = {
   phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
   star: '<path d="m12 3 2.700 5.600 6.300.900-4.500 4.400 1 6.100-5.500-2.900-5.500 2.900 1-6.100L3 9.500l6.300-.900z"/>',
   download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
   pill: '<rect x="3" y="8" width="18" height="8" rx="4" transform="rotate(-45 12 12)"/><path d="m8.500 8.500 7 7"/>',
 };
 const ic = (n) => `<svg class="ic" viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
@@ -203,6 +204,7 @@ const NAV = [
   { id: 'dashboard', label: 'الرئيسية', icon: 'home', group: 'العيادة' },
   { id: 'appointments', label: 'المواعيد', icon: 'cal' },
   { id: 'patients', label: 'المرضى', icon: 'users' },
+  { id: 'recall', label: 'استدعاء المرضى', icon: 'phone' },
   { id: 'labs', label: 'التحاليل والأشعة', icon: 'lab' },
   { id: 'finance', label: 'المالية', icon: 'wallet', group: 'الإدارة' },
   { id: 'stock', label: 'المخزون', icon: 'box' },

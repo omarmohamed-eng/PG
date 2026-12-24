@@ -30,7 +30,7 @@ routes.stock = async (view) => {
     <div class="card flush">${list.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>الصنف</th><th>المتوفر</th><th>حد إعادة الطلب</th><th>الصلاحية</th><th>الحالة</th><th></th></tr></thead><tbody>
       ${list.map((i) => { const isLow = i.qty <= i.min_qty, exp = i.expiry && i.expiry <= soon;
         return `<tr><td><b>${esc(i.name)}</b><div class="xs muted">${i.cost != null ? 'تكلفة الوحدة ' + fmtNum(i.cost) + ' ر.س' : ''}</div></td><td data-l="المتوفر"><b class="num" style="font-size:16px;color:${isLow ? 'var(--red)' : 'inherit'}">${fmtNum(i.qty, 0)}</b> <span class="xs muted">${esc(i.unit || '')}</span></td><td data-l="حد إعادة الطلب"><span class="num">${fmtNum(i.min_qty, 0)}</span></td><td data-l="الصلاحية"><span class="num small">${esc(i.expiry || '')}</span></td>
-          <td>${isLow ? '<span class="badge b-bad">ناقص</span>' : exp ? '<span class="badge b-warn">ينتهي قريباً</span>' : '<span class="badge b-ok">متوفر</span>'}</td>
+          <td>${isLow ? '<span class="badge b-bad">غير مكتمل</span>' : exp ? '<span class="badge b-warn">ينتهي قريباً</span>' : '<span class="badge b-ok">متوفر</span>'}</td>
           <td><div class="row nowrap" style="gap:6px;justify-content:flex-end"><button class="btn sm" onclick="stockMove(${i.id},-1)">صرف</button><button class="btn sm soft" onclick="stockMove(${i.id},1)">توريد</button>${canEdit ? `<button class="btn sm ghost" onclick="stockForm(${i.id})">${ic('edit')}</button>` : ''}</div></td></tr>`; }).join('')}</tbody></table></div>` : emptyBox('أضف أول صنف لمتابعة المخزون', 'box')}</div>`;
 };
 window.stockForm = (id) => {
@@ -132,3 +132,111 @@ window.installApp = async () => {
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 boot();
+
+/* ---------- patient recall ---------- */
+const RECALL_DEFAULT_MSG = 'مرحباً {name}، نتمنى أن تكون بخير. مرّت فترة على آخر زيارة لك في {clinic} مع {doctor}، ونحب نطمئن على صحتك. يسعدنا حجز موعد مراجعة لك، ويمكنك الحجز مباشرة من هنا: {link}';
+const RECALL_OUTCOME = { contacted: ['تم التواصل', 'b-info'], no_answer: ['لم يرد', 'b-warn'], booked: ['تم الحجز', 'b-ok'], declined: ['غير مهتم', 'b-bad'] };
+const recallText = (r) => (state.clinic.recall_msg || RECALL_DEFAULT_MSG)
+  .replaceAll('{name}', r.name.split(' ')[0]).replaceAll('{clinic}', state.clinic.name).replaceAll('{doctor}', r.doctor_name)
+  .replaceAll('{link}', (window.API_BASE || location.origin) + '/book/' + state.clinic.slug);
+const recallSince = (days) => days >= 60 ? `${Math.round(days / 30)} شهر` : `${days} يوم`;
+routes.recall = async (view) => {
+  const months = Number(state.recallMonths || 6);
+  const filter = state.recallFilter || 'all';
+  const data = await api('/recall?months=' + months);
+  state.cache.recall = data.list;
+  const fu = data.list.filter((r) => r.reason === 'followup').length;
+  const list = data.list.filter((r) => filter === 'all' || r.reason === filter);
+  const rate = data.stats.contacted ? Math.round(data.stats.booked / data.stats.contacted * 100) : 0;
+  const chip = (key, val, label) => `<button class="btn sm ${(key === 'm' ? months === val : filter === val) ? 'primary' : 'ghost'}" onclick="recallSet('${key}','${val}')">${label}</button>`;
+  view.innerHTML = `${pageHead('استدعاء المرضى', 'مرضى فاتهم موعد المراجعة أو غابوا عن العيادة من فترة، برسالة واتساب جاهزة', can('admin') ? `<button class="btn" onclick="recallMsgForm()">${ic('edit')}نص الرسالة</button>` : '')}
+    <div class="grid g4 mb">${kpi('users', 'brand', 'بحاجة لاتصال', `<span class="num">${data.list.length}</span>`, 'مريض في القائمة')}${kpi('clock', fu ? 'amber' : 'green', 'فاتهم موعد المراجعة', `<span class="num">${fu}</span>`, 'حدده الطبيب ولم يحجزوا')}${kpi('phone', 'blue', 'اتصالات هذا الأسبوع', `<span class="num">${data.stats.week}</span>`, 'سجلها الفريق')}${kpi('check', 'violet', 'نسبة الرجوع', `<span class="num">${rate}%</span>`, `حجز ${data.stats.booked} من ${data.stats.contacted} خلال 90 يوم`)}</div>
+    <div class="card mb"><div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div class="row" style="gap:6px;flex-wrap:wrap"><span class="muted small">آخر زيارة قبل</span>${chip('m', 3, '3 أشهر')}${chip('m', 6, '6 أشهر')}${chip('m', 12, 'سنة كاملة')}</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">${chip('f', 'all', 'الكل')}${chip('f', 'followup', 'فاتهم موعد المراجعة')}${chip('f', 'inactive', 'لم يزوروا العيادة')}</div>
+    </div><div class="xs muted" style="margin-top:8px">من يتم التواصل معه يختفي من القائمة <span class="num">${data.quietDays}</span> يوماً، ومن يختار "غير مهتم" لا يظهر لمدة سنة.</div></div>
+    <div class="card flush">${list.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>المريض</th><th>السبب</th><th>آخر زيارة</th><th>آخر تواصل</th><th></th></tr></thead><tbody>
+      ${list.map((r) => `<tr><td>${who(r.name, `ملف <span class="num">${r.file_no}</span> · <span dir="ltr" class="num">${esc(r.phone || '')}</span>`)}</td>
+        <td data-l="السبب">${r.reason === 'followup' ? `<span class="badge b-warn">فاته موعد المراجعة</span><div class="xs muted">كان المفروض ${fmtDate(r.followup_date)}، متأخر ${recallSince(r.days)}</div>` : `<span class="badge b-info">لم يزر العيادة</span><div class="xs muted">منذ ${recallSince(r.days)}</div>`}</td>
+        <td data-l="آخر زيارة"><b>${fmtDate(r.last_visit)}</b><div class="xs muted">${esc(r.doctor_name)}${r.diagnosis ? ' · ' + esc(r.diagnosis) : ''}</div></td>
+        <td data-l="آخر تواصل">${r.last_outcome ? `<span class="badge ${RECALL_OUTCOME[r.last_outcome][1]}">${RECALL_OUTCOME[r.last_outcome][0]}</span><div class="xs muted">${fmtDate(r.last_contact)} · محاولات <span class="num">${r.attempts}</span></div>` : '<span class="muted small">لم يتم بعد</span>'}</td>
+        <td><div class="row nowrap" style="gap:6px;justify-content:flex-end">${r.phone ? `<a class="btn sm wa" href="${esc(waLink(r.phone, recallText(r)))}" target="_blank" rel="noopener" onclick="recallLog(${r.patient_id},'contacted')">${ic('wa')}واتساب</a>` : ''}
+          <button class="btn sm soft" onclick="recallBook(${r.patient_id})">${ic('cal')}حجز</button><button class="btn sm ghost" onclick="recallLog(${r.patient_id},'no_answer')">لم يرد</button><button class="btn sm ghost" onclick="recallLog(${r.patient_id},'declined')">غير مهتم</button></div></td></tr>`).join('')}
+      </tbody></table></div>` : emptyBox('لا يوجد مرضى بحاجة لاتصال حالياً', 'check')}</div>`;
+};
+window.recallSet = (key, val) => { if (key === 'm') state.recallMonths = Number(val); else state.recallFilter = val; route(); };
+window.recallLog = async (pid, outcome) => {
+  if (outcome === 'declined' && !confirm('إخفاء هذا المريض من القائمة لمدة سنة؟')) return;
+  try { await api('/recall/' + pid, { body: { outcome } }); toast('تم تسجيل التواصل'); setTimeout(route, outcome === 'contacted' ? 600 : 0); } catch (e) { fail(e); }
+};
+window.recallBook = async (pid) => {
+  const r = state.cache.recall.find((x) => x.patient_id === pid);
+  try {
+    const patient = await api('/patients/' + pid);
+    apptForm(patient.patient, { doctor_id: r?.doctor_id, onSaved: () => api('/recall/' + pid, { body: { outcome: 'booked' } }) });
+  } catch (e) { fail(e); }
+};
+window.recallMsgForm = () => {
+  modal(`<h2>نص رسالة الاستدعاء</h2><p class="muted small" style="margin-top:-8px">يمكنك استخدام: <span dir="ltr">{name}</span> اسم المريض، <span dir="ltr">{doctor}</span> الطبيب، <span dir="ltr">{clinic}</span> العيادة، <span dir="ltr">{link}</span> رابط الحجز.</p>
+    <form id="rmf"><div class="field"><textarea name="recall_msg" rows="5" required>${esc(state.clinic.recall_msg || RECALL_DEFAULT_MSG)}</textarea></div>
+    <div class="modal-foot"><button class="btn primary">حفظ</button><button type="button" class="btn ghost" onclick="$('#rmf textarea').value=RECALL_DEFAULT_MSG">النص الافتراضي</button><button type="button" class="btn ghost" onclick="closeModal()">إلغاء</button></div></form>`);
+  $('#rmf').onsubmit = async (e) => { e.preventDefault(); try { state.clinic = await api('/clinic', { method: 'PUT', body: formData(e.target) }); closeModal(); toast('تم الحفظ'); route(); } catch (err) { fail(err); } };
+};
+
+/* ---------- backups & data export ---------- */
+async function backupHtml() {
+  const b = await api('/backup/status');
+  const last = b.last ? new Date(b.last.at) : null;
+  const fresh = last && Date.now() - last.getTime() < 36 * 3600e3;
+  return `<div class="grid g2 mb">
+    <div class="card"><div class="card-h"><h2>${ic('shield')}النسخ الاحتياطي التلقائي</h2>${fresh ? '<span class="badge b-ok">يعمل</span>' : '<span class="badge b-warn">لا توجد نسخة حديثة</span>'}</div>
+      <p class="muted small">يحفظ النظام نسخة كاملة من قاعدة البيانات كل يوم الساعة <span class="num">${String(b.hour).padStart(2, '0')}:00</span> بتوقيت الرياض، ويحتفظ بآخر <span class="num">${b.keep}</span> نسخة. يتم فحص كل نسخة بعد حفظها للتأكد من سلامتها.</p>
+      <div class="grid g2" style="gap:10px;margin-top:12px">
+        <div><div class="xs muted">آخر نسخة</div><b>${last ? fmtDate(b.last.at) + ' · <span class="num">' + last.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' }) + '</span>' : 'لم تُحفظ بعد'}</b></div>
+        <div><div class="xs muted">النسخ المحفوظة</div><b class="num">${b.count}</b></div>
+      </div>${b.error ? `<div class="badge b-bad" style="margin-top:10px">فشلت آخر محاولة: ${esc(b.error.message)}</div>` : ''}</div>
+    <div class="card"><div class="card-h"><h2>${ic('download')}تنزيل بيانات العيادة</h2></div>
+      <p class="muted small">ملف واحد فيه كل بيانات عيادتك: المرضى والمواعيد والزيارات والروشتات والفواتير والمصروفات والمخزون. لا يحتوي على كلمات المرور. احفظه في مكان آمن لأنه يحتوي على بيانات صحية.</p>
+      <button class="btn primary" style="margin-top:12px" onclick="downloadClinicData(this)">${ic('download')}تنزيل البيانات (JSON)</button></div>
+  </div>`;
+}
+window.downloadClinicData = async (btn) => {
+  btn.disabled = true;
+  try {
+    const res = await fetch((window.API_BASE || '') + '/api/export/clinic', { headers: { Authorization: 'Bearer ' + state.token } });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'تعذر التنزيل');
+    const url = URL.createObjectURL(await res.blob());
+    const a = Object.assign(document.createElement('a'), { href: url, download: `clinic-data-${todayStr()}.json` });
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast('تم التنزيل');
+  } catch (e) { fail(e); } finally { btn.disabled = false; }
+};
+
+/* ---------- e-invoice (ZATCA phase 2) ---------- */
+const EINV_FIELDS = { vat_number: 'الرقم الضريبي (15 رقماً)', cr_number: 'السجل التجاري (10 أرقام)', street: 'الشارع', building_no: 'رقم المبنى (4 أرقام)', district: 'الحي', city: 'المدينة', postal_code: 'الرمز البريدي (5 أرقام)' };
+async function einvoiceHtml() {
+  const s = await api('/einvoice/status');
+  const ready = s.readiness.every((r) => r.ok);
+  const step = (ok, title, sub) => `<div class="einv-step ${ok ? 'ok' : ''}"><span class="einv-ic">${ic(ok ? 'check' : 'clock')}</span><div><b>${title}</b>${sub ? `<div class="xs muted">${sub}</div>` : ''}</div></div>`;
+  return `<div class="grid g2 mb">
+    <div class="card"><div class="card-h"><h2>${ic('shield')}جاهزية المرحلة الثانية (الربط والتكامل)</h2>${ready ? '<span class="badge b-ok">البيانات مكتملة</span>' : '<span class="badge b-warn">بيانات ناقصة</span>'}</div>
+      <div class="einv-steps">
+        ${step(true, 'ملف XML لكل فاتورة بصيغة UBL 2.1', 'يُنشأ تلقائياً مع كل فاتورة ويمكن تنزيله من صفحة الفاتورة')}
+        ${step(s.chain.ok, 'سلسلة الفواتير (العداد والبصمة)', s.chain.ok ? `<span class="num">${s.chain.count}</span> فاتورة مربوطة ببعضها، ولا يمكن تعديل أي فاتورة دون أن يظهر ذلك` : 'يوجد خلل في السلسلة عند الفاتورة ' + esc(s.chain.brokenAt))}
+        ${step(ready, 'بيانات المنشأة والعنوان الوطني', ready ? 'مكتملة' : 'أكمل الحقول الناقصة من تبويب بيانات العيادة')}
+        ${step(s.onboarded, 'ربط العيادة ببوابة فاتورة', 'يحتاج رمز OTP من بوابة فاتورة لإصدار شهادة التشفير (CSID)، ثم تُوقّع الفواتير وتُرسل تلقائياً')}
+      </div></div>
+    <div class="card"><div class="card-h"><h2>بيانات المنشأة</h2><a class="btn sm" href="#/settings/clinic">${ic('edit')}تعديل</a></div>
+      <div class="list">${s.readiness.map((r) => `<div><div class="grow">${EINV_FIELDS[r.field]}</div>${r.ok ? '<span class="badge b-ok">مكتمل</span>' : '<span class="badge b-bad">غير مكتمل</span>'}</div>`).join('')}</div>
+      ${s.chain.last ? `<div class="xs muted" style="margin-top:12px">آخر فاتورة في السلسلة: العداد <span class="num">${s.chain.last.icv}</span> · البصمة <span class="num" dir="ltr">${esc(s.chain.last.hash.slice(0, 20))}…</span></div>` : ''}</div>
+  </div>`;
+}
+window.downloadInvoiceXml = async (id, no) => {
+  try {
+    const res = await fetch((window.API_BASE || '') + `/api/invoices/${id}/xml`, { headers: { Authorization: 'Bearer ' + state.token } });
+    if (!res.ok) throw new Error('تعذر التنزيل');
+    const url = URL.createObjectURL(await res.blob());
+    const a = Object.assign(document.createElement('a'), { href: url, download: no + '.xml' });
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (e) { fail(e); }
+};

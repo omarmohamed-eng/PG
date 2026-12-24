@@ -166,7 +166,7 @@ window.apptForm = async (patient, preset = {}) => {
     const d = formData(f);
     const body = { doctor_id: d.doctor_id, service_id: d.service_id, start_at: `${d.date} ${d.time}`, notes: d.notes };
     if (d.patient_id) body.patient_id = d.patient_id; else if (d.np_name) body.new_patient = { name: d.np_name, phone: d.np_phone }; else return toast('اختر المريض', true);
-    try { await api('/appointments', { body }); closeModal(); toast('تم حفظ الموعد'); state.apptDate = d.date; if (location.hash.startsWith('#/appointments')) route(); else location.hash = '#/appointments'; } catch (err) { fail(err); }
+    try { await api('/appointments', { body }); closeModal(); toast('تم حفظ الموعد'); if (preset.onSaved) await preset.onSaved().catch(() => {}); state.apptDate = d.date; if (location.hash.startsWith('#/appointments')) route(); else location.hash = '#/appointments'; } catch (err) { fail(err); }
   };
 };
 
