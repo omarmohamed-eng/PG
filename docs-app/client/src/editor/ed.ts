@@ -1,8 +1,8 @@
 // The page body on screen: one editor per open page, with shared editing, block frames and keyboard behaviour.
 import type { ComponentType } from 'react'
-import { EditorState, NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Command, type Transaction } from 'prosemirror-state'
+import { EditorState, Plugin, PluginKey, Selection, TextSelection, type Command, type Transaction } from 'prosemirror-state'
 import { Decoration, DecorationSet, EditorView, type NodeView, type ViewMutationRecord } from 'prosemirror-view'
-import { Fragment, type Node } from 'prosemirror-model'
+import { type Node } from 'prosemirror-model'
 import { keymap } from 'prosemirror-keymap'
 import { baseKeymap, chainCommands, selectNodeBackward, selectNodeForward } from 'prosemirror-commands'
 import { gapCursor } from 'prosemirror-gapcursor'
@@ -19,7 +19,7 @@ import { hljsPlugin } from './code.ts'
 export interface BP { ed: Ed; node: Node; id: string; pos: () => number; set: (a: Record<string, any>) => void; sel: boolean }
 export interface Portal { key: string; dom: HTMLElement; C: ComponentType<BP>; node: Node; pos: () => number; sel: boolean; v: number }
 export interface Sug { k: '/' | '@' | '[' | ':'; from: number; q: string; to: number }
-export interface EdO { id: string; d?: Doc | null; json?: J; edit: boolean; comment?: boolean; dir?: 'rtl' | 'ltr' | 'auto'; nested?: Ed | null; placeholder?: string }
+export interface EdO { id: string; d?: Doc | null; json?: J; edit: boolean; comment?: boolean; dir?: 'rtl' | 'ltr' | 'auto'; nested?: Ed | null; placeholder?: string; /** Blocks to tint as added or removed, when comparing versions. */ tint?: { ins: string[]; del: string[] } }
 type Topic = 'ports' | 'state' | 'doc' | 'sug' | 'edit' | 'focus' | 'ups'
 
 /** React parts for blocks that are more than text. Filled in by blocks.tsx, so this file stays free of React. */
@@ -196,6 +196,7 @@ export class Ed {
         decorations(s) {
           const out: Decoration[] = []
           const ids = picked(s)
+          for (const k of ['ins', 'del'] as const) for (const id of ed.o.tint?.[k] || []) { const f = find(s.doc, id); if (f) out.push(Decoration.node(f.pos, f.pos + f.node.nodeSize, { class: 'was-' + k })) }
           for (const id of ids) { const f = find(s.doc, id); if (f) out.push(Decoration.node(f.pos, f.pos + f.node.nodeSize, { class: 'picked' })) }
           if (!ids.length && ed.o.edit && s.selection.empty) { const f = blockAt(s.selection.$from); if (f && isText(f.node) && !lineOf(f.node).content.size) out.push(Decoration.node(f.pos, f.pos + f.node.nodeSize, { class: 'here' })) }
           const lit = ed.view && ed.held()
@@ -663,4 +664,3 @@ function rules(ed: Ed): Plugin {
     ],
   })
 }
-export { NodeSelection, TextSelection, Fragment }

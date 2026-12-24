@@ -4,7 +4,7 @@ import { ArrowUpDown, Calendar, CaseSensitive, CornerDownLeft, FileText, Folder,
 import { call } from './api.ts'
 import { ago, L } from './i18n.ts'
 import { nameOf, oops, S, UNTITLED } from './store.ts'
-import { cx, menu, modal, people, PIcon, pop, Spin, Face } from './ui.tsx'
+import { cx, menu, modal, PIcon, pop, Spin } from './ui.tsx'
 import { go, openPage } from './route.ts'
 import { newPage } from './actions.tsx'
 import { isDark, setLook } from './look.ts'
@@ -62,4 +62,3 @@ function SearchWin({ close, q0 }: { close: () => void; q0: string }) {
     <div className="sw-f"><span><kbd>↑↓</kbd> {L('تنقل', 'Move')}</span><span><kbd>↵</kbd> {L('افتح', 'Open')}</span><span><kbd>Ctrl ↵</kbd> {L('تاب جديد', 'New tab')}</span></div>
   </div>
 }
-export { people, Face }

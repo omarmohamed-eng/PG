@@ -4,7 +4,6 @@ import { ArrowRight, Eye, EyeOff, KeyRound } from 'lucide-react'
 import { ApiError, getJson, post } from './api.ts'
 import { L, lang, rtl, setLang } from './i18n.ts'
 import { Loading, Spin } from './ui.tsx'
-import { levelName } from './spaces.tsx'
 
 function Frame({ children }: { children: ReactNode }) {
   return <div className="gate"><div className="gate-pic" style={{ backgroundImage: 'url(/covers/office.jpg)' }}><div><h2>{L('كل شغل الفريق في مكان واحد', 'All of the team’s work in one place')}</h2><p>{L('صفحات وجداول وخطط، بتتكتب مع بعض في نفس اللحظة.', 'Pages, databases and plans, written together at the same moment.')}</p></div></div>
@@ -47,4 +46,3 @@ export function Join({ token }: { token: string }) {
     {!i.me && <>{i.email ? <input className="inp" disabled dir="ltr" value={i.email} /> : <input className="inp" type="email" required dir="ltr" autoComplete="username" placeholder={L('الإيميل', 'Email')} value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} />}{!i.has && <input className="inp" required dir="auto" autoComplete="name" placeholder={L('اسمك', 'Your name')} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />}<Pass fresh={!i.has} v={v.password} set={(p) => setV({ ...v, password: p })} place={i.has ? L('الباسورد', 'Password') : L('باسورد من 8 حروف على الأقل', 'Password, at least 8 characters')} /></>}
     {s.err && <p className="err" role="alert">{s.err}</p>}<button className="btn main lg wide" disabled={s.busy}>{s.busy ? <Spin /> : L('ادخل', 'Join')}</button></form></Frame>
 }
-export { levelName }

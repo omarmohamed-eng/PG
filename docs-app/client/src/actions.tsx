@@ -1,11 +1,11 @@
 // What people do with pages from anywhere in the app: make, open, copy, move, bin, star, rename.
-import { ArrowUpRight, Copy, CornerUpRight, FolderInput, Link2, Lock, PencilLine, Star, StarOff, Trash2, Users } from 'lucide-react'
+import { ArrowUpRight, Copy, CornerUpRight, Link2, Lock, PencilLine, Star, StarOff, Trash2 } from 'lucide-react'
 import type { PageMeta } from '../../shared/types.ts'
 import { atLeast } from '../../shared/types.ts'
 import { call, copyText } from './api.ts'
 import { L } from './i18n.ts'
-import { bump, did, isGuest, putPage, refOf, S, toast, tryIt, UNTITLED, type SpaceOut } from './store.ts'
-import { go, openPage, pagePath, R, parse } from './route.ts'
+import { bump, did, isGuest, putPage, refOf, S, toast, tryIt, typed, UNTITLED, type SpaceOut } from './store.ts'
+import { go, openPage, pagePath, parse } from './route.ts'
 import { pop, PIcon, type Anchor, type Item } from './ui.tsx'
 import { PagePick, pickIcon } from './pickers.tsx'
 
@@ -66,6 +66,24 @@ export async function moveTo(id: string, to: Where) {
 export async function copyLink(id: string, o: { view?: string; block?: string } = {}) { if (await copyText(urlOf(id, o))) toast(L('اللينك اتنسخ', 'Link copied')) }
 export const setPage = async (id: string, patch: any) => { const p = await tryIt(call('page.set', { id, ...patch })); if (p) putPage(p); return p as PageMeta | undefined }
 
+const wait = new Map<string, any>()
+/** Shows a new title everywhere at once, and saves it when typing pauses. */
+export function setTitle(id: string, v: string) {
+  typed.set(id, v)
+  const p = S.pages.get(id), r = S.refs.get(id)
+  if (p) { S.pages.set(id, { ...p, title: v }); bump('page:' + id, 'tree') } else if (r) { S.refs.set(id, { ...r, title: v }); bump('page:' + id) }
+  for (const d of S.dbs.values()) { const w = d.rows?.get(id); if (w) { d.rows.set(id, { ...w, title: v }); bump('db:' + d.id) } }
+  clearTimeout(wait.get(id))
+  wait.set(id, setTimeout(() => sendTitle(id), 350))
+}
+async function sendTitle(id: string) {
+  clearTimeout(wait.get(id)); wait.delete(id)
+  const v = typed.get(id)!
+  const p = await tryIt(call('page.set', { id, title: v }))
+  if (typed.get(id) === v && !wait.has(id)) { typed.delete(id); if (p && S.pages.has(id)) putPage(p) }
+}
+addEventListener('pagehide', () => { for (const id of wait.keys()) sendTitle(id) })
+
 export const spaceIcon = (s: SpaceOut, z = 20) => (s.icon ? <PIcon icon={s.icon} s={z} /> : <span className="tile" style={{ width: z + 2, height: z + 2, fontSize: z * 0.56 }} data-c={s.name.charCodeAt(0) % 6}>{s.name.trim()[0]?.toUpperCase()}</span>)
 /** Choosing a new place: any page, any teamspace, or the person's own pages. */
 export function movePop(a: Anchor, id: string, then?: () => void) {
@@ -101,4 +119,3 @@ export function pageItems(id: string, a: Anchor, o: { more?: Item[]; fav?: boole
     { text: L('انقل للمهملات', 'Move to trash'), icon: <Trash2 />, danger: true, off: !ed, f: () => { trash([id]) } },
   ]
 }
-export { FolderInput, Users, R }

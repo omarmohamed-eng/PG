@@ -1,14 +1,13 @@
 // The settings window: a person's own account, and the workspace for its admins.
 import { useEffect, useState, type ReactNode } from 'react'
-import { Activity, Bell, Bot, Building2, ChartNoAxesColumn, Check, Copy, Download, Globe, KeyRound, Link2, Mail, Paintbrush, Plus, Search, Shield, Smile, Trash2, Upload, User, UserPlus, Users, X, Monitor } from 'lucide-react'
+import { Activity, Bell, Bot, Building2, ChartNoAxesColumn, Copy, Download, Globe, KeyRound, Link2, Mail, Paintbrush, Plus, Search, Shield, Smile, Trash2, Upload, User, UserPlus, Users, X, Monitor } from 'lucide-react'
 import { ApiError, call, copyText, pickFiles, upload } from './api.ts'
 import { ago, count, L, lang, setLang, size, when } from './i18n.ts'
-import { boot, bump, isAdmin, isGuest, nameOf, oops, S, savePrefs, toast, tryIt, UNTITLED, useT } from './store.ts'
-import { ask, askText, cx, drag, Edit, Face, Ib, Loading, menu, modal, people, PIcon, pop, Seg, Sw, type Item } from './ui.tsx'
+import { bump, isAdmin, isGuest, nameOf, oops, S, savePrefs, toast, tryIt, UNTITLED, useT } from './store.ts'
+import { ask, askText, cx, Edit, Face, Ib, Loading, menu, modal, PIcon, pop, Seg, Sw, type Item } from './ui.tsx'
 import { look, setLook, type Look, type Mode } from './look.ts'
 import { openPage } from './route.ts'
 import { PeoplePick, pickIcon } from './pickers.tsx'
-import { copyLink, urlOf } from './actions.tsx'
 
 let shut: (() => void) | null = null
 export function openSettings(tab?: string) { if (shut) shut(); shut = modal((close) => <SettingsWin close={close} first={tab} />, { cls: 'settings tall', onClose: () => { shut = null } }) }
@@ -194,4 +193,3 @@ function Audit() {
     {!l ? <Loading /> : <table className="mini-tb"><tbody>{l.map((x) => <tr key={x.id}><td className="dim num" style={{ whiteSpace: 'nowrap' }}>{when(x.ct)}</td><td><span className="row"><Face id={x.user} s={20} /><span className="ell">{x.user ? nameOf(x.user) : x.data?.mail || ''}</span></span></td><td>{auditText(x.kind)}</td><td className="ell" style={{ maxWidth: 200 }} dir="auto">{x.page ? <button className="lnk" onClick={(e) => openPage(x.page, e)}>{x.title || x.data?.title || UNTITLED()}</button> : x.data?.name || ''}</td><td className="dim ltr num">{x.ip}</td></tr>)}</tbody></table>}
     {!!l && l.length % 100 === 0 && !!l.length && <button className="btn wide" onClick={() => load(l[l.length - 1].id)}>{L('هات الأقدم', 'Show older')}</button>}</>
 }
-export { Check, copyLink, urlOf, drag, boot, people }

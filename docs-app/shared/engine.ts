@@ -1,5 +1,5 @@
 // Reading, filtering, sorting, grouping and adding up database rows. Runs in the browser and on the server.
-import type { AggFn, DateVal, FilterGroup, FilterLeaf, GroupBy, Opt, Prop, Row, Sort, User, Val } from './types.ts'
+import type { AggFn, DateVal, FilterGroup, FilterLeaf, GroupBy, Opt, Prop, Row, Sort, User } from './types.ts'
 import { DAY, addMonths, addUnit, dayName, fmtDate, fmtDay, monthName, parseWall, startOfDay, startOfMonth, startOfQuarter, startOfWeek, startOfYear, toWall, wallDay, wallTime } from './dates.ts'
 import { fmtNumber } from './numbers.ts'
 

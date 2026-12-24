@@ -16,7 +16,7 @@ import { boot, oops, redo, S, undo, useT } from './store.ts'
 import { getJson } from './api.ts'
 import { L, lang, setLang } from './i18n.ts'
 import { Join, Login, Setup } from './auth.tsx'
-import { go, R, useRoute } from './route.ts'
+import { R, useRoute } from './route.ts'
 import { isDark, lookFromPrefs, setLook } from './look.ts'
 import { connect } from './live.ts'
 import { Loading, PopLayer, Safe, TipLayer, ToastLayer, WinLayer, winOpen } from './ui.tsx'
@@ -25,7 +25,7 @@ import { HomePage, TrashPage } from './home.tsx'
 import { InboxPage } from './inbox.tsx'
 import { SpacesPage } from './spaces.tsx'
 import { openSearch } from './search.tsx'
-import { PageScreen } from './page.tsx'
+import { PageScreen, signIn } from './page.tsx'
 import { quickNew } from './actions.tsx'
 
 const Templates = lazy(() => import('./templates.tsx').then((m) => ({ default: m.TemplatesPage })))
@@ -73,6 +73,7 @@ function App() {
   return <div className={'app' + (side.open ? '' : ' noside')}><Side /><div className="main"><TabRow /><div className="sheet"><Safe key={R.at + ':' + r.name + ((r as any).id || '')}><Suspense fallback={<Loading />}><Screen /></Suspense></Safe></div></div><PhoneBar /></div>
 }
 function Guest({ login }: { login: () => void }) {
+  signIn.f = login
   useEffect(() => { S.me = { id: '', name: '', email: '', prefs: {} }; connect() }, [])
   return <div className="app noside guest"><div className="main"><div className="tabrow"><span className="logo"><img src="/logo.png" alt="DigiTell" /></span><b>Docs</b><span className="sp" /><button className="btn main sm" onClick={login}>{L('ادخل', 'Sign in')}</button></div><div className="sheet"><Safe><Screen /></Safe></div></div></div>
 }
@@ -84,4 +85,3 @@ addEventListener('keydown', (e) => {
   if (mod && (k === 'k' || k === 'p') && !e.shiftKey && !e.altKey) { if (k === 'k' && (e.target as Element)?.closest?.('.ProseMirror') && !getSelection()?.isCollapsed) return; e.preventDefault(); openSearch() } else if (mod && e.key === '\\') { e.preventDefault(); side.set(!side.open) } else if (mod && e.shiftKey && k === 'l') { e.preventDefault(); setLook({ mode: isDark() ? 'light' : 'dark' }) } else if (e.altKey && !mod && e.code === 'KeyN') { e.preventDefault(); quickNew() } else if (mod && !typing && !winOpen() && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() } else if (mod && !typing && k === 'y') { e.preventDefault(); redo() }
 })
 createRoot(document.getElementById('root')!).render(<Safe><App /><PopLayer /><WinLayer /><ToastLayer /><TipLayer /></Safe>)
-export { go }

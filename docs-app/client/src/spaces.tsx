@@ -1,6 +1,6 @@
 // Teamspaces: making one, who is in it, and what they can do there.
 import { useEffect, useState } from 'react'
-import { Archive, Link2, Lock, LogOut, Plus, Settings, Trash2, Users, X, Globe, EyeOff } from 'lucide-react'
+import { Archive, Lock, LogOut, Plus, Settings, Trash2, Users, X, Globe, EyeOff } from 'lucide-react'
 import { atLeast, type Level } from '../../shared/types.ts'
 import { call } from './api.ts'
 import { bump, isAdmin, person, S, toast, tryIt, useT, type SpaceOut } from './store.ts'
@@ -73,4 +73,3 @@ export function SpacesPage() {
   return <div className="plainpage"><header className="row"><h1 className="sp">{L('فرق العمل', 'Teamspaces')}</h1><button className="btn main" onClick={newSpace}><Plus size={16} />{L('فريق جديد', 'New teamspace')}</button></header>
     <div className="cards3">{l.map((s) => <div className="spcard" key={s.id}><div className="row">{spaceIcon(s, 26)}<b className="sp ell" dir="auto">{s.name}</b><span className="dim row" style={{ gap: 4 }}>{(() => { const I = KIND[s.kind][0]; return <I size={13} /> })()}<small>{KIND[s.kind][1]()}</small></span></div><p dir="auto">{s.descr || L('من غير وصف', 'No description')}</p><div className="row"><small className="dim sp">{count(s.members.length, ['عضو واحد', 'عضوين', 'أعضاء', 'عضو'], ['member', 'members'])} · {count(s.pages, ['صفحة واحدة', 'صفحتين', 'صفحات', 'صفحة'], ['page', 'pages'])}</small>{s.arch ? <button className="btn sm" onClick={async () => { await setSpace(s.id, { arch: false }); load() }}>{L('رجّعه', 'Restore')}</button> : s.role ? <button className="btn sm" onClick={() => { if (!S.spaces.some((x) => x.id === s.id)) S.spaces.push(s); spaceWin(s.id) }}>{L('الإعدادات', 'Settings')}</button> : <button className="btn sm main" disabled={s.kind !== 'open' && !isAdmin()} onClick={async () => { const r = await tryIt(call('space.join', { id: s.id })); if (r) { put(r); load(); const { boot } = await import('./store.ts'); boot(S.ws.id) } }}>{L('ادخل', 'Join')}</button>}</div></div>)}</div></div>
 }
-export { Link2 }

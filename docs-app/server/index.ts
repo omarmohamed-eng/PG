@@ -11,7 +11,7 @@ import { accept, invite, login, logout, setup, setupCode, ssoBack, ssoOn, ssoSta
 import { methods, limit, type Ctx } from './rpc.ts'
 import { conns, lost, send, type Conn } from './rt.ts'
 import { closeAll, joinRoom, leaveRoom, onBinary } from './docs.ts'
-import { isPublic, sendFile, takeUpload } from './files.ts'
+import { sendFile, takeUpload } from './files.ts'
 import { daily, tick } from './auto.ts'
 import { tasksOn } from './tasks.ts'
 import './pages.ts'
@@ -149,7 +149,6 @@ const clock = setInterval(() => { if (busy) return; busy = true; tick().catch((e
 const day = setInterval(() => { try { daily() } catch (e) { console.error('daily', e) } }, 6 * 3600000)
 for (const t of [beat, clock, day]) t.unref()
 
-export { isPublic }
 const PORT = +(process.env.PORT || 3000)
 server.listen(PORT, () => {
   console.log(`DigiTell Docs on ${PORT}, ${pages.size} pages`)

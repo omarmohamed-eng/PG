@@ -77,8 +77,12 @@ export function addRefs(m: Record<string, Ref> | undefined) { if (!m) return; fo
 /* ---------- pages and trees ---------- */
 export const keyOf = (p: { parent: string | null; space: string | null; owner?: string | null }) => p.parent || (p.space ? 's:' + p.space : p.owner === S.me?.id ? 'me' : 'x')
 const byPos = (a?: PageMeta, b?: PageMeta) => (!a || !b ? 0 : a.pos < b.pos ? -1 : a.pos > b.pos ? 1 : 0)
+/** Titles typed here that the server has not confirmed yet. Older news must not put the previous one back. */
+export const typed = new Map<string, string>()
 export function putPage(p: PageMeta) {
   const old = S.pages.get(p.id)
+  if (typed.has(p.id)) p = { ...p, title: typed.get(p.id)! }
+  if (old) p = { ...old, ...p }
   S.pages.set(p.id, p)
   S.refs.delete(p.id)
   const k = keyOf(p)
@@ -142,13 +146,22 @@ export function reloadDb(id: string) {
   staleT.set(id, setTimeout(() => { const o = [...S.views.keys()].find((k) => S.views.get(k)!.some((v) => v.db === id)) || id; loadDb(id, o, true).catch(() => {}) }, 150))
 }
 export function putRow(db: string, r: Row) {
+  if (typed.has(r.id)) r = { ...r, title: typed.get(r.id)! }
   const d = S.dbs.get(db)
-  if (!d?.ready) return
-  const old = d.rows.get(r.id) || d.tpls.find((x) => x.id === r.id)
-  const n = old && r.level === undefined && old.level ? { ...r, level: old.level } : r
-  if (r.tpl) { d.rows.delete(r.id); const i = d.tpls.findIndex((x) => x.id === r.id); if (r.trashed) { if (i >= 0) d.tpls.splice(i, 1) } else if (i >= 0) d.tpls[i] = n; else d.tpls.push(n) } else if (r.trashed) d.rows.delete(r.id); else d.rows.set(r.id, n)
-  if (S.pages.has(r.id) || S.refs.has(r.id)) { if (S.pages.has(r.id)) S.pages.set(r.id, { ...S.pages.get(r.id)!, ...n }); else S.refs.set(r.id, { id: r.id, title: r.title, icon: r.icon, kind: r.kind, parent: r.parent, row: true, ...(r.trashed ? { trashed: r.trashed } : {}) }); bump('page:' + r.id) }
-  bump('db:' + db)
+  if (d?.ready) {
+    const i = d.tpls.findIndex((x) => x.id === r.id), old = d.rows.get(r.id) || d.tpls[i]
+    const n = old && r.level === undefined && old.level ? { ...r, level: old.level } : r
+    if (i >= 0 && (r.trashed || !r.tpl)) d.tpls.splice(i, 1)
+    if (r.tpl || r.trashed) d.rows.delete(r.id)
+    if (!r.trashed) { if (!r.tpl) d.rows.set(r.id, n); else if (i >= 0) d.tpls[i] = n; else d.tpls.push(n) }
+    bump('db:' + db)
+  }
+  const p = S.pages.get(r.id)
+  // Rows arrive without the parts that are empty, so those are cleared first.
+  if (p) S.pages.set(r.id, { ...p, trashed: null, verify: null, pub: null, restricted: false, empty: false, ...{ img: null, c: undefined }, ...r })
+  else if (S.refs.has(r.id)) S.refs.set(r.id, { id: r.id, title: r.title, icon: r.icon, kind: r.kind, parent: r.parent, row: true, ...(r.trashed ? { trashed: r.trashed } : {}) })
+  else return
+  bump('page:' + r.id)
 }
 let minute = Date.now()
 setInterval(() => { minute = Date.now(); bump('minute') }, 60000)

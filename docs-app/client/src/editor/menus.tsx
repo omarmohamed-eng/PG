@@ -36,7 +36,6 @@ const text = (t: Into, a: any = {}) => (ed: Ed) => {
   ed.view.focus()
 }
 const put = (type: string, a: any = {}, ask = true) => (ed: Ed) => { const id = bid(); if (ask) justMade.add(id); ed.insert([schema.nodes[type].create({ id, ...a })]) }
-const putJ = (f: () => any) => (ed: Ed) => { ed.insert(fromJ([f()])) }
 const nCols = (n: number) => (ed: Ed) => {
   const c = fromJ([cols(...Array.from({ length: n }, () => [newBlk().toJSON() as any]))])
   ed.insert(c, { focus: false }); const first = (c[0].firstChild!.firstChild!.attrs.id); ed.focus(first)

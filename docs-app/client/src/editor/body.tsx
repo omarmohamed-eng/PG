@@ -11,9 +11,9 @@ import { Phone } from './phone.tsx'
 
 const PAL = ['#d9572b', '#3f8f6d', '#4a7fd6', '#9a5fc7', '#c9862a', '#c2517f', '#2f94a3', '#7a8a3a']
 const colorOf = (id: string) => { let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PAL[h % PAL.length] }
-export interface BodyP { id: string; edit: boolean; comment?: boolean; nested?: Ed | null; dir?: 'rtl' | 'ltr' | 'auto'; json?: J; onEd?: (ed: Ed | null) => void }
+export interface BodyP { id: string; edit: boolean; comment?: boolean; nested?: Ed | null; dir?: 'rtl' | 'ltr' | 'auto'; json?: J; tint?: { ins: string[]; del: string[] }; onEd?: (ed: Ed | null) => void }
 
-export function Body({ id, edit, comment, nested, dir, json, onEd }: BodyP) {
+export function Body({ id, edit, comment, nested, dir, json, tint, onEd }: BodyP) {
   const host = useRef<HTMLDivElement>(null), wrap = useRef<HTMLDivElement>(null)
   const [d, setD] = useState<Doc | null>(null)
   const [ed, setEd] = useState<Ed | null>(null)
@@ -26,7 +26,7 @@ export function Body({ id, edit, comment, nested, dir, json, onEd }: BodyP) {
   useEffect(() => {
     if (!ready || !host.current) return
     if (d && S.me?.id) d.aw.setLocalStateField('user', { id: S.me.id, name: S.me.name, color: S.me.color || colorOf(S.me.id) })
-    const e = new Ed(host.current, { id, d, json, edit: edit && !json, comment: comment && !json, nested, dir })
+    const e = new Ed(host.current, { id, d, json, edit: edit && !json, comment: comment && !json, nested, dir, tint })
     e.dup = (ids) => dupBlocks(e, ids)
     setEd(e); onEd?.(e)
     return () => { onEd?.(null); setEd(null); e.destroy() }

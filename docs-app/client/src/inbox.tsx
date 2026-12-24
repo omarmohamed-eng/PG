@@ -5,7 +5,7 @@ import { call } from './api.ts'
 import { ago, L } from './i18n.ts'
 import { nameOf, oops, S, tryIt, UNTITLED, useT, bump, on } from './store.ts'
 import { cx, Face, Ib, Loading, PIcon, Seg } from './ui.tsx'
-import { go, openPage, pagePath } from './route.ts'
+import { openPage } from './route.ts'
 import { news } from './live.ts'
 import { levelName } from './spaces.tsx'
 
@@ -47,4 +47,3 @@ export function InboxPage() {
     {more && <button className="btn wide" onClick={() => load(list![list!.length - 1].ct)}>{L('هات الأقدم', 'Show older')}</button>}
   </div>
 }
-export { go, pagePath }

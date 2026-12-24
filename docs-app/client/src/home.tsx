@@ -4,7 +4,7 @@ import { CalendarClock, Download, FileText, LayoutTemplate, ListChecks, RotateCc
 import { call } from './api.ts'
 import { ago, L, lang } from './i18n.ts'
 import { env, isGuest, nameOf, oops, S, tryIt, UNTITLED, useT, putPage, toast } from './store.ts'
-import { ask, cx, Face, Ib, Loading, PIcon, Tag, menu, pop } from './ui.tsx'
+import { ask, cx, Ib, Loading, PIcon, Tag, pop } from './ui.tsx'
 import { go, openPage } from './route.ts'
 import { newPage } from './actions.tsx'
 import { coverStyle, PagePick, PeoplePick } from './pickers.tsx'
@@ -45,4 +45,3 @@ export function TrashPage() {
       : <div className="tlist">{l.map((p) => <div key={p.id} className="tl" onClick={(e) => openPage(p.id, e)}><PIcon icon={p.icon} kind={p.kind} s={20} /><div className="sp"><b className="ell" dir="auto">{p.title || UNTITLED()}</b><small className="dim ell" dir="auto">{[p.crumbs.map((x: string) => x || UNTITLED()).join(' / '), p.tby && nameOf(p.tby), ago(p.at)].filter(Boolean).join(' · ')}</small></div><span className="row" style={{ gap: 2 }} onClick={(e) => e.stopPropagation()}><Ib tip={L('رجّعها', 'Restore')} onClick={() => back(p.id)}><RotateCcw size={16} /></Ib><Ib tip={L('امسح للأبد', 'Delete for good')} onClick={() => kill([p.id])}><Trash2 size={16} /></Ib></span></div>)}</div>}
   </div>
 }
-export { menu, Face }

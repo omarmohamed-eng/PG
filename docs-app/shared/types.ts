@@ -219,6 +219,8 @@ export interface PageMeta {
   restricted?: boolean
   kids?: boolean
   inline?: boolean
+  /** Nothing is written in it yet. */
+  empty?: boolean
 }
 
 export interface PubCfg {
@@ -242,7 +244,6 @@ export interface Row extends PageMeta {
   c?: Record<string, any>
   /** First picture inside the page, for card covers. */
   img?: string | null
-  empty?: boolean
 }
 
 export interface DbData {

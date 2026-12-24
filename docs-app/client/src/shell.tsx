@@ -1,18 +1,17 @@
 // The frame around every screen: the side list of pages, the open tabs, and the switch between looks.
-import { useEffect, useRef, useState, type PointerEvent as PE } from 'react'
-import { ArrowLeft, ArrowRight, Bot, ChevronDown, ChevronRight, ChevronsUpDown, Download, Home, Inbox, Languages, LayoutTemplate, LogOut, Moon, MoreHorizontal, PanelRight, Plus, Search, Settings, SquarePen, Star, Sun, Table2, Trash2, UserPlus, Users, X, Lock, Share2, Check, Building2, Compass } from 'lucide-react'
+import { useEffect, useRef, type PointerEvent as PE } from 'react'
+import { ArrowLeft, ArrowRight, Bot, ChevronDown, ChevronRight, ChevronsUpDown, Download, Home, Inbox, Languages, LayoutTemplate, LogOut, Moon, MoreHorizontal, PanelRight, Plus, Search, Settings, SquarePen, Sun, Table2, Trash2, UserPlus, Users, X, Lock, Building2, Compass } from 'lucide-react'
 import { atLeast } from '../../shared/types.ts'
-import { bump, isAdmin, isGuest, keyOf, loadKids, local, S, setLocal, UNTITLED, useT, refOf, tryIt, putPage, person, type SpaceOut } from './store.ts'
+import { bump, isAdmin, isGuest, loadKids, local, S, setLocal, UNTITLED, useT, refOf, tryIt, type SpaceOut } from './store.ts'
 import { L, lang, setLang, rtl } from './i18n.ts'
-import { closeOthers, closeTab, go, moveTab, openPage, parse, pickTab, R, setQuery, useRoute, type Tab } from './route.ts'
+import { closeOthers, closeTab, go, moveTab, openPage, parse, pickTab, R, useRoute, type Tab } from './route.ts'
 import { ctx, cx, drag, Face, Ib, menu, PIcon, Seg, touch, type Item } from './ui.tsx'
 import { look, isDark, setLook, type Look } from './look.ts'
 import { call, post } from './api.ts'
-import { copyLink, mayEdit, mayFull, moveTo, newPage, pageItems, quickNew, spaceIcon, star } from './actions.tsx'
+import { mayEdit, mayFull, moveTo, newPage, pageItems, quickNew, spaceIcon } from './actions.tsx'
 import { openSearch } from './search.tsx'
 import { openSettings } from './settings.tsx'
 import { spaceMenu, newSpace } from './spaces.tsx'
-import { news } from './live.ts'
 
 export const side = { open: local('side', innerWidth > 900), set(v: boolean) { side.open = v; if (innerWidth > 900) setLocal('side', v); bump('side') } }
 const opened = new Set<string>(local<string[]>('tree', []))
@@ -202,4 +201,3 @@ export function PhoneBar() {
   const r = useRoute()
   return <nav className="phonebar"><button className={cx(side.open && 'on')} onClick={() => side.set(!side.open)}><PanelRight size={21} className="flip" />{L('الصفحات', 'Pages')}</button><button className={cx(r.name === 'home' && !side.open && 'on')} onClick={() => { side.set(false); go('/') }}><Home size={21} />{L('الرئيسية', 'Home')}</button><button className="plus" aria-label={L('صفحة جديدة', 'New page')} onClick={() => { side.set(false); quickNew() }}><Plus size={24} /></button><button onClick={() => { side.set(false); openSearch() }}><Search size={21} />{L('بحث', 'Search')}</button><button className={cx(r.name === 'inbox' && !side.open && 'on')} onClick={() => { side.set(false); go('/inbox') }}><span className="pb-i"><Inbox size={21} />{!!S.unread && <i>{S.unread > 9 ? '9+' : S.unread}</i>}</span>{L('الوارد', 'Inbox')}</button></nav>
 }
-export { Star, Share2, Check, copyLink, star, putPage, person, keyOf, setQuery, news }

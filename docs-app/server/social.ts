@@ -5,8 +5,8 @@ import { fold } from '../shared/engine.ts'
 import { schema } from '../shared/schema.ts'
 import { all, get, js, newId, run, tx } from './db.ts'
 import { can, canSeeSpace, Deny, isAdmin, levelFor, need, needRole, roleIn, spaceRole } from './access.ts'
-import { below, chain, dbs, dropGroup, groups, inTrash, isRow, kids, pages, roles, saveGroup, savePage, saveSpace, saveUser, saveWs, setRole, spaces, users, wss, type Role, type Space } from './store.ts'
-import { lite, peopleOf, safeWs, sharedWith, slot, spaceOut } from './pages.ts'
+import { chain, dbs, dropGroup, groups, inTrash, isRow, kids, pages, roles, saveGroup, saveSpace, saveWs, setRole, spaces, users, wss, type Role, type Space } from './store.ts'
+import { lite, peopleOf, safeWs, slot, spaceOut } from './pages.ts'
 import { arr, audit, bad, def, email, limit, obj, oneOf, optStr, secret, sha, str } from './rpc.ts'
 import { conns, send, toUser, toWs } from './rt.ts'
 import { editDoc } from './docs.ts'
@@ -183,7 +183,7 @@ def({
     if (a.descr != null) s.descr = str(a.descr, 500)
     if (a.kind) s.kind = oneOf(a.kind, ['open', 'closed', 'private'] as const)
     if (a.settings) { const x = obj(a.settings, 2000); for (const k of ['member', 'ws', 'owner'] as const) if (x[k] && !LEVELS.includes(x[k] as Level)) bad('bad_value'); if ('def' in x) needRole(c.uid, ws, 'admin'); s.settings = { ...s.settings, ...x } }
-    if (a.members) { s.members = arr(a.members, 2000).filter((m) => (m.k === 'user' ? roleIn(m.id, ws) && roleIn(m.id, ws) !== 'guest' : groups.get(m.id)?.ws === ws)).map((m) => ({ k: m.k === 'group' ? 'group' : 'user', id: m.id, role: m.role === 'owner' ? 'owner' : 'member' })); if (!s.members.some((m) => m.role === 'owner')) return bad('last_owner') }
+    if (a.members) { s.members = arr(a.members, 2000).filter((m) => (m.k === 'user' ? roleIn(m.id, ws) && roleIn(m.id, ws) !== 'guest' : groups.get(m.id)?.ws === ws)).map((m) => ({ k: m.k === 'group' ? 'group' : 'user', id: m.id, role: m.role === 'owner' ? 'owner' : 'member' })); if (!s.members.some((m) => m.role === 'owner')) { if (a.id) return bad('last_owner'); s.members = [{ k: 'user', id: c.uid, role: 'owner' }, ...s.members.filter((m) => m.id !== c.uid)] } }
     if ('arch' in a) s.arch = a.arch ? Date.now() : null
     if (a.before || a.after) s.pos = slot([...spaces.values()].filter((x) => x.ws === ws).sort((x, y) => (x.pos < y.pos ? -1 : 1)), a, s.id)
     saveSpace(s)
@@ -321,4 +321,3 @@ export function snippet(txt: string, words: string[]): string {
   for (const [s, e] of marks) if (s >= a && e <= b) { out += txt.slice(at, s) + '\u0001' + txt.slice(s, e) + '\u0002'; at = e }
   return ((a ? '…' : '') + out + txt.slice(at, b) + (b < txt.length ? '…' : '')).replace(/\s+/g, ' ')
 }
-export { below, sharedWith, saveUser, savePage }

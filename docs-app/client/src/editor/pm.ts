@@ -3,7 +3,7 @@
 import { Fragment, type Mark, type Node, type ResolvedPos, Slice } from 'prosemirror-model'
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Command, type EditorState, type Transaction } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
-import { B, LISTY, bid, schema, type J, type TextType } from '../../../shared/schema.ts'
+import { LISTY, bid, schema, type J, type TextType } from '../../../shared/schema.ts'
 
 const { blk, line: lineT, kids: kidsT, pre, cols: colsT, col: colT } = schema.nodes
 /** A text block. The extra mark in the type only helps the compiler tell the two kinds apart. */
@@ -509,5 +509,4 @@ export const lineBreak: Command = (state, dispatch) => {
   return true
 }
 export const plainSlice = (s: string) => new Slice(Fragment.from(s ? schema.text(s) : Fragment.empty), 0, 0)
-export { B }
 export type { EditorView }

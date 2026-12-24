@@ -2,9 +2,9 @@
 import type { DbSettings, Prop, PropType, Row, View, ViewCfg, ViewType } from '../shared/types.ts'
 import { cellText, fold, optOf } from '../shared/engine.ts'
 import { compile, propsUsed, toStored } from '../shared/formula.ts'
-import { addUnit, parseWall, wallDay, wallTime, DAY } from '../shared/dates.ts'
+import { parseWall, wallDay, wallTime, DAY } from '../shared/dates.ts'
 import { parseNumber } from '../shared/numbers.ts'
-import { all, js, newId, run, tx } from './db.ts'
+import { all, newId, run, tx } from './db.ts'
 import { can, Deny, hiddenProps, levelFor, need } from './access.ts'
 import { dbs, dropView, isRow, kids, pages, propNew, relIn, saveDb, savePage, saveView, users, viewList, views, type DbRec, type PRec } from './store.ts'
 import { copyTree, dbOut, hooks, makePage, metaOutOf, onNewDb, relRefs, slot } from './pages.ts'
@@ -562,4 +562,3 @@ export const PROP_NAMES: Partial<Record<PropType, [string, string]>> = {
   text: ['نص', 'Text'], number: ['رقم', 'Number'], select: ['اختيار', 'Select'], multi: ['وسوم', 'Tags'], status: ['الحالة', 'Status'], date: ['التاريخ', 'Date'], person: ['المسؤول', 'Person'], files: ['ملفات', 'Files'], checkbox: ['تم', 'Done'], url: ['لينك', 'URL'], email: ['إيميل', 'Email'], phone: ['تليفون', 'Phone'],
   formula: ['معادلة', 'Formula'], relation: ['علاقة', 'Relation'], rollup: ['تجميع', 'Rollup'], created_time: ['وقت الإنشاء', 'Created'], created_by: ['أنشأه', 'Created by'], edited_time: ['آخر تعديل', 'Last edited'], edited_by: ['آخر من عدّل', 'Edited by'], uid: ['الرقم المميز', 'ID'], button: ['زرار', 'Button'], place: ['المكان', 'Place'], verification: ['التوثيق', 'Verification'],
 }
-export { js, addUnit }

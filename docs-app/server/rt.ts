@@ -13,7 +13,7 @@ export const toWs = (ws: string, m: any, guests = true) => { for (const c of con
 
 /* ---------- what a page looks like to one person ---------- */
 export function metaOut(p: PRec, uid: string | null, level?: Level): PageMeta {
-  const { props: _p, tby: _t, img: _i, empty: _e, ...m } = p as any
+  const { props: _p, tby: _t, img: _i, ...m } = p as any
   m.level = level || levelFor(uid, p.id, { link: true })
   m.kids = [...(kidsOf.get(p.id) || [])].some((k) => { const x = pages.get(k)!; return !x.trashed && !x.tpl && x.kind !== 'sync' })
   m.shared = (grants.get(p.id) || []).some((g) => !(g.kind === 'user' && g.sid === p.owner)) || !!p.pub?.on
