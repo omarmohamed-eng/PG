@@ -155,7 +155,32 @@ CREATE TABLE IF NOT EXISTS tickets (
   id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, shipment_id INTEGER REFERENCES shipments(id), client_id INTEGER REFERENCES clients(id),
   source TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
   reply TEXT, due TEXT NOT NULL, created_at TEXT NOT NULL, closed_at TEXT
-);`;
+);
+-- رابط الدخول للسائق والمندوب من واتساب. نحفظ بصمة الرابط فقط
+CREATE TABLE IF NOT EXISTS links (
+  id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id),
+  token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_links_user ON links (user_id);
+-- مشاكل الطريق اللي يبلّغ عنها السائق أو المندوب
+CREATE TABLE IF NOT EXISTS problems (
+  id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), trip_id INTEGER, kind TEXT NOT NULL, note TEXT,
+  lat REAL, lng REAL, status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')), at TEXT NOT NULL, closed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_problems ON problems (company_id, status);
+-- صورة إثبات التسليم
+CREATE TABLE IF NOT EXISTS proofs (
+  shipment_id INTEGER PRIMARY KEY REFERENCES shipments(id), company_id INTEGER NOT NULL, data BLOB NOT NULL, at TEXT NOT NULL
+);
+-- رابط ثابت لكل عميل يطلب منه شحنات من غير حساب، والطلبات اللي وصلت منه
+CREATE TABLE IF NOT EXISTS order_links (
+  client_id INTEGER PRIMARY KEY REFERENCES clients(id), company_id INTEGER NOT NULL, key TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS requests (
+  id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, client_id INTEGER NOT NULL REFERENCES clients(id), data TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','accepted','rejected')), shipment_id INTEGER, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_requests ON requests (company_id, status);`;
 
 function open(file) {
   const f = file || process.env.LOGISTICS_DB || path.join(__dirname, 'data', 'logistics.db');

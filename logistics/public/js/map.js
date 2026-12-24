@@ -77,10 +77,11 @@ const tripMap = async (el, id, live) => {
 // ---------- ربط GPS ----------
 ACT.copy = async ({ text }) => { try { await navigator.clipboard.writeText(text); toast('اتنسخ'); } catch { toast('انسخ الرابط يدوياً'); } };
 ACT.gps = async ({ id }) => {
-  const g = await get(`/vehicles/${id}/gps`), link = (u) => h`<div class="row"><input readonly class="ltr" value="${u}" aria-label="رابط الربط">${btn('copy', 'copy', 'نسخ', '', { text: u })}</div>`;
+  const [g, L] = await Promise.all([get(`/vehicles/${id}/gps`), get('/lists')]), link = (u) => h`<div class="row"><input readonly class="ltr" value="${u}" aria-label="رابط الربط">${btn('copy', 'copy', 'نسخ', '', { text: u })}</div>`;
   const d = modal('ربط GPS', h`<div class="stack"><div class="row sp"><b style="font-size:19px">${g.plate}</b><div class="row">${livePill(g.state)}<span class="sm">${since(g.loc_at)}</span></div></div>
-    <div class="way"><span class="n">1</span><div><h3>موبايل السائق</h3><p class="mut" style="margin-bottom:10px">السائق ينزّل التطبيق، يدخل برقمه، ويوافق على الموقع مرة واحدة. مكانه بيوصل لوحده وقت الرحلة، حتى والشاشة مقفولة.</p><div class="row wrap"><div class="qr">${raw(g.app_qr)}</div><div class="stack f1" style="gap:9px"><p class="mut sm">السائق يصوّر الكود ده، أو ابعت له الرابط.</p><div class="row wrap"><a class="btn p" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${tr('نزّل تطبيق السائق من هنا')}: ${g.app_url}`)}">${ic('message-circle')}<span>إرسال واتساب</span></a>${btn('copy', 'copy', 'نسخ', '', { text: g.app_url })}</div></div></div></div></div>
-    <div class="way"><span class="n">2</span><div><h3>جهاز تتبع مركّب في الشاحنة</h3><p class="mut" style="margin-bottom:10px">اكتب رقم الجهاز (IMEI)، وخلي سيرفر الجهاز يبعت على رابط الشركة. ده شغل فني الجهاز مرة واحدة، والسائق مالوش دعوة بيه.</p>${link(g.company_url)}${admin() && h`<form data-imei class="row" style="margin-top:10px"><input name="gps_id" inputmode="numeric" value="${g.gps_id || ''}" placeholder="رقم الجهاز IMEI" aria-label="رقم الجهاز IMEI"><button class="btn p">حفظ</button></form>`}</div></div></div>`, { foot: h`<button class="btn p" data-x>تمام</button>` });
+    <div class="way"><span class="n">1</span><div><h3>موبايل السائق، من غير تحميل</h3><p class="mut" style="margin-bottom:10px">ابعت له رابط على واتساب. يفتحه ويضغط ابدأ، ومكانه يظهر هنا طول ما الصفحة مفتوحة.</p>${L.drivers.length ? h`<div class="row wrap">${L.drivers.map((x) => btn('sendLink', 'message-circle', x.name, 's p', { id: x.id }))}</div>` : h`<p class="b">أضف سائق من صفحة الفريق الأول.</p>`}</div></div>
+    <div class="way"><span class="n">2</span><div><h3>جهاز تتبع مركّب في الشاحنة</h3><p class="mut" style="margin-bottom:10px">اكتب رقم الجهاز (IMEI)، وخلي سيرفر الجهاز يبعت على رابط الشركة. ده شغل فني الجهاز مرة واحدة، والسائق مالوش دعوة بيه.</p>${link(g.company_url)}${admin() && h`<form data-imei class="row" style="margin-top:10px"><input name="gps_id" inputmode="numeric" value="${g.gps_id || ''}" placeholder="رقم الجهاز IMEI" aria-label="رقم الجهاز IMEI"><button class="btn p">حفظ</button></form>`}</div></div>
+    ${PUB.apk && h`<div class="way"><span class="n">3</span><div><h3>تطبيق أندرويد، اختياري</h3><p class="mut" style="margin-bottom:10px">يخلي المكان يوصل حتى والشاشة مقفولة. ينفع للي يحب، ومش شرط.</p>${btn('copy', 'copy', 'نسخ رابط التطبيق', 's', { text: g.app_url })}</div></div>`}</div>`, { foot: h`<button class="btn p" data-x>تمام</button>` });
   $('[data-imei]', d)?.addEventListener('submit', async (e) => { e.preventDefault(); try { await post(`/vehicles/${id}/gps`, values(e.target)); toast('تم الحفظ'); refresh(); } catch (x) { toast(x.message); } });
 };
 
@@ -88,13 +89,12 @@ ACT.gps = async ({ id }) => {
 const GEO = { watch: null, beat: null, state: '', sent: 0, busy: false, lock: null };
 const qKey = () => `gps-${ME.user.id}`, queue = () => { try { return JSON.parse(localStorage.getItem(qKey())) || []; } catch { return []; } };
 const geoOn = () => ['courier', 'driver'].includes(ME?.user.role) && (!ME.company.demo || sessionStorage.getItem('realgps') === '1');
-const isAndroid = /Android/i.test(navigator.userAgent), appLink = () => PUB.apk && isAndroid && !APP;
+const isAndroid = /Android/i.test(navigator.userAgent), appLink = () => PUB.apk && isAndroid && !APP && ['courier', 'driver'].includes(ME?.user.role);
 function geoBar() {
   if (!['courier', 'driver'].includes(ME.user.role)) return '';
   if (APP) return appBar();
-  if (appLink()) return h`<div class="warn geo">${ic('smartphone')}<span class="f1">نزّل التطبيق عشان مكانك يوصل لوحده والشاشة مقفولة</span><a class="btn s p" href="/download/darbak.apk">${ic('download')}<span>تحميل</span></a></div>`;
   if (!geoOn()) return h`<div class="warn geo">${ic('satellite-dish')}<span class="f1">المكان هنا حركة تجريبية</span>${btn('realGps', 'locate-fixed', 'جرّب موقعي', 's')}</div>`;
-  const [cls, text] = { ok: ['g', 'موقعك بيوصل للشركة. سيب الصفحة مفتوحة.'], denied: ['r', 'اسمح بالموقع من إعدادات المتصفح عشان الشركة تشوف مكانك'], net: ['', 'مفيش نت، المواقع محفوظة وهتتبعت لوحدها'], fail: ['', 'الموبايل مش قادر يحدد مكانك دلوقتي'] }[GEO.state] || ['', 'بنحدد مكانك'];
+  const [cls, text] = { ok: ['g', 'مكانك بيوصل للشركة. سيب الصفحة مفتوحة'], denied: ['r', 'اسمح بالموقع من إعدادات المتصفح عشان الشركة تشوف مكانك'], net: ['', 'مفيش نت، المواقع محفوظة وهتتبعت لوحدها'], fail: ['', 'الموبايل مش قادر يحدد مكانك دلوقتي'] }[GEO.state] || ['', 'بنحدد مكانك'];
   return h`<div class="warn geo ${cls}">${ic('satellite-dish')}<span class="f1">${text}</span></div>`;
 }
 const geoState = (s) => { if (GEO.state === s) return; GEO.state = s; const el = $('[data-geo]'); if (el) paint(el, geoBar()); };

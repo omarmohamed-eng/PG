@@ -62,6 +62,9 @@ function seed(db, G = require('./lib/gps').gps((sql) => db.prepare(sql))) {
     const drivers = d.drivers.map((x) => user('driver', x));
     const couriers = d.couriers.map((x, i) => user('courier', x, { areas: d.areas.filter((_, k) => k % 4 === i).map((a) => a[0]).join('، '), lat: d.areas[i][1] + 0.004, lng: d.areas[i][2] + 0.003 }));
     const vehicles = d.plates.map((p, i) => run('INSERT INTO vehicles (company_id, plate, type, max_kg, owner, partner_name, license_exp, insurance_exp, inspection_exp, odometer, service_km) VALUES (?,?,?,?,?,?,?,?,?,?,?)', co, p, ['تريلا', 'جامبو', 'تريلا', 'دينا'][i], [25000, 9000, 25000, 5000][i], i === 2 ? 'partner' : 'own', i === 2 ? 'ناقل خارجي' : '', addDays(today, [210, 18, 300, 95][i]), addDays(today, [120, 160, 25, 240][i]), addDays(today, [80, 200, 150, 60][i]), [184200, 96350, 220100, 61800][i], [190000, 96500, 230000, 70000][i]));
+    // سائق وشاحنة فاضيين، عشان الرحلة السريعة يبقى ليها اختيار جاهز
+    user('driver', cc === 'EG' ? 'وليد شعبان' : 'عادل الزهراني');
+    run('INSERT INTO vehicles (company_id, plate, type, max_kg, license_exp, insurance_exp, inspection_exp, odometer) VALUES (?,?,?,?,?,?,?,?)', co, cc === 'EG' ? 'ر ق د 7240' : 'ب ط س 7240', 'تريلا', 25000, addDays(today, 260), addDays(today, 260), addDays(today, 260), 41200);
     const rate = (service, client, city, base, kg, per, cod, ret) => run('INSERT INTO rates (company_id, service, client_id, city, base, included_kg, per_kg, cod_fee, return_fee) VALUES (?,?,?,?,?,?,?,?,?)', co, service, client, city, base * 100, kg, per * 100, cod * 100, ret * 100);
     rate('parcel', null, null, d.parcel * 1.5, 5, cc === 'EG' ? 8 : 2, cc === 'EG' ? 12 : 5, d.parcel * 0.6); rate('parcel', null, d.city, d.parcel, 5, cc === 'EG' ? 6 : 1, cc === 'EG' ? 10 : 4, d.parcel * 0.5);
     rate('freight', null, null, d.freight[0], 5000, cc === 'EG' ? 2 : 0.3, 0, d.freight[0] / 2); rate('container', null, null, d.freight[1], 26000, 0, 0, d.freight[1] / 2); rate('parcel', clients[1], d.city, d.parcel * 0.85, 5, 1, 3, d.parcel * 0.4);
@@ -137,6 +140,11 @@ function seed(db, G = require('./lib/gps').gps((sql) => db.prepare(sql))) {
     const live = [trip(3, d.ports[0], d.city, 'road', ...r1), trip(4, d.other[2], d.city, 'road', ...r2), trip(5, d.city, d.other[3], 'road', ...r3)];
     const plan = trip(6, d.city, d.other[1], 'planned', 0, 16);
     ship({ service: 'container', stage: 'source', from: d.ports[0], h: 2, free: 12 }); ship({ stage: 'courier', courier: couriers[3], area: d.areas[3], h: 3, confirmed: 1 }); ship({ stage: 'delivered', courier: couriers[0], h: 26, closed: 0.1 }); ship({ stage: 'warehouse', h: 2, confirmed: 1 });
+    // بلاغ من الطريق، وطلبات كتبها عميل بنفسه من رابطه
+    const [plat, plng] = C.cities[d.city];
+    run("INSERT INTO problems (company_id, user_id, trip_id, kind, note, lat, lng, at) VALUES (?,?,?,'traffic',?,?,?,?)", co, couriers[1], null, 'الطريق مقفول وهتأخر نص ساعة', plat + 0.02, plng + 0.02, ago(0.2));
+    run('INSERT INTO order_links (client_id, company_id, key) VALUES (?,?,?)', clients[1], co, crypto.randomBytes(12).toString('base64url'));
+    for (let i = 0; i < 3; i++) run('INSERT INTO requests (company_id, client_id, data, created_at) VALUES (?,?,?,?)', co, clients[1], JSON.stringify({ to_name: d.names[i + 5], to_phone: d.phone + (8100 + i), to_city: d.city, to_area: d.areas[i][0], to_street: d.streets[i], landmark: d.areas[i][3], nat_address: cc === 'SA' ? `RHDA${3120 + i}` : null, cod: int(...d.cod), content: 'عطور' }), ago(1 - i * 0.2));
     // المخزون والطلبات
     const items = [['عطر الندى 100 مل', 1], ['عطر الندى 50 مل', 1], ['بخور فاخر', 1], ['قهوة مختصة 250 جم', 2], ['قهوة مختصة 1 كجم', 2], ['لعبة تركيب', 4]].map(([name, c], i) => run('INSERT INTO items (company_id, client_id, name, barcode, min_qty) VALUES (?,?,?,?,?)', co, clients[c], name, `62200000${cc === 'EG' ? 1 : 2}${100 + i}`, 40));
     items.forEach((it, i) => { for (let k = 0; k < 2; k++) run('INSERT INTO stock (company_id, item_id, warehouse_id, bin, lot, expiry, qty) VALUES (?,?,?,?,?,?,?)', co, it, wh, `${'ABC'[i % 3]}-${10 + i}-0${k + 1}`, i < 5 ? `L${k + 1}` : '', i < 5 ? addDays(today, 20 + k * 150 + i * 12) : null, i === 2 ? 12 : int(30, 160)); });
@@ -164,7 +172,7 @@ function seed(db, G = require('./lib/gps').gps((sql) => db.prepare(sql))) {
       const n = 160; for (let k = 0; k <= n; k++) { const at = a + (end - a) * k / n, f = i === 2 ? stop * k / n : (at - a) / (b - a), p = along(road, f); G.record(co, { vehicle: v }, point(p, i === 2 ? (k === n ? 0 : 74) : Math.round(p.km / ((b - a) / 36e5) + Math.sin(k) * 9), new Date(at)), 'sim'); }
       if (i === 2) for (let k = 9; k >= 0; k--) G.record(co, { vehicle: v }, point(along(road, stop), 0, new Date(Date.now() - k * 10 * 6e4)), 'sim');
     });
-    for (const v of vehicles) if (!db.prepare('SELECT loc_at FROM vehicles WHERE id = ?').get(v).loc_at) G.record(co, { vehicle: { id: v } }, point({ lat: clat + 0.012, lng: clng + 0.01 }, 0, new Date()), 'sim');
+    for (const v of db.prepare("SELECT id FROM vehicles WHERE company_id = ?").all(co).map((x) => x.id)) if (!db.prepare('SELECT loc_at FROM vehicles WHERE id = ?').get(v).loc_at) G.record(co, { vehicle: { id: v } }, point({ lat: clat + 0.012, lng: clng + 0.01 }, 0, new Date()), 'sim');
     // ترتيب المحطات
     for (const c of couriers) db.prepare("SELECT id FROM shipments WHERE courier_id = ? AND stage = 'courier' ORDER BY to_area, lat").all(c).forEach((s, i) => db.prepare('UPDATE shipments SET stop_no = ? WHERE id = ?').run(i + 1, s.id));
     // مسار المناديب اليوم بين العناوين اللي سلّموها

@@ -161,6 +161,9 @@ function createApp(db = open(), opts = {}) {
       const cid = id(q('INSERT INTO companies (name, country, phone, vat_rate, cod_limit, created_at) VALUES (?,?,?,?,?,?)').run(company, b.country, ph, c.vat, c.codLimit, now()));
       const city = Object.keys(c.cities)[0], [lat, lng] = c.cities[city];
       q('INSERT INTO warehouses (company_id, name, city, lat, lng) VALUES (?,?,?,?,?)').run(cid, `مستودع ${city}`, city, lat, lng);
+      // بداية جاهزة: أسعار مبدئية وعميل عام، عشان أول شحنة تتسجل على طول
+      for (const [service, base, kg, per, cod, ret] of c.starter) q('INSERT INTO rates (company_id, service, base, included_kg, per_kg, cod_fee, return_fee) VALUES (?,?,?,?,?,?,?)').run(cid, service, base * 100, kg, per * 100, cod * 100, ret * 100);
+      q('INSERT INTO clients (company_id, name, city, created_at) VALUES (?,?,?,?)').run(cid, 'عملاء مباشرين', city, now());
       return id(q("INSERT INTO users (company_id, role, name, phone, password_hash, created_at) VALUES (?,'admin',?,?,?,?)").run(cid, name, ph, U.hashPassword(b.password), now()));
     });
     startSession(res, uid);
@@ -359,7 +362,7 @@ function createApp(db = open(), opts = {}) {
     const s = q(`${SHIP} WHERE s.id = ?`).get(s0.id);
     res.json({ ...view(req, s), live: liveOf(req.co, s),
       pallets: q('SELECT code, no, total, status, bin FROM pallets WHERE shipment_id = ? AND status <> ? ORDER BY no').all(s.id, 'void'),
-      pallet: s.pallet_id ? q('SELECT code FROM pallets WHERE id = ?').get(s.pallet_id).code : null,
+      pallet: s.pallet_id ? q('SELECT code FROM pallets WHERE id = ?').get(s.pallet_id).code : null, proof: !!q('SELECT 1 FROM proofs WHERE shipment_id = ?').get(s.id),
       events: q('SELECT e.kind, e.note, e.at, u.name user FROM events e LEFT JOIN users u ON u.id = e.user_id WHERE e.shipment_id = ? ORDER BY e.id').all(s.id),
       tries: q('SELECT a.id, a.reason, a.distance, a.suspicious, a.disputed, a.at, u.name courier FROM attempts a JOIN users u ON u.id = a.courier_id WHERE a.shipment_id = ? ORDER BY a.id').all(s.id) });
   });
@@ -658,7 +661,7 @@ function createApp(db = open(), opts = {}) {
   });
   // الوصول لمستودع: الشحنات تنتظر المسح. الوصول لعميل: شحنات النقل تُسلَّم مباشرة.
   app.post('/api/trips/:id/arrive', auth('admin', 'ops', 'driver'), (req, res) => {
-    const t = tripFor(req, req.params.id), receiver = text(req.body?.receiver, 80);
+    const t = tripFor(req, req.params.id), receiver = text(req.body?.receiver, 80), photo = checkProof(req.body?.photo);
     if (t.status !== 'road') throw bad('الرحلة ليست على الطريق');
     if (!t.warehouse_id && !receiver) throw bad('اكتب اسم من استلم البضاعة');
     tx(() => {
@@ -668,7 +671,7 @@ function createApp(db = open(), opts = {}) {
         if (t.warehouse_id) { q("UPDATE shipments SET stage = 'warehouse', warehouse_id = ?, trip_id = NULL WHERE id = ?").run(t.warehouse_id, s.id); event(s, 'arrived', q('SELECT name FROM warehouses WHERE id = ?').get(t.warehouse_id).name, req.user.id); }
         else {
           if (s.cod) throw bad(`${s.code}: عليها تحصيل، وصّلها للمستودع وسلّمها مع مندوب`);
-          q("UPDATE shipments SET stage = 'delivered', closed_at = ?, flag = NULL WHERE id = ?").run(now(), s.id); event(s, 'delivered', receiver, req.user.id);
+          q("UPDATE shipments SET stage = 'delivered', closed_at = ?, flag = NULL WHERE id = ?").run(now(), s.id); event(s, 'delivered', receiver, req.user.id); saveProof(s, photo);
           q("UPDATE pallets SET status = 'delivered' WHERE trip_id = ? AND status = 'road'").run(t.id);
         }
       }
@@ -688,6 +691,15 @@ function createApp(db = open(), opts = {}) {
     q('INSERT INTO trip_expenses (company_id, trip_id, kind, amount, note, user_id, at) VALUES (?,?,?,?,?,?,?)').run(req.co.id, t.id, b.kind, money(b.amount, { min: 0.01 }), text(b.note, 120), req.user.id, now());
     res.json({ ok: true });
   });
+
+  // صورة إثبات التسليم اختيارية: JPEG صغيرة بيصغّرها الموبايل قبل الإرسال
+  function checkProof(v) {
+    if (!v) return null;
+    const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(v)), data = m && Buffer.from(m[1], 'base64');
+    if (!data || data.length > 900e3 || data[0] !== 0xff || data[1] !== 0xd8) throw bad('الصورة غير صالحة، صوّر تاني');
+    return data;
+  }
+  const saveProof = (s, data) => { if (data) q('INSERT OR REPLACE INTO proofs (shipment_id, company_id, data, at) VALUES (?,?,?,?)').run(s.id, s.company_id, data, now()); };
 
   // ---------- التوصيل ----------
   const courierStats = (req, u) => {
@@ -759,11 +771,12 @@ function createApp(db = open(), opts = {}) {
     if (s.stage !== 'courier') throw new HttpError(409, 'الشحنة ليست مع المندوب');
     throttle(`otp:${s.id}`, 12);
     if (req.co.require_otp && U.digits(b.otp) !== s.otp) throw bad('رمز التسليم غير صحيح');
+    const photo = checkProof(b.photo);
     let paid = null;
     if (s.cod) { paid = String(b.paid_by || ''); if (!C.COUNTRIES[req.co.country].payments.includes(paid)) throw bad('اختر طريقة الدفع'); }
     tx(() => {
       q("UPDATE shipments SET stage = 'delivered', closed_at = ?, paid_by = ?, collected = ?, flag = NULL WHERE id = ?").run(now(), paid, s.cod, s.id);
-      event(s, 'delivered', text(b.receiver, 80) || s.to_name, req.user.id);
+      event(s, 'delivered', text(b.receiver, 80) || s.to_name, req.user.id); saveProof(s, photo);
     });
     res.json({ ok: true, cash: cashInHand(s.courier_id), limit: req.co.cod_limit });
   });
@@ -1056,6 +1069,8 @@ function createApp(db = open(), opts = {}) {
     const b = req.body || {}, ph = phone(b.phone);
     if (!['admin', 'ops', 'warehouse', 'driver', 'courier', 'client'].includes(b.role)) throw bad('اختر الوظيفة');
     if (ph.length < 8) throw bad('رقم الجوال غير صحيح');
+    // السائق والمندوب بيدخلوا برابط من واتساب، فكلمة السر اختيارية ليهم
+    if (!b.password && ['driver', 'courier'].includes(b.role)) b.password = crypto.randomBytes(18).toString('hex');
     if (String(b.password || '').length < 8) throw bad('كلمة السر 8 أحرف على الأقل');
     if (q('SELECT 1 FROM users WHERE phone = ?').get(ph)) throw bad('رقم الجوال مسجل من قبل');
     const cl = b.role === 'client' ? own(req, 'clients', b.client_id).id : null, wh = b.role === 'warehouse' ? own(req, 'warehouses', b.warehouse_id).id : null;
@@ -1069,7 +1084,7 @@ function createApp(db = open(), opts = {}) {
       if (u.id === req.user.id) throw bad('لا يمكنك إيقاف حسابك');
       if (!b.active && q("SELECT 1 FROM shipments WHERE courier_id = ? AND stage = 'courier'").get(u.id)) throw bad('معه شحنات لسه ما اتسلمتش');
       if (!b.active && cashInHand(u.id)) throw bad('عليه عهدة لسه ما ورّدهاش');
-      q('UPDATE users SET active = ? WHERE id = ?').run(b.active ? 1 : 0, u.id); q('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+      q('UPDATE users SET active = ? WHERE id = ?').run(b.active ? 1 : 0, u.id); q('DELETE FROM sessions WHERE user_id = ?').run(u.id); q('DELETE FROM links WHERE user_id = ?').run(u.id);
     }
     res.json({ ok: true });
   });
@@ -1172,8 +1187,12 @@ function createApp(db = open(), opts = {}) {
     res.json({ ok: true });
   });
 
+  require('./easy')(app, { q, tx, id, auth, own, person, throttle, startSession, createShipment, receive, checkProof, couriers, balance, localDay, today, event, STAFF, DOCK });
+
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'غير موجود')));
   const pub = path.join(__dirname, 'public');
+  app.get('/d/:token', (_req, res) => res.set('Referrer-Policy', 'no-referrer').sendFile(path.join(pub, 'index.html')));
+  app.get('/o/:key', (_req, res) => res.sendFile(path.join(pub, 'order.html')));
   app.get('/t/:token', (_req, res) => res.sendFile(path.join(pub, 'track.html')));
   app.use(express.static(pub, { setHeaders: (res, f) => res.set('Cache-Control', /\.(woff2|jpg|png)$/.test(f) ? 'public, max-age=604800' : 'no-cache') }));
   app.use((err, _req, res, _next) => {
