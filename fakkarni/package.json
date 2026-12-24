@@ -1,0 +1,9 @@
+{
+  "name": "fakkarni",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "فكرني: المصروفات والاشتراكات والتجديدات والدهب والادخار",
+  "engines": { "node": ">=22.13" },
+  "scripts": { "start": "node server.js", "test": "node --test" }
+}

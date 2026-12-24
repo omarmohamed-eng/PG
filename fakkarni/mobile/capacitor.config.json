@@ -1,0 +1,9 @@
+{
+  "appId": "co.digitell.fakkarni",
+  "appName": "فكرني",
+  "webDir": "www",
+  "server": { "url": "https://fakkarni.45-87-80-62.sslip.io", "cleartext": false, "androidScheme": "https", "errorPath": "index.html" },
+  "backgroundColor": "#0c0c14",
+  "android": { "allowMixedContent": false, "adjustMarginsForEdgeToEdge": "auto" },
+  "plugins": { "LocalNotifications": { "smallIcon": "ic_stat_bell", "iconColor": "#7CF5D0" } }
+}
