@@ -314,7 +314,14 @@ function snapMaybe(p: PRec, json: J, by: string) {
 }
 
 /* ---------- the live connection ---------- */
-export function joinRoom(id: string, c: Conn) { const r = openRoom(id); if (!r.conns.has(c)) r.conns.set(c, new Set()); return r }
+export function joinRoom(id: string, c: Conn) {
+  const r = openRoom(id)
+  if (!r.conns.has(c)) r.conns.set(c, new Set())
+  // A new page gets its first line here, so two people opening it together do not each add one.
+  const f = r.doc.getXmlFragment(FRAG)
+  if (!f.length) r.doc.transact(() => updateYFragment(r.doc, f as any, schema.nodeFromJSON(emptyDoc()), { mapping: new Map(), isOMark: new Map() } as any), {})
+  return r
+}
 export function leaveRoom(id: string, c: Conn) {
   const r = rooms.get(id)
   if (!r) return

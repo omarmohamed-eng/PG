@@ -2,7 +2,7 @@
 // Nothing here touches the screen, so all of it can be tested without a browser.
 import { Fragment, type Mark, type Node, type ResolvedPos, Slice } from 'prosemirror-model'
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Command, type EditorState, type Transaction } from 'prosemirror-state'
-import { type EditorView } from 'prosemirror-view'
+import type { EditorView } from 'prosemirror-view'
 import { B, LISTY, bid, schema, type J, type TextType } from '../../../shared/schema.ts'
 
 const { blk, line: lineT, kids: kidsT, pre, cols: colsT, col: colT } = schema.nodes
