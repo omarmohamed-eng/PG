@@ -23,15 +23,16 @@ routes.stock = async (view) => {
   const soon = addDays(todayStr(), 30);
   const low = list.filter((i) => i.qty <= i.min_qty).length;
   const expiring = list.filter((i) => i.expiry && i.expiry <= soon).length;
+  const batchSoon = (state.alerts && state.alerts.batches) || [];
   const value = list.reduce((s, i) => s + (i.cost || 0) * i.qty, 0);
   const canEdit = can('admin', 'accountant', 'reception');
-  view.innerHTML = `${pageHead('المخزون', 'المستلزمات الطبية والأدوية وتنبيه النواقص', canEdit ? `<button class="btn primary" onclick="stockForm()">${ic('plus')}صنف جديد</button>` : '')}
-    <div class="grid g4 mb">${kpi('box', 'brand', 'عدد الأصناف', `<span class="num">${list.length}</span>`, 'في المخزون')}${kpi('alert', low ? 'red' : 'green', 'أصناف ناقصة', `<span class="num">${low}</span>`, 'وصلت حد إعادة الطلب')}${kpi('clock', expiring ? 'amber' : 'green', 'تنتهي صلاحيتها قريباً', `<span class="num">${expiring}</span>`, 'خلال 30 يوماً')}${kpi('cash', 'blue', 'قيمة المخزون', money(value, 0), 'بسعر التكلفة')}</div>
+  view.innerHTML = `${pageHead('المخزون', 'المستلزمات الطبية والأدوية، رقم التشغيلة وتاريخ الصلاحية، وتنبيه النواقص', `<button class="btn" onclick="batchUseForm()">${ic('user')}صرف مادة لمريض</button>` + (canEdit ? `<button class="btn primary" onclick="stockForm()">${ic('plus')}صنف جديد</button>` : ''))}
+    <div class="grid g4 mb">${kpi('box', 'brand', 'عدد الأصناف', `<span class="num">${list.length}</span>`, 'في المخزون')}${kpi('alert', low ? 'red' : 'green', 'أصناف ناقصة', `<span class="num">${low}</span>`, 'وصلت حد إعادة الطلب')}${kpi('clock', expiring ? 'amber' : 'green', 'تنتهي صلاحيتها قريباً', `<span class="num">${expiring}</span>`, batchSoon.length ? `منها <span class="num">${batchSoon.length}</span> تشغيلة خلال 30 يوماً` : 'خلال 30 يوماً')}${kpi('cash', 'blue', 'قيمة المخزون', money(value, 0), 'بسعر التكلفة')}</div>
     <div class="card flush">${list.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>الصنف</th><th>المتوفر</th><th>حد إعادة الطلب</th><th>الصلاحية</th><th>الحالة</th><th></th></tr></thead><tbody>
       ${list.map((i) => { const isLow = i.qty <= i.min_qty, exp = i.expiry && i.expiry <= soon;
         return `<tr><td><b>${esc(i.name)}</b><div class="xs muted">${i.cost != null ? 'تكلفة الوحدة ' + fmtNum(i.cost) + ' ر.س' : ''}</div></td><td data-l="المتوفر"><b class="num" style="font-size:16px;color:${isLow ? 'var(--red)' : 'inherit'}">${fmtNum(i.qty, 0)}</b> <span class="xs muted">${esc(i.unit || '')}</span></td><td data-l="حد إعادة الطلب"><span class="num">${fmtNum(i.min_qty, 0)}</span></td><td data-l="الصلاحية"><span class="num small">${esc(i.expiry || '')}</span></td>
           <td>${isLow ? '<span class="badge b-bad">غير مكتمل</span>' : exp ? '<span class="badge b-warn">ينتهي قريباً</span>' : '<span class="badge b-ok">متوفر</span>'}</td>
-          <td><div class="row nowrap" style="gap:6px;justify-content:flex-end"><button class="btn sm" onclick="stockMove(${i.id},-1)">صرف</button><button class="btn sm soft" onclick="stockMove(${i.id},1)">توريد</button>${canEdit ? `<button class="btn sm ghost" onclick="stockForm(${i.id})">${ic('edit')}</button>` : ''}</div></td></tr>`; }).join('')}</tbody></table></div>` : emptyBox('أضف أول صنف لمتابعة المخزون', 'box')}</div>`;
+          <td><div class="row nowrap" style="gap:6px;justify-content:flex-end"><button class="btn sm" onclick="batchesView(${i.id})">${ic('list')}التشغيلات${i.batches ? ` <span class="num">${i.batches}</span>` : ''}</button><button class="btn sm" onclick="stockMove(${i.id},-1)">صرف</button><button class="btn sm soft" onclick="stockMove(${i.id},1)">توريد</button>${canEdit ? `<button class="btn sm ghost" onclick="stockForm(${i.id})">${ic('edit')}</button>` : ''}</div></td></tr>`; }).join('')}</tbody></table></div>` : emptyBox('أضف أول صنف لمتابعة المخزون', 'box')}</div>`;
 };
 window.stockForm = (id) => {
   const cur = id ? state.cache.stock.find((x) => x.id === id) : {};

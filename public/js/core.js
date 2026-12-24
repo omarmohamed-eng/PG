@@ -206,6 +206,7 @@ const NAV = [
   { id: 'appointments', label: 'المواعيد', icon: 'cal' },
   { id: 'patients', label: 'المرضى', icon: 'users' },
   { id: 'recall', label: 'استدعاء المرضى', icon: 'phone' },
+  { id: 'growth', label: 'العملاء والتسويق', icon: 'chart', roles: ['admin', 'reception', 'accountant'] },
   { id: 'labs', label: 'التحاليل والأشعة', icon: 'lab' },
   { id: 'finance', label: 'المالية', icon: 'wallet', group: 'الإدارة' },
   { id: 'stock', label: 'المخزون', icon: 'box' },
@@ -252,7 +253,7 @@ function shell() {
 async function loadAlerts() {
   try {
     const a = await api('/alerts'); state.alerts = a;
-    const n = a.followups.length + a.insurance.length + a.unconfirmed.length + a.lowStock.length;
+    const n = a.followups.length + a.insurance.length + a.unconfirmed.length + a.lowStock.length + (window.growthAlertCount ? growthAlertCount(a) : 0);
     $('#bellBtn .dot')?.classList.toggle('hidden', !n);
     const pill = $('#labPill'); if (pill) { pill.textContent = a.pendingOrders; pill.classList.toggle('hidden', !a.pendingOrders); }
     const sp = $('#stockPill'); if (sp) { sp.textContent = a.lowStock.length; sp.classList.toggle('hidden', !a.lowStock.length); }
@@ -264,6 +265,7 @@ function alertItems(a, limit = 99) {
   for (const f of a.followups) rows.push(`<div class="item"><div class="chip-ic c-amber" style="width:34px;height:34px">${ic('clock')}</div><a class="grow" href="#/patient/${f.patient_id}" style="color:inherit"><b>${esc(f.name)}</b><div class="xs muted">مراجعة مستحقة ${fmtShort(f.followup_date)} · ${esc(f.doctor_name)}</div></a>${waBtn(f.phone, `مرحباً ${f.name}، حان موعد مراجعتك لدى ${f.doctor_name} في ${state.clinic.name}. يسعدنا حجز موعد يناسبك.`, 'دعوة')}</div>`);
   for (const i of a.insurance) rows.push(`<div class="item"><div class="chip-ic c-red" style="width:34px;height:34px">${ic('shield')}</div><a class="grow" href="#/patient/${i.patient_id}" style="color:inherit"><b>${esc(i.name)}</b><div class="xs muted">تأمين ${esc(i.insurer_name)} ينتهي ${fmtShort(i.insurance_expiry)}</div></a></div>`);
   for (const i of a.lowStock) rows.push(`<a class="item" href="#/stock"><div class="chip-ic c-red" style="width:34px;height:34px">${ic('box')}</div><div class="grow"><b>${esc(i.name)}</b><div class="xs muted">${i.qty <= i.min_qty ? `المتوفر <span class="num">${fmtNum(i.qty, 0)}</span> ${esc(i.unit || '')} فقط` : `تنتهي صلاحيته ${fmtShort(i.expiry)}`}</div></div></a>`);
+  if (window.growthAlertItems) rows.push(...growthAlertItems(a));
   return rows.slice(0, limit);
 }
 function showAlerts() {
@@ -278,14 +280,14 @@ async function route() {
   closePops();
   const [name, id] = (location.hash.replace(/^#\//, '') || 'dashboard').split('/');
   const section = SECTION[name] || name;
-  $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === section || (a.dataset.nav === 'more' && ['labs', 'stock', 'reports', 'settings', 'more'].includes(section))));
+  $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === section || (a.dataset.nav === 'more' && ['labs', 'stock', 'reports', 'settings', 'growth', 'more'].includes(section))));
   const view = $('#view');
   try { await (routes[name] || routes.dashboard)(view, id); } catch (e) { view.innerHTML = `<div class="card">${emptyBox(esc(e.message), 'alert')}</div>`; }
   window.scrollTo(0, 0);
 }
 routes.more = (view) => {
   view.innerHTML = `<div class="head"><h1>المزيد</h1></div><div class="card flush"><div class="list" style="padding:4px 16px">
-    ${navFor().filter((n) => ['labs', 'stock', 'reports', 'settings'].includes(n.id)).map((n) => `<a href="#/${n.id}" style="color:var(--ink)"><div class="chip-ic c-brand">${ic(n.icon)}</div><b class="grow">${n.label}</b>${ic('left')}</a>`).join('')}
+    ${navFor().filter((n) => ['growth', 'labs', 'stock', 'reports', 'settings'].includes(n.id)).map((n) => `<a href="#/${n.id}" style="color:var(--ink)"><div class="chip-ic c-brand">${ic(n.icon)}</div><b class="grow">${n.label}</b>${ic('left')}</a>`).join('')}
     <a onclick="installApp()" style="color:var(--ink)"><div class="chip-ic c-blue">${ic('download')}</div><b class="grow">تثبيت التطبيق على جهازك</b></a>
     <a onclick="toggleTheme()" style="color:var(--ink)"><div class="chip-ic c-slate">${ic('moon')}</div><b class="grow">تبديل الوضع الليلي</b></a>
     <a onclick="logout()" style="color:var(--red)"><div class="chip-ic c-red">${ic('logout')}</div><b class="grow">تسجيل الخروج</b></a></div></div>`;

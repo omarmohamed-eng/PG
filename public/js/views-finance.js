@@ -15,20 +15,22 @@ window.invoiceForm = async (patient, visitId) => {
       <div class="field"><label>طريقة الدفع</label><select name="pay_method">${PAY_METHODS.map((m) => `<option>${m}</option>`).join('')}</select></div>
       <div class="field"><label>التأمين</label><select name="use_insurance" ${patient.insurer_id ? '' : 'disabled'}><option value="1">${patient.insurer_id ? esc(patient.insurer_name) : 'لا يوجد تأمين'}</option>${patient.insurer_id ? '<option value="0">نقدي بدون تأمين</option>' : ''}</select></div>
     </div>
-    <div class="card" id="calc" style="background:var(--surface-2);box-shadow:none"></div>
+    <div id="refbox"></div><div class="card" id="calc" style="background:var(--surface-2);box-shadow:none"></div>
     <label class="check" style="margin-top:12px"><input type="checkbox" name="pay_now" checked>تحصيل حصة المريض الآن</label>
     <div class="modal-foot"><button class="btn primary">إصدار الفاتورة</button><button type="button" class="btn ghost" onclick="closeModal()">إلغاء</button></div></form>`, true);
   const f = $('#if');
   let last = null;
-  const read = () => ({
-    patient_id: patient.id, visit_id: visitId || null, discount: f.discount.value, pay_method: f.pay_method.value,
+  const refs = () => ($('#refbox').read ? $('#refbox').read() : []);
+  const read = (forPreview = true) => ({
+    patient_id: patient.id, visit_id: visitId || null, discount: forPreview ? (Number(f.discount.value) || 0) + refs().reduce((s, c) => s + c.amount, 0) : f.discount.value,
+    referral_credits: forPreview ? undefined : refs().map((c) => ({ id: c.id, side: c.side })), pay_method: f.pay_method.value,
     use_insurance: patient.insurer_id && f.use_insurance.value === '1',
     items: [...$('#items').rows].map((tr) => ({ service_id: $('[name=service_id]', tr).value, qty: $('[name=qty]', tr).value, unit_price: $('[name=unit_price]', tr).value })),
   });
   const calc = async () => {
     try {
       last = await api('/invoices/preview', { body: read() });
-      $('#calc').innerHTML = `<dl class="dl"><dt>الإجمالي قبل الضريبة</dt><dd>${money(last.subtotal - last.discount)}</dd><dt>ضريبة القيمة المضافة <span class="num">${last.vatRate}%</span></dt><dd>${money(last.vat)}</dd>${last.insuranceShare ? `<dt>على التأمين</dt><dd>${money(last.insuranceShare)}</dd>` : ''}<dt style="color:var(--ink);font-weight:600">المطلوب من المريض</dt><dd style="font-size:18px;color:var(--brand-ink)">${money(last.patientShare)}</dd></dl>${last.vatRate === 0 ? '<div class="xs muted" style="margin-top:8px">ضريبة صفرية: مواطن سعودي تتحمل الدولة ضريبته في الخدمات الصحية الخاصة.</div>' : ''}`;
+      $('#calc').innerHTML = `<dl class="dl">${refs().length ? `<dt>منها خصم الترشيح</dt><dd>${money(refs().reduce((s, c) => s + c.amount, 0))}</dd>` : ''}<dt>الإجمالي قبل الضريبة</dt><dd>${money(last.subtotal - last.discount)}</dd><dt>ضريبة القيمة المضافة <span class="num">${last.vatRate}%</span></dt><dd>${money(last.vat)}</dd>${last.insuranceShare ? `<dt>على التأمين</dt><dd>${money(last.insuranceShare)}</dd>` : ''}<dt style="color:var(--ink);font-weight:600">المطلوب من المريض</dt><dd style="font-size:18px;color:var(--brand-ink)">${money(last.patientShare)}</dd></dl>${last.vatRate === 0 ? '<div class="xs muted" style="margin-top:8px">ضريبة صفرية: مواطن سعودي تتحمل الدولة ضريبته في الخدمات الصحية الخاصة.</div>' : ''}`;
     } catch (e) { fail(e); }
   };
   const fillPrice = (tr) => { const s = services.find((x) => String(x.id) === $('[name=service_id]', tr).value); $('[name=unit_price]', tr).value = s ? s.price : 0; };
@@ -37,11 +39,12 @@ window.invoiceForm = async (patient, visitId) => {
   f.addEventListener('click', (e) => { const del = e.target.closest('[data-del]'); if (del && $('#items').rows.length > 1) { del.closest('tr').remove(); calc(); } });
   $('#additem').onclick = () => { $('#items').insertAdjacentHTML('beforeend', row()); fillPrice($('#items').rows[$('#items').rows.length - 1]); calc(); };
   calc();
+  referralCreditsBox(patient.id, $('#refbox'), calc);
   f.onsubmit = async (e) => {
     e.preventDefault();
     try {
       await calc();
-      const body = read(); body.paid = f.pay_now.checked ? last.patientShare : 0;
+      const body = read(false); body.paid = f.pay_now.checked ? last.patientShare : 0;
       const r = await api('/invoices', { body }); closeModal(); toast('صدرت الفاتورة ' + r.invoice_no); location.hash = '#/invoice/' + r.id;
     } catch (err) { fail(err); }
   };
@@ -167,7 +170,7 @@ routes.settings = async (view, tab = 'clinic') => {
   const L = await lookups(true);
   const c = state.clinic;
   const v = (k) => esc(c[k] ?? '');
-  const tabs = [['clinic', 'بيانات العيادة'], ['users', 'المستخدمون'], ['services', 'الخدمات والأسعار'], ['insurers', 'شركات التأمين'], ['rooms', 'الغرف وشاشة الانتظار'], ['packages', 'الباقات'], ['consents', 'نماذج الموافقات'], ['einvoice', 'الفاتورة الإلكترونية'], ['backup', 'النسخ الاحتياطي'], ['audit', 'سجل النشاط']];
+  const tabs = [['clinic', 'بيانات العيادة'], ['users', 'المستخدمون'], ['services', 'الخدمات والأسعار'], ['insurers', 'شركات التأمين'], ['rooms', 'الغرف وشاشة الانتظار'], ['packages', 'الباقات'], ['consents', 'نماذج الموافقات'], ['licenses', 'التراخيص'], ['import', 'استيراد البيانات'], ['einvoice', 'الفاتورة الإلكترونية'], ['backup', 'النسخ الاحتياطي'], ['audit', 'سجل النشاط']];
   let body = '';
   if (tab === 'clinic') body = `<form id="cf" class="card"><div class="grid g2" style="gap:10px">
       <div class="field"><label>اسم العيادة (عربي)</label><input name="name" value="${v('name')}" required></div><div class="field"><label>اسم العيادة (إنجليزي)</label><input name="name_en" value="${v('name_en')}" dir="ltr"></div>
@@ -183,6 +186,8 @@ routes.settings = async (view, tab = 'clinic') => {
       <div class="modal-foot"><button class="btn primary">حفظ التغييرات</button></div></form>`;
   if (tab === 'audit') body = await auditHtml();
   if (['rooms', 'packages', 'consents'].includes(tab)) body = await settingsExtra(tab);
+  if (tab === 'licenses') body = await licensesHtml();
+  if (tab === 'import') body = importHtml();
   if (tab === 'backup') body = await backupHtml();
   if (tab === 'einvoice') body = await einvoiceHtml();
   if (tab === 'users') body = `<div class="card flush"><div class="card-h" style="padding-bottom:14px"><h2>المستخدمون</h2><button class="btn primary sm" onclick="userForm()">${ic('plus')}مستخدم</button></div><div class="table-wrap"><table class="stack"><thead><tr><th>المستخدم</th><th>الدور</th><th>التخصص</th><th>العمولة</th><th>الحالة</th><th></th></tr></thead><tbody>

@@ -143,7 +143,7 @@ window.patientTab = async (tab, p) => {
   if (!box) return;
   box.innerHTML = `<div class="card">${emptyBox('جاري التحميل...', 'clock')}</div>`;
   try {
-    const html = await ({ packages: packagesTab, plans: plansTab, consents: consentsTab, teeth: teethTab, map: mapTab, photos: photosTab }[tab])(p);
+    const html = await ({ packages: packagesTab, plans: plansTab, consents: consentsTab, teeth: teethTab, map: mapTab, photos: photosTab, ...(window.growthTabs || {}) }[tab])(p);
     if ($('#xtab')) { $('#xtab').innerHTML = html; afterTab[tab] && afterTab[tab](p); }
   } catch (e) { box.innerHTML = `<div class="card">${emptyBox(esc(e.message), 'alert')}</div>`; }
 };

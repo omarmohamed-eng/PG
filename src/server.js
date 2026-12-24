@@ -625,7 +625,7 @@ app.get('/api/closing', auth, role('admin', 'accountant', 'reception'), wrap((re
 }));
 
 // ---------- inventory ----------
-app.get('/api/stock', auth, wrap((req) => db.prepare('SELECT * FROM stock_items WHERE clinic_id=? ORDER BY name').all(req.user.clinic_id)));
+app.get('/api/stock', auth, wrap((req) => db.prepare('SELECT s.*, (SELECT COUNT(*) FROM stock_batches b WHERE b.item_id=s.id AND b.qty_left>0) batches FROM stock_items s WHERE s.clinic_id=? ORDER BY s.name').all(req.user.clinic_id)));
 
 app.post('/api/stock', auth, role('admin', 'accountant', 'reception'), wrap((req) => {
   const f = pick(req.body, ['name', 'unit', 'qty', 'min_qty', 'cost', 'expiry']);

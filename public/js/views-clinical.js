@@ -32,6 +32,8 @@ window.patientForm = async (p = {}) => {
       <div class="field"><label>المدينة</label><input name="city" value="${v('city')}"></div>
       <div class="field"><label>حساسية</label><input name="allergies" value="${v('allergies')}"></div>
       <div class="field"><label>أمراض مزمنة</label><input name="chronic" value="${v('chronic')}"></div>
+      <div class="field"><label>من أين عرف العيادة</label><select name="source">${srcOpts(p.source)}</select></div>
+      ${p.id ? '' : `<div class="field"><label>رشّحه مريض (اختياري)</label><input id="pfref" autocomplete="off" placeholder="ابحث بالاسم أو الجوال"><input type="hidden" name="referred_by"><div id="pfrefr" class="row" style="margin-top:6px;gap:6px"></div></div>`}
     </div>
     <h3 style="margin-top:8px">التأمين</h3>
     <div class="grid g2" style="gap:10px">
@@ -41,10 +43,13 @@ window.patientForm = async (p = {}) => {
       <div class="field"><label>انتهاء التأمين</label><input type="date" name="insurance_expiry" value="${v('insurance_expiry')}"></div>
     </div>
     <div class="modal-foot"><button class="btn primary">حفظ</button><button type="button" class="btn ghost" onclick="closeModal()">إلغاء</button></div></form>`, true);
+  if ($('#pfref')) patientPicker($('#pfref'), $('#pfrefr'), (r) => { $('#pf').referred_by.value = r.id; if (!$('#pf').source.value) $('#pf').source.value = 'referral'; });
   $('#pf').onsubmit = async (e) => {
     e.preventDefault();
     try {
       const body = formData(e.target);
+      if (!body.source) body.source = null;
+      if (!body.referred_by) delete body.referred_by;
       if (p.id) { await api('/patients/' + p.id, { method: 'PUT', body }); closeModal(); toast('تم الحفظ'); route(); }
       else { const r = await api('/patients', { body }); closeModal(); toast('تم فتح ملف رقم ' + r.file_no); location.hash = '#/patient/' + r.id; }
     } catch (err) { fail(err); }
@@ -67,7 +72,7 @@ routes.patient = async (view, id) => {
   const invHtml = d.invoices.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>الرقم</th><th>التاريخ</th><th>الإجمالي</th><th>حصة المريض</th><th>الحالة</th></tr></thead><tbody>${d.invoices.map((i) => `<tr class="click" onclick="location.hash='#/invoice/${i.id}'"><td><b class="num">${i.invoice_no}</b></td><td data-l="التاريخ" class="small">${fmtDate(i.issued_at)}</td><td data-l="الإجمالي">${money(i.total)}</td><td data-l="حصة المريض">${money(i.patient_share)}</td><td>${badge(INV_STATUS, i.status)}</td></tr>`).join('')}</tbody></table></div>` : emptyBox('لا توجد فواتير', 'inv');
   const ordersHtml = d.orders.length ? `<div class="list">${d.orders.map((o) => orderRow(o)).join('')}</div>` : emptyBox('لا توجد تحاليل أو أشعة', 'lab');
   const apptsHtml = d.appointments.length ? `<div class="list">${d.appointments.slice(0, 12).map((a) => `<div><b class="num small" style="width:112px">${a.start_at.slice(0, 16)}</b><div class="grow"><b>${esc(a.doctor_name)}</b><div class="xs muted">${esc(a.service_name || '')}</div></div>${badge(STATUS, a.status)}</div>`).join('')}</div>` : emptyBox('لا توجد مواعيد', 'cal');
-  const tabs = [['overview', 'نظرة عامة'], ['visits', `الزيارات (${d.visits.length})`], ['orders', `التحاليل والأشعة (${d.orders.length})`], ['files', `المرفقات (${d.attachments.length})`], ['invoices', `الفواتير (${d.invoices.length})`], ['appts', 'المواعيد'], ['plans', 'خطط العلاج'], ['packages', 'الباقات'], ['teeth', 'الأسنان'], ['map', 'خريطة الوجه والجسم'], ['photos', 'قبل وبعد'], ['consents', 'الموافقات']];
+  const tabs = [['overview', 'نظرة عامة'], ['visits', `الزيارات (${d.visits.length})`], ['orders', `التحاليل والأشعة (${d.orders.length})`], ['files', `المرفقات (${d.attachments.length})`], ['invoices', `الفواتير (${d.invoices.length})`], ['appts', 'المواعيد'], ['plans', 'خطط العلاج'], ['packages', 'الباقات'], ['teeth', 'الأسنان'], ['map', 'خريطة الوجه والجسم'], ['photos', 'قبل وبعد'], ['consents', 'الموافقات'], ['family', 'العائلة'], ['materials', 'المواد المستخدمة']];
   const body = { files: attachmentsHtml(d), visits: `<div class="card">${visitsHtml}</div>`, orders: `<div class="card">${ordersHtml}</div>`, invoices: `<div class="card flush">${invHtml}</div>`, appts: `<div class="card">${apptsHtml}</div>`,
     overview: `<div class="grid g21"><div>${vitalsHtml(d.visits)}<div class="card"><div class="card-h"><h2>آخر الزيارات</h2><a class="small" onclick="state.ptab='visits';route()">الكل</a></div>${d.visits.length ? `<div class="list">${d.visits.slice(0, 3).map((v) => `<a href="#/visit/${v.id}" style="color:inherit"><div class="chip-ic c-brand" style="width:36px;height:36px">${ic('heart')}</div><div class="grow"><b>${esc(v.diagnosis || 'كشف بدون تشخيص')}</b><div class="xs muted">${fmtDate(v.created_at)} · ${esc(v.doctor_name)}</div></div>${ic('left')}</a>`).join('')}</div>` : emptyBox('لا توجد زيارات سابقة', 'heart')}</div></div>
       <div><div class="card mb"><div class="card-h"><h2>البيانات الشخصية</h2></div><dl class="dl"><dt>الهوية</dt><dd><span class="num">${esc(p.national_id || 'غير مسجل')}</span></dd><dt>الجوال</dt><dd><span class="num">${esc(p.phone || '')}</span></dd><dt>تاريخ الميلاد</dt><dd><span class="num">${esc(p.birth_date || '')}</span></dd><dt>المدينة</dt><dd>${esc(p.city || '')}</dd><dt>فصيلة الدم</dt><dd><span class="num">${esc(p.blood_type || '')}</span></dd></dl></div>
@@ -76,8 +81,8 @@ routes.patient = async (view, id) => {
     <a href="#/patients" class="crumb">${ic('back')}المرضى</a>
     <div class="card mb"><div class="row between" style="gap:16px">
       <div class="row nowrap" style="gap:16px">${avatar(p.name, 'lg')}<div><h1>${esc(p.name)}</h1><div class="muted small">ملف <span class="num">${p.file_no}</span> · ${esc(p.gender || '')} · ${age(p.birth_date)} · ${esc(p.nationality || '')}</div>
-        <div class="row" style="gap:6px;margin-top:8px">${p.blood_type ? `<span class="badge plain b-bad num">${esc(p.blood_type)}</span>` : ''}${p.chronic ? `<span class="badge plain b-warn">${esc(p.chronic)}</span>` : ''}${p.allergies ? `<span class="badge plain b-bad">حساسية: ${esc(p.allergies)}</span>` : ''}${p.insurer_name ? `<span class="badge plain b-info">${esc(p.insurer_name)}</span>` : '<span class="badge plain">نقدي</span>'}</div></div></div>
-      <div class="row no-print">${waBtn(p.phone, `مرحباً ${p.name}، معك ${state.clinic.name}.`, 'واتساب', '')}<button class="btn" onclick="patientForm(state.curPatient)">${ic('edit')}تعديل</button><button class="btn" onclick="apptForm(state.curPatient)">${ic('cal')}حجز موعد</button><button class="btn" onclick="invoiceForm(state.curPatient)">${ic('inv')}فاتورة</button>${can('doctor', 'admin') ? `<button class="btn primary" onclick="walkIn(${p.id})">${ic('plus')}كشف جديد</button>` : ''}</div></div>
+        <div class="row" style="gap:6px;margin-top:8px">${p.blood_type ? `<span class="badge plain b-bad num">${esc(p.blood_type)}</span>` : ''}${p.chronic ? `<span class="badge plain b-warn">${esc(p.chronic)}</span>` : ''}${p.allergies ? `<span class="badge plain b-bad">حساسية: ${esc(p.allergies)}</span>` : ''}${p.insurer_name ? `<span class="badge plain b-info">${esc(p.insurer_name)}</span>` : '<span class="badge plain">نقدي</span>'}${p.family_head_id ? `<a class="badge plain b-brand" onclick="state.ptab='family';route()">${ic('users')}${esc(p.relation || 'فرد')} في عائلة</a>` : ''}${typeof srcBadge === 'function' ? srcBadge(p.source) : ''}</div></div></div>
+      <div class="row no-print">${waBtn(p.phone, `مرحباً ${p.name}، معك ${state.clinic.name}.`, 'واتساب', '')}<button class="btn" onclick="patientForm(state.curPatient)">${ic('edit')}تعديل</button><button class="btn" onclick="apptForm(state.curPatient)">${ic('cal')}حجز موعد</button><button class="btn" onclick="invoiceForm(state.curPatient)">${ic('inv')}فاتورة</button><button class="btn" title="رشّح صديق" onclick="referFriend(state.curPatient)">${ic('heart')}رشّح صديق</button>${can('doctor', 'admin') ? `<button class="btn primary" onclick="walkIn(${p.id})">${ic('plus')}كشف جديد</button>` : ''}</div></div>
       <div class="grid g4 mt" style="gap:12px">
         <div><div class="xs muted">عدد الزيارات</div><b class="num" style="font-size:18px">${d.visits.length}</b></div>
         <div><div class="xs muted">آخر زيارة</div><b>${d.visits[0] ? fmtShort(d.visits[0].created_at) : 'لا يوجد'}</b></div>
@@ -202,9 +207,9 @@ window.resultForm = (id, name) => {
 };
 routes.labs = async (view) => {
   const tab = state.labTab || 'ordered';
-  const list = await api('/orders?status=' + tab);
+  const list = tab === 'dental' ? [] : await api('/orders?status=' + tab);
   view.innerHTML = `${pageHead('التحاليل والأشعة', 'الطلبات الصادرة من الأطباء ونتائجها')}
-    <div class="seg mb">${[['ordered', 'بانتظار النتيجة'], ['done', 'النتائج المكتملة']].map((t) => `<a data-t="${t[0]}" class="${tab === t[0] ? 'active' : ''}">${t[1]}</a>`).join('')}</div>
-    <div class="card">${list.length ? `<div class="list">${list.map((o) => orderRow(o, true)).join('')}</div>` : emptyBox(tab === 'ordered' ? 'لا توجد طلبات معلّقة' : 'لا توجد نتائج بعد', 'lab')}</div>`;
+    <div class="seg mb">${[['ordered', 'بانتظار النتيجة'], ['done', 'النتائج المكتملة'], ['dental', 'معمل الأسنان']].map((t) => `<a data-t="${t[0]}" class="${tab === t[0] ? 'active' : ''}">${t[1]}</a>`).join('')}</div>
+    ${tab === 'dental' ? await dentalLabView() : `<div class="card">${list.length ? `<div class="list">${list.map((o) => orderRow(o, true)).join('')}</div>` : emptyBox(tab === 'ordered' ? 'لا توجد طلبات معلّقة' : 'لا توجد نتائج بعد', 'lab')}</div>`}`;
   $$('[data-t]').forEach((a) => (a.onclick = () => { state.labTab = a.dataset.t; route(); }));
 };
