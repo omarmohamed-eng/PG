@@ -20,6 +20,8 @@ export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: S.settin
 export function fmtDay(d, year) { if (!d) return ''; const y = d.slice(0, 4) !== today().slice(0, 4); return dtf({ day: 'numeric', month: 'short', ...(y || year ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(utc(d)); }
 /** Day and month only. The year is added when it is not the year of the day before it. */
 export const fmtAxis = (d, before) => dtf({ day: 'numeric', month: 'short', ...(before && before.slice(0, 4) !== d.slice(0, 4) ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(utc(d));
+/** Two days as one short text: 3 – 16 Jan. */
+export function fmtRange(a, b) { if (!a || !b) return fmtDay(a || b); if (a === b) return fmtDay(a); const y = a.slice(0, 4) !== today().slice(0, 4) || b.slice(0, 4) !== today().slice(0, 4); return dtf({ day: 'numeric', month: 'short', ...(y ? { year: 'numeric' } : {}), timeZone: 'UTC' }).formatRange(utc(a), utc(b)).replace(/(\d)–(\d)/, '$1 – $2'); }
 export const fmtWeekday = (d, w = 'short') => dtf({ weekday: w, timeZone: 'UTC' }).format(utc(d));
 export const fmtMonth = (d, m = 'long') => dtf({ month: m, year: 'numeric', timeZone: 'UTC' }).format(utc(d));
 export const fmtTime = (iso) => dtf({ hour: 'numeric', minute: '2-digit', hour12: true, timeZone: S.settings.tz }).format(new Date(iso));

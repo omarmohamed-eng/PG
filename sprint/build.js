@@ -14,6 +14,8 @@ function icons() {
   const used = new Set([...sources, fs.readFileSync(path.join(root, 'server/templates.js'), 'utf8'), fs.readFileSync(path.join(root, 'server/importer.js'), 'utf8')].flatMap((s) => [...s.matchAll(/['"]([a-z][a-z0-9]*(?:-[a-z0-9]+)*)['"]/g)].map((m) => m[1])).filter((n) => have.has(n)));
   return `export default ${JSON.stringify(Object.fromEntries([...used].sort().map((n) => [n, fs.readFileSync(path.join(dir, `${n}.svg`), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/^[\s\S]*?<svg[^>]*>/, '').replace('</svg>', '').replace(/\s*\n\s*/g, '').trim()])))}`;
 }
+/** Icon names written in the code that the icon set does not have. */
+export function lostIcons() { const dir = path.join(root, 'node_modules/lucide-static/icons'); return [...new Set(sources.flatMap((s) => [...s.matchAll(/(?:\bicon[:=]\s*|\bn=|<Icon n=)\{?["']([a-z][a-z0-9-]*)["']/g)].map((m) => m[1])))].filter((n) => !fs.existsSync(path.join(dir, `${n}.svg`))); }
 /** Texts passed to t(), to see what the Arabic list still lacks. */
 export function texts() { return [...new Set(sources.flatMap((s) => [...s.matchAll(/\b[tT]\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g)].map((m) => (m[1] ?? m[2]).replace(/\\(['"\\])/g, '$1')).concat([...s.matchAll(/\bplural\([^']+?, '([^']+)', '([^']+)'/g)].flatMap((m) => [m[1], m[2]]))))].sort(); }
 export async function build({ dev = false } = {}) {
@@ -29,6 +31,6 @@ export async function build({ dev = false } = {}) {
   const size = (re) => fs.readdirSync(path.join(out, 'assets')).filter((f) => re.test(f)).reduce((n, f) => n + fs.statSync(path.join(out, 'assets', f)).size, 0); return { js: size(/\.js$/), first: size(/^main-.*\.js(\.br)?$/) && fs.statSync(path.join(out, 'assets', `${file(/^main-.*\.js$/)}${dev ? '' : '.br'}`)).size };
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (process.argv.includes('--check')) { const { default: ar } = await import('./web/ar.js'); const miss = texts().filter((x) => !(x in ar)); console.log(miss.length ? miss.join('\n') : 'Every text has Arabic.'); process.exitCode = miss.length ? 1 : 0; }
+  if (process.argv.includes('--check')) { const { default: ar } = await import('./web/ar.js'); const lost = lostIcons(); if (lost.length) { console.log(`Icons that do not exist: ${lost.join(', ')}`); process.exitCode = 1; } const miss = texts().filter((x) => !(x in ar)); console.log(miss.length ? miss.join('\n') : 'Every text has Arabic.'); if (miss.length) process.exitCode = 1; }
   else { const s = await build({ dev: process.argv.includes('--dev') }); console.log(`Built. All code ${Math.round(s.js / 1024)} KB, first load ${Math.round(s.first / 1024)} KB.`); }
 }
