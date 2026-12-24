@@ -96,7 +96,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => appl
 export const isRtl = () => document.documentElement.dir === 'rtl';
 export const view = () => ({ look: 'classic', theme: 'light', ...(S.me?.prefs?.view || {}) });
 /** Saves a personal choice, on every device. */
-export function setPref(k, v) { S.me = { ...S.me, prefs: { ...S.me.prefs, [k]: v } }; if (k === 'view') applyLook(); bump(); api.patch('/me', { prefs: { [k]: v } }).catch(oops); }
+export function setPref(k, v) { S.me = { ...S.me, prefs: { ...S.me.prefs, [k]: v } }; if (k === 'view') applyLook(); bump(); return api.patch('/me', { prefs: { [k]: v } }).catch(oops); }
 export const pref = (k, d) => S.me?.prefs?.[k] ?? d;
 export const usePref = (k, d) => [use(() => pref(k, d)), (v) => setPref(k, v)];
 /** Remembered in this browser only. */

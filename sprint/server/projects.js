@@ -1,6 +1,6 @@
 // Projects and what belongs to them: people, types, statuses, workflow, board, fields, sprints and releases.
 import { all, get, insert, J, rekey, run, tx, update, val } from './db.js';
-import { ACTIONS, can, isAdmin, need, project, roleIn } from './access.js';
+import { ACTIONS, can, isAdmin, need, project, roleIn, visibleProjects, visibleSql } from './access.js';
 import { audit } from './audit.js';
 import { emit, metaChanged, touched } from './bus.js';
 import { change, flowOf, log, notify, refreshSearch } from './items.js';
@@ -68,6 +68,12 @@ export function createProject(ctx, { name, key, template = 'scrum', access = 'op
     for (const u of uniq([ctx.user?.id, lead].filter(Boolean))) run('INSERT OR IGNORE INTO project_members (project_id,user_id,role) VALUES (?,?,?)', id, u, 'admin');
     audit(ctx, 'project', 'created', nm); metaChanged(id); return id;
   });
+}
+/** Open work, what was finished in two weeks and the last change, for the list of projects. */
+export function numbers(u) {
+  const ids = visibleProjects(u, { archived: true }).map((p) => p.id), out = {}; if (!ids.length) return out;
+  for (const r of all(`SELECT i.project_id p, sum(s.cat<>'done') open, sum(s.cat='done' AND i.resolved_at>=?) done, max(i.updated_at) at FROM items i JOIN statuses s ON s.id=i.status_id WHERE i.archived_at IS NULL AND i.project_id IN (${ids.join(',')}) AND ${visibleSql(u)} GROUP BY i.project_id`, addDays(today(), -14))) out[r.p] = { open: r.open, done: r.done, at: r.at };
+  return out;
 }
 /** A copy to try things in. Nothing done in it touches the real project. */
 export function copyProject(ctx, id, { name, key, items = false, sandbox = false }) {
