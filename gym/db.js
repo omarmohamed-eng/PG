@@ -256,6 +256,49 @@ function open(file) {
       comment TEXT NOT NULL DEFAULT '', month TEXT NOT NULL, UNIQUE (coach_id, member_id, month)
     );
   `);
+  // الأكل: ملف الجسم، يوميات الأكل، النظام الغذائي، المية، الوجبات المفضلة
+  // والشات مع المدرب، وروابط فيديو التمارين
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS body_profiles (
+      member_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, gym_id INTEGER NOT NULL REFERENCES gyms(id),
+      sex TEXT NOT NULL, age INTEGER NOT NULL, height REAL NOT NULL, weight REAL NOT NULL,
+      activity TEXT NOT NULL, goal TEXT NOT NULL, kcal INTEGER NOT NULL, protein INTEGER NOT NULL, carbs INTEGER NOT NULL, fat INTEGER NOT NULL,
+      water INTEGER NOT NULL DEFAULT 8, set_by INTEGER, updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS food_logs (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      day TEXT NOT NULL, meal TEXT NOT NULL, food_id TEXT NOT NULL, name TEXT NOT NULL, grams REAL NOT NULL,
+      kcal REAL NOT NULL, protein REAL NOT NULL, carbs REAL NOT NULL, fat REAL NOT NULL, source TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_food_member ON food_logs(member_id, day);
+    CREATE TABLE IF NOT EXISTS meal_plans (
+      member_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, gym_id INTEGER NOT NULL REFERENCES gyms(id),
+      meals TEXT NOT NULL, by_user INTEGER, note TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS plan_checks (
+      member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, meal TEXT NOT NULL, PRIMARY KEY (member_id, day, meal)
+    );
+    CREATE TABLE IF NOT EXISTS water_logs (
+      member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, cups INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (member_id, day)
+    );
+    CREATE TABLE IF NOT EXISTS meal_favs (
+      id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, items TEXT NOT NULL,
+      uses INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS messages (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), from_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      to_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, body TEXT NOT NULL DEFAULT '', photo BLOB,
+      read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_msg_pair ON messages(from_id, to_id, id);
+    CREATE INDEX IF NOT EXISTS idx_msg_to ON messages(to_id, read);
+    CREATE TABLE IF NOT EXISTS exercise_videos (
+      gym_id INTEGER NOT NULL REFERENCES gyms(id), name TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY (gym_id, name)
+    );
+  `);
+  addColumn('gyms', 'youtube', "TEXT NOT NULL DEFAULT ''");
+  addColumn('workout_sessions', 'kind', "TEXT NOT NULL DEFAULT ''");
   return db;
 }
 

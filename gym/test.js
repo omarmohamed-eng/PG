@@ -336,3 +336,74 @@ test('جلسة تمرين بالأوزان: تتسجل، تطلع رقم قيا�
   assert.equal((await other('/member/sessions/' + r.id, 'DELETE')).status, 404);
   assert.equal((await me('/member/sessions/' + r.id, 'DELETE')).status, 200);
 });
+
+test('الأكل: حساب السعرات، نظام غذائي تلقائي، يوميات بعلامات صح، مية، وتبديل', async () => {
+  const me = await client('0500000012'), coach = await client('0500000003'), owner = await client('0500000001');
+  const id = (await me('/me')).body.user.id;
+  assert.equal((await me('/member/nutrition')).body.profile, null);
+  assert.equal((await me('/member/profile', 'PUT', { sex: 'm', age: 8, height: 170, weight: 70 })).status, 400);
+  const p = (await me('/member/profile', 'PUT', { sex: 'm', age: 30, height: 175, weight: 80, activity: 'mid', goal: 'lose', kcal: 900 })).body;
+  // Mifflin: 10*80 + 6.25*175 - 5*30 + 5 = 1748.75 × 1.55 × 0.8 ≈ 2170، والمتدرب ما يقدرش يفرض أرقام بإيده
+  assert.equal(p.kcal, 2170); assert.equal(p.protein, 160);
+  const n = (await me('/member/nutrition')).body;
+  assert.equal(n.plan.meals.length, 4);
+  assert.ok(Math.abs(n.plan_totals.kcal - p.kcal) < p.kcal * 0.12, 'النظام قريب من السعرات المطلوبة');
+  assert.ok(Math.abs(n.plan_totals.protein - p.protein) < p.protein * 0.12, 'والبروتين كمان');
+  // 100 جرام شوفان = 389 سعر
+  const f = (await me('/member/food', 'POST', { food_id: 'oats', grams: 100, meal: 'breakfast' })).body;
+  assert.equal(f.kcal, 389); assert.equal(f.protein, 16.9);
+  assert.equal((await me('/member/food', 'POST', { food_id: 'nothing', grams: 100 })).status, 400);
+  // علامة صح على الغدا تدخّل أصنافه في اليوميات، وشيلها تشيلها
+  const lunch = n.plan.meals.find((m) => m.meal === 'lunch');
+  let c = (await me('/member/plan/check', 'POST', { meal: 'lunch' })).body;
+  assert.ok(c.on); assert.equal(c.logs.filter((l) => l.source === 'plan').length, lunch.items.length);
+  c = (await me('/member/plan/check', 'POST', { meal: 'lunch' })).body;
+  assert.ok(!c.on); assert.equal(c.logs.length, 1);
+  assert.equal((await me('/member/water', 'POST', { delta: 1 })).body.cups, 1);
+  assert.equal((await me('/member/water', 'POST', { delta: 1 })).body.cups, 2);
+  // المتدرب يبدّل صنف، والمدرب يعدّل النظام ويقدر يحط أرقام بإيده
+  const meals = n.plan.meals.map((m) => (m.meal === 'dinner' ? { ...m, items: [{ food_id: 'cottage', grams: 200 }] } : m));
+  assert.equal((await me('/member/plan', 'PUT', { meals })).body.plan.meals.find((m) => m.meal === 'dinner').items[0].food_id, 'cottage');
+  assert.equal((await coach(`/members/${id}/profile`, 'PUT', { sex: 'm', age: 30, height: 175, weight: 80, activity: 'mid', goal: 'lose', kcal: 2000 })).body.kcal, 2000);
+  assert.equal((await coach(`/members/${id}/plan`, 'PUT', { meals: [{ meal: 'snack', items: [{ food_id: 'banana', grams: 120 }, { food_id: 'bad', grams: 1 }] }] })).body.plan.meals.find((m) => m.meal === 'snack').items.length, 1);
+  assert.ok((await me('/notifications')).body.items.some((x) => x.title === 'مدربك عدّل نظامك الغذائي'));
+  // وجبة مفضلة تتسجل بضغطة
+  const fav = (await me('/member/favs', 'POST', { name: 'فطاري', items: [{ food_id: 'egg', grams: 100 }, { food_id: 'oats', grams: 50 }] })).body.id;
+  const after = (await me(`/member/favs/${fav}/log`, 'POST', { meal: 'breakfast' })).body;
+  assert.equal(after.logs.filter((l) => l.source === 'fav').length, 2);
+  // متدرب تاني ما يشوفش ولا يمسح أكل غيره
+  const other = await client('0500000011');
+  assert.equal((await other('/member/food/' + f.id, 'DELETE')).status, 404);
+  assert.equal((await owner(`/members/${id}/nutrition`)).status, 200);
+});
+
+test('النهارده، التقرير الأسبوعي، الشارات، التمارين السريعة، لوحة المدرب، والشات', async () => {
+  const me = await client('0500000010'), coach = await client('0500000002'), other = await client('0500000011'), coach2 = await client('0500000003');
+  const t = (await me('/member/today')).body;
+  assert.ok(t.profile && t.water >= 0 && t.badges_total > 10);
+  assert.equal((await me('/member/quick', 'POST', { title: 'بطن 10 دقايق', minutes: 10, moves: 10 })).status, 200);
+  const w = (await me('/member/weekly')).body;
+  assert.ok(w.train_days >= 1 && w.days.length === 7);
+  const b = (await me('/member/badges')).body;
+  assert.ok(b.find((x) => x.key === 'first_visit').done);
+  const board = (await coach('/coach/board')).body;
+  assert.ok(board.length > 0 && board.every((r, i) => !i || board[i - 1].score <= r.score));
+  assert.equal((await me('/coach/board')).status, 403);
+  // الشات: المتدرب مع مدربه بس
+  const myCoach = (await me('/chat')).body[0];
+  assert.equal(myCoach.role, 'coach');
+  const fid = (await me('/me')).body.user.id;
+  assert.equal((await me('/chat/' + myCoach.id, 'POST', { body: 'سلام يا كابتن' })).status, 200);
+  const th = (await coach('/chat/' + fid)).body;
+  assert.equal(th.messages.at(-1).body, 'سلام يا كابتن');
+  assert.equal((await coach2('/chat/' + fid)).status, 404);
+  const otherId = (await other('/me')).body.user.id;
+  assert.equal((await me('/chat/' + otherId, 'POST', { body: 'هاي' })).status, 404);
+  assert.equal((await coach('/chat/' + fid, 'POST', { body: '' })).status, 400);
+  // روابط الفيديو: يوتيوب بس
+  const owner = await client('0500000001');
+  assert.equal((await owner('/videos', 'PUT', { name: 'بنش برس', url: 'https://evil.example/x' })).status, 400);
+  assert.equal((await owner('/videos', 'PUT', { name: 'بنش برس', url: 'https://youtu.be/abc' })).status, 200);
+  assert.equal((await me('/videos')).body.videos['بنش برس'], 'https://youtu.be/abc');
+  assert.equal((await me('/videos', 'PUT', { name: 'x', url: 'https://youtu.be/a' })).status, 403);
+});

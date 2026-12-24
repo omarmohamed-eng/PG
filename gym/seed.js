@@ -215,6 +215,42 @@ function seed(db = open()) {
     const sid = run('INSERT INTO workout_sessions (gym_id, member_id, workout_id, title, day, duration, volume, sets) VALUES (?,?,?,?,?,?,?,?)', gym, fahad, wk.id, wk.title, day, 2700 + (k % 4) * 300, vol, sets.length);
     sets.forEach((x) => run('INSERT INTO workout_sets (session_id, member_id, day, exercise, set_no, weight, reps) VALUES (?,?,?,?,?,?,?)', sid, fahad, day, ...x));
   }
+  // الأكل: بيانات جسم ونظام غذائي ويوميات أكل ومية لكام متدرب
+  const N = require('./nutrition'), { FOODS } = require('./public/foods'), FD = Object.fromEntries(FOODS.map((f) => [f.id, f]));
+  const logFood = (m, day, meal, id, g, src = '') => { const f = FD[id], k = g / 100; run('INSERT INTO food_logs (gym_id, member_id, day, meal, food_id, name, grams, kcal, protein, carbs, fat, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', gym, m, day, meal, id, f.ar, g, Math.round(f.kcal * k * 10) / 10, Math.round(f.p * k * 10) / 10, Math.round(f.c * k * 10) / 10, Math.round(f.f * k * 10) / 10, src); };
+  const bodies = [[fahad, 'm', 28, 178, 82, 'mid', 'lose', c1], [uid('0500000011'), 'm', 34, 172, 91, 'light', 'lose', c1], [uid('0500000013'), 'f', 27, 162, 64, 'mid', 'keep', c2], [uid('0500000014'), 'm', 24, 181, 70, 'high', 'gain', c1]];
+  for (const [m, sex, age, height, weight, activity, goal, by] of bodies) {
+    const tg = N.targets({ sex, age, height, weight, activity, goal }), plan = N.generatePlan(tg);
+    run('INSERT INTO body_profiles (member_id, gym_id, sex, age, height, weight, activity, goal, kcal, protein, carbs, fat, water, set_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', m, gym, sex, age, height, weight, activity, goal, tg.kcal, tg.protein, tg.carbs, tg.fat, tg.water, by);
+    run('INSERT INTO meal_plans (member_id, gym_id, meals, by_user) VALUES (?,?,?,?)', m, gym, JSON.stringify(plan), by);
+    const good = m === fahad ? 6 : m === uid('0500000013') ? 4 : m === uid('0500000014') ? 2 : 1;
+    for (let d = 1; d <= 6; d++) {
+      if (d > good) continue;
+      const day = addDays(t, -d);
+      for (const pm of plan) { if (pm.meal === 'dinner' && d % 3 === 0) continue; run('INSERT INTO plan_checks (member_id, day, meal) VALUES (?,?,?)', m, day, pm.meal); pm.items.forEach((i) => logFood(m, day, pm.meal, i.food_id, i.grams, 'plan')); }
+      if (d % 2) logFood(m, day, 'snack', 'dates', 24); if (d === 2) logFood(m, day, 'dinner', 'shawarma_chicken', 250);
+      run('INSERT INTO water_logs (member_id, day, cups) VALUES (?,?,?)', m, day, Math.max(3, tg.water - (d % 3)));
+    }
+  }
+  // النهارده لفهد: الفطار متعلّم عليه، وقهوة، و5 كوبايات مية
+  const fp = N.generatePlan(N.targets({ sex: 'm', age: 28, height: 178, weight: 82, activity: 'mid', goal: 'lose' }));
+  run('INSERT INTO plan_checks (member_id, day, meal) VALUES (?,?,?)', fahad, t, 'breakfast');
+  fp.find((x) => x.meal === 'breakfast').items.forEach((i) => logFood(fahad, t, 'breakfast', i.food_id, i.grams, 'plan'));
+  logFood(fahad, t, 'snack', 'spanish_latte', 350);
+  run('INSERT INTO water_logs (member_id, day, cups) VALUES (?,?,?)', fahad, t, 5);
+  run('INSERT INTO meal_favs (member_id, name, items, uses) VALUES (?,?,?,?)', fahad, 'فطاري المعتاد', JSON.stringify([{ food_id: 'egg', grams: 150 }, { food_id: 'oats', grams: 60 }, { food_id: 'banana', grams: 120 }]), 4);
+  run('INSERT INTO meal_favs (member_id, name, items, uses) VALUES (?,?,?,?)', fahad, 'سناك بعد التمرين', JSON.stringify([{ food_id: 'whey', grams: 30 }, { food_id: 'milk_low', grams: 250 }, { food_id: 'dates_medjool', grams: 48 }]), 2);
+  // تمارين سريعة
+  [[9, 'جسم كامل في 10 دقايق', 10], [5, 'بطن 10 دقايق', 10], [16, 'حرق دهون 20 دقيقة', 20]].forEach(([ago, ti, mi]) => run("INSERT INTO workout_sessions (gym_id, member_id, workout_id, title, day, duration, volume, sets, kind) VALUES (?,?,NULL,?,?,?,0,10,'quick')", gym, fahad, ti, addDays(t, -ago), mi * 60));
+  // شات بين فهد ومدربه
+  const msg = (f, to, body, mins) => run("INSERT INTO messages (gym_id, from_id, to_id, body, read, created_at) VALUES (?,?,?,?,1,datetime('now', ?))", gym, f, to, body, `-${mins} minutes`);
+  msg(fahad, c1, 'كابتن، أنا مش بحب التونة. أبدلها بإيه في العشا؟', 300);
+  msg(c1, fahad, 'بدّلها من زرار التبديل جنب الصنف. الفراخ أو جبنة القريش هيبقوا بنفس البروتين', 290);
+  msg(fahad, c1, 'تمام، بدّلتها بقريش 👌', 280);
+  msg(c1, fahad, 'عاش يا فهد، شفت إنك كسرت رقمك في البنش. كمّل كده 💪', 60);
+  run("INSERT INTO messages (gym_id, from_id, to_id, body, read, created_at) VALUES (?,?,?,?,0,datetime('now', '-20 minutes'))", gym, uid('0500000011'), c1, 'كابتن، ركبتي بتوجعني في السكوات. أعمل إيه؟');
+  run("INSERT INTO exercise_videos (gym_id, name, url) VALUES (?,?,?)", gym, 'سكوات', 'https://www.youtube.com/results?search_query=squat+form');
+
   // تنبيهات تجريبية
   const nt = (u, icon, title, body, link, hrs) => run("INSERT INTO notifications (gym_id, user_id, icon, title, body, link, created_at) VALUES (?,?,?,?,?,?,datetime('now', ?))", gym, u, icon, title, body, link, `-${hrs} hours`);
   nt(owner, 'refresh-cw', 'طلب تجديد جديد', 'فيصل العتيبي · 3 شهور', '#/requests', 2);

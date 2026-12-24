@@ -3,6 +3,7 @@ const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 const NP = NATIVE ? window.Capacitor.Plugins : {};
 if (NATIVE) document.documentElement.classList.add('native');
 
+const remindPrefs = () => ({ meals: true, water: true, workout: true, classes: true, ...JSON.parse(localStorage.getItem('gym-rem') || '{}') });
 const native = {
   /* اهتزاز خفيف عند نجاح عملية مهمة */
   tap(kind = 'LIGHT') { NP.Haptics?.impact({ style: kind }).catch(() => {}); },
@@ -35,6 +36,15 @@ const native = {
         const w = d.workouts.find((x) => x.day === name);
         if (w) { const when = at(day, '17:00'); if (when > now && !(i === 0 && w.done_today)) out.push({ id: 300 + i, title: L(`تمرين النهارده: ${w.title}`, `Today's workout: ${tr(w.title)}`), body: L(`${w.exercises.length} تمارين مستنيينك`, `${w.exercises.length} exercises waiting for you`), schedule: { at: when }, extra: { link: '#/workouts' } }); }
       }
+      // تذكيرات اليوم كله: الوجبات والمية (المتدرب يقدر يقفلها من حسابي)
+      const R = remindPrefs(), nu = await api('/member/today').catch(() => null);
+      if (nu?.profile) for (let i = 0; i < 3; i++) {
+        const day = plusDays(state.today, i);
+        if (R.meals && nu.plan_meals.length) [['breakfast', '08:30'], ['lunch', '14:00'], ['dinner', '20:00']].forEach(([m, hm], j) => { const when = at(day, hm); if (when > now && !(i === 0 && nu.checks.includes(m))) out.push({ id: 400 + i * 10 + j, title: L(`وقت ${mealName(m)}`, `${mealName(m)} time`), body: L('افتح نظامك وعلّم على الوجبة لما تاكلها', 'Open your plan and tick the meal once you eat it'), schedule: { at: when }, extra: { link: '#/diet' } }); });
+        if (R.water) ['11:00', '15:00', '18:30'].forEach((hm, j) => { const when = at(day, hm); if (when > now) out.push({ id: 500 + i * 10 + j, title: L('اشرب مية 💧', 'Drink some water 💧'), body: L(`هدفك ${nu.profile.water} كوبايات النهارده`, `Your goal is ${nu.profile.water} glasses today`), schedule: { at: when }, extra: { link: '#/diet' } }); });
+      }
+      if (!R.workout) for (let k = out.length - 1; k >= 0; k--) if (out[k].id >= 300 && out[k].id < 400) out.splice(k, 1);
+      if (!R.classes) for (let k = out.length - 1; k >= 0; k--) if (out[k].id >= 200 && out[k].id < 300) out.splice(k, 1);
       if (out.length) await LN.schedule({ notifications: out });
     } catch (e) { console.warn('remind', e); }
   },

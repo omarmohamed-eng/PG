@@ -21,7 +21,7 @@ async function sessionPage(wid) {
       <section class="sess-head" style="${ph(focusOf(w))}"><div><span class="kick">${L('جلسة تمرين', 'Workout session')}</span><h1>${esc(w.title)}</h1>
         <div class="meta"><span>${icon('clock', 15)} <b class="num" id="clock">0:00</b></span><span>${icon('list-checks', 15)} <b class="num" id="prog">${doneCount()}/${total()}</b> ${L('جولة', 'sets')}</span></div></div>
         <div class="sess-bar"><i style="width:${total() ? doneCount() / total() * 100 : 0}%"></i></div></section>
-      ${S.ex.map((e, ei) => { const info = exInfo(e.name), prev = last[e.name]; return `<div class="card sx"><div class="ch"><h2><span class="sx-n num">${ei + 1}</span> ${esc(exName(e.name))}</h2>${info ? `<button class="link small" data-tip="${ei}">${icon('circle-alert', 14)} ${L('الطريقة الصحيحة', 'Form tip')}</button>` : ''}</div>
+      ${S.ex.map((e, ei) => { const info = exInfo(e.name), prev = last[e.name]; return `<div class="card sx"><div class="sx-top">${info ? `<button class="sx-anim" data-sxi="${ei}" title="${L('شوف الحركة', 'See the move')}">${moveSvg(info.anim, 64)}</button>` : `<span class="sx-n num">${ei + 1}</span>`}<div><h2>${esc(exName(e.name))}</h2>${info ? `<div class="sx-links"><button class="link small" data-tip="${ei}">${icon('circle-alert', 14)} ${L('الطريقة الصحيحة', 'Form tip')}</button><button class="link small" data-busy="${ei}">${icon('shuffle', 14)} ${L('الجهاز مشغول؟', 'Machine busy?')}</button></div>` : ''}</div></div>
         ${prev ? `<p class="small muted" style="margin:-6px 0 10px">${L('آخر مرة', 'Last time')}: <span class="num" dir="ltr">${prev.map((p) => `${p.weight}×${p.reps}`).join('  ')}</span></p>` : ''}
         <div class="sx-tip" id="tip${ei}" hidden>${info ? esc(L(info.tipAr, info.tipEn)) : ''}</div>
         <div class="sx-rows"><div class="sx-row sx-h"><span>#</span><span>${L('الوزن (كجم)', 'Weight (kg)')}</span><span>${L('عدّات', 'Reps')}</span><span></span></div>
@@ -34,6 +34,10 @@ async function sessionPage(wid) {
     on('[data-ok]', (b) => { const [a, c] = b.dataset.ok.split(':'), s = S.ex[a].sets[c]; if (!s.done && !(+s.r > 0)) return toast(L('اكتب عدد العدّات', 'Enter the reps')); s.done = !s.done; save(); draw(); if (s.done) { native.tap('MEDIUM'); startRest(); } });
     on('[data-add]', (b) => { const e = S.ex[b.dataset.add], l = e.sets.at(-1) || {}; e.sets.push({ w: l.w ?? '', r: l.r ?? '', done: false }); save(); draw(); });
     on('[data-tip]', (b) => { const t = $('#tip' + b.dataset.tip); t.hidden = !t.hidden; });
+    const swapTo = (ei) => (nm) => { S.ex[ei].name = nm; save(); draw(); toast(L('اتبدّل التمرين', 'Exercise swapped')); };
+    on('[data-sxi]', (b) => exerciseSheet(S.ex[b.dataset.sxi].name, { onSwap: swapTo(b.dataset.sxi) }));
+    on('[data-busy]', (b) => exerciseSheet(S.ex[b.dataset.busy].name, { busy: true, onSwap: swapTo(b.dataset.busy) }));
+    startMoves($('#app'));
     on('[data-rest]', (b) => { restLeft = Math.max(5, restLeft + +b.dataset.rest); S.rest = Math.max(15, S.rest + +b.dataset.rest); save(); tickRest(); });
     on('#skip', () => stopRest());
     on('#reset', () => { if (confirm(L('تمسح الجلسة دي وتبدأ من الأول؟', 'Clear this session and start over?'))) { localStorage.removeItem(key); route(); } });
@@ -72,14 +76,3 @@ function trainingCards(t, canDelete) {
 }
 
 /* مكتبة التمارين */
-let libMuscle = '', libQ = '';
-function libraryPage() {
-  const list = EXLIB.filter((x, i, a) => a.findIndex((y) => y.en === x.en) === i).filter((x) => (!libMuscle || x.m === libMuscle) && (!libQ || (x.ar + ' ' + x.en).toLowerCase().includes(libQ.toLowerCase())));
-  shell('library', `${head(L('مكتبة التمارين', 'Exercise library'), L(`<span class="num">${list.length}</span> تمرين بالطريقة الصحيحة`, `<span class="num">${list.length}</span> exercises with form tips`))}
-    <div class="search" style="max-width:420px">${icon('search', 18)}<input id="lq" placeholder="${L('ابحث عن تمرين', 'Search exercises')}" value="${esc(libQ)}"></div>
-    <div class="chips"><button data-m="" class="${libMuscle ? '' : 'on'}">${L('الكل', 'All')}</button>${MUSCLES.map(([k, a, e]) => `<button data-m="${k}" class="${libMuscle === k ? 'on' : ''}">${L(a, e)}</button>`).join('')}</div>
-    <div class="grid g3">${list.map((x) => `<div class="pcard lib"><div class="pcard-img" style="${ph(x.m === 'shoulders' ? 'shoulders' : x.m)}"><div class="corner"><span class="tag">${esc(L(x.eqAr, x.eqEn))}</span></div><h2>${esc(L(x.ar, x.en))}</h2><small>${esc(L(MUSCLES.find((m) => m[0] === x.m)[1], MUSCLES.find((m) => m[0] === x.m)[2]))}</small></div>
-      <div class="pcard-body"><p class="small" style="margin:0;line-height:1.8">${icon('circle-check', 14)} ${esc(L(x.tipAr, x.tipEn))}</p></div></div>`).join('') || `<div class="card">${empty('search', L('مفيش نتايج', 'No results'))}</div>`}</div>`);
-  on('[data-m]', (b) => { libMuscle = b.dataset.m; libraryPage(); });
-  const q = $('#lq'); q.oninput = () => { libQ = q.value; clearTimeout(q.t); q.t = setTimeout(() => { libraryPage(); const i = $('#lq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
-}
