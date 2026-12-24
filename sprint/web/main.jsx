@@ -10,6 +10,7 @@ import './css/charts.css';
 import './css/gantt.css';
 import './css/manage.css';
 import './css/settings.css';
+import './css/forms.css';
 import { S, applyBoot, api, live, t, use, useTitle } from './lib.js';
 import { Asks, Bones, Empty, Oops, Tips, Toasts } from './ui.jsx';
 import { lazy } from './lazy.jsx';

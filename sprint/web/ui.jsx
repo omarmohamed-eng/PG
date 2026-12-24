@@ -124,7 +124,11 @@ export function Tips() {
 }
 
 // ---- forms
-export const Row = ({ label, help, children, err, wide, need: n, id }) => <div class={cx('row', wide && 'wide')}>{label && <label for={id}>{label}{n && <em aria-label={t('required')}>*</em>}</label>}<div>{children}{help && <p class="help">{help}</p>}{err && <p class="err">{err}</p>}</div></div>;
+const CONTROL = ['input:not([type=hidden],[type=file],[type=radio],[type=checkbox])', 'textarea', 'select', 'button.sel'].map((x) => `:scope>div ${x}`).join(','); let nextId = 0;
+export function Row({ label, help, children, err, wide, need: n, id }) {
+  const ref = useRef(); useLayoutEffect(() => { const l = ref.current.firstElementChild, e = label && !id && ref.current.querySelector(CONTROL); if (!e) return; e.id ||= `in${++nextId}`; l.htmlFor = e.id; if (e.tagName === 'BUTTON') { l.id ||= `la${++nextId}`; e.setAttribute('aria-labelledby', `${l.id} ${e.id}`); } });
+  return <div class={cx('row', wide && 'wide')} ref={ref}>{label && <label for={id}>{label}{n && <em aria-label={t('required')}>*</em>}</label>}<div>{children}{help && <p class="help">{help}</p>}{err && <p class="err">{err}</p>}</div></div>;
+}
 export const Input = ({ value, onInput, class: c, ...p }) => <input class={cx('inp', c)} value={value ?? ''} onInput={(e) => onInput?.(e.currentTarget.value)} {...p} />;
 export function Area({ value, onInput, class: c, rows = 3, max = 420, ...p }) { const ref = useRef(); useLayoutEffect(() => { const e = ref.current; e.style.height = 'auto'; e.style.height = `${Math.min(max, e.scrollHeight + 2)}px`; }, [value]); return <textarea ref={ref} class={cx('inp', c)} rows={rows} value={value ?? ''} onInput={(e) => onInput?.(e.currentTarget.value)} {...p} />; }
 export const Switch = ({ on, onChange, label, about, disabled }) => <label class={cx('switch', disabled && 'off')}><input type="checkbox" role="switch" checked={!!on} disabled={disabled} onChange={(e) => onChange(e.currentTarget.checked)} /><i />{label && <span>{label}{about && <small>{about}</small>}</span>}</label>;
