@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const QRCode = require('qrcode');
 const { open } = require('./db');
 const U = require('./lib/util');
+const W = require('./work');
 const C = require('./lib/countries');
 const { gps: makeGps, parse: parseGps } = require('./lib/gps');
 const { HttpError, bad, text, need, phone, money, num, day, coords, distance, now, addDays, crypto } = U;
@@ -69,7 +70,7 @@ function createApp(db = open(), opts = {}) {
   });
   const auth = (...roles) => (req, _res, next) => {
     if (!req.user) return next(new HttpError(401, 'سجّل الدخول أولاً'));
-    if (roles.length && !roles.includes(req.user.role)) return next(new HttpError(403, 'ليس لديك صلاحية'));
+    if ((roles.length && !roles.includes(req.user.role)) || !W.jobAllowed(req.user, req.method, req.path.replace(/^\/api/, ''))) return next(new HttpError(403, 'ليس لديك صلاحية'));
     next();
   };
   const attemptsMap = new Map();
@@ -157,8 +158,10 @@ function createApp(db = open(), opts = {}) {
     if (ph.length < 8) throw bad('رقم الجوال غير صحيح');
     if (String(b.password || '').length < 8) throw bad('كلمة السر 8 أحرف على الأقل');
     if (q('SELECT 1 FROM users WHERE phone = ?').get(ph)) throw bad('رقم الجوال مسجل من قبل');
+    const kinds = W.KINDS.filter((k) => !Array.isArray(b.kinds) || !b.kinds.length || b.kinds.includes(k));
+    if (!kinds.length) throw bad('اختر نوع شغل واحد على الأقل');
     const uid = tx(() => {
-      const cid = id(q('INSERT INTO companies (name, country, phone, vat_rate, cod_limit, created_at) VALUES (?,?,?,?,?,?)').run(company, b.country, ph, c.vat, c.codLimit, now()));
+      const cid = id(q('INSERT INTO companies (name, country, phone, vat_rate, cod_limit, kinds, created_at) VALUES (?,?,?,?,?,?,?)').run(company, b.country, ph, c.vat, c.codLimit, kinds.join(','), now()));
       const city = Object.keys(c.cities)[0], [lat, lng] = c.cities[city];
       q('INSERT INTO warehouses (company_id, name, city, lat, lng) VALUES (?,?,?,?,?)').run(cid, `مستودع ${city}`, city, lat, lng);
       // بداية جاهزة: أسعار مبدئية وعميل عام، عشان أول شحنة تتسجل على طول
@@ -179,7 +182,7 @@ function createApp(db = open(), opts = {}) {
   });
   app.post('/api/demo-login', (req, res) => {
     if (!demo) throw new HttpError(404, 'غير موجود');
-    const u = q('SELECT u.* FROM users u JOIN companies c ON c.id = u.company_id WHERE c.demo = 1 AND c.country = ? AND u.role = ? AND u.active = 1 ORDER BY u.id LIMIT 1').get(String(req.body?.country), String(req.body?.role));
+    const u = q('SELECT u.* FROM users u JOIN companies c ON c.id = u.company_id WHERE c.demo = 1 AND c.country = ? AND u.role = ? AND u.job IS ? AND u.active = 1 ORDER BY u.id LIMIT 1').get(String(req.body?.country), String(req.body?.role), req.body?.job ? String(req.body.job) : null);
     if (!u) throw new HttpError(404, 'الحساب التجريبي غير موجود');
     startSession(res, u.id);
     res.json({ ok: true });
@@ -190,10 +193,10 @@ function createApp(db = open(), opts = {}) {
     res.json({ ok: true });
   });
   app.get('/api/me', auth(), (req, res) => {
-    const { id: uid, name, role, phone: ph, client_id, warehouse_id } = req.user, c = C.COUNTRIES[req.co.country];
+    const { id: uid, name, role, job, phone: ph, client_id, warehouse_id } = req.user, c = C.COUNTRIES[req.co.country];
     res.json({
-      user: { id: uid, name, role, phone: ph, client_id, warehouse_id },
-      company: { name: req.co.name, country: req.co.country, demo: req.co.demo, require_otp: req.co.require_otp, vat_rate: req.co.vat_rate },
+      user: { id: uid, name, role, job, phone: ph, client_id, warehouse_id },
+      company: { name: req.co.name, country: req.co.country, demo: req.co.demo, kinds: req.co.kinds.split(','), phone: req.co.phone, require_otp: req.co.require_otp, vat_rate: req.co.vat_rate },
       currency: c.currency, dial: c.dial, payments: c.payments, cities: c.cities, today: today(req.co), reasons: REASONS,
     });
   });
@@ -625,8 +628,8 @@ function createApp(db = open(), opts = {}) {
   app.get('/api/trips/:id', auth('admin', 'ops', 'driver'), (req, res) => {
     const t = q(`${TRIP} WHERE t.id = ?`).get(tripFor(req, req.params.id).id);
     const ships = q(`${SHIP} WHERE s.id IN (SELECT shipment_id FROM events WHERE company_id = ? AND kind = 'loaded' AND note = ?) ORDER BY s.id`).all(req.co.id, t.code);
-    const expenses = q('SELECT id, kind, amount, note, at FROM trip_expenses WHERE trip_id = ? ORDER BY id').all(t.id);
-    const out = { ...t, loads: ships.length, weight: ships.reduce((a, s) => a + s.weight, 0), shipments: ships.map((s) => view(req, s)), expenses, pallets: loadState(t), waiting: q("SELECT code FROM pallets WHERE trip_id = ? AND status = 'road'").all(t.id).map((p) => p.code) };
+    const expenses = q('SELECT id, kind, amount, note, file_id, at FROM trip_expenses WHERE trip_id = ? ORDER BY id').all(t.id);
+    const out = { ...t, check: q('SELECT bad, stop, at FROM checks WHERE trip_id = ? ORDER BY id DESC LIMIT 1').get(t.id) || null, loads: ships.length, weight: ships.reduce((a, s) => a + s.weight, 0), shipments: ships.map((s) => view(req, s)), expenses, pallets: loadState(t), waiting: q("SELECT code FROM pallets WHERE trip_id = ? AND status = 'road'").all(t.id).map((p) => p.code) };
     if (req.user.role === 'driver') { delete out.partner_cost; return res.json(out); }
     out.revenue = ships.filter((s) => s.stage !== 'cancelled').reduce((a, s) => a + s.price, 0);
     out.cost = expenses.reduce((a, e) => a + e.amount, 0) + t.partner_cost;
@@ -649,6 +652,7 @@ function createApp(db = open(), opts = {}) {
     const ships = q('SELECT * FROM shipments WHERE trip_id = ?').all(t.id);
     if (!ships.length) throw bad('لا توجد شحنات على الرحلة');
     for (const s of ships) { const m = C.missing(req.co.country, s).find((x) => x.blocks); if (m) throw bad(`${s.code}: ${m.text}`); }
+    if (req.user.role === 'driver' && q('SELECT stop FROM checks WHERE trip_id = ? ORDER BY id DESC LIMIT 1').get(t.id)?.stop) throw bad('الفحص طلع فيه عيب خطير، كلم الشركة قبل ما تتحرك');
     const L = loadState(t);
     if (L.loaded < L.total && !(req.body?.force && STAFF.includes(req.user.role))) throw bad(`ناقص ${L.total - L.loaded} بلتة لم تتحمل`);
     tx(() => {
@@ -688,7 +692,8 @@ function createApp(db = open(), opts = {}) {
     const t = tripFor(req, req.params.id), b = req.body || {};
     if (t.status === 'cancelled') throw bad('الرحلة ملغاة');
     if (!['fuel', 'toll', 'repair', 'food', 'wait', 'other'].includes(b.kind)) throw bad('اختر نوع المصروف');
-    q('INSERT INTO trip_expenses (company_id, trip_id, kind, amount, note, user_id, at) VALUES (?,?,?,?,?,?,?)').run(req.co.id, t.id, b.kind, money(b.amount, { min: 0.01 }), text(b.note, 120), req.user.id, now());
+    const amount = money(b.amount, { min: 0.01 }), photo = checkProof(b.photo), file = photo ? id(q("INSERT INTO files (company_id, kind, data, at) VALUES (?,'receipt',?,?)").run(req.co.id, photo, now())) : null;
+    q('INSERT INTO trip_expenses (company_id, trip_id, kind, amount, note, user_id, file_id, at) VALUES (?,?,?,?,?,?,?,?)').run(req.co.id, t.id, b.kind, amount, text(b.note, 120), req.user.id, file, now());
     res.json({ ok: true });
   });
 
@@ -721,7 +726,7 @@ function createApp(db = open(), opts = {}) {
     const m = C.missing(req.co.country, s).find((x) => x.blocks);
     if (m) throw bad(`${s.code}: ${m.text}`);
     if (cashInHand(courier.id) >= req.co.cod_limit) throw bad(`${courier.name} لازم يورّد العهدة قبل استلام شحنات جديدة`);
-    q("UPDATE shipments SET stage = 'courier', courier_id = ?, flag = NULL, pallet_id = NULL WHERE id = ?").run(courier.id, s.id);
+    q("UPDATE shipments SET stage = 'courier', courier_id = ?, accepted = 0, flag = NULL, pallet_id = NULL WHERE id = ?").run(courier.id, s.id);
     event(s, 'assigned', courier.name, req.user.id);
   }
   // ترتيب المحطات: الأقرب ثم الأقرب بداية من المستودع. الشحنات بلا موقع في الآخر حسب الحي.
@@ -766,17 +771,26 @@ function createApp(db = open(), opts = {}) {
       stops: q(`${SHIP} WHERE s.courier_id = ? AND s.stage = 'courier' ORDER BY (s.flag IS NOT NULL), s.stop_no, s.id`).all(req.user.id).map((s) => view(req, s)),
       delivered: q(`${SHIP} WHERE s.courier_id = ? AND s.stage = 'delivered' AND s.closed_at >= ? ORDER BY s.closed_at DESC`).all(req.user.id, t0).map((s) => view(req, s)) });
   });
+  function makeReturn(req, s, pieces) {
+    q('UPDATE companies SET seq = seq + 1 WHERE id = ?').run(req.co.id); const code = `SH-${q('SELECT seq FROM companies WHERE id = ?').get(req.co.id).seq}`;
+    const x = id(q(`INSERT INTO shipments (company_id, code, client_id, service, stage, flag, from_city, to_city, to_name, to_phone, to_area, to_street, landmark, nat_address, lat, lng, pieces, weight, content, price, otp, track, courier_id, warehouse_id, accepted, confirmed, decision, created_at)
+      SELECT company_id, ?, client_id, service, 'courier', 'toreturn', from_city, to_city, to_name, to_phone, to_area, to_street, landmark, nat_address, lat, lng, ?, weight, ?, 0, otp, ?, courier_id, warehouse_id, 1, 1, 'return', ? FROM shipments WHERE id = ?`).run(code, pieces, `راجع من ${s.code}`, crypto.randomBytes(9).toString('base64url'), now(), s.id));
+    event({ id: x, company_id: s.company_id }, 'created', s.code, req.user.id);
+  }
   app.post('/api/shipments/:id/deliver', auth('courier', ...STAFF), (req, res) => {
     const s = shipFor(req, req.params.id), b = req.body || {};
     if (s.stage !== 'courier') throw new HttpError(409, 'الشحنة ليست مع المندوب');
     throttle(`otp:${s.id}`, 12);
     if (req.co.require_otp && U.digits(b.otp) !== s.otp) throw bad('رمز التسليم غير صحيح');
     const photo = checkProof(b.photo);
-    let paid = null;
+    let paid = null, collected = s.cod, back = 0;
     if (s.cod) { paid = String(b.paid_by || ''); if (!C.COUNTRIES[req.co.country].payments.includes(paid)) throw bad('اختر طريقة الدفع'); }
+    // تسليم جزئي: العميل أخد جزء ودفع تمنه، والباقي يرجع للتاجر بكود لوحده
+    if (b.partial) { back = num(b.back, { min: 1, max: 100000, int: true, name: 'عدد القطع الراجعة' }); collected = s.cod ? money(b.amount) : 0; if (collected > s.cod) throw bad('المبلغ أكبر من المطلوب'); }
     tx(() => {
-      q("UPDATE shipments SET stage = 'delivered', closed_at = ?, paid_by = ?, collected = ?, flag = NULL WHERE id = ?").run(now(), paid, s.cod, s.id);
-      event(s, 'delivered', text(b.receiver, 80) || s.to_name, req.user.id); saveProof(s, photo);
+      q("UPDATE shipments SET stage = 'delivered', closed_at = ?, paid_by = ?, collected = ?, flag = NULL WHERE id = ?").run(now(), paid, collected, s.id);
+      if (back) makeReturn(req, s, back);
+      event(s, back ? 'partial' : 'delivered', text(b.receiver, 80) || s.to_name, req.user.id); saveProof(s, photo);
     });
     res.json({ ok: true, cash: cashInHand(s.courier_id), limit: req.co.cod_limit });
   });
@@ -792,7 +806,7 @@ function createApp(db = open(), opts = {}) {
     tx(() => {
       q('INSERT INTO attempts (company_id, shipment_id, courier_id, reason, lat, lng, distance, suspicious, at) VALUES (?,?,?,?,?,?,?,?,?)').run(req.co.id, s.id, req.user.id, b.reason, l.lat, l.lng, dist, suspicious, now());
       const n = s.attempts + 1;
-      q('UPDATE shipments SET attempts = ?, flag = ?, promised = COALESCE(?, promised) WHERE id = ?').run(n, n >= req.co.max_attempts || b.reason === 'refused' ? 'toreturn' : 'failed', promised, s.id);
+      q('UPDATE shipments SET attempts = ?, flag = ?, decision = NULL, promised = COALESCE(?, promised) WHERE id = ?').run(n, n >= req.co.max_attempts || b.reason === 'refused' ? 'toreturn' : 'failed', promised, s.id);
       event(s, 'failed', b.reason, req.user.id);
     });
     res.json({ ok: true, suspicious: !!suspicious });
@@ -1064,7 +1078,7 @@ function createApp(db = open(), opts = {}) {
   const clientValues = (req) => { const b = req.body || {}; return [need(b.name, 'اكتب اسم العميل', 80), text(b.contact, 80), phone(b.phone), text(b.city, 40), text(b.vat_no, 20), num(b.settle_days || 7, { min: 1, max: 60, int: true, name: 'أيام التسوية' })]; };
   app.post('/api/clients', auth(...STAFF), (req, res) => res.json({ id: id(q('INSERT INTO clients (name, contact, phone, city, vat_no, settle_days, company_id, created_at) VALUES (?,?,?,?,?,?,?,?)').run(...clientValues(req), req.co.id, now())) }));
   app.put('/api/clients/:id', auth(...STAFF), (req, res) => { const c = own(req, 'clients', req.params.id); q('UPDATE clients SET name=?, contact=?, phone=?, city=?, vat_no=?, settle_days=? WHERE id=?').run(...clientValues(req), c.id); res.json({ ok: true }); });
-  app.get('/api/users', auth('admin'), (req, res) => res.json(q('SELECT u.id, u.name, u.phone, u.role, u.areas, u.active, u.client_id, u.warehouse_id, c.name client, w.name warehouse FROM users u LEFT JOIN clients c ON c.id = u.client_id LEFT JOIN warehouses w ON w.id = u.warehouse_id WHERE u.company_id = ? ORDER BY u.active DESC, u.id').all(req.co.id)));
+  app.get('/api/users', auth('admin'), (req, res) => res.json(q('SELECT u.id, u.name, u.phone, u.role, u.job, u.fee, u.license_exp, u.areas, u.active, u.client_id, u.warehouse_id, c.name client, w.name warehouse FROM users u LEFT JOIN clients c ON c.id = u.client_id LEFT JOIN warehouses w ON w.id = u.warehouse_id WHERE u.company_id = ? ORDER BY u.active DESC, u.id').all(req.co.id)));
   app.post('/api/users', auth('admin'), (req, res) => {
     const b = req.body || {}, ph = phone(b.phone);
     if (!['admin', 'ops', 'warehouse', 'driver', 'courier', 'client'].includes(b.role)) throw bad('اختر الوظيفة');
@@ -1074,10 +1088,12 @@ function createApp(db = open(), opts = {}) {
     if (String(b.password || '').length < 8) throw bad('كلمة السر 8 أحرف على الأقل');
     if (q('SELECT 1 FROM users WHERE phone = ?').get(ph)) throw bad('رقم الجوال مسجل من قبل');
     const cl = b.role === 'client' ? own(req, 'clients', b.client_id).id : null, wh = b.role === 'warehouse' ? own(req, 'warehouses', b.warehouse_id).id : null;
-    res.json({ id: id(q('INSERT INTO users (company_id, role, name, phone, password_hash, client_id, warehouse_id, areas, created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(req.co.id, b.role, need(b.name, 'اكتب الاسم', 80), ph, U.hashPassword(b.password), cl, wh, text(b.areas, 300), now())) });
+    const job = b.job ? String(b.job) : null; if (job && !(W.JOBS[b.role] || []).includes(job)) throw bad('اختر الوظيفة');
+    res.json({ id: id(q('INSERT INTO users (company_id, role, job, fee, name, phone, password_hash, client_id, warehouse_id, areas, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(req.co.id, b.role, job, money(b.fee, { name: 'العمولة' }), need(b.name, 'اكتب الاسم', 80), ph, U.hashPassword(b.password), cl, wh, text(b.areas, 300), now())) });
   });
   app.patch('/api/users/:id', auth('admin'), (req, res) => {
     const u = own(req, 'users', req.params.id), b = req.body || {};
+    if (b.fee !== undefined) q('UPDATE users SET fee = ? WHERE id = ?').run(money(b.fee, { name: 'العمولة' }), u.id);
     if (b.areas !== undefined) q('UPDATE users SET areas = ? WHERE id = ?').run(text(b.areas, 300), u.id);
     if (b.active !== undefined) {
       if (req.co.demo) throw bad('غير متاح في النسخة التجريبية');
@@ -1089,8 +1105,8 @@ function createApp(db = open(), opts = {}) {
     res.json({ ok: true });
   });
   app.get('/api/settings', auth(...STAFF), (req, res) => {
-    const { name, country, phone: ph, vat_no, address, vat_rate, cod_limit, fake_radius, max_attempts, require_otp } = req.co;
-    res.json({ company: { name, country, phone: ph, vat_no, address, vat_rate, cod_limit, fake_radius, max_attempts, require_otp },
+    const { name, country, phone: ph, vat_no, address, vat_rate, cod_limit, fake_radius, max_attempts, require_otp, kinds } = req.co;
+    res.json({ company: { kinds: kinds.split(','), name, country, phone: ph, vat_no, address, vat_rate, cod_limit, fake_radius, max_attempts, require_otp },
       rates: q('SELECT r.*, c.name client FROM rates r LEFT JOIN clients c ON c.id = r.client_id WHERE r.company_id = ? ORDER BY r.client_id IS NOT NULL, r.service, r.city').all(req.co.id),
       warehouses: q('SELECT * FROM warehouses WHERE company_id = ?').all(req.co.id) });
   });
@@ -1188,6 +1204,7 @@ function createApp(db = open(), opts = {}) {
   });
 
   require('./easy')(app, { q, tx, id, auth, own, person, throttle, startSession, createShipment, receive, checkProof, couriers, balance, localDay, today, event, STAFF, DOCK });
+  W(app, { q, tx, id, auth, own, person, checkProof, couriers, balance, today, dayStart, event, move, orderStops, SHIP, view, STAFF, DOCK, G });
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'غير موجود')));
   const pub = path.join(__dirname, 'public');

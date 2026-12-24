@@ -34,8 +34,8 @@ VIEW.map = async () => {
     const path = async (move) => {
       const key = picked, x = all().find((y) => y.key === key); if (!x || (x.kind === 'truck' && !x.trip) || !staff()) { trail.clearLayers(); if (x?.lat != null && move) m.setView([x.lat, x.lng], 13); return; }
       const p = await get(x.kind === 'truck' ? `/trips/${x.trip.id}/path` : `/couriers/${x.id}/path`); if (picked !== key) return;
-      trail.clearLayers(); if (p.points.length > 1) line(p.points).addTo(trail);
-      if (p.to) { if (x.lat !== null) line([[x.lat, x.lng], p.to], { weight: 3, dashArray: '5 8', opacity: 0.55 }).addTo(trail); L.marker(p.to, { icon: pin('map-pin', '#142b26', { small: true }) }).addTo(trail); }
+      trail.clearLayers(); if (p.points.length > 1) polyline(p.points).addTo(trail);
+      if (p.to) { if (x.lat !== null) polyline([[x.lat, x.lng], p.to], { weight: 3, dashArray: '5 8', opacity: 0.55 }).addTo(trail); L.marker(p.to, { icon: pin('map-pin', '#142b26', { small: true }) }).addTo(trail); }
       for (const s of p.stops || []) L.marker([s.lat, s.lng], { icon: pin(s.stage === 'delivered' ? 'check' : 'package', s.stage === 'delivered' ? '#17683a' : s.flag ? '#a63a24' : '#5b7d74', { small: true }) }).bindTooltip(tip(h`<b>${s.to_name}</b> <span class="ltr">${s.code}</span>`)).addTo(trail);
       if (move) fit(m, [...p.points.map((q) => [q[0], q[1]]), ...(p.to ? [p.to] : []), ...(p.stops || []).map((s) => [s.lat, s.lng]), ...(x.lat !== null ? [[x.lat, x.lng]] : [])]);
     };
@@ -55,7 +55,7 @@ ACT.liveOnly = ({ k }) => { showOnly = k; onlyNow?.(); };
 const homeMap = async (el, trips) => {
   const m = await mkMap(el, { center: Object.values(ME.cities)[0] }); if (!m) return null;
   const on = trips.filter((t) => t.lat !== null), pts = [];
-  for (const t of on) { const to = ME.cities[t.to_city]; line([[t.lat, t.lng], to], { weight: 3, dashArray: '5 8', opacity: 0.5 }).addTo(m); L.marker(to, { icon: pin('map-pin', '#142b26', { small: true }) }).bindTooltip(tip(h`<span>${t.to_city}</span>`)).addTo(m); L.marker([t.lat, t.lng], { icon: pin('truck', t.eta < new Date().toISOString() ? '#a63a24' : '#0f6b5c'), title: t.driver }).bindTooltip(tip(h`<b><span>${t.from_city} ← ${t.to_city}</span></b><br>${t.driver}`)).on('click', () => { location.hash = `#/trips/${t.id}`; }).addTo(m); pts.push([t.lat, t.lng], to); }
+  for (const t of on) { const to = ME.cities[t.to_city]; polyline([[t.lat, t.lng], to], { weight: 3, dashArray: '5 8', opacity: 0.5 }).addTo(m); L.marker(to, { icon: pin('map-pin', '#142b26', { small: true }) }).bindTooltip(tip(h`<span>${t.to_city}</span>`)).addTo(m); L.marker([t.lat, t.lng], { icon: pin('truck', t.eta < new Date().toISOString() ? '#a63a24' : '#0f6b5c'), title: t.driver }).bindTooltip(tip(h`<b><span>${t.from_city} ← ${t.to_city}</span></b><br>${t.driver}`)).on('click', () => { location.hash = `#/trips/${t.id}`; }).addTo(m); pts.push([t.lat, t.lng], to); }
   fit(m, pts, 9); return () => drop(m);
 };
 // مسار الرحلة الفعلي
@@ -64,10 +64,10 @@ const tripMap = async (el, id, live) => {
   const g = L.layerGroup().addTo(m); let first = true;
   const draw = async () => {
     const p = await get(`/trips/${id}/path`); if (!el.isConnected) return; g.clearLayers();
-    if (p.points.length > 1) line(p.points).addTo(g);
+    if (p.points.length > 1) polyline(p.points).addTo(g);
     const last = p.live?.lat != null ? p.live : null;
     L.marker(p.from, { icon: pin('package', '#5b7d74', { small: true }) }).addTo(g); L.marker(p.to, { icon: pin('map-pin', '#142b26', { small: true }) }).addTo(g);
-    if (last) { line([[last.lat, last.lng], p.to], { weight: 3, dashArray: '5 8', opacity: 0.55 }).addTo(g); L.marker([last.lat, last.lng], { icon: spot({ ...last, kind: 'truck' }), zIndexOffset: 500 }).addTo(g); }
+    if (last) { polyline([[last.lat, last.lng], p.to], { weight: 3, dashArray: '5 8', opacity: 0.55 }).addTo(g); L.marker([last.lat, last.lng], { icon: spot({ ...last, kind: 'truck' }), zIndexOffset: 500 }).addTo(g); }
     if (first) { fit(m, [p.from, p.to, ...p.points.map((q) => [q[0], q[1]])]); first = false; }
     const box = $('[data-trip-live]'); if (box) paint(box, h`${last ? h`<div class="row wrap" style="margin-bottom:12px">${livePill(last.state)}<span class="mut sm">آخر إشارة</span><span class="sm">${since(last.loc_at)}</span></div>` : live && h`<div class="warn" style="margin-bottom:12px">${ic('satellite-dish')}<span>الشاحنة لسه مش بتبعت موقعها. اربط GPS من صفحة الأسطول أو خلي السائق يفتح البرنامج.</span></div>`}<dl class="kv">${last?.left && h`<dt>الباقي</dt><dd><span>حوالي ${nf(last.left.km)} كم</span></dd><dt>الوصول من مكانها</dt><dd>${dt(last.left.eta)}</dd>`}${p.points.length > 1 && h`<dt>المسافة الفعلية</dt><dd><span>${nf(p.km, 1)} كم</span></dd><dt>أعلى سرعة</dt><dd class="${p.max > 110 ? 'bad' : ''}"><span>${nf(p.max)} كم/س</span></dd>`}</dl>`);
   };

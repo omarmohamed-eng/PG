@@ -24,7 +24,7 @@ async function mkMap(el, { center, zoom = 6, scroll = false } = {}) {
 const pin = (icon, color, { heading = null, on = false, small = false } = {}) => L.divIcon({ className: '', iconSize: small ? [26, 26] : [40, 40], html: out(h`<div class="pin ${on ? 'on' : ''} ${small ? 'sm' : ''}" style="--c:${color}">${heading !== null && h`<i style="transform:rotate(${Number(heading)}deg)"></i>`}<span>${ic(icon)}</span></div>`) });
 const spot = (p) => pin(p.kind === 'courier' ? 'bike' : 'truck', LIVE[p.state || 'moving'][2], { heading: p.state === 'moving' ? p.heading : null });
 const tip = (html) => { const d = document.createElement('div'); paint(d, html); return d; };
-const line = (pts, o = {}) => L.polyline(pts.map((p) => [p[0], p[1]]), { color: '#0f6b5c', weight: 5, opacity: 0.85, ...o });
+const polyline = (pts, o = {}) => L.polyline(pts.map((p) => [p[0], p[1]]), { color: '#0f6b5c', weight: 5, opacity: 0.85, ...o });
 const fit = (m, pts, max = 14) => { if (pts.length) m.fitBounds(L.latLngBounds(pts), { padding: [46, 46], maxZoom: max, animate: false }); };
 // تحديث دوري يقف لما الصفحة تتقفل أو تتخبى
 const every = (sec, f) => { const t = setInterval(() => { if (!document.hidden) f().catch(() => {}); }, sec * 1000); return () => clearInterval(t); };
@@ -32,7 +32,7 @@ const every = (sec, f) => { const t = setInterval(() => { if (!document.hidden) 
 async function oneMap(el, p) {
   const m = await mkMap(el, { center: [p.lat, p.lng], zoom: 12 }); if (!m) return null;
   const k = L.marker([p.lat, p.lng], { icon: spot(p), zIndexOffset: 500 }).addTo(m);
-  if (p.dest) { L.marker(p.dest, { icon: pin(p.kind === 'courier' ? 'map-pin' : 'warehouse', '#142b26', { small: true }) }).addTo(m); line([[p.lat, p.lng], p.dest], { weight: 3, dashArray: '5 8', opacity: 0.6 }).addTo(m); fit(m, [[p.lat, p.lng], p.dest]); }
+  if (p.dest) { L.marker(p.dest, { icon: pin(p.kind === 'courier' ? 'map-pin' : 'warehouse', '#142b26', { small: true }) }).addTo(m); polyline([[p.lat, p.lng], p.dest], { weight: 3, dashArray: '5 8', opacity: 0.6 }).addTo(m); fit(m, [[p.lat, p.lng], p.dest]); }
   return { map: m, move: (n) => { k.setLatLng([n.lat, n.lng]); k.setIcon(spot(n)); } };
 }
 const drop = (m) => { try { m?.remove(); } catch { /* الصفحة اتقفلت قبلها */ } };

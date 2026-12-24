@@ -176,3 +176,18 @@ video{width:100%;border-radius:16px;background:#000;aspect-ratio:4/3;object-fit:
 .always .tabs-b a{flex:1;max-width:150px;display:flex;flex-direction:column;align-items:center;font-size:14px;color:var(--mut);padding:4px 0}.always .tabs-b .on{color:var(--g);font-weight:700}
 @media (prefers-reduced-motion:no-preference){.fade{animation:f .22s ease-out}@keyframes f{from{opacity:0;transform:translateY(6px)}}}
 @media (max-width:520px){.card.next{padding:0}}
+
+/* شاشات الأدوار */
+.q{display:flex;align-items:center;gap:10px;font-size:19px;margin:6px 0 10px}.q i{font-style:normal;width:28px;height:28px;border-radius:50%;background:var(--g);color:#fff;display:grid;place-items:center;font-size:15px}
+.kpick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}.kpick button{display:flex;gap:8px;align-items:center;border:1px solid var(--line);background:#fff;border-radius:30px;padding:8px 15px;min-height:44px;font-weight:700;cursor:pointer}.kpick svg.i{color:var(--g)}.kpick .on{background:var(--g);color:#fff;border-color:var(--g)}.kpick .on svg.i{color:#fff}
+.roles button{align-items:flex-start}.roles button .sub{font-size:13px;line-height:1.4}.roles svg.i{margin-top:3px}
+.kinds{display:grid;gap:9px}.kinds label{display:flex;gap:12px;align-items:center;border:1.5px solid #cfdcd8;border-radius:14px;padding:11px 13px;cursor:pointer}.kinds label:has(:checked){border-color:var(--g);background:var(--soft)}.kinds .c{color:var(--g);display:grid}.kinds svg.i{width:25px;height:25px}
+.li{padding:12px 0;border-top:1px solid var(--line)}.card>header+.li,.li:first-child{border-top:0;padding-top:4px}.li>.f1{min-width:150px}
+.who2{border:1px solid var(--line);border-radius:15px;padding:15px}.who2.bad2{border-color:#efcfc7;background:#fffaf8}
+.g2x,.g3x{grid-template-columns:1fr 1fr;gap:12px}.g3x{grid-template-columns:repeat(3,minmax(0,1fr))}
+.age{background:var(--bg);border-radius:12px;padding:10px 12px}.age small{display:block;color:var(--mut);font-size:13px;font-weight:400}.age b{font-size:17px}.age.a1{background:#fbf0d3}.age.a2{background:#fde6e1}
+.stepbar{display:flex;gap:5px}.stepbar i{flex:1;height:8px;border-radius:8px;background:#e6edeb}.stepbar .ok{background:var(--g)}.stepbar .now{background:#e0a93a}
+.bigbin{display:block;font-size:46px;font-weight:800;line-height:1.15;color:var(--g);text-align:start}
+.tap{cursor:pointer}.tap:hover{border-color:var(--g)}
+.card.kpi{color:inherit}
+[dir=rtl] .bigbin{text-align:right}

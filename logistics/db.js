@@ -180,7 +180,51 @@ CREATE TABLE IF NOT EXISTS requests (
   id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, client_id INTEGER NOT NULL REFERENCES clients(id), data TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','accepted','rejected')), shipment_id INTEGER, created_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS ix_requests ON requests (company_id, status);`;
+CREATE INDEX IF NOT EXISTS ix_requests ON requests (company_id, status);
+-- شغل كل دور: استلام من التاجر، فحص الشاحنة، السلف، الصيانة، مواعيد الرصيف، مهام المخزن، البضاعة المنتظرة، التخليص، المكالمات
+CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, kind TEXT NOT NULL, data BLOB NOT NULL, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS pickups (
+  id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, client_id INTEGER NOT NULL REFERENCES clients(id), day TEXT NOT NULL, count INTEGER NOT NULL, place TEXT, note TEXT,
+  courier_id INTEGER REFERENCES users(id), status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','assigned','done','cancelled')), got INTEGER, at TEXT NOT NULL, done_at TEXT
+);
+CREATE TABLE IF NOT EXISTS checks (
+  id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, trip_id INTEGER NOT NULL REFERENCES trips(id), vehicle_id INTEGER NOT NULL REFERENCES vehicles(id), user_id INTEGER NOT NULL,
+  bad TEXT NOT NULL DEFAULT '', stop INTEGER NOT NULL DEFAULT 0, note TEXT, file_id INTEGER, at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS advances (id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), amount INTEGER NOT NULL, note TEXT, by_id INTEGER, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS payouts (id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), count INTEGER NOT NULL, amount INTEGER NOT NULL, by_id INTEGER, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS costs (id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, kind TEXT NOT NULL, amount INTEGER NOT NULL, note TEXT, day TEXT NOT NULL, by_id INTEGER, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS repairs (
+  id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, vehicle_id INTEGER NOT NULL REFERENCES vehicles(id), kind TEXT NOT NULL, note TEXT, cost INTEGER NOT NULL DEFAULT 0, odometer INTEGER,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done')), at TEXT NOT NULL, done_at TEXT
+);
+CREATE TABLE IF NOT EXISTS docks (
+  id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, warehouse_id INTEGER NOT NULL REFERENCES warehouses(id), kind TEXT NOT NULL CHECK (kind IN ('in','out')), day TEXT NOT NULL, time TEXT NOT NULL,
+  who TEXT NOT NULL, plate TEXT, status TEXT NOT NULL DEFAULT 'booked' CHECK (status IN ('booked','arrived','done','cancelled')), at TEXT NOT NULL, arrived_at TEXT, done_at TEXT
+);
+CREATE TABLE IF NOT EXISTS wtasks (
+  id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, warehouse_id INTEGER NOT NULL REFERENCES warehouses(id), kind TEXT NOT NULL CHECK (kind IN ('count','other')), text TEXT, stock_id INTEGER, user_id INTEGER REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done')), by_id INTEGER, done_by INTEGER, at TEXT NOT NULL, done_at TEXT
+);
+CREATE TABLE IF NOT EXISTS inbound (
+  id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, client_id INTEGER NOT NULL REFERENCES clients(id), warehouse_id INTEGER NOT NULL REFERENCES warehouses(id), code TEXT NOT NULL, day TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done','cancelled')), at TEXT NOT NULL, done_at TEXT
+);
+CREATE TABLE IF NOT EXISTS inbound_lines (id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, inbound_id INTEGER NOT NULL REFERENCES inbound(id), item_id INTEGER NOT NULL REFERENCES items(id), qty INTEGER NOT NULL, got INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS clearance (
+  shipment_id INTEGER PRIMARY KEY REFERENCES shipments(id), company_id INTEGER NOT NULL, step TEXT NOT NULL DEFAULT 'arrived', docs TEXT NOT NULL DEFAULT '', duties INTEGER NOT NULL DEFAULT 0, day_fee INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS calls (id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, shipment_id INTEGER NOT NULL REFERENCES shipments(id), result TEXT NOT NULL, user_id INTEGER, at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_calls ON calls (shipment_id);`;
+// أعمدة اتضافت بعد أول نسخة. تتضاف لقاعدة البيانات القديمة من غير ما تلمس بياناتها
+const COLUMNS = {
+  companies: ["kinds TEXT NOT NULL DEFAULT 'courier,freight,warehouse,customs'"],
+  users: ['job TEXT', 'fee INTEGER NOT NULL DEFAULT 0', 'license_exp TEXT'],
+  warehouses: ['shelves INTEGER'],
+  shipments: ['accepted INTEGER NOT NULL DEFAULT 0', 'decision TEXT'],
+  trips: ['load_in TEXT', 'unload_in TEXT', 'partner_paid TEXT'],
+  trip_expenses: ['file_id INTEGER'],
+};
 
 function open(file) {
   const f = file || process.env.LOGISTICS_DB || path.join(__dirname, 'data', 'logistics.db');
@@ -188,6 +232,10 @@ function open(file) {
   const db = new DatabaseSync(f);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 4000;');
   db.exec(SCHEMA);
+  for (const [t, cols] of Object.entries(COLUMNS)) {
+    const have = db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+    for (const c of cols) if (!have.includes(c.split(' ')[0])) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`);
+  }
   return db;
 }
 module.exports = { open };

@@ -3,6 +3,26 @@
 برنامج واحد يتابع الشحنة من المصدر حتى التسليم والتحصيل، بنسختين: مصر والسعودية. كل شركة لها بياناتها المنفصلة.
 
 
+## Roles and types of work
+
+The start screen asks two questions: what is your business (parcel delivery, trucking, warehousing, customs, or all) and who are you. A company keeps its own answer in `companies.kinds` and can change it in settings. In the demo the choice is kept in the browser only.
+
+| Role | `role` / `job` | Main screens |
+| --- | --- | --- |
+| Owner | `admin` | tasks for now, daily report, profit, every screen |
+| Dispatcher | `ops` / `dispatch` | who is busy or free, pickups, move a courier's work |
+| Warehouse manager | `warehouse` / `whmanager` | truck slots, incoming goods, counts, shortages, damage, team |
+| Warehouse worker | `warehouse` | one pick round sorted by shelf, tasks, receiving |
+| Courier | `courier` | count shipments first, partial delivery, ready messages, earnings |
+| Driver | `driver` | truck check before departure, waiting time, advance, papers |
+| Accountant | `ops` / `accounts` | who owes what, costs, team pay, monthly profit |
+| Customer service | `ops` / `support` | find a shipment and reply, today's calls |
+| Fleet manager | `ops` / `fleet` | repairs, cost per km, licences |
+| Customs broker | `ops` / `customs` | container steps, missing documents, late fines |
+| Merchant | `client` | pickups, decision on failed deliveries, store performance |
+
+Permissions are enforced in `work.js` (`jobAllowed`), not only in the menus. An `ops` user without a job keeps all office permissions. Customs steps are for internal tracking: nothing is sent to Nafeza or Fasah.
+
 ## الاستخدام السهل
 
 - **السائق والمندوب من غير تحميل ولا كلمة سر:** من الرحلة أو صفحة الفريق اضغط "ابعت الرابط"، فيوصله رابط `/d/<token>` على واتساب. يفتحه ويضغط "ابدأ" فيشتغل الـ GPS وتظهر رحلته. الرابط للسائق والمندوب فقط، صالح 60 يوم، وبيتوقف من "إيقاف الروابط" أو بإيقاف الحساب. القاعدة فيها بصمة الرابط فقط.
