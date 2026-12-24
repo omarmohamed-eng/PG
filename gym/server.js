@@ -956,6 +956,7 @@ function createApp(db = open()) {
   require('./train')(app, { db, q, auth, memberFor, HttpError, bad, text, today, notify });
   const nutri = require('./nutrition')(app, { db, q, auth, memberFor, HttpError, bad, text, today, isDay, notify });
   require('./life')(app, { db, q, auth, memberFor, HttpError, bad, text, today, notify, nutri });
+  require('./hub')(app, { db, q, auth, memberFor, HttpError, bad, text, today, isDay, notify, nutri });
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'غير موجود')));
   app.use(express.static(path.join(__dirname, 'public')));
   app.use((err, _req, res, _next) => {

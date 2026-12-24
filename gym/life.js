@@ -143,23 +143,25 @@ module.exports = function life(app, h) {
   function peerOk(u, other) {
     if (!other || other.gym_id !== u.gym_id || other.id === u.id) return false;
     if (u.role === 'member') return other.id === u.coach_id || other.role === 'owner';
-    if (u.role === 'coach') return other.role === 'member' && other.coach_id === u.id;
+    if (u.role === 'coach') return (other.role === 'member' && other.coach_id === u.id) || (other.role === 'owner' && other.perm !== 'reception');
     return other.role === 'member' || other.role === 'coach';
   }
-  const peer = (u, id) => { const o = q('SELECT id, gym_id, name, role, coach_id, photo_v, phone FROM users WHERE id = ?').get(Number(id)); if (!peerOk(u, o)) throw new HttpError(404, 'المحادثة غير موجودة'); return o; };
+  const peer = (u, id) => { const o = q('SELECT id, gym_id, name, role, coach_id, photo_v, phone, perm FROM users WHERE id = ?').get(Number(id)); if (!peerOk(u, o)) throw new HttpError(404, 'المحادثة غير موجودة'); return o; };
   app.get('/api/chat', auth(), (req, res) => {
     const u = req.user;
     const ids = q('SELECT DISTINCT CASE WHEN from_id = ? THEN to_id ELSE from_id END pid FROM messages WHERE from_id = ? OR to_id = ?').all(u.id, u.id, u.id).map((r) => r.pid);
     if (u.role === 'member' && u.coach_id && !ids.includes(u.coach_id)) ids.unshift(u.coach_id);
-    const threads = ids.map((id) => q('SELECT id, gym_id, name, role, coach_id, photo_v FROM users WHERE id = ?').get(id)).filter((o) => peerOk(u, o)).map((o) => {
-      const last = q('SELECT body, photo IS NOT NULL has_photo, created_at, from_id FROM messages WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?) ORDER BY id DESC LIMIT 1').get(u.id, o.id, o.id, u.id);
+    // المدرب يلاقي الإدارة في الرسايل على طول
+    if (u.role === 'coach') for (const o of q("SELECT id FROM users WHERE gym_id = ? AND role = 'owner' AND active = 1 AND perm <> 'reception' ORDER BY id LIMIT 1").all(u.gym_id)) if (!ids.includes(o.id)) ids.push(o.id);
+    const threads = ids.map((id) => q('SELECT id, gym_id, name, role, coach_id, photo_v, perm FROM users WHERE id = ?').get(id)).filter((o) => peerOk(u, o)).map((o) => {
+      const last = q('SELECT body, photo IS NOT NULL has_photo, audio IS NOT NULL has_audio, created_at, from_id FROM messages WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?) ORDER BY id DESC LIMIT 1').get(u.id, o.id, o.id, u.id);
       return { id: o.id, name: o.name, role: o.role, photo_v: o.photo_v, last, unread: q('SELECT COUNT(*) n FROM messages WHERE from_id = ? AND to_id = ? AND read = 0').get(o.id, u.id).n };
     }).sort((a, b) => (b.last?.created_at || '').localeCompare(a.last?.created_at || ''));
     res.json(threads);
   });
   app.get('/api/chat/:id', auth(), (req, res) => {
     const u = req.user, o = peer(u, req.params.id), after = Number(req.query.after) || 0;
-    const msgs = q('SELECT id, from_id, body, photo IS NOT NULL has_photo, created_at FROM messages WHERE ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)) AND id > ? ORDER BY id DESC LIMIT 100')
+    const msgs = q('SELECT id, from_id, body, photo IS NOT NULL has_photo, audio IS NOT NULL has_audio, audio_ms, created_at FROM messages WHERE ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)) AND id > ? ORDER BY id DESC LIMIT 100')
       .all(u.id, o.id, o.id, u.id, after).reverse();
     q('UPDATE messages SET read = 1 WHERE from_id = ? AND to_id = ? AND read = 0').run(o.id, u.id);
     res.json({ peer: { id: o.id, name: o.name, role: o.role, photo_v: o.photo_v, phone: o.phone }, messages: msgs });
@@ -173,15 +175,32 @@ module.exports = function life(app, h) {
       photo = Buffer.from(m[2], 'base64');
       if (photo.length > 1.5e6) throw bad('الصورة كبيرة');
     }
-    if (!body && !photo) throw bad('اكتب رسالة');
-    const id = q('INSERT INTO messages (gym_id, from_id, to_id, body, photo) VALUES (?,?,?,?,?)').run(u.gym_id, u.id, o.id, body, photo).lastInsertRowid;
+    // رسالة صوتية: لحد دقيقتين
+    let audio = null, ms = null;
+    if (req.body?.audio) {
+      const m = /^data:audio\/(webm|ogg|mp4|mpeg|aac|x-m4a)(;codecs=[\w.]+)?;base64,(.+)$/.exec(String(req.body.audio));
+      if (!m) throw bad('الصوت غير صالح');
+      audio = Buffer.from(m[3], 'base64');
+      if (audio.length > 2.5e6) throw bad('الرسالة الصوتية طويلة');
+      ms = Math.max(0, Math.min(180000, Math.round(Number(req.body.ms) || 0)));
+    }
+    if (!body && !photo && !audio) throw bad('اكتب رسالة');
+    const id = q('INSERT INTO messages (gym_id, from_id, to_id, body, photo, audio, audio_ms) VALUES (?,?,?,?,?,?,?)').run(u.gym_id, u.id, o.id, body, photo, audio, ms).lastInsertRowid;
     // تنبيه واحد لكل محادثة لحد ما يتقري
-    notify(u.gym_id, o.id, 'رسالة جديدة من ' + u.name, body ? body.slice(0, 80) : '📷', '#/chat/' + u.id, 'message-circle', 'chat-' + u.id + '-' + (q('SELECT MIN(id) m FROM messages WHERE from_id = ? AND to_id = ? AND read = 0').get(u.id, o.id).m));
+    notify(u.gym_id, o.id, 'رسالة جديدة من ' + u.name, body ? body.slice(0, 80) : audio ? '🎤' : '📷', '#/chat/' + u.id, 'message-circle', 'chat-' + u.id + '-' + (q('SELECT MIN(id) m FROM messages WHERE from_id = ? AND to_id = ? AND read = 0').get(u.id, o.id).m));
     res.json({ id: Number(id) });
   });
+  // المالك يقدر يفتح مرفقات محادثات صالته (مراجعة الجودة)
+  const canSee = (m, u) => m && (m.from_id === u.id || m.to_id === u.id || (u.role === 'owner' && u.perm !== 'reception' && m.gym_id === u.gym_id));
+  app.get('/api/chat-audio/:id', auth(), (req, res) => {
+    const m = q('SELECT from_id, to_id, gym_id, audio, body FROM messages WHERE id = ?').get(Number(req.params.id));
+    if (!canSee(m, req.user) || !m.audio) throw new HttpError(404, 'غير موجود');
+    const b = Buffer.from(m.audio), mp4 = b.slice(4, 8).toString() === 'ftyp';
+    res.set('Content-Type', mp4 ? 'audio/mp4' : b[0] === 0x4f ? 'audio/ogg' : 'audio/webm').set('Cache-Control', 'private, max-age=86400').send(b);
+  });
   app.get('/api/chat-photo/:id', auth(), (req, res) => {
-    const m = q('SELECT from_id, to_id, photo FROM messages WHERE id = ?').get(Number(req.params.id));
-    if (!m || !m.photo || (m.from_id !== req.user.id && m.to_id !== req.user.id)) throw new HttpError(404, 'غير موجود');
+    const m = q('SELECT from_id, to_id, gym_id, photo FROM messages WHERE id = ?').get(Number(req.params.id));
+    if (!canSee(m, req.user) || !m.photo) throw new HttpError(404, 'غير موجود');
     res.set('Content-Type', 'image/jpeg').set('Cache-Control', 'private, max-age=86400').send(Buffer.from(m.photo));
   });
 

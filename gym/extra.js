@@ -242,9 +242,10 @@ module.exports = function extra(app, ctx) {
   }
   app.get('/api/notifications', auth(), (req, res) => {
     autoNotices(req.user);
+    app.locals.onNotifs?.(req.user);
     res.json({
       unread: q('SELECT COUNT(*) v FROM notifications WHERE user_id = ? AND read = 0').get(req.user.id).v,
-      items: q('SELECT id, icon, title, body, link, read, created_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 40').all(req.user.id),
+      items: q('SELECT id, icon, title, body, link, read, cat, created_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 40').all(req.user.id),
     });
   });
   app.post('/api/notifications/read', auth(), (req, res) => {

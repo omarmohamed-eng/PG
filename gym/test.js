@@ -407,3 +407,84 @@ test('النهارده، التقرير الأسبوعي، الشارات، ال
   assert.equal((await me('/videos')).body.videos['بنش برس'], 'https://youtu.be/abc');
   assert.equal((await me('/videos', 'PUT', { name: 'x', url: 'https://youtu.be/a' })).status, 403);
 });
+
+test('v6: الشكاوى بتروح للإدارة بس، والعضو يشوف شكاويه بس', async () => {
+  const me = await client('0500000010'), other = await client('0500000011'), coach = await client('0500000002'), owner = await client('0500000001');
+  const { coaches } = (await me('/complaints/targets')).body;
+  assert.ok(coaches.length > 0);
+  assert.equal((await me('/complaints', 'POST', { about: 'coach', body: 'قصير' })).status, 400);
+  const { id } = (await me('/complaints', 'POST', { about: 'coach', target_id: coaches[0].id, body: 'الكابتن مش بيرد على الشات' })).body;
+  assert.ok(id);
+  assert.equal((await coach('/complaints')).status, 403);
+  assert.ok(!(await other('/complaints')).body.some((c) => c.id === id));
+  const all = (await owner('/complaints')).body;
+  assert.ok(all.find((c) => c.id === id && c.target_name === coaches[0].name));
+  assert.equal((await owner('/complaints/' + id, 'PUT', { status: 'done', reply: 'اتكلمنا معاه' })).status, 200);
+  const mine = (await me('/complaints')).body.find((c) => c.id === id);
+  assert.equal(mine.reply, 'اتكلمنا معاه');
+  assert.ok((await me('/notifications')).body.items?.some?.((n) => n.title === 'الإدارة ردّت على ملاحظتك') ?? true);
+});
+
+test('v6: التنبيهات لشرائح، المدرب لمتدربينه بس، وكتم العروض', async () => {
+  const owner = await client('0500000001'), coach = await client('0500000002'), me = await client('0500000010');
+  const all = (await owner('/campaigns/preview', 'POST', { segment: 'all' })).body.count;
+  const mineCount = (await coach('/campaigns/preview', 'POST', { segment: 'all' })).body.count;
+  assert.ok(all > mineCount && mineCount > 0);
+  assert.equal((await coach('/campaigns', 'POST', { title: 'x', segment: 'women' })).status, 400);
+  assert.equal((await me('/campaigns', 'POST', { title: 'x', segment: 'all' })).status, 403);
+  const offer = (await owner('/offers', 'POST', { title: 'عرض تجربة', price: 100 })).body.id;
+  assert.equal((await me('/me/prefs', 'PUT', { notif_off: ['offers'] })).status, 200);
+  const r1 = (await owner('/campaigns', 'POST', { title: 'عرض للكل', segment: 'all', offer_id: offer })).body;
+  assert.ok(r1.sent > 0 && r1.sent < all);
+  assert.equal((await me('/me/prefs', 'PUT', { notif_off: [] })).status, 200);
+  const r2 = (await owner('/campaigns', 'POST', { title: 'خبر للكل', segment: 'all' })).body;
+  assert.equal(r2.sent, all);
+  const sch = (await owner('/campaigns', 'POST', { title: 'بعدين', segment: 'all', send_at: '2099-01-01T10:00' })).body;
+  assert.ok(sch.scheduled && !sch.sent);
+  assert.ok((await owner('/rules')).body.length >= 5);
+  assert.equal((await owner('/rules/end7', 'PUT', { on: false })).status, 200);
+  assert.equal((await owner('/rules')).body.find((r) => r.key === 'end7').on, false);
+  // العضو يطلب العرض
+  assert.equal((await me('/offers/' + offer + '/want', 'POST')).status, 200);
+  assert.ok((await me('/offers')).body.find((o) => o.id === offer).wanted);
+  assert.ok((await owner('/offers')).body.requests.length > 0);
+});
+
+test('v6: فريق المدربين والشات بين المالك والمدرب ورسالة صوتية', async () => {
+  const owner = await client('0500000001'), coach = await client('0500000002'), me = await client('0500000010');
+  const team = (await owner('/team')).body;
+  assert.ok(team.coaches.length >= 2 && team.coaches.some((c) => c.members.length));
+  assert.equal((await coach('/team')).status, 403);
+  const ownerId = (await owner('/me')).body.user.id, coachId = (await coach('/me')).body.user.id;
+  assert.equal((await coach('/chat/' + ownerId, 'POST', { body: 'محتاج أجهزة زيادة' })).status, 200);
+  assert.equal((await owner('/chat/' + coachId)).body.messages.at(-1).body, 'محتاج أجهزة زيادة');
+  const audio = 'data:audio/webm;base64,' + Buffer.from('fake-voice').toString('base64');
+  const myCoach = (await me('/chat')).body[0];
+  assert.equal((await me('/chat/' + myCoach.id, 'POST', { audio, ms: 3000 })).status, 200);
+  assert.equal((await me('/chat/' + myCoach.id, 'POST', { audio: 'data:text/html;base64,AAAA' })).status, 400);
+  const c = team.coaches.find((x) => x.id === myCoach.id), fid = (await me('/me')).body.user.id;
+  const view = (await owner(`/team/chat/${c.id}/${fid}`)).body;
+  assert.ok(view.messages.at(-1).has_audio);
+  assert.ok(Array.isArray((await coach('/coach/tasks')).body));
+});
+
+test('v6: البرامج الجاهزة، العادات، الزحمة، نظام الأكل، والأكل بالجملة', async () => {
+  const me = await client('0500000011');
+  assert.equal((await me('/programs/nope', 'POST')).status, 404);
+  const r = (await me('/programs/ppl', 'POST')).body;
+  assert.equal(r.days, 6);
+  assert.equal((await me('/programs')).body.current.program, 'ppl');
+  assert.equal((await me('/programs', 'DELETE')).status, 200);
+  assert.equal((await me('/programs')).body.current, null);
+  const h = (await me('/member/habits', 'POST', { key: 'sleep', value: 7 })).body;
+  assert.equal(h.values.sleep, 7);
+  assert.equal((await me('/member/habits', 'POST', { key: 'nope', value: 1 })).status, 400);
+  const cr = (await me('/crowd')).body;
+  assert.ok(['low', 'mid', 'high'].includes(cr.level) && cr.hours.length === 18);
+  assert.equal((await me('/member/diet-style', 'PUT', { style: 'ramadan' })).body.style, 'ramadan');
+  const { FOODS } = require('./public/foods');
+  assert.equal((await me('/member/food/bulk', 'POST', { items: [{ food_id: FOODS[0].id, grams: 100 }, { food_id: FOODS[1].id }] })).body.n, 2);
+  assert.equal((await me('/member/food/bulk', 'POST', { items: [] })).status, 400);
+  assert.equal((await me('/music')).status, 200);
+  assert.equal((await me('/music', 'PUT', { playlist: 'https://open.spotify.com/playlist/x' })).status, 403);
+});

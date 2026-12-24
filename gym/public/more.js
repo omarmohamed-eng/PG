@@ -17,8 +17,8 @@ async function openNotifications() {
   const r = await api('/notifications');
   const el = sheet(`<div class="row" style="margin-bottom:8px"><h2 style="margin:0">التنبيهات</h2>${r.unread ? `<span class="tag acc"><span class="num">${r.unread}</span> ${L('جديد', 'new')}</span>` : ''}</div>
     ${r.items.length ? `<div class="list notif">${r.items.map((x) => `<a href="${esc(x.link || '#/')}" class="${x.read ? '' : 'unread'}"><span class="who"><span class="stat-ic" style="margin:0">${icon(x.icon || 'bell', 18)}</span><span><b>${esc(x.title)}</b>${x.body ? `<small>${nBody(x)}</small>` : ''}</span></span><small class="muted num">${dateAr(x.created_at.slice(0, 10))}</small></a>`).join('')}</div>` : empty('bell', 'مفيش تنبيهات')}
-    <div class="actions"><button class="btn line" data-x>إغلاق</button></div>`);
-  $$('.notif a', el).forEach((a) => { a.onclick = () => closeModal(); });
+    <div class="actions"><a class="btn" href="#/inbox">${L('كل التنبيهات', 'All notifications')}</a><button class="btn line" data-x>إغلاق</button></div>`);
+  $$('.notif a, .actions a', el).forEach((a) => { a.onclick = () => closeModal(); });
   if (r.unread) { await api('/notifications/read', 'POST', {}); state.unread = 0; $$('[data-bell] .badge').forEach((b) => b.remove()); }
 }
 

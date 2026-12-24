@@ -2,7 +2,9 @@
 const FOOD = Object.fromEntries(FOODS.map((f) => [f.id, f]));
 const MEAL_N = { breakfast: ['الفطار', 'Breakfast', 'sunrise'], lunch: ['الغدا', 'Lunch', 'utensils'], dinner: ['العشا', 'Dinner', 'soup'], snack: ['سناك', 'Snack', 'apple'] };
 const MEAL_KEYS = Object.keys(MEAL_N);
-const mealName = (m) => L(MEAL_N[m][0], MEAL_N[m][1]);
+let dietStyleNow = 'balanced';
+const RAMADAN_N = { breakfast: ['الفطار (المغرب)', 'Iftar'], lunch: ['بعد التراويح', 'After taraweeh'], dinner: ['السحور', 'Suhoor'], snack: ['سناك', 'Snack'] };
+const mealName = (m) => (dietStyleNow === 'ramadan' && state.me?.role === 'member' ? L(RAMADAN_N[m][0], RAMADAN_N[m][1]) : L(MEAL_N[m][0], MEAL_N[m][1]));
 const foodName = (id) => { const f = FOOD[id]; return f ? L(f.ar, f.en) : id; };
 const ACT = [['low', 'قاعد معظم اليوم', 'Mostly sitting'], ['light', 'نشاط خفيف (1-3 تمرين في الأسبوع)', 'Light (1-3 workouts a week)'], ['mid', 'متوسط (3-5 تمرين)', 'Moderate (3-5 workouts)'], ['high', 'عالي (6-7 تمرين)', 'High (6-7 workouts)'], ['athlete', 'رياضي محترف أو شغل بدني', 'Athlete or physical job']];
 const GOAL = [['lose', 'تخسيس', 'Lose fat'], ['keep', 'ثبات الوزن', 'Maintain'], ['gain', 'تضخيم وبناء عضل', 'Build muscle']];
@@ -124,6 +126,7 @@ let foodDay = null;
 async function dietPage() {
   if (!foodDay || foodDay > state.today) foodDay = state.today;
   const d = await api('/member/nutrition?day=' + foodDay), p = d.profile, isToday = foodDay === state.today;
+  dietStyleNow = p?.style || 'balanced';
   if (!p) {
     shell('diet', `${head(L('الأكل', 'Food'), '')}
       <section class="food-hero" style="${ph('food')}"><div><span class="kick">${icon('salad', 15)} ${L('نظامك الغذائي', 'Your meal plan')}</span><h2>${L('خلّينا نحسب احتياجك', "Let's work out what you need")}</h2><p>${L('اكتب طولك ووزنك وهدفك، والتطبيق هيحسب سعراتك وبروتينك، ويعملك نظام أكل يومي على مقاسك تمشي عليه بعلامات صح.', 'Enter your height, weight and goal. The app works out your calories and protein and builds a daily plan you tick off.')}</p><button class="btn" id="setp">${icon('ruler', 17)} ${L('ابدأ دلوقتي', 'Start now')}</button></div></section>
@@ -151,7 +154,7 @@ async function dietPage() {
     <section class="card"><div class="ch"><h2>${icon('chart-column', 18)} ${L('آخر 7 أيام', 'Last 7 days')}</h2><span class="tag acc"><span class="num">${d.history.filter((h) => h.on_target).length}</span> ${L('يوم على الهدف', 'days on target')}</span></div>
       ${bars(d.history.map((h) => ({ label: h.day === state.today ? tr('اليوم') : L(dayName(h.day), tr(dayName(h.day)).slice(0, 3)).replace('ال', ''), value: h.kcal, on: h.on_target })))}
       <p class="small muted" style="margin:6px 0 0">${L(`هدفك <span class="num">${n(p.kcal)}</span> سعر. العمود الملوّن يعني اليوم كان قريب من هدفك.`, `Your target is <span class="num">${n(p.kcal)}</span> kcal. Highlighted bars were close to target.`)}</p></section>
-    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn ghost sm" id="regen">${icon('refresh-cw', 15)} ${L('اعملي نظام جديد من أرقامي', 'Build a new plan from my numbers')}</button></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn ghost sm" id="dstyle">${icon('utensils', 15)} ${L('نوع النظام', 'Diet style')}: ${L(DSTYLE[p.style || 'balanced'][0], DSTYLE[p.style || 'balanced'][1])}</button><a class="btn ghost sm" href="#/recipes">${icon('chef-hat', 15)} ${L('وصفات', 'Recipes')}</a><button class="btn ghost sm" id="regen">${icon('refresh-cw', 15)} ${L('اعملي نظام جديد من أرقامي', 'Build a new plan from my numbers')}</button></div>
     ${d.coach_note ? `<div class="ch" style="margin-bottom:-4px"><h2>${L('ملاحظات المدرب', "Coach's notes")}</h2></div>${dietView(d.coach_note)}` : ''}`);
   on('[data-day]', (b, e) => { e.preventDefault(); foodDay = b.dataset.day; dietPage(); });
   on('#editp', () => profileForm(p, async (v) => { await api('/member/profile', 'PUT', v); toast('تم الحفظ'); }));
@@ -169,6 +172,7 @@ async function dietPage() {
       <div class="actions"><button class="btn" id="ufgo">${icon('plus', 16)} ${L('سجّلها', 'Log it')}</button><button class="btn ghost" id="ufdel">${icon('trash-2', 15)}</button><button class="btn line" data-x>${L('إلغاء', 'Cancel')}</button></div>`);
     on('#ufgo', async () => { await api(`/member/favs/${f.id}/log`, 'POST', { meal: $('[name=um]:checked').value, day: foodDay }); closeModal(); toast(L('اتسجلت', 'Logged')); dietPage(); });
     on('#ufdel', async () => { await api('/member/favs/' + f.id, 'DELETE'); closeModal(); dietPage(); }); });
+  on('#dstyle', () => dietStyleSheet(p.style));
   on('#regen', () => confirm(L('هنعمل نظام جديد مكان الحالي. موافق؟', 'Replace your current plan with a new one?')) && act(() => api('/member/plan/generate', 'POST'), L('نظام جديد جاهز', 'New plan ready')));
 }
 

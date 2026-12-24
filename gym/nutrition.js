@@ -68,6 +68,21 @@ function generatePlan(t, prefs = {}) {
   if (fatItems.length) for (const i of fatItems) i.grams = Math.max(5, Math.min(40, Math.round((i.grams + (gap / fatItems.length) / (FOOD[i.food_id].f / 100)) / 5) * 5));
   return meals;
 }
+// أنواع الأنظمة: بتغيّر الأرقام ومصادر البروتين والكارب
+const STYLES = {
+  balanced: {},
+  high_protein: {},
+  low_carb: { breakfast: { C: 'bread_brown', extra: [['avocado', 50]] }, lunch: { C: 'sweet_potato' }, dinner: { C: 'bread_brown' } },
+  vegetarian: { lunch: { P: 'lentils', C: 'rice_brown' }, dinner: { P: 'cottage', C: 'bread_brown' } },
+  ramadan: { breakfast: { share: 0.35, fixed: [['dates', 24], ['lentil_soup', 250]], P: 'chk_breast', C: 'rice_basmati', F: 'olive_oil', extra: [] },
+    lunch: { share: 0.2, fixed: [], P: 'greek', C: 'banana', F: 'almonds' }, dinner: { share: 0.3, fixed: [['cucumber', 100]], P: 'cottage', C: 'foul', F: null }, snack: { share: 0.15, fixed: [['apple', 150]], P: 'milk_low', C: 'oats', F: null } },
+};
+function planFor(p) {
+  const t = { ...p }, st = p.style || 'balanced';
+  if (st === 'high_protein') { const add = Math.round(t.protein * 0.2); t.protein += add; t.carbs = Math.max(60, t.carbs - add); }
+  if (st === 'low_carb') { const cut = Math.round(t.carbs * 0.55); t.carbs = Math.max(60, t.carbs - cut); t.fat += Math.round((cut * 4) / 9); }
+  return generatePlan(t, STYLES[st] || {});
+}
 const totalsOf = (items) => items.reduce((a, i) => { const m = macros(i.food_id, i.grams); a.kcal += m.kcal; a.protein += m.protein; a.carbs += m.carbs; a.fat += m.fat; return a; }, { kcal: 0, protein: 0, carbs: 0, fat: 0 });
 
 module.exports = function nutrition(app, h) {
@@ -114,7 +129,7 @@ module.exports = function nutrition(app, h) {
     if (!q('SELECT 1 FROM progress WHERE member_id = ? AND day = ?').get(member.id, today()))
       q('INSERT INTO progress (gym_id, member_id, day, weight) VALUES (?,?,?,?)').run(member.gym_id, member.id, today(), weight);
     // أول مرة: نعمله نظام غذائي على مقاسه
-    if (!planOf(member.id)) savePlan(member, generatePlan(t), by);
+    if (!planOf(member.id)) savePlan(member, planFor({ ...t, style: profileOf(member.id)?.style }), by);
     return { ...profileOf(member.id), ...{ bmr: t.bmr, tdee: t.tdee } };
   }
   function savePlan(member, meals, by, note) {
@@ -195,7 +210,7 @@ module.exports = function nutrition(app, h) {
   app.post('/api/member/plan/generate', auth('member'), (req, res) => {
     const p = profileOf(req.user.id);
     if (!p) throw bad('اكتب بياناتك الأول');
-    savePlan(req.user, generatePlan(p), req.user.id);
+    savePlan(req.user, planFor(p), req.user.id);
     res.json(view(req.user, today()));
   });
   app.post('/api/member/favs', auth('member'), (req, res) => {
@@ -238,12 +253,25 @@ module.exports = function nutrition(app, h) {
   app.post('/api/members/:id/plan/generate', auth('owner', 'coach'), (req, res) => {
     const m = memberFor(req, req.params.id), p = profileOf(m.id);
     if (!p) throw bad('المتدرب لسه ما كتبش طوله ووزنه');
-    savePlan(m, generatePlan(p), req.user.id);
+    savePlan(m, planFor(p), req.user.id);
     res.json(view(m, today()));
   });
 
-  return { profileOf, history, dayTotals, waterOf, planOf, targets };
+  // تسجيل كذا صنف مرة واحدة (وصفة أو أمر صوتي)
+  function logItems(u, items, meal, source) {
+    const clean = cleanItems(items);
+    if (!clean.length) throw bad('اختار صنف من الجدول');
+    const day = today();
+    tx(() => {
+      const ins = q('INSERT INTO food_logs (gym_id, member_id, day, meal, food_id, name, grams, kcal, protein, carbs, fat, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
+      for (const i of clean) { const m = macros(i.food_id, i.grams); ins.run(u.gym_id, u.id, day, meal, i.food_id, FOOD[i.food_id].ar, i.grams, m.kcal, m.protein, m.carbs, m.fat, source); }
+    });
+    return clean.length;
+  }
+  const regenerate = (m, by) => { const p = profileOf(m.id); if (p) savePlan(m, planFor(p), by); };
+  return { profileOf, history, dayTotals, waterOf, planOf, targets, logItems, regenerate };
 };
 module.exports.targets = targets;
 module.exports.generatePlan = generatePlan;
+module.exports.planFor = planFor;
 module.exports.totalsOf = totalsOf;

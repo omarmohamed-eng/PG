@@ -89,14 +89,14 @@ const hhmm = (s) => { const d = new Date(s.replace(' ', 'T') + 'Z'); return new 
 async function chatList() {
   const th = await api('/chat');
   if (state.me.role === 'member' && th.length === 1) { location.replace('#/chat/' + th[0].id); return; }
-  shell('chat', `${head(L('الرسايل', 'Messages'), '')}<div class="card"><div class="list">${th.map((t) => `<a href="#/chat/${t.id}">${who(t, t.last ? esc((t.last.from_id === state.me.id ? L('أنت: ', 'You: ') : '') + (t.last.body || '📷')) : `<span class="muted">${L('ابدأ المحادثة', 'Start the chat')}</span>`, 44)}${t.unread ? `<i class="badge num">${t.unread}</i>` : t.last ? `<small class="muted">${hhmm(t.last.created_at)}</small>` : ''}</a>`).join('') || empty('message-circle', state.me.role === 'member' ? L('مفيش مدرب متسجّل ليك لسه', 'No coach assigned yet') : L('لسه مفيش رسايل. افتح ملف أي متدرب وابعتله.', 'No messages yet. Open a trainee to message them.'))}</div></div>`);
+  shell('chat', `${head(L('الرسايل', 'Messages'), '')}<div class="card"><div class="list">${th.map((t) => `<a href="#/chat/${t.id}">${who(t, t.last ? esc((t.last.from_id === state.me.id ? L('أنت: ', 'You: ') : '') + (t.last.body || (t.last.has_audio ? '🎤 ' + L('رسالة صوتية', 'Voice note') : '📷'))) : `<span class="muted">${L('ابدأ المحادثة', 'Start the chat')}</span>`, 44)}${t.unread ? `<i class="badge num">${t.unread}</i>` : t.last ? `<small class="muted">${hhmm(t.last.created_at)}</small>` : ''}</a>`).join('') || empty('message-circle', state.me.role === 'member' ? L('مفيش مدرب متسجّل ليك لسه', 'No coach assigned yet') : L('لسه مفيش رسايل. افتح ملف أي متدرب وابعتله.', 'No messages yet. Open a trainee to message them.'))}</div></div>`);
 }
 async function chatPage(id) {
   let d = await api('/chat/' + id), last = d.messages.at(-1)?.id || 0;
-  const bubble = (m) => `<div class="msg ${m.from_id === state.me.id ? 'me' : ''}">${m.has_photo ? `<img src="/api/chat-photo/${m.id}" alt="" loading="lazy">` : ''}${m.body ? `<p>${esc(m.body)}</p>` : ''}<small>${hhmm(m.created_at)}</small></div>`;
+  const bubble = (m) => msgBubble(m, m.from_id === state.me.id);
   shell('chat', `<div class="chat"><div class="chat-h"><a class="ibtn" href="#/${state.me.role === 'member' ? '' : 'chat'}">${icon('arrow-right', 18)}</a>${who(d.peer, tr(ROLE[d.peer.role]), 40)}${d.peer.role === 'member' ? `<a class="ibtn" href="#/member/${d.peer.id}" title="${L('الملف', 'Profile')}">${icon('user', 18)}</a>` : ''}</div>
     <div class="chat-b" id="cb">${d.messages.map(bubble).join('') || `<p class="muted chat-empty">${state.me.role === 'member' ? L('اسأل مدربك عن أي حاجة، أو ابعتله صورة أكلتك أو فيديو تمرينك', 'Ask your coach anything, or send a photo of your meal') : L('ابعت للمتدرب تشجيع أو تعديل', 'Send your trainee encouragement or a tweak')}</p>`}</div>
-    <form class="chat-f" id="cf"><button type="button" class="ibtn" id="cph" title="${L('صورة', 'Photo')}">${icon('camera', 18)}</button><input id="ct" placeholder="${L('اكتب رسالة…', 'Type a message…')}" autocomplete="off"><button class="btn" title="${L('إرسال', 'Send')}">${icon('send', 17)}</button></form></div>`);
+    <form class="chat-f" id="cf"><button type="button" class="ibtn" id="cph" title="${L('صورة', 'Photo')}">${icon('camera', 18)}</button><button type="button" class="ibtn mic" id="cmic" title="${L('رسالة صوتية', 'Voice note')}">${icon('mic', 18)}</button><span class="rec" id="crec" hidden><i></i><b class="num">0:00</b><small>${L('بيسجّل… اضغط تاني للإرسال', 'Recording… tap again to send')}</small><button type="button" class="link" id="ccancel">${L('إلغاء', 'Cancel')}</button></span><input id="ct" placeholder="${L('اكتب رسالة…', 'Type a message…')}" autocomplete="off"><button class="btn" title="${L('إرسال', 'Send')}">${icon('send', 17)}</button></form></div>`);
   const box = $('#cb'); box.scrollTop = box.scrollHeight;
   const pull = async () => {
     if (!location.hash.startsWith('#/chat/' + id)) return clearInterval(chatT);
@@ -108,5 +108,49 @@ async function chatPage(id) {
   on('#cph', () => { const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*' }); inp.onchange = async () => {
     const f = inp.files[0]; if (!f) return; const bmp = await createImageBitmap(f), k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height)), c = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); send({ photo: c.toDataURL('image/jpeg', 0.8) }); }; inp.click(); });
+  // رسالة صوتية: ضغطة تبدأ التسجيل وضغطة تبعت
+  let rec = null;
+  on('#cmic', async () => {
+    if (rec) return rec.stop();
+    try {
+      rec = await voiceRecorder((r) => { $('#crec b').textContent = mmss(r); });
+      $('#crec').hidden = false; $('#ct').hidden = true; $('#cmic').classList.add('on');
+      rec.done.then((v) => { $('#crec').hidden = true; $('#ct').hidden = false; $('#cmic').classList.remove('on'); rec = null; if (v && v.ms > 700) send({ audio: v.data, ms: v.ms }); });
+    } catch (e) { rec = null; toast(L('لازم تسمح للتطبيق يستخدم المايك', 'Allow microphone access first')); }
+  });
+  on('#ccancel', () => { if (rec) { rec.cancel(); } });
   clearInterval(chatT); chatT = setInterval(pull, 4000);
 }
+const mmss = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+function msgBubble(m, mine) {
+  return `<div class="msg ${mine ? 'me' : ''}">${m.has_photo ? `<img src="/api/chat-photo/${m.id}" alt="" loading="lazy">` : ''}${m.has_audio ? `<button type="button" class="vn" data-vn="${m.id}">${icon('circle-play', 26)}<span class="vn-w">${Array.from({ length: 22 }, (_, i) => `<i style="height:${6 + ((i * 37 + m.id * 11) % 17)}px"></i>`).join('')}</span><small class="num">${mmss(m.audio_ms || 0)}</small></button>` : ''}${m.body ? `<p>${esc(m.body)}</p>` : ''}<small>${hhmm(m.created_at)}</small></div>`;
+}
+/* تسجيل صوت من المايك، بيرجع data URL */
+async function voiceRecorder(onTick) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'].find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || '';
+  const mr = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : {}), parts = [], t0 = Date.now();
+  let cancelled = false, resolve;
+  const done = new Promise((r) => { resolve = r; });
+  const timer = setInterval(() => { const ms = Date.now() - t0; onTick?.(ms); if (ms > 120000) mr.stop(); }, 250);
+  mr.ondataavailable = (e) => e.data.size && parts.push(e.data);
+  mr.onstop = () => {
+    clearInterval(timer); stream.getTracks().forEach((t) => t.stop());
+    if (cancelled) return resolve(null);
+    const blob = new Blob(parts, { type: (mr.mimeType || type || 'audio/webm').split(';')[0] }), ms = Date.now() - t0, fr = new FileReader();
+    fr.onload = () => resolve({ data: fr.result, ms }); fr.readAsDataURL(blob);
+  };
+  mr.start(250);
+  return { done, stop: () => mr.state !== 'inactive' && mr.stop(), cancel: () => { cancelled = true; if (mr.state !== 'inactive') mr.stop(); } };
+}
+/* تشغيل الرسايل الصوتية */
+let vnAudio = null, vnId = null;
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-vn]'); if (!b) return;
+  if (vnAudio && vnId === b.dataset.vn && !vnAudio.paused) { vnAudio.pause(); b.classList.remove('play'); return; }
+  vnAudio?.pause(); $$('.vn.play').forEach((x) => x.classList.remove('play'));
+  vnAudio = new Audio('/api/chat-audio/' + b.dataset.vn); vnId = b.dataset.vn;
+  b.classList.add('play'); vnAudio.onended = () => b.classList.remove('play');
+  vnAudio.ontimeupdate = () => { const p = vnAudio.currentTime / (vnAudio.duration || 1); b.style.setProperty('--p', Math.min(1, p)); };
+  vnAudio.play().catch(() => b.classList.remove('play'));
+});

@@ -299,6 +299,51 @@ function open(file) {
   `);
   addColumn('gyms', 'youtube', "TEXT NOT NULL DEFAULT ''");
   addColumn('workout_sessions', 'kind', "TEXT NOT NULL DEFAULT ''");
+  // v6: الشكاوى، التنبيهات والحملات والعروض، البرامج الجاهزة، العادات اليومية، الموسيقى
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS complaints (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      about TEXT NOT NULL, target_id INTEGER, target_name TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, photo BLOB,
+      status TEXT NOT NULL DEFAULT 'new', reply TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS offers (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), kind TEXT NOT NULL DEFAULT 'offer', title TEXT NOT NULL,
+      body TEXT NOT NULL DEFAULT '', price REAL, old_price REAL, code TEXT NOT NULL DEFAULT '', photo TEXT NOT NULL DEFAULT '',
+      until TEXT, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS offer_requests (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), offer_id INTEGER NOT NULL REFERENCES offers(id),
+      member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'new',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE (offer_id, member_id)
+    );
+    CREATE TABLE IF NOT EXISTS campaigns (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), by_user INTEGER NOT NULL REFERENCES users(id),
+      title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', segment TEXT NOT NULL, days INTEGER, offer_id INTEGER,
+      send_at TEXT, sent_at TEXT, sent INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS auto_rules (
+      gym_id INTEGER NOT NULL REFERENCES gyms(id), key TEXT NOT NULL, on_ INTEGER NOT NULL DEFAULT 1,
+      title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', offer_id INTEGER, PRIMARY KEY (gym_id, key)
+    );
+    CREATE TABLE IF NOT EXISTS habit_logs (
+      member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, key TEXT NOT NULL, value REAL NOT NULL DEFAULT 1,
+      PRIMARY KEY (member_id, day, key)
+    );
+    CREATE TABLE IF NOT EXISTS program_enroll (
+      member_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, program TEXT NOT NULL, start_day TEXT NOT NULL
+    );
+  `);
+  addColumn('messages', 'audio', 'BLOB');
+  addColumn('messages', 'audio_ms', 'INTEGER');
+  addColumn('notifications', 'cat', "TEXT NOT NULL DEFAULT ''");
+  addColumn('notifications', 'campaign_id', 'INTEGER');
+  addColumn('users', 'notif_off', "TEXT NOT NULL DEFAULT ''");
+  addColumn('users', 'habits', "TEXT NOT NULL DEFAULT ''");
+  addColumn('users', 'home', "TEXT NOT NULL DEFAULT ''");
+  addColumn('users', 'playlist', "TEXT NOT NULL DEFAULT ''");
+  addColumn('gyms', 'playlist', "TEXT NOT NULL DEFAULT ''");
+  addColumn('body_profiles', 'style', "TEXT NOT NULL DEFAULT 'balanced'");
+  addColumn('workouts', 'program', "TEXT NOT NULL DEFAULT ''");
   return db;
 }
 

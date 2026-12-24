@@ -251,6 +251,28 @@ function seed(db = open()) {
   run("INSERT INTO messages (gym_id, from_id, to_id, body, read, created_at) VALUES (?,?,?,?,0,datetime('now', '-20 minutes'))", gym, uid('0500000011'), c1, 'كابتن، ركبتي بتوجعني في السكوات. أعمل إيه؟');
   run("INSERT INTO exercise_videos (gym_id, name, url) VALUES (?,?,?)", gym, 'سكوات', 'https://www.youtube.com/results?search_query=squat+form');
 
+  // v6: العروض، الحملات، الشكاوى، العادات، البرامج الجاهزة، الموسيقى، ورسايل المالك والمدرب
+  const off = (kind, title, body, price, old, code, photo, until) => run('INSERT INTO offers (gym_id, kind, title, body, price, old_price, code, photo, until) VALUES (?,?,?,?,?,?,?,?,?)', gym, kind, title, body, price, old, code, photo, until);
+  const o1 = off('offer', 'جدّد 3 شهور وخد الشهر الرابع هدية', 'العرض للمشتركين الحاليين قبل ما اشتراكهم يخلص', 899, 1199, 'RENEW4', 'gym', addDays(t, 20));
+  off('service', 'جلسة InBody وتحليل جسم مع المدرب', 'قياس الدهون والعضل والمية، وخطة على النتيجة', 49, 99, '', 'yoga', null);
+  off('service', 'استشارة تغذية خاصة 30 دقيقة', 'مع أخصائي التغذية: نظام على مقاسك وأكلك المفضل', 120, null, '', 'food', null);
+  off('offer', 'هات صاحبك واتمرنوا سوا بخصم 20%', 'لما تشتركوا الاتنين في نفس اليوم', null, null, 'DUO20', 'group', addDays(t, 30));
+  run('INSERT INTO offer_requests (gym_id, offer_id, member_id) VALUES (?,?,?)', gym, o1, uid('0500000011'));
+  const camp = (by, title, body, seg, days, offer, sent, hrs) => run("INSERT INTO campaigns (gym_id, by_user, title, body, segment, days, offer_id, sent_at, sent, created_at) VALUES (?,?,?,?,?,?,?,datetime('now', ?),?,datetime('now', ?))", gym, by, title, body, seg, days, offer, `-${hrs} hours`, sent, `-${hrs} hours`);
+  camp(owner, 'جدّد دلوقتي وخد الشهر الرابع هدية 🔥', 'العرض لحد آخر الشهر', 'ending', 14, o1, 6, 26);
+  camp(owner, 'حصة كروس فيت جديدة كل خميس', 'احجز مكانك من التطبيق', 'all', null, null, 37, 50);
+  camp(c1, 'بكرة تمرين رجل، جهّز نفسك 💪', '', 'all', null, null, 4, 8);
+  run("INSERT INTO complaints (gym_id, member_id, about, target_id, target_name, body, status, created_at) VALUES (?,?,?,?,?,?,?,datetime('now','-3 hours'))", gym, uid('0500000013'), 'coach', c2, 'ريم القحطاني', 'الكابتن بتتأخر على الحصة الخاصة ربع ساعة أكتر من مرة', 'new');
+  run("INSERT INTO complaints (gym_id, member_id, about, target_name, body, status, reply, created_at) VALUES (?,?,?,?,?,?,?,datetime('now','-2 days'))", gym, fahad, 'place', '', 'جهاز المشي رقم 2 بيقف فجأة وأنا بجري', 'closed', 'شكراً يا فهد، الجهاز اتصلّح امبارح ✅');
+  for (let d = 0; d < 7; d++) { const day = addDays(t, -d); if (d !== 2) run('INSERT INTO habit_logs (member_id, day, key, value) VALUES (?,?,?,?)', fahad, day, 'sleep', [7, 8, 6, 7.5, 8, 6.5, 7][d]); run('INSERT INTO habit_logs (member_id, day, key, value) VALUES (?,?,?,?)', fahad, day, 'steps', [6, 9, 8, 10, 7, 8, 5][d]); if (d % 3 !== 1) run('INSERT INTO habit_logs (member_id, day, key, value) VALUES (?,?,?,?)', fahad, day, 'creatine', 1); }
+  run("UPDATE users SET habits = 'sleep,steps,stretch,creatine,whey' WHERE id = ?", fahad);
+  run("UPDATE gyms SET playlist = ? WHERE id = ?", 'https://open.spotify.com/playlist/37i9dQZF1DX76Wlfdnj7AP', gym);
+  { const { PROGRAMS } = require('./public/programs'), pg = PROGRAMS.find((x) => x.key === 'glutes'), m = uid('0500000013');
+    for (const [day, ar, , ex] of pg.days) run('INSERT INTO workouts (gym_id, member_id, coach_id, title, day, exercises, focus, program) VALUES (?,?,?,?,?,?,?,?)', gym, m, c2, ar, day, JSON.stringify(ex.map(([name, sets, reps]) => ({ name, sets: String(sets), reps, weight: '' }))), pg.img, pg.key);
+    run('INSERT INTO program_enroll (member_id, program, start_day) VALUES (?,?,?)', m, pg.key, addDays(t, -10)); }
+  msg(owner, c1, 'كابتن سلطان، عايزين نزود حصص الكروس فيت الأسبوع الجاي', 180);
+  msg(c1, owner, 'تمام يا أستاذ خالد، هعمل جدول وأبعتهولك النهارده', 170);
+
   // تنبيهات تجريبية
   const nt = (u, icon, title, body, link, hrs) => run("INSERT INTO notifications (gym_id, user_id, icon, title, body, link, created_at) VALUES (?,?,?,?,?,?,datetime('now', ?))", gym, u, icon, title, body, link, `-${hrs} hours`);
   nt(owner, 'refresh-cw', 'طلب تجديد جديد', 'فيصل العتيبي · 3 شهور', '#/requests', 2);
