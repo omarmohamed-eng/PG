@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>ملفي في العيادة</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { background: var(--bg); }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 22px 14px 60px; }
+  .pub-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 10px; }
+  .pub-head img { width: 40px; height: 40px; object-fit: contain; border-radius: 10px; background: #fff; }
+  .hero { border-radius: 22px; padding: 22px; color: #fff; background: linear-gradient(135deg, var(--pc, #0e7c86), #0f172a); margin-bottom: 14px; position: relative; overflow: hidden; }
+  .hero h1 { font-size: 22px; margin: 0 0 4px; color: #fff; }
+  .hero .mem { display: inline-flex; gap: 6px; align-items: center; background: rgba(255,255,255,.16); border-radius: 99px; padding: 4px 12px; font-size: 13px; margin-top: 10px; }
+  .hero::after { content: ''; position: absolute; inset-inline-end: -60px; top: -60px; width: 200px; height: 200px; border-radius: 50%; background: rgba(255,255,255,.07); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+  .stats .card { padding: 14px; text-align: center; } .stats b { display: block; font-size: 18px; margin-top: 4px; }
+  .sec { margin-bottom: 14px; } .sec h2 { font-size: 16px; margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
+  .li { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line-2); }
+  .li:first-of-type { border-top: 0; } .li .grow { flex: 1; min-width: 0; }
+  .when { width: 54px; text-align: center; border-radius: 12px; background: var(--brand-50, #e6f4f5); color: var(--brand); padding: 6px 0; font-weight: 700; line-height: 1.15; flex: none; }
+  .when small { display: block; font-weight: 500; font-size: 11px; }
+  .bar { height: 8px; border-radius: 99px; background: var(--line-2); overflow: hidden; margin-top: 6px; } .bar i { display: block; height: 100%; background: var(--brand); border-radius: 99px; }
+  .lock { max-width: 380px; margin: 30px auto; text-align: center; padding: 28px 22px; }
+  .digits { font-size: 26px; letter-spacing: 12px; text-align: center; direction: ltr; }
+  @media (max-width: 520px) { .stats { grid-template-columns: 1fr 1fr 1fr; gap: 6px; } .stats .card { padding: 10px 6px; } .stats b { font-size: 15px; } }
+</style>
+<script src="/js/en.js"></script>
+<script src="/js/i18n.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="pub-head"><div class="brand" id="brand"><div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><span id="cname"></span></div><div id="lang"></div></div>
+  <div id="box"><div class="card"><div class="empty">جاري التحميل...</div></div></div>
+</div>
+<script>
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+document.getElementById('lang').innerHTML = langSwitch();
+const $ = (s) => document.querySelector(s);
+const token = location.pathname.split('/').pop();
+const en = () => (localStorage.getItem('lang') || 'ar') === 'en';
+const loc = () => (en() ? 'en-GB' : 'ar-SA-u-ca-gregory-nu-latn');
+const money = (v) => `<span class="num">${Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> ${en() ? 'SAR' : 'ر.س'}`;
+const dmy = (d) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
+const dayName = (d) => new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString(loc(), { weekday: 'long', day: 'numeric', month: 'long' });
+const hm = (d) => d.slice(11, 16);
+const ST = { booked: 'محجوز', confirmed: 'مؤكد', arrived: 'وصلت' };
+const INV = { paid: 'مدفوعة', partial: 'مدفوعة جزئياً', issued: 'غير مدفوعة' };
+const KIND = { rx: 'وصفة طبية', leave: 'إجازة مرضية', report: 'تقرير طبي', referral: 'خطاب تحويل', attendance: 'إفادة مراجعة', fitness: 'شهادة لياقة صحية', labreq: 'طلب تحاليل وأشعة', receipt: 'سند قبض', statement: 'كشف حساب', custom: 'مستند' };
+const icon = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const I = { cal: icon('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'), file: icon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>'),
+  inv: icon('<path d="M4 2v20l3-2 3 2 3-2 3 2 3-2 3 2V2"/><path d="M8 8h8M8 12h8"/>'), box: icon('<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/>'),
+  heart: icon('<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/>'), users: icon('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>'),
+  wallet: icon('<path d="M20 12V8H6a2 2 0 0 1 0-4h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/>'), clock: icon('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>') };
+let head = null;
+
+function brand(c) {
+  $('#cname').textContent = c.name;
+  if (c.logo && /^data:image\/(png|jpeg|webp);base64,/.test(c.logo)) { const img = document.createElement('img'); img.src = c.logo; img.alt = ''; $('#brand .brand-mark').replaceWith(img); }
+  document.documentElement.style.setProperty('--pc', /^#[0-9a-f]{6}$/i.test(c.doc_color || '') ? c.doc_color : '#0e7c86');
+}
+function lock(msg) {
+  $('#box').innerHTML = `<div class="card lock"><div style="font-size:40px">🔒</div><h2 style="margin:6px 0">أهلاً ${esc(head.first)}</h2>
+    <p class="muted small">هذا ملفك في ${esc(head.clinic.name)}. للحماية، اكتب آخر 4 أرقام من رقم جوالك المسجل في العيادة.</p>
+    <form id="f"><input class="digits" id="d" inputmode="numeric" maxlength="4" autocomplete="off" required>
+    ${msg ? `<div class="small" style="color:var(--red);margin-top:8px">${esc(msg)}</div>` : ''}
+    <button class="btn primary" style="width:100%;justify-content:center;margin-top:14px">فتح ملفي</button></form></div>`;
+  $('#d').focus();
+  $('#f').addEventListener('submit', (e) => { e.preventDefault(); open($('#d').value); });
+}
+async function open(last4) {
+  const r = await fetch('/api/public/portal/' + token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ last4 }) });
+  const d = await r.json();
+  if (!r.ok) { sessionStorage.removeItem('pl4'); return lock(d.error); }
+  sessionStorage.setItem('pl4', last4);
+  render(d);
+}
+function render(d) {
+  const m = d.membership;
+  const sec = (ic, title, body) => `<div class="card sec"><h2>${ic}${title}</h2>${body}</div>`;
+  const appts = d.appointments.map((a) => `<div class="li"><div class="when"><span class="num">${a.start_at.slice(8, 10)}</span><small>${new Date(a.start_at.slice(0, 10) + 'T12:00:00').toLocaleDateString(loc(), { month: 'short' })}</small></div>
+    <div class="grow"><b>${esc(dayName(a.start_at))} · <span class="num">${hm(a.start_at)}</span></b><div class="small muted">${esc(a.doctor_name)}${a.service_name ? ' · ' + esc(a.service_name) : ''}</div></div>
+    ${a.ptoken ? `<a class="btn sm" href="/a/${esc(a.ptoken)}">${ST[a.status] === 'مؤكد' ? 'التفاصيل' : 'تأكيد أو إلغاء'}</a>` : `<span class="badge">${ST[a.status] || ''}</span>`}</div>`).join('');
+  const docs = d.documents.map((x) => `<div class="li"><div class="chip-ic c-brand" style="width:36px;height:36px">${I.file}</div><div class="grow"><b>${esc(x.title || KIND[x.kind] || '')}</b><div class="small muted"><span class="num">${esc(x.doc_no)}</span> · <span class="num">${dmy(x.day)}</span></div></div><a class="btn sm" href="/d/${esc(x.token)}">عرض وتحميل PDF</a></div>`).join('');
+  const invs = d.invoices.map((x) => { const due = x.patient_share - x.paid; return `<div class="li"><div class="chip-ic c-${x.status === 'paid' ? 'green' : 'amber'}" style="width:36px;height:36px">${I.inv}</div><div class="grow"><b class="num">${esc(x.invoice_no)}</b><div class="small muted"><span class="num">${dmy(x.day)}</span> · ${INV[x.status] || ''}</div></div><div style="text-align:end"><b>${money(x.total)}</b>${due > 0.005 ? `<div class="small" style="color:var(--red)">المتبقي ${money(due)}</div>` : ''}</div></div>`; }).join('');
+  const pk = d.packages.map((x) => `<div class="li"><div class="grow"><b>${esc(x.name)}</b><div class="small muted">استخدمت <span class="num">${x.sessions_used}</span> من <span class="num">${x.sessions_total}</span> · تنتهي <span class="num">${dmy(x.expires_on)}</span></div><div class="bar"><i style="width:${Math.min(100, Math.round((x.sessions_used / x.sessions_total) * 100))}%"></i></div></div></div>`).join('');
+  const inst = d.installments.map((x) => `<div class="li"><div class="chip-ic c-amber" style="width:36px;height:36px">${I.clock}</div><div class="grow"><b>دفعة ${money(x.amount_left)}</b><div class="small muted">موعدها <span class="num">${dmy(x.due_on)}</span></div></div></div>`).join('');
+  const visits = d.visits.map((v) => `<div class="li"><div class="grow"><b>${esc(v.diagnosis || 'زيارة')}</b><div class="small muted"><span class="num">${dmy(v.day)}</span> · ${esc(v.doctor_name)}</div></div></div>`).join('');
+  $('#box').innerHTML = `<div class="hero"><div class="small" style="opacity:.8">ملف رقم <span class="num">${d.patient.file_no}</span></div><h1>${esc(d.patient.name)}</h1>
+      ${m ? `<span class="mem">★ ${esc(m.plan_name)} · خصم <span class="num">${m.discount_pct}%</span> · حتى <span class="num">${dmy(m.ends_on)}</span></span>` : ''}</div>
+    <div class="stats"><div class="card"><span class="small muted">رصيد المحفظة</span><b>${money(d.wallet)}</b></div>
+      <div class="card"><span class="small muted">نقاط الولاء</span><b>${d.points == null ? '—' : `<span class="num">${d.points}</span>`}</b>${d.points ? `<span class="xs muted">= ${money(d.points_value)}</span>` : ''}</div>
+      <div class="card"><span class="small muted">المستحق عليك</span><b style="color:${d.balance_due > 0.005 ? 'var(--red)' : 'inherit'}">${money(d.balance_due)}</b></div></div>
+    ${sec(I.cal, 'مواعيدي القادمة', appts || '<p class="muted small">لا توجد مواعيد قادمة.</p>')}
+    <div class="row" style="gap:8px;margin:-4px 0 14px">${d.clinic.slug ? `<a class="btn primary" href="/book/${esc(d.clinic.slug)}" style="flex:1;justify-content:center">${I.cal} حجز موعد جديد</a>` : ''}${d.clinic.phone ? `<a class="btn" href="tel:${esc(d.clinic.phone)}" style="flex:1;justify-content:center">اتصال بالعيادة</a>` : ''}</div>
+    ${pk ? sec(I.box, 'باقات الجلسات', pk) : ''}
+    ${inst ? sec(I.clock, 'الدفعات القادمة', inst) : ''}
+    ${sec(I.file, 'الوصفات والتقارير', docs || '<p class="muted small">لا توجد مستندات بعد.</p>')}
+    ${sec(I.inv, 'فواتيري', invs || '<p class="muted small">لا توجد فواتير.</p>')}
+    ${visits ? sec(I.heart, 'زياراتي السابقة', visits) : ''}
+    ${d.family.length ? sec(I.users, 'أفراد العائلة في ملفي', d.family.map((f) => `<div class="li"><div class="grow"><b>${esc(f.name)}</b></div></div>`).join('')) : ''}
+    <p class="xs muted" style="text-align:center">${esc(d.clinic.name)}${d.clinic.address ? ' · ' + esc(d.clinic.address) : ''}${d.clinic.city ? '، ' + esc(d.clinic.city) : ''}</p>`;
+  if (window.applyI18n) applyI18n();
+}
+(async () => {
+  const r = await fetch('/api/public/portal/' + token); const d = await r.json();
+  if (!r.ok) { $('#box').innerHTML = `<div class="card"><div class="empty">${esc(d.error)}</div></div>`; return; }
+  head = d; brand(d.clinic);
+  const saved = sessionStorage.getItem('pl4');
+  if (saved) open(saved); else lock();
+})();
+</script>
+</body>
+</html>

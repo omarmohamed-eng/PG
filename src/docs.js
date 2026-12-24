@@ -301,7 +301,11 @@ module.exports = function docs(app, h) {
       db.prepare('UPDATE invoices SET replaces_id=? WHERE id=?').run(inv.id, fresh.id);
       db.prepare('UPDATE documents SET invoice_id=? WHERE invoice_id=? AND kind<>?').run(fresh.id, inv.id, 'receipt');
       const now = db.prepare('SELECT patient_share, paid FROM invoices WHERE id=?').get(fresh.id);
-      return { id: fresh.id, invoice_no: fresh.invoice_no, credit_note: cn, refund: round2(Math.max(0, inv.paid - now.patient_share)) };
+      db.prepare("UPDATE installment_plans SET status='cancelled' WHERE invoice_id=? AND status='active'").run(inv.id);
+      const refund = round2(Math.max(0, inv.paid - now.patient_share));
+      const plus = h.getPlus && h.getPlus();
+      if (refund > 0 && req.body.refund_to_wallet && plus) plus.walletAdd(cid, inv.patient_id, 'refund', refund, { invoice_id: fresh.id, user_id: req.user.id, note: inv.invoice_no });
+      return { id: fresh.id, invoice_no: fresh.invoice_no, credit_note: cn, refund, refund_to_wallet: !!(refund > 0 && req.body.refund_to_wallet) };
     })();
     audit(req, 'replace', 'invoice', inv.id);
     return out;

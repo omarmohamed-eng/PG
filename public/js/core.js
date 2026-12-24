@@ -207,13 +207,15 @@ const NAV = [
   { id: 'patients', label: 'المرضى', icon: 'users' },
   { id: 'recall', label: 'استدعاء المرضى', icon: 'phone' },
   { id: 'growth', label: 'العملاء والتسويق', icon: 'chart', roles: ['admin', 'reception', 'accountant'] },
+  { id: 'loyalty', label: 'الولاء والعضويات', icon: 'star', roles: ['admin', 'reception', 'accountant'] },
   { id: 'labs', label: 'التحاليل والأشعة', icon: 'lab' },
   { id: 'finance', label: 'المالية', icon: 'wallet', group: 'الإدارة' },
   { id: 'stock', label: 'المخزون', icon: 'box' },
+  { id: 'team', label: 'الفريق والرواتب', icon: 'user', roles: ['admin', 'accountant'] },
   { id: 'reports', label: 'التقارير', icon: 'chart', roles: ['admin', 'accountant'] },
   { id: 'settings', label: 'الإعدادات', icon: 'cog', roles: ['admin'] },
 ];
-const SECTION = { patient: 'patients', visit: 'appointments', invoice: 'finance' };
+const SECTION = { patient: 'patients', visit: 'appointments', invoice: 'finance', risk: 'recall', profit: 'reports' };
 const navFor = () => NAV.filter((n) => !n.roles || n.roles.includes(state.me.role));
 function shell() {
   const items = navFor();
@@ -237,8 +239,9 @@ function shell() {
     </div>
     <nav class="mnav no-print">${mobile.filter(Boolean).map((n) => `<a href="#/${n.id}" data-nav="${n.id}">${ic(n.icon)}${n.label}</a>`).join('')}</nav></div>`;
   $('#bellBtn').onclick = (e) => { e.stopPropagation(); showAlerts(); };
-  $('#userBtn').onclick = (e) => { e.stopPropagation(); closePops();
-    $('#userBtn').insertAdjacentHTML('beforeend', `<div class="pop" style="width:220px"><div class="item" style="cursor:default">${avatar(state.me.name)}<div><b>${esc(state.me.name)}</b><div class="xs muted" dir="ltr">${esc(state.me.email)}</div></div></div>${can('doctor', 'admin') ? `<a class="item" onclick="closePops();myStamp()">${ic('edit')}ختمي وتوقيعي</a>` : ''}<a class="item" onclick="logout()">${ic('logout')}تسجيل الخروج</a></div>`); };
+  $('#userBtn').onclick = async (e) => { e.stopPropagation(); closePops();
+    const clock = window.clockLabel ? await clockLabel() : null;
+    $('#userBtn').insertAdjacentHTML('beforeend', `<div class="pop" style="width:220px"><div class="item" style="cursor:default">${avatar(state.me.name)}<div><b>${esc(state.me.name)}</b><div class="xs muted" dir="ltr">${esc(state.me.email)}</div></div></div>${clock ? `<a class="item" onclick="closePops();clockInOut()">${ic('clock')}${esc(clock)}</a>` : ''}${can('doctor', 'admin') ? `<a class="item" onclick="closePops();myStamp()">${ic('edit')}ختمي وتوقيعي</a>` : ''}<a class="item" onclick="logout()">${ic('logout')}تسجيل الخروج</a></div>`); };
   let t;
   $('#gsearch').oninput = (e) => {
     clearTimeout(t); const q = e.target.value.trim();
@@ -253,7 +256,7 @@ function shell() {
 async function loadAlerts() {
   try {
     const a = await api('/alerts'); state.alerts = a;
-    const n = a.followups.length + a.insurance.length + a.unconfirmed.length + a.lowStock.length + (window.growthAlertCount ? growthAlertCount(a) : 0);
+    const n = a.followups.length + a.insurance.length + a.unconfirmed.length + a.lowStock.length + (window.growthAlertCount ? growthAlertCount(a) : 0) + (window.plusAlertCount ? plusAlertCount(a) : 0);
     $('#bellBtn .dot')?.classList.toggle('hidden', !n);
     const pill = $('#labPill'); if (pill) { pill.textContent = a.pendingOrders; pill.classList.toggle('hidden', !a.pendingOrders); }
     const sp = $('#stockPill'); if (sp) { sp.textContent = a.lowStock.length; sp.classList.toggle('hidden', !a.lowStock.length); }
@@ -265,6 +268,7 @@ function alertItems(a, limit = 99) {
   for (const f of a.followups) rows.push(`<div class="item"><div class="chip-ic c-amber" style="width:34px;height:34px">${ic('clock')}</div><a class="grow" href="#/patient/${f.patient_id}" style="color:inherit"><b>${esc(f.name)}</b><div class="xs muted">مراجعة مستحقة ${fmtShort(f.followup_date)} · ${esc(f.doctor_name)}</div></a>${waBtn(f.phone, `مرحباً ${f.name}، حان موعد مراجعتك لدى ${f.doctor_name} في ${state.clinic.name}. يسعدنا حجز موعد يناسبك.`, 'دعوة')}</div>`);
   for (const i of a.insurance) rows.push(`<div class="item"><div class="chip-ic c-red" style="width:34px;height:34px">${ic('shield')}</div><a class="grow" href="#/patient/${i.patient_id}" style="color:inherit"><b>${esc(i.name)}</b><div class="xs muted">تأمين ${esc(i.insurer_name)} ينتهي ${fmtShort(i.insurance_expiry)}</div></a></div>`);
   for (const i of a.lowStock) rows.push(`<a class="item" href="#/stock"><div class="chip-ic c-red" style="width:34px;height:34px">${ic('box')}</div><div class="grow"><b>${esc(i.name)}</b><div class="xs muted">${i.qty <= i.min_qty ? `المتوفر <span class="num">${fmtNum(i.qty, 0)}</span> ${esc(i.unit || '')} فقط` : `تنتهي صلاحيته ${fmtShort(i.expiry)}`}</div></div></a>`);
+  if (window.plusAlertItems) rows.unshift(...plusAlertItems(a));
   if (window.growthAlertItems) rows.push(...growthAlertItems(a));
   return rows.slice(0, limit);
 }

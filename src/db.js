@@ -561,5 +561,149 @@ addColumn('invoices', 'ref_invoice_id', 'INTEGER');
 addColumn('invoices', 'replaces_id', 'INTEGER');
 addColumn('invoices', 'credit_reason', 'TEXT');
 
+// February list, part one: wallet and points, memberships, gift cards, payment plans, reviews, procedure cost,
+// attendance and payroll, no-show risk and the patient portal.
+db.exec(`
+CREATE TABLE IF NOT EXISTS wallet_moves (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  kind TEXT NOT NULL,
+  amount REAL NOT NULL,
+  pay_method TEXT,
+  invoice_id INTEGER,
+  gift_card_id INTEGER,
+  note TEXT,
+  user_id INTEGER,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS loyalty_moves (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  points INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  invoice_id INTEGER,
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS membership_plans (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  name TEXT NOT NULL,
+  fee REAL NOT NULL DEFAULT 0,
+  months INTEGER NOT NULL DEFAULT 1,
+  discount_pct REAL NOT NULL DEFAULT 0,
+  perks TEXT,
+  color TEXT,
+  active INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS memberships (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  plan_id INTEGER NOT NULL REFERENCES membership_plans(id),
+  starts_on TEXT NOT NULL,
+  ends_on TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  renewals INTEGER NOT NULL DEFAULT 0,
+  invoice_id INTEGER,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gift_cards (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  code TEXT UNIQUE NOT NULL,
+  amount REAL NOT NULL,
+  buyer_name TEXT, buyer_phone TEXT, recipient_name TEXT, recipient_phone TEXT, message TEXT,
+  pay_method TEXT,
+  sold_by INTEGER,
+  sold_at TEXT NOT NULL,
+  expires_on TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  redeemed_patient_id INTEGER,
+  redeemed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS installment_plans (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  invoice_id INTEGER NOT NULL REFERENCES invoices(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  amount REAL NOT NULL,
+  count INTEGER NOT NULL,
+  every TEXT NOT NULL DEFAULT 'month',
+  status TEXT NOT NULL DEFAULT 'active',
+  created_by INTEGER,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS installments (
+  id INTEGER PRIMARY KEY,
+  plan_id INTEGER NOT NULL REFERENCES installment_plans(id),
+  n INTEGER NOT NULL,
+  due_on TEXT NOT NULL,
+  amount REAL NOT NULL,
+  paid_amount REAL NOT NULL DEFAULT 0,
+  paid_at TEXT,
+  pay_method TEXT
+);
+CREATE TABLE IF NOT EXISTS service_materials (
+  id INTEGER PRIMARY KEY,
+  service_id INTEGER NOT NULL REFERENCES services(id),
+  stock_item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  qty REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS staff_attendance (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  day TEXT NOT NULL,
+  in_at TEXT,
+  out_at TEXT,
+  note TEXT,
+  UNIQUE (user_id, day)
+);
+CREATE TABLE IF NOT EXISTS payroll_adjust (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  month TEXT NOT NULL,
+  amount REAL NOT NULL,
+  note TEXT
+);
+CREATE TABLE IF NOT EXISTS payroll_runs (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  month TEXT NOT NULL,
+  total REAL NOT NULL,
+  expense_id INTEGER,
+  approved_by INTEGER,
+  approved_at TEXT,
+  snapshot TEXT,
+  UNIQUE (clinic_id, month)
+);
+CREATE INDEX IF NOT EXISTS idx_wallet_patient ON wallet_moves(patient_id);
+CREATE INDEX IF NOT EXISTS idx_wallet_invoice ON wallet_moves(invoice_id);
+CREATE INDEX IF NOT EXISTS idx_loyalty_patient ON loyalty_moves(patient_id);
+CREATE INDEX IF NOT EXISTS idx_memberships_patient ON memberships(patient_id);
+CREATE INDEX IF NOT EXISTS idx_inst_plan ON installments(plan_id);
+CREATE INDEX IF NOT EXISTS idx_attendance_day ON staff_attendance(clinic_id, day);
+`);
+addColumn('clinics', 'loyalty_on', 'INTEGER NOT NULL DEFAULT 1');
+addColumn('clinics', 'loyalty_rate', 'REAL NOT NULL DEFAULT 1');
+addColumn('clinics', 'loyalty_value', 'REAL NOT NULL DEFAULT 0.1');
+addColumn('clinics', 'loyalty_min', 'INTEGER NOT NULL DEFAULT 100');
+addColumn('clinics', 'google_review_url', 'TEXT');
+addColumn('users', 'base_salary', 'REAL NOT NULL DEFAULT 0');
+addColumn('resources', 'hourly_cost', 'REAL NOT NULL DEFAULT 0');
+addColumn('services', 'extra_cost', 'REAL NOT NULL DEFAULT 0');
+addColumn('appointments', 'review_sent_at', 'TEXT');
+addColumn('appointments', 'google_clicked', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('appointments', 'complaint_status', 'TEXT');
+addColumn('appointments', 'complaint_note', 'TEXT');
+addColumn('appointments', 'complaint_closed_at', 'TEXT');
+addColumn('appointments', 'risk_called_at', 'TEXT');
+addColumn('patients', 'portal_token', 'TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_token ON patients(portal_token)');
+
 db.dataDir = dataDir;
 module.exports = db;

@@ -174,7 +174,7 @@ app.put('/api/clinic', auth, role('admin'), wrap((req) => {
 
 // ---------- users ----------
 app.get('/api/users', auth, wrap((req) =>
-  db.prepare('SELECT id,name,email,role,specialty,active,commission_pct,photo,room,license_no,stamp FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
+  db.prepare('SELECT id,name,email,role,specialty,active,commission_pct,base_salary,photo,room,license_no,stamp FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
 
 // A profile photo is either one of the bundled images or a small JPEG the browser resized before upload.
 function cleanPhoto(v) {
@@ -231,6 +231,7 @@ const PATIENT_FIELDS = ['name', 'national_id', 'id_type', 'nationality', 'gender
   'blood_type', 'allergies', 'chronic', 'insurer_id', 'policy_no', 'member_no', 'insurance_expiry', 'notes', 'source', 'referred_by'];
 let growth = null;
 let docsMod = null; // set once the January growth module is mounted below
+let plusMod = null; // wallet, memberships, payment plans and the rest of the February set
 
 function validatePatient(f) {
   if (f.national_id && !/^[12]\d{9}$/.test(f.national_id)) throw new HttpError(400, 'رقم الهوية/الإقامة يجب أن يكون 10 أرقام ويبدأ بـ 1 أو 2');
@@ -504,10 +505,15 @@ function issueInvoice(cid, body) {
   return { id, invoice_no: invoiceNo, total: c.total };
 }
 app.post('/api/invoices', auth, role('admin', 'reception', 'accountant', 'doctor'), wrap((req) => {
-  const ref = growth.referralDiscount(req.user.clinic_id, req.body.patient_id, req.body.referral_credits);
+  const cid = req.user.clinic_id;
+  const ref = growth.referralDiscount(cid, req.body.patient_id, req.body.referral_credits);
+  const member = req.body.use_membership ? plusMod.membershipDiscount(cid, req.body.patient_id, req.body.items) : 0;
+  const extra = round2(ref.amount + member);
   const out = db.transaction(() => {
-    const inv = issueInvoice(req.user.clinic_id, ref.amount ? { ...req.body, discount: round2((Number(req.body.discount) || 0) + ref.amount) } : req.body);
+    const inv = issueInvoice(cid, extra ? { ...req.body, discount: round2((Number(req.body.discount) || 0) + extra) } : req.body);
     ref.mark(inv.id);
+    const full = db.prepare('SELECT * FROM invoices WHERE id=?').get(inv.id);
+    if (full.paid > 0) plusMod.onPaid(cid, full, full.paid, full.pay_method, req.user.id);
     return inv;
   })();
   audit(req, 'create', 'invoice', out.id);
@@ -542,14 +548,24 @@ app.get('/api/invoices/:id', auth, wrap(async (req) => {
   return inv;
 }));
 
-app.post('/api/invoices/:id/pay', auth, role('admin', 'reception', 'accountant'), wrap((req) => {
-  const inv = db.prepare('SELECT * FROM invoices WHERE id=? AND clinic_id=?').get(req.params.id, req.user.clinic_id);
-  if (!inv || inv.status === 'void') throw new HttpError(404, 'الفاتورة غير موجودة');
-  const paid = Math.min(round2(inv.paid + Number(req.body.amount || 0)), inv.patient_share);
+// Every payment on an invoice goes through here, so the wallet and loyalty points stay in step.
+function payInvoice(cid, id, amount, method, userId) {
+  const inv = db.prepare('SELECT * FROM invoices WHERE id=? AND clinic_id=?').get(id, cid);
+  if (!inv || inv.status === 'void' || inv.doc_type === 'credit') throw new HttpError(404, 'الفاتورة غير موجودة');
+  const paid = Math.min(round2(inv.paid + Number(amount || 0)), inv.patient_share);
+  const delta = round2(paid - inv.paid);
+  if (!(delta > 0)) throw new HttpError(400, 'لا يوجد مبلغ للتحصيل');
   const status = paid >= inv.patient_share ? 'paid' : paid > 0 ? 'partial' : 'issued';
-  db.prepare('UPDATE invoices SET paid=?, status=?, pay_method=COALESCE(?,pay_method) WHERE id=?').run(paid, status, req.body.pay_method || null, inv.id);
-  audit(req, 'pay', 'invoice', inv.id);
-  return { ok: true, paid, status };
+  return db.transaction(() => {
+    plusMod.onPaid(cid, inv, delta, method, userId);
+    db.prepare('UPDATE invoices SET paid=?, status=?, pay_method=COALESCE(?,pay_method) WHERE id=?').run(paid, status, method || null, inv.id);
+    return { paid, status };
+  })();
+}
+app.post('/api/invoices/:id/pay', auth, role('admin', 'reception', 'accountant'), wrap((req) => {
+  const out = payInvoice(req.user.clinic_id, req.params.id, req.body.amount, req.body.pay_method, req.user.id);
+  audit(req, 'pay', 'invoice', +req.params.id);
+  return { ok: true, ...out };
 }));
 
 app.post('/api/invoices/:id/claim', auth, role('admin', 'accountant'), wrap((req) => {
@@ -564,7 +580,10 @@ app.post('/api/invoices/:id/claim', auth, role('admin', 'accountant'), wrap((req
 app.post('/api/invoices/:id/void', auth, role('admin'), wrap((req) => {
   const inv = db.prepare('SELECT * FROM invoices WHERE id=? AND clinic_id=?').get(req.params.id, req.user.clinic_id);
   if (!inv || inv.status === 'void' || inv.doc_type === 'credit') throw new HttpError(404, 'الفاتورة غير موجودة أو ملغاة');
-  const cn = db.transaction(() => docsMod.createCreditNote(req.user.clinic_id, inv, req.body?.reason || 'إلغاء الفاتورة', req.user.id))();
+  const cn = db.transaction(() => {
+    plusMod.onVoid(req.user.clinic_id, inv, req.user.id);
+    return docsMod.createCreditNote(req.user.clinic_id, inv, req.body?.reason || 'إلغاء الفاتورة', req.user.id);
+  })();
   audit(req, 'void', 'invoice', inv.id);
   return { ok: true, credit_note: cn };
 }));
@@ -639,7 +658,8 @@ app.get('/api/closing', auth, role('admin', 'accountant', 'reception'), wrap((re
   const expenses = db.prepare('SELECT * FROM expenses WHERE clinic_id=? AND spent_on=? ORDER BY id').all(cid, date);
   const cashIn = byMethod.filter((m) => m.method === 'نقدي').reduce((s, m) => s + m.amount, 0);
   const cashOut = expenses.filter((e) => e.pay_method === 'نقدي').reduce((s, e) => s + e.amount, 0);
-  return { date, byMethod, totals: t, expenses, expensesTotal: round2(expenses.reduce((s, e) => s + e.amount, 0)), drawer: round2(cashIn - cashOut) };
+  const extra = plusMod.closingExtra(cid, date);
+  return { date, byMethod, totals: t, expenses, expensesTotal: round2(expenses.reduce((s, e) => s + e.amount, 0)), extra, drawer: round2(cashIn + extra.cash - cashOut) };
 }));
 
 // ---------- inventory ----------
@@ -742,7 +762,7 @@ app.post('/api/public/rate/:token', wrap((req) => {
   const r = db.prepare('UPDATE appointments SET rating=?, rating_comment=? WHERE rate_token=? AND rating IS NULL')
     .run(stars, String(req.body.comment || '').slice(0, 500) || null, req.params.token);
   if (!r.changes) throw new HttpError(409, 'تم استلام تقييمك مسبقاً');
-  return { ok: true };
+  return { ok: true, ...plusMod.afterRating(req.params.token, stars) };
 }));
 
 // ---------- patient recall ----------
@@ -868,7 +888,7 @@ app.get('/api/alerts', auth, wrap((req) => {
     WHERE a.clinic_id=? AND a.status='booked' AND substr(a.start_at,1,10)=date(?, '+1 day') ORDER BY a.start_at`).all(cid, d);
   const results = db.prepare(`SELECT COUNT(*) n FROM orders WHERE clinic_id=? AND status='ordered'`).get(cid).n;
   const lowStock = db.prepare(`SELECT id,name,qty,min_qty,unit,expiry FROM stock_items WHERE clinic_id=? AND (qty <= min_qty OR (expiry IS NOT NULL AND expiry <= date(?, '+30 days'))) ORDER BY name LIMIT 20`).all(cid, d);
-  return { followups, insurance, unconfirmed, pendingOrders: results, lowStock, ...growth.alerts(cid) };
+  return { followups, insurance, unconfirmed, pendingOrders: results, lowStock, ...growth.alerts(cid), ...plusMod.alerts(cid) };
 }));
 
 // ---------- dashboard & reports ----------
@@ -988,12 +1008,13 @@ app.post('/api/public/:slug/book', wrap((req) => {
 
 // ---------- errors & SPA ----------
 const features = require('./features')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, addMinutes, assertFree, assertResourceFree, nextQueueNo, issueInvoice });
-docsMod = require('./docs')(app, { auth, role, wrap, HttpError, audit, nowLocal, round2, issueInvoice, zatcaQr });
+plusMod = require('./plus')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, issueInvoice, payInvoice });
+docsMod = require('./docs')(app, { auth, role, wrap, HttpError, audit, nowLocal, round2, issueInvoice, zatcaQr, getPlus: () => plusMod });
 growth = require('./growth')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, assertFree, createPatient });
 app.use('/api', (req, res) => res.status(404).json({ error: 'غير موجود' }));
 app.get('/book/:slug', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'book.html')));
 app.get('/rate/:token', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'rate.html')));
-for (const [route, file] of [['/a/:token', 'appt.html'], ['/checkin/:slug', 'checkin.html'], ['/plan/:token', 'plan.html'], ['/tv/:token', 'tv.html'], ['/d/:token', 'doc.html']])
+for (const [route, file] of [['/a/:token', 'appt.html'], ['/checkin/:slug', 'checkin.html'], ['/plan/:token', 'plan.html'], ['/tv/:token', 'tv.html'], ['/d/:token', 'doc.html'], ['/p/:token', 'portal.html']])
   app.get(route, (req, res) => res.sendFile(path.join(__dirname, '..', 'public', file)));
 app.use((err, req, res, next) => {
   const status = err.status || 500;

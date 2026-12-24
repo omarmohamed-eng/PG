@@ -385,3 +385,5 @@ canvas.sig { width: 100%; height: 170px; border: 1.5px dashed var(--faint); bord
   body.printing-x #printx .a4 { box-shadow: none; border-radius: 0; width: 100%; min-height: 100vh; padding: 14mm 14mm 8mm; }
 }
 @media (max-width: 900px) { .doc-stage .a4 { transform: scale(var(--fit, 1)); transform-origin: top right; } [dir="ltr"] .doc-stage .a4 { transform-origin: top left; } }
+
+.field input[type=color] { height: 42px; padding: 4px 6px; cursor: pointer; }

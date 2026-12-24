@@ -42,7 +42,20 @@ let stars = 0;
   btns.forEach((b) => b.addEventListener('click', () => { stars = Number(b.dataset.n); btns.forEach((x) => x.classList.toggle('on', Number(x.dataset.n) <= stars)); document.getElementById('send').disabled = false; }));
   document.getElementById('send').addEventListener('click', async () => {
     const res = await fetch('/api/public/rate/' + token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stars, comment: document.getElementById('c').value }) });
-    done(res.ok ? 'شكراً على تقييمك' : 'تم استلام تقييمك مسبقاً');
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) return done('تم استلام تقييمك مسبقاً');
+    if (out.complaint) {
+      box.innerHTML = `<div style="font-size:46px">🤝</div><h2>نعتذر أن الزيارة لم تكن كما تتمنى</h2><p class="muted">وصلت ملاحظتك لمدير العيادة مباشرة، وسيتواصل معك قريباً.</p>`;
+      return;
+    }
+    if (out.google && /^https:\/\//.test(out.google)) {
+      box.innerHTML = `<div style="font-size:46px">💚</div><h2>شكراً على تقييمك</h2><p class="muted">يسعدنا أن تشارك تجربتك على جوجل، فهي تساعد غيرك في اختيار العيادة.</p>
+        <a class="btn primary" id="g" target="_blank" rel="noopener" style="width:100%;justify-content:center;margin-top:10px">⭐ قيّمنا على جوجل</a>`;
+      const g = document.getElementById('g'); g.href = out.google;
+      g.addEventListener('click', () => fetch('/api/public/rate/' + token + '/google', { method: 'POST' }));
+      return;
+    }
+    done('شكراً على تقييمك');
   });
 })();
 </script>

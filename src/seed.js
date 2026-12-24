@@ -396,6 +396,123 @@ db.transaction(() => {
     if (n % 3 === 2) rate.run(token, null, null, r.id);
     else rate.run(token, [5, 5, 4, 5, 4, 5, 3][n % 7], comments[n % 7], r.id);
   });
+  // February set: wallet and points, memberships, gift cards, payment plans, reviews, procedure costs, attendance and payroll, portal.
+  {
+    const now = (off = 0, t = '12:00:00') => `${riyadh(off)} ${t}`;
+    const ptRow = (id) => db.prepare('SELECT * FROM patients WHERE id=?').get(id);
+    const mkInv = (pid, desc, svcId, unit, off, paid, method) => {
+      const c = computeInvoice(clinic, ptRow(pid), null, [{ qty: 1, unit_price: unit, line_total: unit }], 0);
+      const at = now(off, '11:30:00');
+      const seq = db.prepare("SELECT MAX(CAST(substr(invoice_no, -5) AS INTEGER)) m FROM invoices WHERE clinic_id=? AND invoice_no LIKE 'INV-%'").get(cid).m + 1;
+      const id = inv.run(cid, `INV-${year}-${String(seq).padStart(5, '0')}`, pid, null, at, c.subtotal, c.discount, c.vatRate, c.vat, c.total, null, 0, c.patientShare,
+        Math.min(paid, c.patientShare), paid ? method : null, null, paid >= c.patientShare ? 'paid' : paid > 0 ? 'partial' : 'issued',
+        zatcaQr({ sellerName: clinic.name, vatNumber: clinic.vat_number, timestamp: at.replace(' ', 'T') + '+03:00', total: c.total, vat: c.vat })).lastInsertRowid;
+      item.run(id, svcId, desc, 1, unit, unit);
+      chainInvoice(id);
+      return { id, share: c.patientShare };
+    };
+    // loyalty: 1 point per 10 SAR paid on past invoices
+    const earn = db.prepare('INSERT INTO loyalty_moves (clinic_id,patient_id,points,kind,invoice_id,note,created_at) VALUES (?,?,?,?,?,?,?)');
+    for (const x of db.prepare("SELECT id, patient_id, invoice_no, paid, issued_at FROM invoices WHERE clinic_id=? AND paid>0 AND status<>'void'").all(cid)) {
+      const pts = Math.floor(x.paid / 10);
+      if (pts > 0) earn.run(cid, x.patient_id, pts, 'earn', x.id, x.invoice_no, x.issued_at);
+    }
+    db.prepare('UPDATE clinics SET google_review_url=? WHERE id=?').run('https://g.page/r/demo-clinic/review', cid);
+    // wallet
+    const wm = db.prepare('INSERT INTO wallet_moves (clinic_id,patient_id,kind,amount,pay_method,invoice_id,gift_card_id,note,user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)');
+    wm.run(cid, patients[0].id, 'topup', 1500, 'مدى', null, null, 'دفعة مقدمة لخطة علاج الأسنان', null, now(-12));
+    wm.run(cid, patients[0].id, 'spend', -400, null, null, null, null, null, now(-6));
+    wm.run(cid, patients[3].id, 'topup', 1000, 'نقدي', null, null, null, null, now(-20));
+    wm.run(cid, patients[5].id, 'topup', 500, 'Apple Pay', null, null, null, null, now(-3));
+    wm.run(cid, patients[8].id, 'topup', 750, 'نقدي', null, null, null, null, now(0, '10:15:00'));
+    // memberships
+    const mp = db.prepare('INSERT INTO membership_plans (clinic_id,name,fee,months,discount_pct,perks,color) VALUES (?,?,?,?,?,?,?)');
+    const skin = mp.run(cid, 'عضوية البشرة الشهرية', 299, 1, 15, 'جلسة تنظيف بشرة مجانية كل شهر\nخصم 15% على الليزر والحقن\nأولوية في الحجز', '#7c3aed').lastInsertRowid;
+    const smile = mp.run(cid, 'عضوية الابتسامة السنوية', 899, 12, 20, 'تنظيف أسنان مرتين في السنة\nخصم 20% على الحشوات والتيجان\nكشف طوارئ مجاني', '#0e7c86').lastInsertRowid;
+    mp.run(cid, 'عضوية العائلة', 1499, 12, 10, 'خصم 10% لكل أفراد العائلة\nكشف أطفال مجاني كل 3 أشهر', '#d97706');
+    const mem = db.prepare('INSERT INTO memberships (clinic_id,patient_id,plan_id,starts_on,ends_on,status,renewals,invoice_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)');
+    [[patients[2], skin, -26, 299, 0], [patients[5], skin, -12, 299, 1], [patients[9], skin, -95, 299, 3], [patients[0], smile, -60, 899, 0], [patients[11], smile, -200, 899, 0]].forEach(([pt, plan, off, fee, ren]) => {
+      const i = mkInv(pt.id, plan === skin ? 'عضوية: عضوية البشرة الشهرية' : 'عضوية: عضوية الابتسامة السنوية', null, fee, plan === skin ? Math.max(off, -25) : off, 1e9, 'مدى');
+      const start = riyadh(off);
+      const months = plan === skin ? ren + 1 : 12;
+      const d = new Date(start + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + months); d.setUTCDate(d.getUTCDate() - 1);
+      mem.run(cid, pt.id, plan, start, d.toISOString().slice(0, 10), 'active', ren, i.id, now(off));
+    });
+    // gift cards
+    const gc = db.prepare(`INSERT INTO gift_cards (clinic_id,code,amount,buyer_name,buyer_phone,recipient_name,recipient_phone,message,pay_method,sold_by,sold_at,expires_on,status,redeemed_patient_id,redeemed_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    const reception = db.prepare("SELECT id FROM users WHERE clinic_id=? AND role='reception'").get(cid).id;
+    gc.run(cid, 'GC-7KQ2-M9XA', 1000, 'فيصل الدوسري', '0551112233', 'هيفاء الدوسري', '0554445566', 'كل عام وأنتِ بخير يا أحلى زوجة', 'مدى', reception, now(-9), riyadh(356), 'active', null, null);
+    const g2 = gc.run(cid, 'GC-P4TR-8LWE', 500, 'منيرة العنزي', '0557778899', 'لمى العنزي', '0552223344', 'مبروك التخرج', 'Apple Pay', reception, now(-30), riyadh(335), 'redeemed', patients[6].id, now(-14)).lastInsertRowid;
+    wm.run(cid, patients[6].id, 'gift', 500, null, null, g2, 'GC-P4TR-8LWE', reception, now(-14));
+    gc.run(cid, 'GC-H3NS-2VDC', 2000, 'شركة الأفق', '0112223344', 'أحمد الزهراني', '0559990011', 'شكراً لجهودك هذا العام', 'تحويل', reception, now(-2), riyadh(363), 'active', null, null);
+    // payment plans: one on time, one with an overdue payment
+    const ip = db.prepare('INSERT INTO installment_plans (clinic_id,invoice_id,patient_id,amount,count,every,status,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)');
+    const it = db.prepare('INSERT INTO installments (plan_id,n,due_on,amount,paid_amount,paid_at,pay_method) VALUES (?,?,?,?,?,?,?)');
+    const crownSvc = byName('تاج زيركون'), fillerSvc = byName('فيلر (1 مل)');
+    const i1 = mkInv(patients[0].id, crownSvc.name, crownSvc.id, 1800 * 2, -45, 1200, 'مدى');
+    const left1 = Math.round((i1.share - 1200) * 100) / 100, per1 = Math.floor(left1 / 3 * 100) / 100;
+    const pl1 = ip.run(cid, i1.id, patients[0].id, left1, 3, 'month', 'active', reception, now(-45)).lastInsertRowid;
+    it.run(pl1, 1, riyadh(-15), per1, per1, now(-15), 'مدى'); it.run(pl1, 2, riyadh(15), per1, 0, null, null); it.run(pl1, 3, riyadh(45), Math.round((left1 - per1 * 2) * 100) / 100, 0, null, null);
+    db.prepare('UPDATE invoices SET paid=paid+?, status=? WHERE id=?').run(per1, 'partial', i1.id);
+    const i2 = mkInv(patients[4].id, fillerSvc.name + ' × 2', fillerSvc.id, 3000, -50, 1000, 'نقدي');
+    const left2 = Math.round((i2.share - 1000) * 100) / 100, per2 = Math.floor(left2 / 4 * 100) / 100;
+    const pl2 = ip.run(cid, i2.id, patients[4].id, left2, 4, '2weeks', 'active', reception, now(-50)).lastInsertRowid;
+    it.run(pl2, 1, riyadh(-36), per2, per2, now(-36), 'نقدي'); it.run(pl2, 2, riyadh(-22), per2, per2, now(-21), 'نقدي');
+    it.run(pl2, 3, riyadh(-8), per2, 0, null, null); it.run(pl2, 4, riyadh(6), Math.round((left2 - per2 * 3) * 100) / 100, 0, null, null);
+    db.prepare('UPDATE invoices SET paid=paid+?, status=? WHERE id=?').run(per2 * 2, 'partial', i2.id);
+    // complaints from low ratings, one already handled
+    const low = db.prepare("SELECT id FROM appointments WHERE clinic_id=? AND rating<=3 ORDER BY start_at DESC").all(cid);
+    low.forEach((r, n) => db.prepare('UPDATE appointments SET complaint_status=?, complaint_note=?, complaint_closed_at=? WHERE id=?')
+      .run(n === 0 ? 'open' : 'closed', n === 0 ? null : 'اتصلنا بالمريض واعتذرنا عن التأخير، وحجزنا له موعد متابعة بدون رسوم', n === 0 ? null : now(-1), r.id));
+    db.prepare("UPDATE appointments SET google_clicked=1 WHERE clinic_id=? AND rating>=4 AND id % 2 = 0").run(cid);
+    db.prepare("UPDATE appointments SET review_sent_at=start_at WHERE clinic_id=? AND rate_token IS NOT NULL AND rating IS NOT NULL").run(cid);
+    // procedure costs: materials from stock, device hour, salaries
+    const stockId = (name) => db.prepare('SELECT id FROM stock_items WHERE clinic_id=? AND name=?').get(cid, name)?.id;
+    const sm = db.prepare('INSERT INTO service_materials (service_id,stock_item_id,qty) VALUES (?,?,?)');
+    const btxSvc = byName('حقن بوتوكس'), fclSvc = byName('تنظيف بشرة'), clnSvc = byName('تنظيف أسنان'), filSvc = byName('حشوة تجميلية');
+    [[btxSvc.id, 'بوتوكس 100 وحدة', 0.4], [btxSvc.id, 'كريم مخدر موضعي', 0.1], [btxSvc.id, 'قفازات طبية (مقاس M)', 0.04], [fillerSvc.id, 'فيلر هيالورونيك 1 مل', 1], [fillerSvc.id, 'كريم مخدر موضعي', 0.15],
+      [laserSvc.id, 'قفازات طبية (مقاس M)', 0.04], [laserSvc.id, 'شاش معقم', 1], [fclSvc.id, 'شاش معقم', 2], [fclSvc.id, 'قفازات طبية (مقاس M)', 0.04], [clnSvc.id, 'قفازات طبية (مقاس M)', 0.04], [clnSvc.id, 'كمامات جراحية', 0.02],
+      [filSvc.id, 'قفازات طبية (مقاس M)', 0.04], [filSvc.id, 'حقن 5 مل', 0.05]].forEach(([sid, name, q]) => { const x = stockId(name); if (x) sm.run(sid, x, q); });
+    db.prepare('UPDATE services SET extra_cost=? WHERE id=?').run(25, fclSvc.id);
+    db.prepare('UPDATE services SET extra_cost=? WHERE id=?').run(60, filSvc.id);
+    db.prepare('UPDATE resources SET hourly_cost=? WHERE id=?').run(120, laserDevice);
+    db.prepare('UPDATE resources SET hourly_cost=? WHERE clinic_id=? AND name=?').run(40, cid, 'عيادة الأسنان');
+    const sal = db.prepare('UPDATE users SET base_salary=? WHERE id=?');
+    sal.run(28000, docs[0]); sal.run(24000, docs[1]); sal.run(26000, docs[2]); sal.run(25000, dentist);
+    db.prepare("UPDATE users SET base_salary=6500 WHERE clinic_id=? AND role='reception'").run(cid);
+    db.prepare("UPDATE users SET base_salary=18000 WHERE clinic_id=? AND role='admin'").run(cid);
+    const adj = db.prepare('INSERT INTO payroll_adjust (clinic_id,user_id,month,amount,note) VALUES (?,?,?,?,?)');
+    adj.run(cid, reception, riyadh().slice(0, 7), 500, 'مكافأة أداء');
+    adj.run(cid, docs[1], riyadh().slice(0, 7), -400, 'خصم تأخير متكرر');
+    // attendance for the working days of this month so far
+    const att = db.prepare('INSERT OR IGNORE INTO staff_attendance (clinic_id,user_id,day,in_at,out_at) VALUES (?,?,?,?,?)');
+    const staff = db.prepare('SELECT id FROM users WHERE clinic_id=? AND active=1').all(cid).map((x) => x.id);
+    const todayD = riyadh();
+    for (let off = -40; off <= 0; off++) {
+      const day = riyadh(off);
+      if (day.slice(0, 7) !== todayD.slice(0, 7) && off < -30) continue;
+      if (new Date(day + 'T12:00:00Z').getUTCDay() === 5) continue;
+      staff.forEach((uid, n) => {
+        if ((uid * 7 + off * 3) % 13 === 0) return;
+        const late = (uid + off) % 6 === 0 ? 18 + (uid % 4) * 7 : (uid * 3 + off) % 9;
+        const mins = 9 * 60 - 5 + late;
+        const inAt = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+        const outM = 17 * 60 + ((uid + off) % 5) * 9;
+        att.run(cid, uid, day, inAt, off === 0 ? null : `${String(Math.floor(outM / 60)).padStart(2, '0')}:${String(outM % 60).padStart(2, '0')}`);
+      });
+    }
+    // no-show history so the risk list has something to rank
+    const upcoming = db.prepare("SELECT * FROM appointments WHERE clinic_id=? AND status='booked' AND substr(start_at,1,10) BETWEEN ? AND ? ORDER BY start_at").all(cid, riyadh(1), riyadh(4));
+    const pastA = db.prepare("INSERT INTO appointments (clinic_id,patient_id,doctor_id,service_id,start_at,duration_min,status,source,created_at) VALUES (?,?,?,?,?,?,?,?,?)");
+    upcoming.slice(0, 6).forEach((ap, n) => {
+      const misses = n < 3 ? 2 : 1;
+      for (let m = 0; m < misses; m++) pastA.run(cid, ap.patient_id, ap.doctor_id, ap.service_id, `${riyadh(-18 - m * 31)} 10:00`, 20, 'no_show', 'online', `${riyadh(-25 - m * 31)} 09:00:00`);
+      db.prepare('UPDATE appointments SET created_at=?, source=? WHERE id=?').run(`${riyadh(n < 3 ? -16 : -8)} 09:00:00`, n % 2 ? 'reception' : 'online', ap.id);
+    });
+    // patient portal link for the demo patient
+    db.prepare('UPDATE patients SET portal_token=? WHERE id=?').run(require('crypto').randomBytes(16).toString('hex'), patients[0].id);
+  }
 })();
 
 console.log('Demo clinic created. Login: admin@demo.sa');

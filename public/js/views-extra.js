@@ -150,7 +150,7 @@ routes.recall = async (view) => {
   const list = data.list.filter((r) => filter === 'all' || r.reason === filter);
   const rate = data.stats.contacted ? Math.round(data.stats.booked / data.stats.contacted * 100) : 0;
   const chip = (key, val, label) => `<button class="btn sm ${(key === 'm' ? months === val : filter === val) ? 'primary' : 'ghost'}" onclick="recallSet('${key}','${val}')">${label}</button>`;
-  view.innerHTML = `${pageHead('استدعاء المرضى', 'مرضى فاتهم موعد المراجعة أو غابوا عن العيادة من فترة، برسالة واتساب جاهزة', can('admin') ? `<button class="btn" onclick="recallMsgForm()">${ic('edit')}نص الرسالة</button>` : '')}
+  view.innerHTML = `${pageHead('استدعاء المرضى', 'مرضى فاتهم موعد المراجعة أو غابوا عن العيادة من فترة، برسالة واتساب جاهزة', `<a class="btn" href="#/risk">${ic('alert')}مواعيد قد يغيب عنها</a>` + can('admin') ? `<button class="btn" onclick="recallMsgForm()">${ic('edit')}نص الرسالة</button>` : '')}
     <div class="grid g4 mb">${kpi('users', 'brand', 'بحاجة لاتصال', `<span class="num">${data.list.length}</span>`, 'مريض في القائمة')}${kpi('clock', fu ? 'amber' : 'green', 'فاتهم موعد المراجعة', `<span class="num">${fu}</span>`, 'حدده الطبيب ولم يحجزوا')}${kpi('phone', 'blue', 'اتصالات هذا الأسبوع', `<span class="num">${data.stats.week}</span>`, 'سجلها الفريق')}${kpi('check', 'violet', 'نسبة الرجوع', `<span class="num">${rate}%</span>`, `حجز ${data.stats.booked} من ${data.stats.contacted} خلال 90 يوم`)}</div>
     <div class="card mb"><div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap">
       <div class="row" style="gap:6px;flex-wrap:wrap"><span class="muted small">آخر زيارة قبل</span>${chip('m', 3, '3 أشهر')}${chip('m', 6, '6 أشهر')}${chip('m', 12, 'سنة كاملة')}</div>
