@@ -7,7 +7,8 @@ function invoiceXml(inv, chain) {
   const items = db.prepare('SELECT description,qty,unit_price,line_total FROM invoice_items WHERE invoice_id=? ORDER BY id').all(inv.id);
   const seller = db.prepare('SELECT * FROM clinics WHERE id=?').get(inv.clinic_id);
   const buyer = db.prepare('SELECT name FROM patients WHERE id=?').get(inv.patient_id);
-  return buildInvoiceXml({ invoice: inv, items, seller, buyer, chain: chain || { uuid: inv.uuid, icv: inv.icv, pih: inv.pih } });
+  const ref = inv.ref_invoice_id ? db.prepare('SELECT invoice_no FROM invoices WHERE id=?').get(inv.ref_invoice_id) : null;
+  return buildInvoiceXml({ invoice: { ...inv, ref_invoice_no: ref && ref.invoice_no }, items, seller, buyer, chain: chain || { uuid: inv.uuid, icv: inv.icv, pih: inv.pih } });
 }
 
 // Call inside the transaction that created the invoice, after its items are saved.

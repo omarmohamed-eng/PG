@@ -158,9 +158,13 @@ app.get('/api/me', auth, wrap((req) => {
 // ---------- clinic settings ----------
 const CLINIC_FIELDS = ['referral_reward', 'name', 'name_en', 'vat_number', 'cr_number', 'license_number', 'phone', 'city', 'address',
   'vat_rate', 'online_booking', 'open_time', 'close_time', 'slot_min', 'zero_vat_citizens', 'recall_msg',
-  'street', 'building_no', 'district', 'postal_code'];
+  'street', 'building_no', 'district', 'postal_code', 'logo', 'doc_color', 'doc_header', 'doc_footer', 'doc_qr'];
 app.put('/api/clinic', auth, role('admin'), wrap((req) => {
   const f = pick(req.body, CLINIC_FIELDS);
+  if (f.logo !== undefined && f.logo !== null && f.logo !== '' && !(typeof f.logo === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(f.logo) && f.logo.length < 400000)) throw new HttpError(400, 'الشعار يجب أن يكون صورة أصغر من 300 كيلوبايت');
+  if (f.logo === '') f.logo = null;
+  if (f.doc_color !== undefined && !/^#[0-9a-fA-F]{6}$/.test(f.doc_color)) throw new HttpError(400, 'اللون غير صحيح');
+  for (const k of ['doc_header', 'doc_footer']) if (f[k] != null) f[k] = String(f[k]).slice(0, 300);
   if (f.vat_number && !/^3\d{13}3$/.test(f.vat_number)) throw new HttpError(400, 'الرقم الضريبي يجب أن يكون 15 رقماً ويبدأ وينتهي بـ 3');
   const keys = Object.keys(f);
   if (keys.length) db.prepare(`UPDATE clinics SET ${keys.map((k) => `${k}=@${k}`).join(',')} WHERE id=@id`).run({ ...f, id: req.user.clinic_id });
@@ -170,7 +174,7 @@ app.put('/api/clinic', auth, role('admin'), wrap((req) => {
 
 // ---------- users ----------
 app.get('/api/users', auth, wrap((req) =>
-  db.prepare('SELECT id,name,email,role,specialty,active,commission_pct,photo,room FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
+  db.prepare('SELECT id,name,email,role,specialty,active,commission_pct,photo,room,license_no,stamp FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
 
 // A profile photo is either one of the bundled images or a small JPEG the browser resized before upload.
 function cleanPhoto(v) {
@@ -191,8 +195,12 @@ app.post('/api/users', auth, role('admin'), wrap((req) => {
 }));
 
 app.put('/api/users/:id', auth, role('admin'), wrap((req) => {
-  const f = pick(req.body, ['name', 'role', 'specialty', 'active', 'commission_pct', 'room']);
+  const f = pick(req.body, ['name', 'role', 'specialty', 'active', 'commission_pct', 'room', 'license_no']);
   if (req.body.photo !== undefined) f.photo = cleanPhoto(req.body.photo);
+  if (req.body.stamp !== undefined) {
+    if (req.body.stamp && !(typeof req.body.stamp === 'string' && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(req.body.stamp) && req.body.stamp.length < 300000)) throw new HttpError(400, 'صورة الختم غير صالحة');
+    f.stamp = req.body.stamp || null;
+  }
   if (req.body.password) f.password_hash = bcrypt.hashSync(req.body.password, 10);
   updateRow('users', req.params.id, req.user.clinic_id, f);
   audit(req, 'update', 'user', +req.params.id);
@@ -221,7 +229,8 @@ for (const [table, fields] of [['services', ['name', 'code', 'price', 'duration_
 // ---------- patients ----------
 const PATIENT_FIELDS = ['name', 'national_id', 'id_type', 'nationality', 'gender', 'birth_date', 'phone', 'email', 'city',
   'blood_type', 'allergies', 'chronic', 'insurer_id', 'policy_no', 'member_no', 'insurance_expiry', 'notes', 'source', 'referred_by'];
-let growth = null; // set once the January growth module is mounted below
+let growth = null;
+let docsMod = null; // set once the January growth module is mounted below
 
 function validatePatient(f) {
   if (f.national_id && !/^[12]\d{9}$/.test(f.national_id)) throw new HttpError(400, 'رقم الهوية/الإقامة يجب أن يكون 10 أرقام ويبدأ بـ 1 أو 2');
@@ -524,6 +533,12 @@ app.get('/api/invoices/:id', auth, wrap(async (req) => {
   inv.items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id=?').all(inv.id);
   inv.clinic = db.prepare('SELECT name,name_en,vat_number,cr_number,phone,city,address FROM clinics WHERE id=?').get(cid);
   inv.qr_image = await QRCode.toDataURL(inv.qr, { margin: 1, width: 180 });
+  inv.total_words = require('./docs').tafqit(inv.total);
+  const ref = (id) => (id ? db.prepare('SELECT id, invoice_no, doc_type FROM invoices WHERE id=?').get(id) : null);
+  inv.links = { ref: ref(inv.ref_invoice_id), replaces: ref(inv.replaces_id),
+    replaced_by: db.prepare('SELECT id, invoice_no FROM invoices WHERE replaces_id=?').get(inv.id) || null,
+    credit_note: db.prepare("SELECT id, invoice_no, credit_reason FROM invoices WHERE ref_invoice_id=? AND doc_type='credit'").get(inv.id) || null };
+  inv.clinic = db.prepare('SELECT name,name_en,vat_number,cr_number,phone,city,address,logo,doc_color FROM clinics WHERE id=?').get(cid);
   return inv;
 }));
 
@@ -545,10 +560,13 @@ app.post('/api/invoices/:id/claim', auth, role('admin', 'accountant'), wrap((req
   return { ok: true };
 }));
 
+// Cancelling a tax invoice issues a credit note that points at it (ZATCA does not allow deleting an issued invoice).
 app.post('/api/invoices/:id/void', auth, role('admin'), wrap((req) => {
-  updateRow('invoices', req.params.id, req.user.clinic_id, { status: 'void' });
-  audit(req, 'void', 'invoice', +req.params.id);
-  return { ok: true };
+  const inv = db.prepare('SELECT * FROM invoices WHERE id=? AND clinic_id=?').get(req.params.id, req.user.clinic_id);
+  if (!inv || inv.status === 'void' || inv.doc_type === 'credit') throw new HttpError(404, 'الفاتورة غير موجودة أو ملغاة');
+  const cn = db.transaction(() => docsMod.createCreditNote(req.user.clinic_id, inv, req.body?.reason || 'إلغاء الفاتورة', req.user.id))();
+  audit(req, 'void', 'invoice', inv.id);
+  return { ok: true, credit_note: cn };
 }));
 
 // ---------- lab & radiology orders ----------
@@ -970,11 +988,12 @@ app.post('/api/public/:slug/book', wrap((req) => {
 
 // ---------- errors & SPA ----------
 const features = require('./features')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, addMinutes, assertFree, assertResourceFree, nextQueueNo, issueInvoice });
+docsMod = require('./docs')(app, { auth, role, wrap, HttpError, audit, nowLocal, round2, issueInvoice, zatcaQr });
 growth = require('./growth')(app, { auth, role, wrap, HttpError, audit, pick, updateRow, today, nowLocal, round2, assertFree, createPatient });
 app.use('/api', (req, res) => res.status(404).json({ error: 'غير موجود' }));
 app.get('/book/:slug', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'book.html')));
 app.get('/rate/:token', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'rate.html')));
-for (const [route, file] of [['/a/:token', 'appt.html'], ['/checkin/:slug', 'checkin.html'], ['/plan/:token', 'plan.html'], ['/tv/:token', 'tv.html']])
+for (const [route, file] of [['/a/:token', 'appt.html'], ['/checkin/:slug', 'checkin.html'], ['/plan/:token', 'plan.html'], ['/tv/:token', 'tv.html'], ['/d/:token', 'doc.html']])
   app.get(route, (req, res) => res.sendFile(path.join(__dirname, '..', 'public', file)));
 app.use((err, req, res, next) => {
   const status = err.status || 500;

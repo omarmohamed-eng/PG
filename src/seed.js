@@ -349,6 +349,45 @@ db.transaction(() => {
   lic.run(cid, 'clinic', 'شهادة السلامة', 'مجمع عيادات النخبة الطبي', 'CD-221905', 'المديرية العامة للدفاع المدني', riyadh(160), null);
   lic.run(cid, 'device', 'تسجيل جهاز الليزر', 'جهاز الليزر', 'MDMA-2025-7781', 'الهيئة العامة للغذاء والدواء', riyadh(420), null);
 
+  // ---------- print settings, doctors' stamps, documents ----------
+  const img = (f, mime) => `data:${mime};base64,` + require('fs').readFileSync(require('path').join(__dirname, 'demo-photos', f)).toString('base64');
+  db.prepare('UPDATE clinics SET logo=?, doc_color=?, doc_header=?, doc_footer=? WHERE id=?').run(img('logo.png', 'image/png'), '#0e7c86',
+    'باطنية · أطفال · جلدية وتجميل · أسنان', 'الرياض، حي النخيل، طريق الملك فهد · هاتف 0112345678 · واتساب 0551234567', cid);
+  [docs[0], docs[1], docs[2], dentist].forEach((id, n) => db.prepare('UPDATE users SET stamp=?, license_no=? WHERE id=?').run(img(`stamp-${n + 1}.png`, 'image/png'), `12-R-${170000 + n * 731}`, id));
+  {
+    const D = require('./docs');
+    const { sanitizeHtml } = require('./sanitize');
+    const year = riyadh().slice(0, 4);
+    const counters = {};
+    const docIns = db.prepare('INSERT INTO documents (clinic_id,patient_id,visit_id,invoice_id,kind,doc_no,title,body,doctor_id,token,status,edits,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+    const admin = db.prepare("SELECT id FROM users WHERE email='admin@demo.sa'").get().id;
+    const mk = (kind, { patientId, visit, invoiceId, doctorId, at, status = 'active', edits = 0 }) => {
+      const pre = D.KINDS[kind].prefix;
+      counters[pre] = (counters[pre] || 0) + 1;
+      const body = sanitizeHtml(D.fill(D.DEFAULTS[kind], D.context(cid, { patientId, visitId: visit && visit.id, invoiceId, userName: 'سارة القحطاني' })));
+      return docIns.run(cid, patientId, visit ? visit.id : null, invoiceId || null, kind, `${pre}-${year}-${String(counters[pre]).padStart(5, '0')}`, D.KINDS[kind].title, body,
+        doctorId || null, require('crypto').randomBytes(18).toString('base64url'), status, edits, admin, at, edits ? at : null).lastInsertRowid;
+    };
+    const rxVisits = db.prepare(`SELECT v.*, datetime(v.created_at, '+3 hours') local FROM visits v WHERE v.clinic_id=? AND EXISTS (SELECT 1 FROM prescriptions r WHERE r.visit_id=v.id) ORDER BY v.created_at`).all(cid);
+    rxVisits.forEach((v, n) => {
+      const id = mk('rx', { patientId: v.patient_id, visit: v, doctorId: v.doctor_id, at: v.local, edits: n === rxVisits.length - 1 ? 1 : 0 });
+      if (n === rxVisits.length - 1) {
+        const d = db.prepare('SELECT body FROM documents WHERE id=?').get(id);
+        db.prepare('INSERT INTO doc_versions (doc_id,title,body,user_id,saved_at) VALUES (?,?,?,?,?)').run(id, 'وصفة طبية', d.body, v.doctor_id, v.local);
+        const cut = d.body.lastIndexOf('</table>') + 8;
+        db.prepare('UPDATE documents SET body=? WHERE id=?').run(d.body.slice(0, cut) + '<p><b>ملاحظة الطبيب:</b> يُؤخذ الدواء بعد الأكل، ويُراجع فوراً عند ظهور طفح جلدي.</p>' + d.body.slice(cut), id);
+      }
+    });
+    if (rxVisits.length > 2) db.prepare('UPDATE visits SET sick_leave_days=2 WHERE id=?').run(rxVisits[rxVisits.length - 3].id);
+    const leaveVisit = db.prepare('SELECT v.*, datetime(v.created_at, \'+3 hours\') local FROM visits v WHERE v.clinic_id=? AND v.sick_leave_days > 0 ORDER BY v.created_at DESC').get(cid);
+    if (leaveVisit) mk('leave', { patientId: leaveVisit.patient_id, visit: leaveVisit, doctorId: leaveVisit.doctor_id, at: leaveVisit.local });
+    const repVisit = rxVisits[Math.max(0, rxVisits.length - 2)];
+    if (repVisit) mk('report', { patientId: repVisit.patient_id, visit: repVisit, doctorId: repVisit.doctor_id, at: repVisit.local });
+    const paidInv = db.prepare("SELECT * FROM invoices WHERE clinic_id=? AND paid>0 AND status<>'void' ORDER BY issued_at DESC LIMIT 3").all(cid);
+    paidInv.forEach((i) => mk('receipt', { patientId: i.patient_id, invoiceId: i.id, at: i.issued_at }));
+    mk('statement', { patientId: patients[0].id, at: `${riyadh(-1)} 12:10:00` });
+  }
+
   const comments = ['تعامل راقٍ والطبيب شرح الحالة بوضوح', 'الانتظار كان قصيراً والاستقبال ممتاز', null, 'تجربة جيدة، أتمنى توفر مواقف أكثر', 'عيادة نظيفة ومنظمة', null, 'الدكتور استمع لي جيداً'];
   const doneAppts = db.prepare("SELECT id FROM appointments WHERE clinic_id=? AND status='done' ORDER BY start_at DESC").all(cid);
   const rate = db.prepare('UPDATE appointments SET rate_token=?, rating=?, rating_comment=? WHERE id=?');

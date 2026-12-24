@@ -2,12 +2,12 @@
 const PAY_METHODS = ['مدى', 'نقدي', 'بطاقة ائتمانية', 'تحويل', 'Apple Pay'];
 const EXP_CATS = ['رواتب', 'إيجار', 'مستلزمات طبية', 'كهرباء ومياه', 'صيانة', 'تسويق', 'رسوم حكومية', 'أخرى'];
 
-window.invoiceForm = async (patient, visitId) => {
+window.invoiceForm = async (patient, visitId, edit) => {
   if (!patient) return toast('افتح ملف المريض أولاً', true);
   const L = await lookups();
   const services = L.services.filter((s) => s.active);
   const row = () => `<tr><td><select name="service_id">${opts(services, '', (s) => s.name)}</select></td><td style="width:84px"><input name="qty" type="number" min="1" value="1"></td><td style="width:120px"><input name="unit_price" type="number" min="0" step="0.01"></td><td style="width:44px"><button type="button" class="btn sm ghost danger" data-del>${ic('x')}</button></td></tr>`;
-  modal(`<h2>فاتورة جديدة</h2><div class="mb">${who(patient.name, `ملف <span class="num">${patient.file_no}</span> · ${esc(patient.insurer_name || 'نقدي')}`)}</div><form id="if">
+  modal(`<h2>${edit ? `تعديل الفاتورة <span class="num">${esc(edit.invoice_no)}</span>` : 'فاتورة جديدة'}</h2>${edit ? '<div class="note brand mb"><div>الفاتورة الضريبية لا تُعدّل مباشرة. عند الحفظ يصدر إشعار دائن يلغي الفاتورة الحالية، وتصدر فاتورة جديدة صحيحة، وينتقل المبلغ المدفوع إليها تلقائياً.</div></div>' : ''}<div class="mb">${who(patient.name, `ملف <span class="num">${patient.file_no}</span> · ${esc(patient.insurer_name || 'نقدي')}`)}</div><form id="if">
     <table class="rxt"><thead><tr><th>الخدمة</th><th>الكمية</th><th>السعر</th><th></th></tr></thead><tbody id="items">${row()}</tbody></table>
     <button type="button" class="btn sm soft" id="additem" style="margin:10px 0 14px">${ic('plus')}خدمة</button>
     <div class="grid g3" style="gap:10px">
@@ -16,8 +16,8 @@ window.invoiceForm = async (patient, visitId) => {
       <div class="field"><label>التأمين</label><select name="use_insurance" ${patient.insurer_id ? '' : 'disabled'}><option value="1">${patient.insurer_id ? esc(patient.insurer_name) : 'لا يوجد تأمين'}</option>${patient.insurer_id ? '<option value="0">نقدي بدون تأمين</option>' : ''}</select></div>
     </div>
     <div id="refbox"></div><div class="card" id="calc" style="background:var(--surface-2);box-shadow:none"></div>
-    <label class="check" style="margin-top:12px"><input type="checkbox" name="pay_now" checked>تحصيل حصة المريض الآن</label>
-    <div class="modal-foot"><button class="btn primary">إصدار الفاتورة</button><button type="button" class="btn ghost" onclick="closeModal()">إلغاء</button></div></form>`, true);
+    ${edit ? '<div class="field" style="margin-top:12px"><label>سبب التعديل</label><input name="reason" required placeholder="مثل: خطأ في السعر، إضافة خدمة"></div>' : '<label class="check" style="margin-top:12px"><input type="checkbox" name="pay_now" checked>تحصيل حصة المريض الآن</label>'}
+    <div class="modal-foot"><button class="btn primary">${edit ? 'حفظ التعديل' : 'إصدار الفاتورة'}</button><button type="button" class="btn ghost" onclick="closeModal()">إلغاء</button></div></form>`, true);
   const f = $('#if');
   let last = null;
   const refs = () => ($('#refbox').read ? $('#refbox').read() : []);
@@ -25,7 +25,7 @@ window.invoiceForm = async (patient, visitId) => {
     patient_id: patient.id, visit_id: visitId || null, discount: forPreview ? (Number(f.discount.value) || 0) + refs().reduce((s, c) => s + c.amount, 0) : f.discount.value,
     referral_credits: forPreview ? undefined : refs().map((c) => ({ id: c.id, side: c.side })), pay_method: f.pay_method.value,
     use_insurance: patient.insurer_id && f.use_insurance.value === '1',
-    items: [...$('#items').rows].map((tr) => ({ service_id: $('[name=service_id]', tr).value, qty: $('[name=qty]', tr).value, unit_price: $('[name=unit_price]', tr).value })),
+    items: [...$('#items').rows].map((tr) => ({ service_id: $('[name=service_id]', tr).value, description: !$('[name=service_id]', tr).value && tr.dataset.desc ? tr.dataset.desc : undefined, qty: $('[name=qty]', tr).value, unit_price: $('[name=unit_price]', tr).value })),
   });
   const calc = async () => {
     try {
@@ -34,17 +34,23 @@ window.invoiceForm = async (patient, visitId) => {
     } catch (e) { fail(e); }
   };
   const fillPrice = (tr) => { const s = services.find((x) => String(x.id) === $('[name=service_id]', tr).value); $('[name=unit_price]', tr).value = s ? s.price : 0; };
-  fillPrice($('#items').rows[0]);
+  if (edit) {
+    $('#items').innerHTML = edit.items.map(() => row()).join('');
+    [...$('#items').rows].forEach((tr, n) => { const it = edit.items[n]; if (!it.service_id || !services.some((x) => x.id === it.service_id)) { tr.dataset.desc = it.description; $('[name=service_id]', tr).insertAdjacentHTML('afterbegin', `<option value="">${esc(it.description)}</option>`); } $('[name=service_id]', tr).value = it.service_id && services.some((x) => x.id === it.service_id) ? it.service_id : ''; $('[name=qty]', tr).value = it.qty; $('[name=unit_price]', tr).value = it.unit_price; });
+    f.discount.value = edit.discount || 0; if (edit.pay_method) f.pay_method.value = edit.pay_method; if (patient.insurer_id) f.use_insurance.value = edit.insurer_id ? '1' : '0';
+  } else fillPrice($('#items').rows[0]);
   f.addEventListener('change', (e) => { if (e.target.name === 'service_id') fillPrice(e.target.closest('tr')); calc(); });
   f.addEventListener('click', (e) => { const del = e.target.closest('[data-del]'); if (del && $('#items').rows.length > 1) { del.closest('tr').remove(); calc(); } });
   $('#additem').onclick = () => { $('#items').insertAdjacentHTML('beforeend', row()); fillPrice($('#items').rows[$('#items').rows.length - 1]); calc(); };
   calc();
-  referralCreditsBox(patient.id, $('#refbox'), calc);
+  if (!edit) referralCreditsBox(patient.id, $('#refbox'), calc);
   f.onsubmit = async (e) => {
     e.preventDefault();
     try {
       await calc();
-      const body = read(false); body.paid = f.pay_now.checked ? last.patientShare : 0;
+      const body = read(false);
+      if (edit) { body.reason = f.reason.value; const r = await api(`/invoices/${edit.id}/replace`, { body }); closeModal(); toast(`صدرت الفاتورة ${r.invoice_no} والإشعار الدائن ${r.credit_note.invoice_no}` + (r.refund ? `، يُرد للمريض ${fmtNum(r.refund)} ر.س` : '')); location.hash = '#/invoice/' + r.id; return; }
+      body.paid = f.pay_now.checked ? last.patientShare : 0;
       const r = await api('/invoices', { body }); closeModal(); toast('صدرت الفاتورة ' + r.invoice_no); location.hash = '#/invoice/' + r.id;
     } catch (err) { fail(err); }
   };
@@ -68,7 +74,7 @@ routes.finance = async (view, tab = 'invoices') => {
     view.innerHTML = `${pageHead('المالية', 'الفواتير والمصروفات وإقفال الصندوق', `${rangeInputs(from, to)}<button class="btn" onclick="exportInvoices(state.invList)">${ic('download')}تصدير Excel</button>`)}${tabsHtml}
       <div class="grid g4 mb">${kpi('inv', 'brand', 'إجمالي الفواتير', money(sum('total'), 0), `<span class="num">${live.length}</span> فاتورة`)}${kpi('cash', 'green', 'المحصّل من المرضى', money(sum('paid'), 0), `متبقٍ ${money(live.reduce((s, i) => s + i.patient_share - i.paid, 0), 0)}`)}${kpi('shield', 'blue', 'على شركات التأمين', money(sum('insurance_share'), 0), `<span class="num">${live.filter((i) => i.claim_status === 'pending').length}</span> بانتظار الرفع`)}${kpi('file', 'amber', 'ضريبة القيمة المضافة', money(sum('vat'), 0), 'للإقرار الضريبي')}</div>
       <div class="card flush">${list.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>الفاتورة</th><th>المريض</th><th>الإجمالي</th><th>حصة المريض</th><th>التأمين</th><th>الحالة</th><th>المطالبة</th></tr></thead><tbody>
-        ${list.map((i) => `<tr class="click" onclick="location.hash='#/invoice/${i.id}'"><td><b class="num">${i.invoice_no}</b><div class="xs muted num">${i.issued_at.slice(0, 16)}</div></td><td>${who(i.patient_name, '', 'sm')}</td><td data-l="الإجمالي">${money(i.total)}</td><td data-l="حصة المريض">${money(i.patient_share)}</td><td data-l="التأمين">${i.insurer_name ? `${esc(i.insurer_name)}<div class="xs muted">${money(i.insurance_share)}</div>` : '<span class="muted">نقدي</span>'}</td><td>${badge(INV_STATUS, i.status)}</td>
+        ${list.map((i) => `<tr class="click" onclick="location.hash='#/invoice/${i.id}'"><td><b class="num">${i.invoice_no}</b><div class="xs muted num">${i.issued_at.slice(0, 16)}</div></td><td>${who(i.patient_name, '', 'sm')}</td><td data-l="الإجمالي">${money(i.total)}</td><td data-l="حصة المريض">${money(i.patient_share)}</td><td data-l="التأمين">${i.insurer_name ? `${esc(i.insurer_name)}<div class="xs muted">${money(i.insurance_share)}</div>` : '<span class="muted">نقدي</span>'}</td><td>${i.doc_type === 'credit' ? '<span class="badge b-info">إشعار دائن</span>' : badge(INV_STATUS, i.status)}</td>
           <td onclick="event.stopPropagation()">${i.claim_status ? (canClaim && i.status !== 'void' ? `<select onchange="setClaim(${i.id},this.value)" style="width:150px;padding:5px 8px">${Object.entries(CLAIM).map(([k, v]) => `<option value="${k}" ${k === i.claim_status ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>` : badge(CLAIM, i.claim_status)) : ''}</td></tr>`).join('')}</tbody></table></div>` : emptyBox('لا توجد فواتير في هذه الفترة', 'inv')}</div>`;
     bindRange('finFrom', 'finTo');
   } else if (tab === 'expenses') {
@@ -109,12 +115,13 @@ routes.invoice = async (view, id) => {
   const i = await api('/invoices/' + id);
   const c = i.clinic, due = i.patient_share - i.paid;
   view.innerHTML = `<a href="#/finance" class="crumb no-print">${ic('back')}الفواتير</a>
-    ${pageHead(`فاتورة <span class="num">${i.invoice_no}</span>`, badge(INV_STATUS, i.status) + (i.claim_status ? ' ' + badge(CLAIM, i.claim_status) : ''), `${due > 0.005 && i.status !== 'void' && can('admin', 'reception', 'accountant') ? `<button class="btn primary" onclick="payInvoice(${i.id},${due})">${ic('cash')}تحصيل ${fmtNum(due)} ر.س</button>` : ''}${waBtn(i.phone, `مرحباً ${i.patient_name}، فاتورتك رقم ${i.invoice_no} من ${c.name} بإجمالي ${fmtNum(i.total)} ر.س، حصتك ${fmtNum(i.patient_share)} ر.س. شكراً لزيارتك.`, 'إرسال واتساب', '')}<button class="btn" onclick="window.print()">${ic('print')}طباعة</button>${can('admin') && i.status !== 'void' ? `<button class="btn ghost danger" onclick="voidInvoice(${i.id})">إلغاء الفاتورة</button>` : ''}`)}
+    ${pageHead(`${i.doc_type === 'credit' ? 'إشعار دائن' : 'فاتورة'} <span class="num">${i.invoice_no}</span>`, (i.doc_type === 'credit' ? '<span class="badge b-info">إشعار دائن</span>' : badge(INV_STATUS, i.status)) + (i.claim_status ? ' ' + badge(CLAIM, i.claim_status) : ''), `${due > 0.005 && i.status !== 'void' && can('admin', 'reception', 'accountant') ? `<button class="btn primary" onclick="payInvoice(${i.id},${due})">${ic('cash')}تحصيل ${fmtNum(due)} ر.س</button>` : ''}${waBtn(i.phone, `مرحباً ${i.patient_name}، فاتورتك رقم ${i.invoice_no} من ${c.name} بإجمالي ${fmtNum(i.total)} ر.س، حصتك ${fmtNum(i.patient_share)} ر.س. شكراً لزيارتك.`, 'إرسال واتساب', '')}<button class="btn" onclick="invoicePdf(${i.id}, this)">${ic('download')}تحميل PDF</button><button class="btn" onclick="window.print()">${ic('print')}طباعة</button>${i.paid > 0 && i.status !== 'void' ? `<button class="btn" onclick="invoiceReceipt(${i.id})">${ic('cash')}سند قبض</button>` : ''}${i.status !== 'void' && can('admin', 'accountant', 'reception') ? `<button class="btn" onclick="editInvoice(${i.id})">${ic('edit')}تعديل الفاتورة</button>` : ''}${can('admin') && i.status !== 'void' ? `<button class="btn ghost danger" onclick="voidInvoice(${i.id})">إلغاء الفاتورة</button>` : ''}`)}
+    ${invoiceLinksNote(i)}
     ${i.icv ? `<div class="note brand mb no-print einv-note">${ic('shield')}<div class="grow">مربوطة بسلسلة الفواتير الإلكترونية: العداد <b class="num">${i.icv}</b> · البصمة <span class="num xs" dir="ltr">${esc(i.inv_hash.slice(0, 16))}…</span><div class="xs muted">${i.zatca_status === 'reported' ? 'تم إرسالها لهيئة الزكاة' : 'لم تُرسل لهيئة الزكاة بعد (تُرسل تلقائياً بعد ربط حساب العيادة في بوابة فاتورة)'}</div></div><button class="btn sm" onclick="downloadInvoiceXml(${i.id},'${esc(i.invoice_no)}')">${ic('download')}ملف XML</button></div>` : ''}
     <div class="sheet" data-noi18n>
       <div class="top"><div><h1>${esc(c.name)}</h1>${c.name_en ? `<div dir="ltr" style="text-align:end">${esc(c.name_en)}</div>` : ''}<div class="small muted">${esc(c.address || '')} ${esc(c.city || '')}</div>
         <div class="small">الرقم الضريبي: <span class="num">${esc(c.vat_number || 'غير مسجل')}</span></div>${c.cr_number ? `<div class="small">السجل التجاري: <span class="num">${esc(c.cr_number)}</span></div>` : ''}</div>
-        <div style="text-align:center"><img src="${i.qr_image}" alt="QR" width="132" height="132"><div class="small muted">فاتورة ضريبية مبسطة</div></div></div>
+        <div style="text-align:center"><img src="${i.qr_image}" alt="QR" width="132" height="132"><div class="small muted">${i.doc_type === 'credit' ? 'إشعار دائن' : 'فاتورة ضريبية مبسطة'}</div></div></div>
       <div class="grid g2 mb"><dl class="dl"><dt>رقم الفاتورة</dt><dd><span class="num">${i.invoice_no}</span></dd><dt>التاريخ</dt><dd><span class="num">${i.issued_at}</span></dd><dt>طريقة الدفع</dt><dd>${esc(i.pay_method || '')}</dd></dl>
         <dl class="dl"><dt>المريض</dt><dd>${esc(i.patient_name)}</dd><dt>رقم الملف</dt><dd><span class="num">${i.file_no}</span></dd><dt>الهوية</dt><dd><span class="num">${esc(i.national_id || '')}</span></dd>${i.insurer_name ? `<dt>التأمين</dt><dd>${esc(i.insurer_name)} <span class="num">${esc(i.member_no || '')}</span></dd>` : ''}</dl></div>
       <table><thead><tr><th>#</th><th>الخدمة</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>${i.items.map((it, n) => `<tr><td class="num">${n + 1}</td><td>${esc(it.description)}</td><td class="num">${it.qty}</td><td>${money(it.unit_price)}</td><td>${money(it.line_total)}</td></tr>`).join('')}</tbody></table>
@@ -131,7 +138,6 @@ window.payInvoice = (id, amount) => {
     <div class="modal-foot"><button class="btn primary">تأكيد التحصيل</button><button type="button" class="btn ghost" onclick="closeModal()">إلغاء</button></div></form>`);
   $('#payf').onsubmit = async (e) => { e.preventDefault(); try { await api(`/invoices/${id}/pay`, { body: { amount, pay_method: e.target.pay_method.value } }); closeModal(); toast('تم التحصيل'); route(); } catch (err) { fail(err); } };
 };
-window.voidInvoice = async (id) => { if (!confirm('إلغاء الفاتورة نهائياً؟')) return; try { await api(`/invoices/${id}/void`, { method: 'POST' }); toast('تم الإلغاء'); route(); } catch (e) { fail(e); } };
 
 /* ---------- reports ---------- */
 routes.reports = async (view) => {
@@ -170,7 +176,7 @@ routes.settings = async (view, tab = 'clinic') => {
   const L = await lookups(true);
   const c = state.clinic;
   const v = (k) => esc(c[k] ?? '');
-  const tabs = [['clinic', 'بيانات العيادة'], ['users', 'المستخدمون'], ['services', 'الخدمات والأسعار'], ['insurers', 'شركات التأمين'], ['rooms', 'الغرف وشاشة الانتظار'], ['packages', 'الباقات'], ['consents', 'نماذج الموافقات'], ['licenses', 'التراخيص'], ['import', 'استيراد البيانات'], ['einvoice', 'الفاتورة الإلكترونية'], ['backup', 'النسخ الاحتياطي'], ['audit', 'سجل النشاط']];
+  const tabs = [['clinic', 'بيانات العيادة'], ['users', 'المستخدمون'], ['services', 'الخدمات والأسعار'], ['insurers', 'شركات التأمين'], ['rooms', 'الغرف وشاشة الانتظار'], ['packages', 'الباقات'], ['consents', 'نماذج الموافقات'], ['prints', 'المطبوعات والقوالب'], ['licenses', 'التراخيص'], ['import', 'استيراد البيانات'], ['einvoice', 'الفاتورة الإلكترونية'], ['backup', 'النسخ الاحتياطي'], ['audit', 'سجل النشاط']];
   let body = '';
   if (tab === 'clinic') body = `<form id="cf" class="card"><div class="grid g2" style="gap:10px">
       <div class="field"><label>اسم العيادة (عربي)</label><input name="name" value="${v('name')}" required></div><div class="field"><label>اسم العيادة (إنجليزي)</label><input name="name_en" value="${v('name_en')}" dir="ltr"></div>
@@ -186,6 +192,7 @@ routes.settings = async (view, tab = 'clinic') => {
       <div class="modal-foot"><button class="btn primary">حفظ التغييرات</button></div></form>`;
   if (tab === 'audit') body = await auditHtml();
   if (['rooms', 'packages', 'consents'].includes(tab)) body = await settingsExtra(tab);
+  if (tab === 'prints') body = await printsHtml();
   if (tab === 'licenses') body = await licensesHtml();
   if (tab === 'import') body = importHtml();
   if (tab === 'backup') body = await backupHtml();

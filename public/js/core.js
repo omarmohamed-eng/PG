@@ -238,7 +238,7 @@ function shell() {
     <nav class="mnav no-print">${mobile.filter(Boolean).map((n) => `<a href="#/${n.id}" data-nav="${n.id}">${ic(n.icon)}${n.label}</a>`).join('')}</nav></div>`;
   $('#bellBtn').onclick = (e) => { e.stopPropagation(); showAlerts(); };
   $('#userBtn').onclick = (e) => { e.stopPropagation(); closePops();
-    $('#userBtn').insertAdjacentHTML('beforeend', `<div class="pop" style="width:220px"><div class="item" style="cursor:default">${avatar(state.me.name)}<div><b>${esc(state.me.name)}</b><div class="xs muted" dir="ltr">${esc(state.me.email)}</div></div></div><a class="item" onclick="logout()">${ic('logout')}تسجيل الخروج</a></div>`); };
+    $('#userBtn').insertAdjacentHTML('beforeend', `<div class="pop" style="width:220px"><div class="item" style="cursor:default">${avatar(state.me.name)}<div><b>${esc(state.me.name)}</b><div class="xs muted" dir="ltr">${esc(state.me.email)}</div></div></div>${can('doctor', 'admin') ? `<a class="item" onclick="closePops();myStamp()">${ic('edit')}ختمي وتوقيعي</a>` : ''}<a class="item" onclick="logout()">${ic('logout')}تسجيل الخروج</a></div>`); };
   let t;
   $('#gsearch').oninput = (e) => {
     clearTimeout(t); const q = e.target.value.trim();

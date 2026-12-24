@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>مستند طبي</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { background: var(--bg); }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 22px 14px 60px; }
+  .pub-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 10px; }
+  .verify { display: flex; gap: 12px; align-items: center; padding: 14px 16px; margin-bottom: 14px; }
+  .verify .chip-ic { width: 44px; height: 44px; }
+  .stage { overflow: hidden; }
+  .stage .a4 { transform-origin: top right; }
+  [dir="ltr"] .stage .a4 { transform-origin: top left; }
+</style>
+<script src="/js/en.js"></script>
+<script src="/js/i18n.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="pub-head"><div class="brand"><div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><span id="cname"></span></div><div id="lang"></div></div>
+  <div id="box"><div class="card"><div class="empty">جاري التحميل...</div></div></div>
+</div>
+<script src="/js/docs-render.js"></script>
+<script src="/js/pdf.js"></script>
+<script>
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+document.getElementById('lang').innerHTML = langSwitch();
+const $ = (s) => document.querySelector(s);
+const token = location.pathname.split('/').pop();
+const dmy = (d) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
+const fit = () => { const st = $('.stage'), a4 = st && st.querySelector('.a4'); if (!a4) return; const f = Math.min(1, st.clientWidth / 794); a4.style.transform = `scale(${f})`; st.style.height = a4.offsetHeight * f + 'px'; };
+window.addEventListener('resize', fit);
+(async () => {
+  const r = await fetch('/api/public/doc/' + token); const d = await r.json();
+  if (!r.ok) { $('#box').innerHTML = `<div class="card verify"><div class="chip-ic c-red">!</div><div><b>${esc(d.error)}</b><div class="small muted">تأكد من الرابط أو امسح الرمز مرة أخرى.</div></div></div>`; return; }
+  $('#cname').textContent = d.clinic.name;
+  document.title = `${d.title} · ${d.clinic.name}`;
+  const ok = d.status === 'active';
+  $('#box').innerHTML = `<div class="card verify"><div class="chip-ic ${ok ? 'c-green' : 'c-red'}">${ok ? '✓' : '✕'}</div><div class="grow"><b>${ok ? 'مستند صحيح صادر من العيادة' : 'هذا المستند ملغي'}</b>
+      <div class="small muted">${esc(d.title)} · <span dir="ltr">${esc(d.doc_no)}</span> · صدر ${dmy(d.created_at)}${d.updated_at ? ` · آخر تعديل ${dmy(d.updated_at)}` : ''}${d.patient ? ` · ${esc(d.patient.name)}` : ''}</div></div>
+      ${ok ? '<button class="btn primary" id="dl">تحميل PDF</button>' : ''}</div>
+    <div class="stage">${docPageHtml(d)}</div>`;
+  fit();
+  if (ok) $('#dl').onclick = (e) => downloadPdf(docPageHtml(d), `${d.title} ${d.doc_no}`, e.currentTarget).catch((err) => alert(err.message));
+})();
+</script>
+</body>
+</html>

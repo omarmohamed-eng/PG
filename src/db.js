@@ -506,5 +506,60 @@ addColumn('patients', 'source', 'TEXT');
 addColumn('patients', 'referred_by', 'INTEGER');
 addColumn('clinics', 'referral_reward', 'REAL NOT NULL DEFAULT 50');
 
+// Documents (prescriptions, sick leave, reports, letters, receipts, statements) and invoice corrections by credit note.
+db.exec(`
+CREATE TABLE IF NOT EXISTS documents (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER REFERENCES patients(id),
+  visit_id INTEGER,
+  invoice_id INTEGER,
+  kind TEXT NOT NULL,
+  doc_no TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  doctor_id INTEGER,
+  token TEXT UNIQUE NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  edits INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now', '+3 hours')),
+  updated_at TEXT,
+  updated_by INTEGER,
+  UNIQUE (clinic_id, doc_no)
+);
+CREATE TABLE IF NOT EXISTS doc_versions (
+  id INTEGER PRIMARY KEY,
+  doc_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  user_id INTEGER,
+  saved_at TEXT NOT NULL DEFAULT (datetime('now', '+3 hours'))
+);
+CREATE TABLE IF NOT EXISTS doc_templates (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now', '+3 hours')),
+  UNIQUE (clinic_id, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_docs_patient ON documents(patient_id);
+CREATE INDEX IF NOT EXISTS idx_docs_visit ON documents(visit_id);
+CREATE INDEX IF NOT EXISTS idx_doc_versions ON doc_versions(doc_id);
+`);
+addColumn('clinics', 'logo', 'TEXT');
+addColumn('clinics', 'doc_color', "TEXT NOT NULL DEFAULT '#0e7c86'");
+addColumn('clinics', 'doc_header', 'TEXT');
+addColumn('clinics', 'doc_footer', 'TEXT');
+addColumn('clinics', 'doc_qr', 'INTEGER NOT NULL DEFAULT 1');
+addColumn('users', 'stamp', 'TEXT');
+addColumn('users', 'license_no', 'TEXT');
+addColumn('invoices', 'doc_type', "TEXT NOT NULL DEFAULT 'invoice'");
+addColumn('invoices', 'ref_invoice_id', 'INTEGER');
+addColumn('invoices', 'replaces_id', 'INTEGER');
+addColumn('invoices', 'credit_reason', 'TEXT');
+
 db.dataDir = dataDir;
 module.exports = db;
