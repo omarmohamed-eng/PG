@@ -90,6 +90,46 @@ function open(file) {
   addColumn('workouts', 'focus', "TEXT NOT NULL DEFAULT ''");
   addColumn('classes', 'photo', "TEXT NOT NULL DEFAULT ''");
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_code ON users(code)');
+  // مزايا يناير: التجميد، أوقات الرجال والسيدات، هات صاحبك، طلبات التجديد، متابعة الغياب
+  addColumn('gyms', 'freeze_max', 'INTEGER NOT NULL DEFAULT 30');
+  addColumn('gyms', 'risk_days', 'INTEGER NOT NULL DEFAULT 10');
+  addColumn('gyms', 'referral_days', 'INTEGER NOT NULL DEFAULT 7');
+  addColumn('users', 'bonus_days', 'INTEGER NOT NULL DEFAULT 0');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS freezes (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id),
+      member_id INTEGER NOT NULL REFERENCES users(id), subscription_id INTEGER NOT NULL REFERENCES subscriptions(id),
+      start_date TEXT NOT NULL, days INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected','cancelled')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now')), decided_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS gender_hours (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id),
+      weekday INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+      gender TEXT NOT NULL CHECK (gender IN ('ذكر','أنثى')), start TEXT NOT NULL, end TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS invites (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id),
+      referrer_id INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL, phone TEXT NOT NULL,
+      token TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'sent' CHECK (status IN ('sent','visited','joined')),
+      visit_day TEXT, joined_member_id INTEGER REFERENCES users(id), reward_days INTEGER, rewarded_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS renew_requests (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id),
+      member_id INTEGER NOT NULL REFERENCES users(id), plan_id INTEGER NOT NULL REFERENCES plans(id),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done','rejected','cancelled')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now')), decided_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS outreach (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id),
+      member_id INTEGER NOT NULL REFERENCES users(id), day TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_freeze_member ON freezes(member_id, status);
+    CREATE INDEX IF NOT EXISTS idx_hours_gym ON gender_hours(gym_id, gender, weekday);
+    CREATE INDEX IF NOT EXISTS idx_inv_gym ON invites(gym_id, status);
+    CREATE INDEX IF NOT EXISTS idx_renew_gym ON renew_requests(gym_id, status);
+  `);
   return db;
 }
 

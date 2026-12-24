@@ -7,6 +7,8 @@ const { seed } = require('./seed');
 let base, server;
 test.before(async () => {
   const db = open(':memory:'); seed(db);
+  // أوقات الرجال والسيدات تعتمد على الساعة، فتتشال هنا وتتجرب في اختبارها
+  db.exec('DELETE FROM gender_hours');
   server = createApp(db).listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}/api`;
@@ -33,7 +35,7 @@ test('الدخول الخاطئ مرفوض وبدون جلسة لا يوجد و�
 test('المالك يرى لوحة التحكم ويضيف عضواً ويشترك له', async () => {
   const owner = await client('0500000001');
   const d = (await owner('/owner/dashboard')).body;
-  assert.equal(d.members, 36);
+  assert.equal(d.members, 37);
   assert.ok(d.expiring.length >= 1 && d.expired.length >= 1);
   const m = await owner('/members', 'POST', { name: 'عضو تجربة', phone: '0511111111', password: 'secret1' });
   assert.equal(m.status, 200);
@@ -112,4 +114,93 @@ test('الصور الشخصية ورمز QR داخل الصالة فقط', async
   const db2 = await fetch(base + '/member/qr', { headers: { cookie: '' } });
   assert.equal(db2.status, 401);
   assert.equal((await owner('/checkin-code', 'POST', { code: 'GYM:not-a-code' })).status, 404);
+});
+
+const plus = (day, n) => { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+async function newMember(owner, phone, extra = {}) {
+  const m = (await owner('/members', 'POST', { name: 'عضو ' + phone, phone, password: 'secret1', gender: 'ذكر', ...extra })).body;
+  const plans = (await owner('/plans')).body;
+  const s = (await owner(`/members/${m.id}/subscriptions`, 'POST', { plan_id: plans[0].id })).body;
+  return { id: m.id, sub: s, me: await client(phone, 'secret1') };
+}
+
+test('تجميد الاشتراك: العضو يطلب والمالك يوافق والتاريخ يتمد', async () => {
+  const owner = await client('0500000001');
+  const { id, sub, me } = await newMember(owner, '0520000001');
+  const t = (await me('/me')).body.today;
+  assert.equal((await me('/member/freezes', 'POST', { start_date: plus(t, 20), days: 99 })).status, 400); // أكثر من المسموح
+  const r = await me('/member/freezes', 'POST', { start_date: plus(t, 20), days: 5, reason: 'سفر' });
+  assert.equal(r.status, 200);
+  assert.equal((await me('/member/freezes', 'POST', { start_date: plus(t, 12), days: 2 })).status, 400); // طلب ثاني وفيه طلب معلق
+  const reqs = (await owner('/requests')).body;
+  assert.ok(reqs.freezes.some((f) => f.id === r.body.id));
+  // مالك صالة تانية ما يقدرش يوافق
+  const other = await client();
+  await other('/register-gym', 'POST', { gym_name: 'صالة ب', name: 'مالك ب', phone: '0520009999', password: 'secret1' });
+  assert.equal((await other(`/freezes/${r.body.id}/approve`, 'POST')).status, 404);
+  assert.equal((await owner(`/freezes/${r.body.id}/approve`, 'POST')).status, 200);
+  assert.equal((await me('/member/home')).body.subscription.end_date, plus(sub.end_date, 5));
+  // تجميد من اليوم بيمنع الحضور، وإنهاؤه بدري يرجع التاريخ
+  const f2 = (await owner(`/members/${id}/freezes`, 'POST', { start_date: t, days: 3 })).body;
+  const cin = await me('/member/checkin', 'POST');
+  assert.equal(cin.status, 400);
+  assert.equal((await owner(`/freezes/${f2.id}/end`, 'POST')).status, 200);
+  assert.equal((await me('/member/home')).body.subscription.end_date, plus(sub.end_date, 5));
+  assert.equal((await me('/member/checkin', 'POST')).status, 200);
+});
+
+test('أوقات الرجال والسيدات: الحضور في الوقت المسموح بس، والمالك يقدر يتجاوز', async () => {
+  const owner = await client('0500000001');
+  const { id, me } = await newMember(owner, '0520000002');
+  const wd = (new Date((await me('/me')).body.today + 'T00:00:00Z').getUTCDay() + 1) % 7; // يوم غير النهارده
+  const base = { freeze_max: 30, risk_days: 10, referral_days: 7 };
+  assert.equal((await owner('/settings', 'PUT', { ...base, hours: [{ weekday: wd, gender: 'ذكر', start: '06:00', end: '23:00' }] })).status, 200);
+  assert.equal((await me('/member/checkin', 'POST')).status, 409);
+  assert.equal((await owner(`/members/${id}/checkin`, 'POST')).status, 409);
+  assert.equal((await owner(`/members/${id}/checkin`, 'POST', { force: true })).status, 200);
+  assert.equal((await owner('/settings', 'PUT', { ...base, hours: [{ weekday: 9, gender: 'ذكر', start: '06:00', end: '23:00' }] })).status, 400);
+  assert.equal((await owner('/settings', 'PUT', { ...base, hours: [] })).status, 200);
+});
+
+test('الأعضاء اللي بطلوا ييجوا بيظهروا للمالك', async () => {
+  const owner = await client('0500000001');
+  const r = (await owner('/owner/at-risk')).body;
+  assert.ok(r.members.length >= 4 && r.members.every((m) => m.days_absent >= r.days));
+  assert.equal((await owner(`/members/${r.members[0].id}/contacted`, 'POST')).status, 200);
+  assert.ok((await owner('/owner/at-risk')).body.members.find((m) => m.id === r.members[0].id).contacted);
+  assert.ok((await owner('/owner/dashboard')).body.at_risk_count >= 4);
+});
+
+test('هات صاحبك: دعوة، يوم مجاني، اشتراك، ومكافأة لصاحب الدعوة', async () => {
+  const owner = await client('0500000001');
+  const { me } = await newMember(owner, '0520000003');
+  const before = (await me('/member/home')).body.subscription.end_date;
+  const inv = await me('/member/invites', 'POST', { name: 'صاحبي', phone: '0520000004' });
+  assert.equal(inv.status, 200);
+  assert.equal((await me('/member/invites', 'POST', { name: 'صاحبي', phone: '0520000004' })).status, 400);
+  const pub = await (await client())('/invite/' + inv.body.token);
+  assert.equal(pub.status, 200);
+  assert.ok(pub.body.qr.includes('<svg'));
+  const v = await owner('/checkin-code', 'POST', { code: 'INV:' + inv.body.token });
+  assert.equal(v.body.invite.name, 'صاحبي');
+  const friend = (await owner('/members', 'POST', { name: 'صاحبي', phone: '0520000004', password: 'secret1', gender: 'ذكر' })).body;
+  assert.ok(friend.invite_id);
+  const plans = (await owner('/plans')).body;
+  await owner(`/members/${friend.id}/subscriptions`, 'POST', { plan_id: plans[0].id });
+  assert.equal((await me('/member/home')).body.subscription.end_date, plus(before, 7));
+  assert.equal((await me('/member/invites')).body.invites[0].reward_days, 7);
+});
+
+test('طلب التجديد من التطبيق والمالك يأكده', async () => {
+  const owner = await client('0500000001');
+  const { id, sub, me } = await newMember(owner, '0520000005');
+  const plans = (await me('/member/plans')).body;
+  const r = await me('/member/renewals', 'POST', { plan_id: plans[1].id });
+  assert.equal(r.status, 200);
+  assert.equal((await me('/member/renewals', 'POST', { plan_id: plans[0].id })).status, 400);
+  assert.equal((await me('/member/home')).body.renewal.id, r.body.id);
+  const ok = (await owner(`/renewals/${r.body.id}/approve`, 'POST', { paid: 0 })).body;
+  assert.equal(ok.start_date, plus(sub.end_date, 1));
+  assert.equal((await owner(`/renewals/${r.body.id}/approve`, 'POST')).status, 404);
+  assert.equal((await owner('/members/' + id)).body.subscriptions.length, 2);
 });

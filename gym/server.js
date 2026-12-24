@@ -26,6 +26,14 @@ function checkPassword(password, stored) {
   const want = Buffer.from(hash, 'hex');
   return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
+// اليوم والساعة الآن بتوقيت الصالة، ورقم اليوم في الأسبوع (0 = الأحد)
+function nowLocal() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date()).map((x) => [x.type, x.value]));
+  const day = today();
+  return { day, weekday: new Date(day + 'T00:00:00Z').getUTCDay(), hm: `${p.hour}:${p.minute}` };
+}
+const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 const cleanPhone = (s) => String(s || '').replace(/[^\d+]/g, '');
 const text = (s, max = 200) => String(s ?? '').trim().slice(0, max);
@@ -119,7 +127,35 @@ function createApp(db = open()) {
     const t = today();
     const paid = q('SELECT COALESCE(SUM(amount),0) v FROM payments WHERE subscription_id = ?').get(s.id).v;
     const daysLeft = Math.round((Date.parse(s.end_date) - Date.parse(t)) / 864e5);
-    return { ...s, paid, due: Math.max(0, s.price - paid), days_left: daysLeft, started: s.start_date <= t };
+    const fr = q(`SELECT id, start_date, days, status FROM freezes WHERE subscription_id = ? AND status IN ('pending','approved')
+                  AND date(start_date, '+' || (days - 1) || ' days') >= ? ORDER BY start_date LIMIT 1`).get(s.id, t);
+    const freeze = fr ? { ...fr, end_date: addDays(fr.start_date, fr.days - 1), now: fr.status === 'approved' && fr.start_date <= t } : null;
+    return { ...s, paid, due: Math.max(0, s.price - paid), days_left: daysLeft, started: s.start_date <= t, freeze };
+  }
+  // تحريك تواريخ الاشتراك (ومعه أي اشتراك بعده) عدد أيام للأمام أو للخلف
+  function shiftSubs(memberId, fromDay, delta) {
+    if (!delta) return;
+    const rows = q('SELECT id, start_date, end_date FROM subscriptions WHERE member_id = ? AND end_date >= ?').all(memberId, fromDay);
+    const upd = q('UPDATE subscriptions SET start_date = ?, end_date = ? WHERE id = ?');
+    for (const r of rows) upd.run(r.start_date > fromDay ? addDays(r.start_date, delta) : r.start_date, addDays(r.end_date, delta), r.id);
+  }
+  function frozenOn(memberId, day) {
+    return q(`SELECT * FROM freezes WHERE member_id = ? AND status = 'approved' AND start_date <= ?
+              AND date(start_date, '+' || (days - 1) || ' days') >= ?`).get(memberId, day, day) || null;
+  }
+  // أوقات الرجال والسيدات: إذا لم تحدد الصالة أوقاتاً لنوع ما فالدخول مفتوح له طول اليوم
+  function hoursFor(gymId, gender) {
+    return q('SELECT weekday, start, end FROM gender_hours WHERE gym_id = ? AND gender = ? ORDER BY weekday, start').all(gymId, gender);
+  }
+  function hoursCheck(gymId, m) {
+    const any = q('SELECT 1 FROM gender_hours WHERE gym_id = ? LIMIT 1').get(gymId);
+    if (!any) return null;
+    if (!['ذكر', 'أنثى'].includes(m.gender)) return 'حدد نوع العضو (رجال أو سيدات) في بياناته أولاً';
+    const rules = hoursFor(gymId, m.gender);
+    if (!rules.length) return null;
+    const { weekday, hm } = nowLocal();
+    const ok = rules.some((r) => r.weekday === weekday && (r.end > r.start ? hm >= r.start && hm < r.end : hm >= r.start || hm < r.end));
+    return ok ? null : (m.gender === 'أنثى' ? 'هذا ليس وقت قسم السيدات' : 'هذا ليس وقت قسم الرجال');
   }
   function parseExercises(list) {
     if (!Array.isArray(list)) throw bad('التمارين غير صحيحة');
@@ -175,7 +211,10 @@ function createApp(db = open()) {
   });
 
   app.get('/api/me', auth(), (req, res) => {
-    res.json({ user: publicUser(req.user), gym: req.gym, today: today() });
+    const g = req.user.gym_id;
+    const badge = req.user.role === 'owner'
+      ? q("SELECT (SELECT COUNT(*) FROM freezes WHERE gym_id = ? AND status = 'pending') + (SELECT COUNT(*) FROM renew_requests WHERE gym_id = ? AND status = 'pending') v").get(g, g).v : 0;
+    res.json({ user: publicUser(req.user), gym: req.gym, today: today(), badge });
   });
 
   app.put('/api/me/password', auth(), (req, res) => {
@@ -256,6 +295,9 @@ function createApp(db = open()) {
       recent: q(`SELECT u.id, u.name, u.photo_v, c.at FROM checkins c JOIN users u ON u.id = c.member_id
                  WHERE c.gym_id = ? AND c.day = ? ORDER BY c.at DESC LIMIT 6`).all(g, t),
       new_month: one("SELECT COUNT(*) v FROM users WHERE gym_id = ? AND role = 'member' AND active = 1 AND substr(created_at,1,7) = ?", g, month),
+      at_risk: atRisk(req.gym).slice(0, 6), at_risk_count: atRisk(req.gym).length,
+      requests: one("SELECT COUNT(*) v FROM freezes WHERE gym_id = ? AND status = 'pending'", g) + one("SELECT COUNT(*) v FROM renew_requests WHERE gym_id = ? AND status = 'pending'", g),
+      frozen_now: one(`SELECT COUNT(*) v FROM freezes WHERE gym_id = ? AND status = 'approved' AND start_date <= ? AND date(start_date, '+' || (days - 1) || ' days') >= ?`, g, t, t),
       top: q(`SELECT u.id, u.name, u.photo_v, COUNT(*) n FROM checkins c JOIN users u ON u.id = c.member_id
               WHERE c.gym_id = ? AND substr(c.day,1,7) = ? AND u.active = 1 GROUP BY u.id ORDER BY n DESC, u.name LIMIT 5`).all(g, month),
     });
@@ -285,7 +327,12 @@ function createApp(db = open()) {
                   VALUES (?,'member',?,?,?,?,?,?)`)
       .run(req.user.gym_id, name, phone, hashPassword(b.password), coachInGym(req, b.coach_id),
         text(b.gender, 10), text(b.goal, 120)).lastInsertRowid;
-    res.json({ id: Number(id) });
+    // عضو جاء بدعوة "هات صاحبك": نربطه بالدعوة حتى يأخذ صاحبها المكافأة عند أول اشتراك
+    const inv = b.invite_id
+      ? q("SELECT id FROM invites WHERE id = ? AND gym_id = ? AND status <> 'joined'").get(Number(b.invite_id), req.user.gym_id)
+      : q("SELECT id FROM invites WHERE phone = ? AND gym_id = ? AND status <> 'joined' ORDER BY id DESC LIMIT 1").get(phone, req.user.gym_id);
+    if (inv) q("UPDATE invites SET status = 'joined', joined_member_id = ? WHERE id = ?").run(Number(id), inv.id);
+    res.json({ id: Number(id), invite_id: inv?.id ?? null });
   });
 
   app.put('/api/members/:id', auth('owner'), (req, res) => {
@@ -362,27 +409,34 @@ function createApp(db = open()) {
     const m = memberFor(req, req.params.id), b = req.body || {};
     const plan = q('SELECT * FROM plans WHERE id = ? AND gym_id = ? AND active = 1').get(Number(b.plan_id), req.user.gym_id);
     if (!plan) throw bad('اختر باقة');
+    res.json(createSub(req.user.gym_id, m, plan, b));
+  });
+  function createSub(gymId, m, plan, b) {
     // التجديد يبدأ بعد نهاية الاشتراك الحالي حتى لا تضيع أيام على العضو
     const last = q('SELECT MAX(end_date) v FROM subscriptions WHERE member_id = ?').get(m.id).v;
     const t = today();
     let start = isDay(b.start_date) ? b.start_date : (last && last >= t ? addDays(last, 1) : t);
-    const end = addDays(start, plan.days - 1);
+    const bonus = q('SELECT bonus_days v FROM users WHERE id = ?').get(m.id).v || 0;
+    const end = addDays(start, plan.days - 1 + bonus);
     const price = b.price !== undefined && b.price !== '' ? Number(b.price) : plan.price;
     const paid = b.paid !== undefined && b.paid !== '' ? Number(b.paid) : price;
     if (!(price >= 0)) throw bad('السعر غير صحيح');
     if (!(paid >= 0 && paid <= price)) throw bad('المبلغ المدفوع غير صحيح');
     db.exec('BEGIN');
     try {
+      const first = !q('SELECT 1 FROM subscriptions WHERE member_id = ?').get(m.id);
       const sid = Number(q(`INSERT INTO subscriptions (gym_id, member_id, plan_id, plan_name, start_date, end_date, price)
-                            VALUES (?,?,?,?,?,?,?)`).run(req.user.gym_id, m.id, plan.id, plan.name, start, end, price).lastInsertRowid);
+                            VALUES (?,?,?,?,?,?,?)`).run(gymId, m.id, plan.id, plan.name, start, end, price).lastInsertRowid);
+      if (bonus) q('UPDATE users SET bonus_days = 0 WHERE id = ?').run(m.id);
       if (paid > 0) {
         q('INSERT INTO payments (gym_id, member_id, subscription_id, amount, method, paid_on) VALUES (?,?,?,?,?,?)')
-          .run(req.user.gym_id, m.id, sid, paid, text(b.method, 20) || 'نقدي', t);
+          .run(gymId, m.id, sid, paid, text(b.method, 20) || 'نقدي', t);
       }
+      if (first) rewardReferrer(gymId, m.id);
       db.exec('COMMIT');
-      res.json({ id: sid, start_date: start, end_date: end });
+      return { id: sid, start_date: start, end_date: end, bonus_days: bonus };
     } catch (e) { db.exec('ROLLBACK'); throw e; }
-  });
+  }
 
   app.post('/api/subscriptions/:id/payments', auth('owner'), (req, res) => {
     const s = q('SELECT * FROM subscriptions WHERE id = ? AND gym_id = ?').get(Number(req.params.id), req.user.gym_id);
@@ -401,23 +455,31 @@ function createApp(db = open()) {
   });
 
   // ---------- الحضور ----------
-  function checkIn(gymId, memberId) {
+  function checkIn(gymId, memberId, force = false) {
     const s = currentSub(memberId);
     if (!s || s.start_date > today()) throw bad('لا يوجد اشتراك ساري');
+    const fr = frozenOn(memberId, today());
+    if (fr) throw bad(`الاشتراك مجمّد حتى ${addDays(fr.start_date, fr.days - 1)}`);
+    if (!force) {
+      const why = hoursCheck(gymId, q('SELECT gender FROM users WHERE id = ?').get(memberId));
+      if (why) throw new HttpError(409, why);
+    }
     const r = q('INSERT OR IGNORE INTO checkins (gym_id, member_id, day) VALUES (?,?,?)').run(gymId, memberId, today());
     return { ok: true, already: r.changes === 0 };
   }
   app.post('/api/members/:id/checkin', auth('owner'), (req, res) => {
-    res.json(checkIn(req.user.gym_id, memberFor(req, req.params.id).id));
+    res.json(checkIn(req.user.gym_id, memberFor(req, req.params.id).id, !!req.body?.force));
   });
   app.post('/api/member/checkin', auth('member'), (req, res) => {
     res.json(checkIn(req.user.gym_id, req.user.id));
   });
   app.post('/api/checkin-code', auth('owner'), (req, res) => {
-    const code = text(req.body?.code, 60).replace(/^GYM:/, '');
+    const raw = text(req.body?.code, 60);
+    if (raw.startsWith('INV:')) return res.json(useInvite(req, raw.slice(4)));
+    const code = raw.replace(/^GYM:/, '');
     const m = code && q("SELECT * FROM users WHERE code = ? AND gym_id = ? AND role = 'member' AND active = 1").get(code, req.user.gym_id);
     if (!m) throw new HttpError(404, 'الرمز غير معروف في هذه الصالة');
-    res.json({ ...checkIn(req.user.gym_id, m.id), member: publicUser(m) });
+    res.json({ ...checkIn(req.user.gym_id, m.id, !!req.body?.force), member: publicUser(m) });
   });
   app.get('/api/checkins', auth('owner'), (req, res) => {
     const day = isDay(req.query.day) ? req.query.day : today();
@@ -446,6 +508,12 @@ function createApp(db = open()) {
       checkins: q('SELECT day FROM checkins WHERE member_id = ? ORDER BY day DESC LIMIT 30').all(m.id).map((r) => r.day),
       checked_in_today: !!q('SELECT 1 FROM checkins WHERE member_id = ? AND day = ?').get(m.id, t),
       workouts_done_week: q('SELECT COUNT(*) v FROM workout_logs WHERE member_id = ? AND day >= ?').get(m.id, addDays(t, -6)).v,
+      freezes: q('SELECT * FROM freezes WHERE member_id = ? ORDER BY id DESC LIMIT 10').all(m.id).map((f) => ({ ...f, end_date: addDays(f.start_date, f.days - 1) })),
+      renewal: q(`SELECT r.*, p.name plan_name, p.price, p.days FROM renew_requests r JOIN plans p ON p.id = r.plan_id
+                  WHERE r.member_id = ? AND r.status = 'pending' ORDER BY r.id DESC LIMIT 1`).get(m.id) || null,
+      bonus_days: m.bonus_days || 0,
+      hours: ['ذكر', 'أنثى'].includes(m.gender) ? hoursFor(m.gym_id, m.gender) : [],
+      last_checkin: q('SELECT MAX(day) v FROM checkins WHERE member_id = ?').get(m.id).v,
     };
   }
   app.get('/api/members/:id', auth(), (req, res) => res.json(memberDetail(memberFor(req, req.params.id))));
@@ -564,6 +632,257 @@ function createApp(db = open()) {
     res.json({ booked: !had });
   });
 
+  // ================= مزايا يناير =================
+  // ---------- تجميد الاشتراك ----------
+  const freezeView = (f) => f && ({ ...f, end_date: addDays(f.start_date, f.days - 1) });
+  function usedFreezeDays(subId, exceptId = 0) {
+    return q("SELECT COALESCE(SUM(days),0) v FROM freezes WHERE subscription_id = ? AND status IN ('pending','approved') AND id <> ?").get(subId, exceptId).v;
+  }
+  function checkFreeze(gym, m, start, days, exceptId = 0) {
+    const t = today();
+    if (!isDay(start) || start < t) throw bad('تاريخ بداية التجميد غير صحيح');
+    if (!(Number.isInteger(days) && days >= 1)) throw bad('عدد أيام التجميد غير صحيح');
+    const s = q('SELECT * FROM subscriptions WHERE member_id = ? AND start_date <= ? AND end_date >= ? ORDER BY start_date LIMIT 1').get(m.id, start, start);
+    if (!s) throw bad('لا يوجد اشتراك في هذا التاريخ');
+    const left = gym.freeze_max - usedFreezeDays(s.id, exceptId);
+    if (days > left) throw bad(left > 0 ? `المتاح للتجميد ${left} يوم فقط في هذا الاشتراك` : 'استخدمت كل أيام التجميد في هذا الاشتراك');
+    const end = addDays(start, days - 1);
+    const clash = q(`SELECT 1 FROM freezes WHERE member_id = ? AND status IN ('pending','approved') AND id <> ?
+                     AND start_date <= ? AND date(start_date, '+' || (days - 1) || ' days') >= ?`).get(m.id, exceptId, end, start);
+    if (clash) throw bad('يوجد تجميد آخر في نفس الفترة');
+    return s;
+  }
+  function approveFreeze(f) {
+    // التجميد يمد نهاية الاشتراك بعدد أيامه، ويؤخر أي اشتراك بعده
+    shiftSubs(f.member_id, f.start_date, f.days);
+    q("UPDATE freezes SET status = 'approved', decided_at = datetime('now') WHERE id = ?").run(f.id);
+  }
+  app.post('/api/member/freezes', auth('member'), (req, res) => {
+    const b = req.body || {}, days = Number(b.days);
+    const s = checkFreeze(req.gym, req.user, b.start_date, days);
+    if (q("SELECT 1 FROM freezes WHERE member_id = ? AND status = 'pending'").get(req.user.id)) throw bad('عندك طلب تجميد ينتظر الموافقة');
+    const id = q("INSERT INTO freezes (gym_id, member_id, subscription_id, start_date, days, reason, status) VALUES (?,?,?,?,?,?,'pending')")
+      .run(req.user.gym_id, req.user.id, s.id, b.start_date, days, text(b.reason, 200)).lastInsertRowid;
+    res.json({ id: Number(id) });
+  });
+  app.delete('/api/member/freezes/:id', auth('member'), (req, res) => {
+    const r = q("UPDATE freezes SET status = 'cancelled', decided_at = datetime('now') WHERE id = ? AND member_id = ? AND status = 'pending'")
+      .run(Number(req.params.id), req.user.id);
+    if (!r.changes) throw new HttpError(404, 'الطلب غير موجود');
+    res.json({ ok: true });
+  });
+  // المالك يجمّد مباشرة من ملف العضو
+  app.post('/api/members/:id/freezes', auth('owner'), (req, res) => {
+    const m = memberFor(req, req.params.id), b = req.body || {}, days = Number(b.days);
+    const s = checkFreeze(req.gym, m, b.start_date, days);
+    db.exec('BEGIN');
+    try {
+      const id = Number(q("INSERT INTO freezes (gym_id, member_id, subscription_id, start_date, days, reason, status) VALUES (?,?,?,?,?,?,'pending')")
+        .run(req.user.gym_id, m.id, s.id, b.start_date, days, text(b.reason, 200)).lastInsertRowid);
+      approveFreeze(q('SELECT * FROM freezes WHERE id = ?').get(id));
+      db.exec('COMMIT');
+      res.json({ id });
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  });
+  const ownFreeze = (req) => {
+    const f = q('SELECT * FROM freezes WHERE id = ? AND gym_id = ?').get(Number(req.params.id), req.user.gym_id);
+    if (!f) throw new HttpError(404, 'الطلب غير موجود');
+    return f;
+  };
+  app.post('/api/freezes/:id/approve', auth('owner'), (req, res) => {
+    const f = ownFreeze(req);
+    if (f.status !== 'pending') throw bad('تم الرد على هذا الطلب من قبل');
+    // إذا تأخرت الموافقة وفات يوم البداية، يبدأ التجميد من اليوم
+    const start = f.start_date < today() ? today() : f.start_date;
+    const m = q('SELECT * FROM users WHERE id = ?').get(f.member_id);
+    db.exec('BEGIN');
+    try {
+      checkFreeze(req.gym, m, start, f.days, f.id);
+      q('UPDATE freezes SET start_date = ? WHERE id = ?').run(start, f.id);
+      approveFreeze({ ...f, start_date: start });
+      db.exec('COMMIT');
+      res.json({ ok: true, start_date: start, end_date: addDays(start, f.days - 1) });
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  });
+  app.post('/api/freezes/:id/reject', auth('owner'), (req, res) => {
+    const f = ownFreeze(req);
+    if (f.status !== 'pending') throw bad('تم الرد على هذا الطلب من قبل');
+    q("UPDATE freezes SET status = 'rejected', decided_at = datetime('now') WHERE id = ?").run(f.id);
+    res.json({ ok: true });
+  });
+  // إنهاء التجميد مبكراً: الأيام اللي ما استخدمها ترجع وتتشال من نهاية الاشتراك
+  app.post('/api/freezes/:id/end', auth('owner'), (req, res) => {
+    const f = ownFreeze(req), t = today();
+    if (f.status !== 'approved' || addDays(f.start_date, f.days - 1) < t) throw bad('التجميد غير ساري');
+    const used = Math.max(0, daysBetween(f.start_date, t));
+    db.exec('BEGIN');
+    try {
+      shiftSubs(f.member_id, f.start_date, -(f.days - used));
+      if (used) q('UPDATE freezes SET days = ? WHERE id = ?').run(used, f.id);
+      else q("UPDATE freezes SET status = 'cancelled' WHERE id = ?").run(f.id);
+      db.exec('COMMIT');
+      res.json({ ok: true, used });
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  });
+
+  // ---------- طلب التجديد من التطبيق ----------
+  app.get('/api/member/plans', auth('member'), (req, res) => {
+    res.json(q('SELECT id, name, days, price FROM plans WHERE gym_id = ? AND active = 1 ORDER BY days').all(req.user.gym_id));
+  });
+  app.post('/api/member/renewals', auth('member'), (req, res) => {
+    const plan = q('SELECT * FROM plans WHERE id = ? AND gym_id = ? AND active = 1').get(Number(req.body?.plan_id), req.user.gym_id);
+    if (!plan) throw bad('اختر باقة');
+    if (q("SELECT 1 FROM renew_requests WHERE member_id = ? AND status = 'pending'").get(req.user.id)) throw bad('عندك طلب تجديد ينتظر الاستقبال');
+    const id = q('INSERT INTO renew_requests (gym_id, member_id, plan_id) VALUES (?,?,?)').run(req.user.gym_id, req.user.id, plan.id).lastInsertRowid;
+    res.json({ id: Number(id) });
+  });
+  app.delete('/api/member/renewals/:id', auth('member'), (req, res) => {
+    const r = q("UPDATE renew_requests SET status = 'cancelled', decided_at = datetime('now') WHERE id = ? AND member_id = ? AND status = 'pending'")
+      .run(Number(req.params.id), req.user.id);
+    if (!r.changes) throw new HttpError(404, 'الطلب غير موجود');
+    res.json({ ok: true });
+  });
+  const ownRenewal = (req) => {
+    const r = q("SELECT * FROM renew_requests WHERE id = ? AND gym_id = ? AND status = 'pending'").get(Number(req.params.id), req.user.gym_id);
+    if (!r) throw new HttpError(404, 'الطلب غير موجود أو تم الرد عليه');
+    return r;
+  };
+  app.post('/api/renewals/:id/approve', auth('owner'), (req, res) => {
+    const r = ownRenewal(req);
+    const plan = q('SELECT * FROM plans WHERE id = ?').get(r.plan_id);
+    const m = q('SELECT * FROM users WHERE id = ?').get(r.member_id);
+    const out = createSub(req.user.gym_id, m, plan, req.body || {});
+    q("UPDATE renew_requests SET status = 'done', decided_at = datetime('now') WHERE id = ?").run(r.id);
+    res.json(out);
+  });
+  app.post('/api/renewals/:id/reject', auth('owner'), (req, res) => {
+    const r = ownRenewal(req);
+    q("UPDATE renew_requests SET status = 'rejected', decided_at = datetime('now') WHERE id = ?").run(r.id);
+    res.json({ ok: true });
+  });
+
+  // صندوق طلبات المالك: التجميد والتجديد والزيارات المجانية
+  app.get('/api/requests', auth('owner'), (req, res) => {
+    const g = req.user.gym_id;
+    res.json({
+      freezes: q(`SELECT f.*, u.name, u.phone, u.photo_v, s.plan_name, s.end_date sub_end FROM freezes f JOIN users u ON u.id = f.member_id
+                  JOIN subscriptions s ON s.id = f.subscription_id WHERE f.gym_id = ? AND f.status = 'pending' ORDER BY f.id`).all(g).map(freezeView),
+      renewals: q(`SELECT r.*, u.name, u.phone, u.photo_v, p.name plan_name, p.price, p.days FROM renew_requests r JOIN users u ON u.id = r.member_id
+                   JOIN plans p ON p.id = r.plan_id WHERE r.gym_id = ? AND r.status = 'pending' ORDER BY r.id`).all(g),
+      frozen: q(`SELECT f.*, u.name, u.phone, u.photo_v FROM freezes f JOIN users u ON u.id = f.member_id WHERE f.gym_id = ? AND f.status = 'approved'
+                 AND date(f.start_date, '+' || (f.days - 1) || ' days') >= ? ORDER BY f.start_date`).all(g, today()).map(freezeView),
+    });
+  });
+
+  // ---------- الأعضاء اللي بطلوا ييجوا ----------
+  function atRisk(gym) {
+    const t = today();
+    const rows = q(`SELECT u.id, u.name, u.phone, u.photo_v, u.gender, s.plan_name, s.start_date, s.end_date,
+                    (SELECT MAX(day) FROM checkins c WHERE c.member_id = u.id) last_in,
+                    (SELECT MAX(day) FROM outreach o WHERE o.member_id = u.id) contacted
+                    FROM users u JOIN subscriptions s ON s.member_id = u.id AND s.start_date <= ? AND s.end_date >= ?
+                    WHERE u.gym_id = ? AND u.role = 'member' AND u.active = 1`).all(t, t, gym.id);
+    const seen = new Set();
+    return rows.filter((r) => !seen.has(r.id) && seen.add(r.id))
+      .map((r) => ({ ...r, days_absent: daysBetween(r.last_in && r.last_in > r.start_date ? r.last_in : r.start_date, t), never: !r.last_in }))
+      .filter((r) => r.days_absent >= gym.risk_days && !frozenOn(r.id, t))
+      .sort((a, b) => b.days_absent - a.days_absent);
+  }
+  app.get('/api/owner/at-risk', auth('owner'), (req, res) => res.json({ days: req.gym.risk_days, members: atRisk(req.gym) }));
+  app.post('/api/members/:id/contacted', auth('owner'), (req, res) => {
+    const m = memberFor(req, req.params.id);
+    q('INSERT INTO outreach (gym_id, member_id, day) VALUES (?,?,?)').run(req.user.gym_id, m.id, today());
+    res.json({ ok: true });
+  });
+
+  // ---------- هات صاحبك ----------
+  function rewardReferrer(gymId, memberId) {
+    const inv = q("SELECT * FROM invites WHERE joined_member_id = ? AND gym_id = ? AND rewarded_at IS NULL").get(memberId, gymId);
+    if (!inv) return;
+    const days = q('SELECT referral_days v FROM gyms WHERE id = ?').get(gymId).v;
+    if (days > 0) {
+      const s = currentSub(inv.referrer_id);
+      // المكافأة تمد اشتراك صاحب الدعوة، أو تتحفظ له لأول اشتراك جاي
+      if (s) shiftSubs(inv.referrer_id, s.end_date, days);
+      else q('UPDATE users SET bonus_days = bonus_days + ? WHERE id = ?').run(days, inv.referrer_id);
+    }
+    q("UPDATE invites SET reward_days = ?, rewarded_at = datetime('now') WHERE id = ?").run(days, inv.id);
+  }
+  app.post('/api/member/invites', auth('member'), (req, res) => {
+    const name = text(req.body?.name, 60), phone = cleanPhone(req.body?.phone);
+    if (!name) throw bad('اكتب اسم صاحبك');
+    if (phone.length < 8) throw bad('رقم الجوال غير صحيح');
+    if (q("SELECT 1 FROM users WHERE phone = ? AND gym_id = ? AND role = 'member'").get(phone, req.user.gym_id)) throw bad('صاحبك مشترك في الصالة بالفعل');
+    if (q("SELECT 1 FROM invites WHERE phone = ? AND gym_id = ? AND status <> 'joined'").get(phone, req.user.gym_id)) throw bad('هذا الرقم عنده دعوة من قبل');
+    const n = q("SELECT COUNT(*) v FROM invites WHERE referrer_id = ? AND created_at >= datetime('now', '-30 days')").get(req.user.id).v;
+    if (n >= 10) throw bad('وصلت للحد الأقصى: 10 دعوات في الشهر');
+    const token = crypto.randomBytes(12).toString('base64url');
+    q('INSERT INTO invites (gym_id, referrer_id, name, phone, token) VALUES (?,?,?,?,?)').run(req.user.gym_id, req.user.id, name, phone, token);
+    res.json({ token });
+  });
+  app.get('/api/member/invites', auth('member'), (req, res) => {
+    res.json({
+      reward_days: req.gym.referral_days,
+      invites: q('SELECT id, name, phone, token, status, visit_day, reward_days, rewarded_at, created_at FROM invites WHERE referrer_id = ? ORDER BY id DESC').all(req.user.id),
+    });
+  });
+  // صفحة الدعوة العامة اللي يفتحها الصاحب من الرابط، بدون تسجيل دخول
+  app.get('/api/invite/:token', async (req, res, next) => {
+    try {
+      const inv = q('SELECT * FROM invites WHERE token = ?').get(text(req.params.token, 40));
+      if (!inv) throw new HttpError(404, 'الدعوة غير موجودة');
+      const g = q('SELECT name, city, phone FROM gyms WHERE id = ?').get(inv.gym_id);
+      const from = q('SELECT name FROM users WHERE id = ?').get(inv.referrer_id).name;
+      const qr = await QRCode.toString('INV:' + inv.token, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+      res.set('Cache-Control', 'no-store').json({ gym: g, from: String(from).split(' ')[0], name: inv.name, status: inv.status, visit_day: inv.visit_day, qr });
+    } catch (e) { next(e); }
+  });
+  function useInvite(req, token) {
+    const inv = q('SELECT * FROM invites WHERE token = ? AND gym_id = ?').get(text(token, 40), req.user.gym_id);
+    if (!inv) throw new HttpError(404, 'الدعوة غير معروفة في هذه الصالة');
+    if (inv.status === 'joined') throw bad('صاحب الدعوة اشترك بالفعل');
+    if (inv.visit_day && inv.visit_day !== today()) throw bad('اليوم المجاني استُخدم من قبل');
+    q("UPDATE invites SET status = 'visited', visit_day = ? WHERE id = ?").run(today(), inv.id);
+    const from = q('SELECT name FROM users WHERE id = ?').get(inv.referrer_id).name;
+    return { ok: true, already: !!inv.visit_day, invite: { id: inv.id, name: inv.name, phone: inv.phone, from } };
+  }
+  app.get('/api/invites', auth('owner'), (req, res) => {
+    res.json({
+      reward_days: req.gym.referral_days,
+      invites: q(`SELECT i.*, u.name referrer_name, u.photo_v referrer_photo_v FROM invites i JOIN users u ON u.id = i.referrer_id
+                  WHERE i.gym_id = ? ORDER BY i.id DESC LIMIT 200`).all(req.user.gym_id),
+    });
+  });
+
+  // ---------- إعدادات الصالة ----------
+  app.get('/api/settings', auth('owner'), (req, res) => {
+    const g = req.gym;
+    res.json({ freeze_max: g.freeze_max, risk_days: g.risk_days, referral_days: g.referral_days,
+      hours: q('SELECT weekday, gender, start, end FROM gender_hours WHERE gym_id = ? ORDER BY gender, weekday, start').all(g.id) });
+  });
+  app.put('/api/settings', auth('owner'), (req, res) => {
+    const b = req.body || {};
+    const int = (v, lo, hi, msg) => { const x = Number(v); if (!(Number.isInteger(x) && x >= lo && x <= hi)) throw bad(msg); return x; };
+    const fm = int(b.freeze_max, 0, 180, 'أيام التجميد بين 0 و 180');
+    const rd = int(b.risk_days, 3, 60, 'أيام الغياب بين 3 و 60');
+    const rf = int(b.referral_days, 0, 60, 'أيام المكافأة بين 0 و 60');
+    const hours = Array.isArray(b.hours) ? b.hours.slice(0, 60) : [];
+    const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+    for (const h of hours) {
+      if (!['ذكر', 'أنثى'].includes(h.gender) || !(Number.isInteger(h.weekday) && h.weekday >= 0 && h.weekday <= 6)) throw bad('بيانات الأوقات غير صحيحة');
+      if (!HM.test(h.start) || !HM.test(h.end) || h.start === h.end) throw bad('الوقت غير صحيح');
+    }
+    db.exec('BEGIN');
+    try {
+      q('UPDATE gyms SET freeze_max = ?, risk_days = ?, referral_days = ? WHERE id = ?').run(fm, rd, rf, req.user.gym_id);
+      q('DELETE FROM gender_hours WHERE gym_id = ?').run(req.user.gym_id);
+      const ins = q('INSERT INTO gender_hours (gym_id, weekday, gender, start, end) VALUES (?,?,?,?,?)');
+      for (const h of hours) ins.run(req.user.gym_id, h.weekday, h.gender, h.start, h.end);
+      db.exec('COMMIT');
+      res.json({ ok: true });
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  });
+
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'غير موجود')));
   app.use(express.static(path.join(__dirname, 'public')));
   app.use((err, _req, res, _next) => {
@@ -574,7 +893,7 @@ function createApp(db = open()) {
   return app;
 }
 
-module.exports = { createApp, hashPassword, today, addDays };
+module.exports = { createApp, hashPassword, today, addDays, nowLocal };
 
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
