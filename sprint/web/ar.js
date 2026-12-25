@@ -2815,6 +2815,7 @@ export default {
   'What you do': 'المسمى الوظيفي',
   'What you open shows here.': 'يظهر هنا ما تفتحه.',
   'What you saw instead, and on which phone or browser': 'ما ظهر بدلًا من ذلك، وعلى أي هاتف أو متصفح',
+  'What you wrote in this test is lost.': 'يضيع ما كتبته في هذا الاختبار.',
   'Whatever uses it stops working right away.': 'يتوقف فورًا كل ما يستخدمه.',
   When: 'متى',
   'When approved': 'عند الموافقة',

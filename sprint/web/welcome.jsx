@@ -1,6 +1,6 @@
 // The welcome of a project: shown to someone who opens it the first time, and read again from the Share menu of the project.
-import { useRef, useState } from 'preact/hooks';
-import { S, T, api, attempt, cx, guest, t, toast, use, useGet, user } from './lib.js';
+import { useRef, useState, useEffect } from 'preact/hooks';
+import { S, T, api, attempt, cx, guest, t, toast, use, useGet, user, project } from './lib.js';
 import { Avatar, Bar, Bones, Btn, Dialog, Ib, Icon, Oops, show } from './ui.jsx';
 import { Square } from './bits.jsx';
 import { Html } from './item.jsx';
@@ -109,9 +109,13 @@ const tickIn = (list, id, on) => (on ? [...list.filter((x) => x !== id), id] : l
 
 function Welcome({ id, first, onLeft, done: close }) {
   const p = use(() => S.projects.get(id)),
+    away = use(() => S.route.parts[0] !== 'p' || project(S.route.parts[1])?.id !== id),
     [w, err, again] = useGet(`/welcome/${id}`),
     [mine, setMine] = useState(null),
     turn = useRef(0);
+  useEffect(() => {
+    if (away) close(); // it belongs to this project only
+  }, [away]);
   if (!p) return null;
   if (!w?.steps)
     return (

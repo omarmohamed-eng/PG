@@ -32,7 +32,7 @@ import {
   useTight,
   view,
 } from './lib.js';
-import { Avatar, Btn, Drop, Ib, Icon, MenuList, Menu, Seg } from './ui.jsx';
+import { Avatar, Btn, Drop, Ib, Icon, MenuList, Menu, Seg, Over } from './ui.jsx';
 import { Line, Square, can, openList, save } from './bits.jsx';
 import { create } from './create.jsx';
 import { Notes, TABS, help, palette, setLang, setView } from './panels.jsx';
@@ -381,16 +381,11 @@ function Side({ over, close }) {
         n++;
     return n;
   });
-  useEffect(() => {
-    if (!over) return undefined;
-    const key = (e) => e.key === 'Escape' && !document.querySelector('.pop') && close();
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
-  }, [over]);
   return (
     <aside class={cx('side', over && 'over')} aria-label={t('Side menu')} onClick={(e) => over && e.target.closest('a') && close()}>
       {over && (
         <div class="sidetop">
+          <Over close={close} />
           <Logo />
           <span class="sp" />
           <Ib n="x" label={t('Close')} onClick={close} />

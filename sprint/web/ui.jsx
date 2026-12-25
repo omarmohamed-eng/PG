@@ -2,7 +2,25 @@
 import { createPortal } from 'preact/compat';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import ICONS from 'icons';
-import { S, attempt, bump, commas, cx, fmtDay, fmtMonth, fmtWeekday, isRtl, norm, t, toasts, today, untoast, use, user } from './lib.js';
+import {
+  S,
+  attempt,
+  bump,
+  commas,
+  cx,
+  fmtDay,
+  fmtMonth,
+  fmtWeekday,
+  isRtl,
+  norm,
+  t,
+  toasts,
+  today,
+  untoast,
+  use,
+  user,
+  onBack,
+} from './lib.js';
 import { errText } from './errors.js';
 import { addDays, dow, isDay } from '../shared/dates.js';
 import { nameHit } from '../shared/names.js';
@@ -217,6 +235,17 @@ function useLayer(ref, close, o = {}) {
   }, []);
 }
 export const layered = () => layers.length;
+onBack(() => {
+  const l = layers.at(-1);
+  if (!l || l.page) return false; // a window with its own address closes when that address is left
+  l.close('esc');
+  return true;
+});
+/** Something over the page that is not a window, like the menu on a phone. Escape and Back close it. */
+export function Over({ close }) {
+  useLayer(useRef(), close, { modal: true });
+  return null;
+}
 addEventListener(
   'pointerdown',
   (e) => {
@@ -737,7 +766,7 @@ export function DatePick({ value, onChange, placeholder, small, plain, late, min
 }
 
 // ---- dialogs
-export function Dialog({ title, onClose, children, foot, width = 560, class: c, plain, label }) {
+export function Dialog({ title, onClose, children, foot, width = 560, class: c, plain, label, page }) {
   const ref = useRef(),
     back = useRef(document.activeElement),
     since = useRef(Date.now()),
@@ -747,7 +776,7 @@ export function Dialog({ title, onClose, children, foot, width = 560, class: c, 
     (w) => {
       if (w === 'esc') onClose?.();
     },
-    { modal: true },
+    { modal: true, page },
   );
   useEffect(() => {
     const el = ref.current;
@@ -826,6 +855,7 @@ export const show = (render) => ask({ render });
 function Ask({ a }) {
   const [v, set] = useState(a.value || ''),
     done = (r) => {
+      if (!asks.includes(a)) return; // closed already
       asks.splice(asks.indexOf(a), 1);
       bump();
       a.ok(r);

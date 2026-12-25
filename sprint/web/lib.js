@@ -436,8 +436,8 @@ export const attempt = async (f, done) => {
 };
 
 // ---- address
-const read = () => {
-  const [p, q] = location.hash.replace(/^#/, '').split('?');
+const read = (hash = location.hash) => {
+  const [p, q] = hash.replace(/^#/, '').split('?');
   return {
     path: p || '/',
     parts: p.split('/').filter(Boolean).map(decodeURIComponent),
@@ -445,7 +445,25 @@ const read = () => {
   };
 };
 S.route = read();
+// Each page of this tab carries its number and the page before it, so that going back can be told from going on.
+let at = history.state?.n || 0,
+  was = location.hash,
+  leaving = false,
+  closeTop = () => false;
+history.replaceState({ n: at, from: history.state?.from }, '');
+/** What Back closes before it leaves a page. fn closes the window on top, and says whether there was one. */
+export const onBack = (fn) => {
+  closeTop = fn;
+};
 addEventListener('hashchange', () => {
+  const n = history.state?.n;
+  leaving = false;
+  if (n === undefined) history.replaceState({ n: ++at, from: was }, '');
+  else if (n < at && closeTop()) {
+    history.go(at - n); // only the window goes, the page under it stays
+    return;
+  } else at = n;
+  was = location.hash;
   if (S.old && !document.querySelector('.dialog,.pop')) {
     location.reload();
     return;
@@ -456,19 +474,30 @@ addEventListener('hashchange', () => {
 export const go = (to, replace) => {
   const h = `#${to}`;
   if (replace) {
-    history.replaceState(null, '', h);
+    history.replaceState(history.state, '', h);
+    was = location.hash;
     S.route = read();
     bump();
   } else location.hash = h;
 };
+/** Closes a window that has its own address: one step back when the page under it is the one before, so Back does not open it again. */
+export const leaveTo = (to) => {
+  const same = (a, b) => JSON.stringify(read(a)) === JSON.stringify(read(b));
+  if (leaving) return;
+  leaving = history.state?.from !== undefined && same(history.state.from, `#${to}`);
+  if (leaving) history.back();
+  else go(to);
+};
 export const useRoute = () => use(() => S.route);
-/** Change parts of the address after the ?, null removes one. */
-export function setQ(patch, replace = true) {
+const withQ = (patch) => {
   const q = { ...S.route.q, ...patch };
   for (const k of Object.keys(q)) if (q[k] == null || q[k] === '') delete q[k];
   const s = new URLSearchParams(q).toString();
-  go(S.route.path + (s ? `?${s}` : ''), replace);
-}
+  return S.route.path + (s ? `?${s}` : '');
+};
+/** Change parts of the address after the ?, null removes one. */
+export const setQ = (patch, replace = true) => go(withQ(patch), replace);
+export const closeItem = () => leaveTo(withQ({ item: null, write: null }));
 export const openItem = (key) => setQ({ item: key }, false);
 /** Where this program is, in links for other people: its public address, also when this page was opened with another one. */
 export const site = () => S.settings.url || location.origin;

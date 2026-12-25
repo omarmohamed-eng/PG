@@ -30,6 +30,7 @@ import {
   useSlim,
   useTestNews,
   site,
+  leaveTo,
 } from './lib.js';
 import {
   Area,
@@ -169,7 +170,7 @@ export function Tests({ p }) {
       ) : (
         <Library p={p} lib={lib} load={load} at={place} />
       )}
-      {Number(at) > 0 && <TestDialog key={at} p={p} num={Number(at)} close={() => go(`/p/${p.key}/tests`)} />}
+      {Number(at) > 0 && <TestDialog key={at} p={p} num={Number(at)} close={() => leaveTo(`/p/${p.key}/tests`)} />}
     </div>
   );
 }
@@ -723,17 +724,23 @@ function Write({ p, from, done }) {
     setN(n + 1);
     return undefined;
   };
+  /** Closing it with something written in it asks first: Escape and the Back button close it too. */
+  const leave = async () => {
+    const wrote = v.name.trim() || v.ready.trim() || v.steps.length;
+    if (!wrote || (await confirm(t('Leave without saving?'), t('What you wrote in this test is lost.'), t('Leave'), { bad: true })))
+      done(n || null);
+  };
   return (
     <Dialog
       title={t('New test')}
       width={820}
       class="twrite"
-      onClose={() => done(n || null)}
+      onClose={leave}
       foot={
         <>
           <Check on={again} onChange={setAgain} label={t('Write another')} />
           <span class="sp" />
-          <Btn onClick={() => done(n || null)}>{t('Cancel')}</Btn>
+          <Btn onClick={leave}>{t('Cancel')}</Btn>
           <Btn kind="hot" busy={busy} onClick={send}>
             {t('Create')}
           </Btn>
@@ -830,7 +837,7 @@ function TestDialog({ p, num: n, close, over }) {
     };
   const e = p.can.edit && d && !d.archivedAt;
   return (
-    <Dialog plain width={1080} class="itemdlg testdlg" label={d ? `T${now} ${d.name}` : `T${now}`} onClose={leave}>
+    <Dialog plain page={!over} width={1080} class="itemdlg testdlg" label={d ? `T${now} ${d.name}` : `T${now}`} onClose={leave}>
       {err ? (
         <Oops e={err} again={load} />
       ) : !d ? (

@@ -36,6 +36,7 @@ import {
   user,
   useGet,
   site,
+  closeItem,
 } from './lib.js';
 import {
   Area,
@@ -150,11 +151,10 @@ export const zoom = (src, name) =>
   ));
 
 export function ItemDialog({ k }) {
-  const close = () => setQ({ item: null, write: null }, false);
   const full = useItem(k);
   return (
-    <Dialog plain width={1180} class="itemdlg" label={full.i ? `${full.i.key} ${full.i.summary}` : k} onClose={close}>
-      <Item {...full} k={k} close={close} />
+    <Dialog plain page width={1180} class="itemdlg" label={full.i ? `${full.i.key} ${full.i.summary}` : k} onClose={closeItem}>
+      <Item {...full} k={k} close={closeItem} />
     </Dialog>
   );
 }
