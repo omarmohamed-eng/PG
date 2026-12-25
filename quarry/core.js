@@ -1,6 +1,7 @@
 // قلب النظام: كل عملية بتكتب قيد متوازن، والإلغاء قيد عكسي، ومفيش مسح
 const U = require('./util');
-const { bad, HttpError, dayOf, addDays, daysBetween, need, text, num, money, plateKey } = U;
+const C = require('./countries');
+const { W, tr, bad, HttpError, dayOf, addDays, daysBetween, need, text, num, money, plateKey } = U;
 
 const ACCOUNTS = [
   ['1100', 'الخزنة', 'asset'], ['1110', 'البنك', 'asset'], ['1120', 'المحفظة الإلكترونية', 'asset'], ['1200', 'العملاء', 'asset'],
@@ -14,10 +15,11 @@ const ACCOUNTS = [
   ['5700', 'تكسير وتفجير', 'expense'], ['5800', 'مصاريف إدارية', 'expense'], ['5900', 'عجز وزيادة الخزنة', 'expense'],
 ];
 const METHODS = { cash: '1100', bank: '1110', wallet: '1120' };
-const GOV = { royalty: '2200', community: '2210', rent: '2220' };
+const GOV = { royalty: '2200', community: '2210', rent: '2220', vat: '2400' };
 // النسب من اللائحة التنفيذية 108 لسنة 2020، وكلها قابلة للتعديل من التخصيص
 const DEFAULTS = {
   royalty_pct: 13, community_pct: 6, area_m2: 0, rent_per_m2: 4, licence_no: '', licence_until: '', licence_from: '',
+  vat_no: '', cr_no: '', address: '', ore: '', min_tons: 0, rent_year: 0,
   accent: '#0F6B62', slip_footer: '', slip_prefix: '', tiles: ['meter', 'money', 'debts', 'alerts', 'stock'], hidden: [],
   tare_tolerance_pct: 5, scale_baud: 9600, allow_below_price: false,
 };
@@ -79,10 +81,12 @@ function make(db) {
   const byAccount = (co, from, to) => Object.fromEntries(q('SELECT account, SUM(debit) d, SUM(credit) c FROM lines WHERE company_id=? AND day BETWEEN ? AND ? GROUP BY account').all(co.id, from, to).map((r) => [r.account, r]));
   const customerBalance = (co, cid) => sum(co, '1200', { party: 'customer', pid: cid });
 
+  // في مصر بالمتر المربع، وفي السعودية الأجور السطحية رقم سنوي من الرخصة
+  const yearlyRent = (co, s = settings(co)) => Math.round((co.country === 'SA' ? s.rent_year : s.area_m2 * s.rent_per_m2) * 100);
   // إيجار الأرض بيتحمّل على كل يوم بالتساوي، بدل ما ييجي مرة واحدة في السنة
   function accrueRent(co) {
     const c = q('SELECT * FROM companies WHERE id = ?').get(co.id), s = settings(c), today = dayOf();
-    const yearly = Math.round(s.area_m2 * s.rent_per_m2 * 100);
+    const yearly = yearlyRent(c, s);
     if (!yearly) return;
     let d = c.rent_posted ? addDays(c.rent_posted, 1) : [s.licence_from, dayOf(c.created_at)].filter(Boolean).sort().at(-1);
     if (c.lock_day && d <= c.lock_day) d = addDays(c.lock_day, 1);
@@ -91,15 +95,16 @@ function make(db) {
       for (; d <= today; d = addDays(d, 1)) {
         if (s.licence_until && d > s.licence_until) break;
         const n = daysBetween(`${d.slice(0, 4)}-01-01`, d), v = Math.floor(yearly * (n + 1) / 365) - Math.floor(yearly * n / 365);
-        post(co, { day: d, memo: 'نصيب اليوم من إيجار أرض المحجر', ref: 'rent' }, [['5510', v, 0], ['2220', 0, v]]);
+        post(co, { day: d, memo: co.country === 'SA' ? 'نصيب اليوم من الأجور السطحية' : 'نصيب اليوم من إيجار أرض المحجر', ref: 'rent' }, [['5510', v, 0], ['2220', 0, v]]);
       }
       q('UPDATE companies SET rent_posted = ? WHERE id = ?').run(today, co.id);
     });
   }
 
   function createCompany(o, at = now()) {
-    const cid = id(q('INSERT INTO companies (name, governorate, demo, settings, created_at) VALUES (?,?,?,?,?)').run(o.name, o.governorate || null, o.demo ? 1 : 0, JSON.stringify(o.settings || {}), at));
-    for (const [c, n, t] of ACCOUNTS) q('INSERT INTO accounts (company_id, code, name, type, system) VALUES (?,?,?,?,1)').run(cid, c, n, t);
+    const country = C.COUNTRIES[o.country] ? o.country : 'EG', names = C.COUNTRIES[country].accounts || {};
+    const cid = id(q('INSERT INTO companies (name, governorate, demo, settings, created_at, country) VALUES (?,?,?,?,?,?)').run(o.name, o.governorate || null, o.demo ? 1 : 0, JSON.stringify(o.settings || {}), at, country));
+    for (const [c, n, t] of ACCOUNTS) q('INSERT INTO accounts (company_id, code, name, type, system) VALUES (?,?,?,?,1)').run(cid, c, names[c] || n, t);
     return q('SELECT * FROM companies WHERE id = ?').get(cid);
   }
 
@@ -145,7 +150,7 @@ function make(db) {
       }
       const day = openDay(co, dayOf(at)), flags = [];
       // بون من غير نت: العربية خرجت خلاص، فلازم يتسجل ويتعلّم عليه بدل ما يترفض
-      const block = (msg, status = 400) => { if (!offline) throw new HttpError(status, msg); flags.push(`اتعمل من غير نت: ${msg}`); };
+      const block = (msg, status = 400) => { if (!offline) throw new HttpError(status, msg); flags.push(W`اتعمل من غير نت: ${msg}`); };
       const mat = active(co, 'materials', b.material_id);
       const cust = b.customer_id ? active(co, 'customers', b.customer_id) : null;
       const order = b.order_id ? own(co, 'orders', b.order_id) : null;
@@ -172,12 +177,14 @@ function make(db) {
       if (owed && !cust) throw bad('الآجل محتاج عميل مسجل');
       if (owed && !o.seed) {
         const after = customerBalance(co, cust.id) + owed;
-        if (after > cust.credit_limit && after > 0 && !(boss && b.override)) block(`العميل هيعدّي حده بـ ${((after - cust.credit_limit) / 100).toLocaleString('en-US')} جنيه`, 409);
+        if (after > cust.credit_limit && after > 0 && !(boss && b.override)) block(W`العميل هيعدّي حده بـ ${((after - cust.credit_limit) / 100).toLocaleString('en-US')} جنيه`, 409);
       }
       const truck = q('SELECT * FROM trucks WHERE company_id=? AND plate_key=?').get(co.id, key);
       if (m.tare && truck?.tare && Math.abs(m.tare - truck.tare) / truck.tare * 100 > s.tare_tolerance_pct) flags.push(`الوزن الفاضي ${m.tare}، والمعتاد ${truck.tare}`);
       if (price < list) flags.push(`سعر ${price / 100} بدل ${list / 100}`);
-      const roy = Math.round(m.qty * mat.gov_price * s.royalty_pct / 100), com = Math.round(m.qty * mat.gov_price * s.community_pct / 100);
+      // مصر: نسبة من القيمة. السعودية: مقابل مالي ثابت لكل طن
+      const tons = m.gross ? (m.gross - m.tare) / 1000 : m.m3 * mat.density, SA = co.country === 'SA';
+      const roy = SA ? Math.round(tons * mat.gov_price) : Math.round(m.qty * mat.gov_price * s.royalty_pct / 100), com = SA ? 0 : Math.round(m.qty * mat.gov_price * s.community_pct / 100);
       const no = q('SELECT COALESCE(MAX(no),10000)+1 v FROM tickets WHERE company_id=?').get(co.id).v;
       const tid = id(q(`INSERT INTO tickets (company_id,no,uuid,day,at,material_id,customer_id,buyer,order_id,plate,plate_key,driver,measure,gross,tare,dims,qty,m3,unit,price,amount,haul,vat,total,gov,pay,paid,note,flags,user_id,token,offline)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(co.id, no, uuid, day, at, mat.id, cust?.id ?? null, cust ? null : text(b.buyer, 80), order?.id ?? null, plate, key, driver, b.measure,
@@ -190,7 +197,7 @@ function make(db) {
       const tare = m.tare && !(truck?.tare && flags.some((f) => f.startsWith('الوزن الفاضي'))) ? m.tare : truck?.tare ?? null;
       q(`INSERT INTO trucks (company_id, plate, plate_key, driver, tare, customer_id, last_at) VALUES (?,?,?,?,?,?,?)
          ON CONFLICT (company_id, plate_key) DO UPDATE SET driver=COALESCE(excluded.driver, driver), tare=excluded.tare, customer_id=COALESCE(excluded.customer_id, customer_id), last_at=excluded.last_at`).run(co.id, plate, key, driver, tare, cust?.id ?? null, at);
-      post(co, { day, memo: `بون ${no}، ${mat.name}${cust ? `، ${cust.name}` : ''}`, ref: 'ticket', refId: tid, user, at }, [
+      post(co, { day, memo: W`بون ${no}، ${mat.name}${cust ? `، ${cust.name}` : ''}`, ref: 'ticket', refId: tid, user, at }, [
         paid && [METHODS[pay], paid, 0], owed && ['1200', owed, 0, 'customer', cust.id],
         ['4100', 0, amount], ['4200', 0, haul], ['2400', 0, vat],
         ['5500', roy + com, 0], ['2200', 0, roy], ['2210', 0, com]]);
@@ -202,9 +209,9 @@ function make(db) {
       const t = own(co, 'tickets', tid);
       if (t.status !== 'ok') throw bad('البون ملغي قبل كده');
       const why = need(reason, 'سبب الإلغاء', 200);
-      reverse(co, user, 'ticket', t.id, `إلغاء بون ${t.no}: ${why}`);
+      reverse(co, user, 'ticket', t.id, W`إلغاء بون ${t.no}: ${why}`);
       q("UPDATE tickets SET status='void', void_reason=?, voided_by=?, voided_at=? WHERE id=?").run(why, user.id, now(), t.id);
-      log(co, user, `ألغى بون ${t.no}: ${why}`);
+      log(co, user, W`ألغى بون ${t.no}: ${why}`);
     });
   }
 
@@ -228,7 +235,7 @@ function make(db) {
       else { target = METHODS[b.to]; if (!target || target === acc) throw bad('اختار الخزنة التانية'); rows = [[target, amount, 0], [acc, 0, amount]]; }
       const no = q('SELECT COALESCE(MAX(no),1000)+1 v FROM vouchers WHERE company_id=?').get(co.id).v, at = o.at || now();
       const vid = id(q('INSERT INTO vouchers (company_id,no,kind,day,at,party_id,target,amount,withheld,method,note,user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(co.id, no, kind, day, at, party?.id ?? null, target, amount, withheld, b.method, text(b.note, 200), user.id));
-      post(co, { day, memo: `سند ${no}، ${KINDS[kind]}${party ? `، ${party.name}` : ''}`, ref: 'voucher', refId: vid, user, at }, rows);
+      post(co, { day, memo: W`سند ${no}، ${tr(KINDS[kind])}${party ? `، ${party.name}` : ''}`, ref: 'voucher', refId: vid, user, at }, rows);
       return q('SELECT * FROM vouchers WHERE id=?').get(vid);
     });
   }
@@ -274,7 +281,7 @@ function make(db) {
       const fuel = liters ? (Math.abs(liters - have) < 0.001 ? value : Math.round(value * liters / have)) : 0, rent = Math.round(hours * eq.hour_rate);
       if (rent && !eq.supplier_id) throw bad('المعدة ليها سعر ساعة ومفيش مورد إيجار متحدد');
       const lid = id(q('INSERT INTO equipment_logs (company_id,equipment_id,day,hours,liters,fuel_cost,rent_cost,note,user_id) VALUES (?,?,?,?,?,?,?,?,?)').run(co.id, eq.id, day, hours, liters, fuel, rent, text(b.note, 200), user.id));
-      post(co, { day, memo: `تشغيل ${eq.name}، ${hours} ساعة و${liters} لتر`, ref: 'log', refId: lid, user, at: o.at }, [['5100', fuel, 0], ['1400', 0, fuel], ['5200', rent, 0], ['2100', 0, rent, 'supplier', eq.supplier_id]]);
+      post(co, { day, memo: W`تشغيل ${eq.name}، ${hours} ساعة و${liters} لتر`, ref: 'log', refId: lid, user, at: o.at }, [['5100', fuel, 0], ['1400', 0, fuel], ['5200', rent, 0], ['2100', 0, rent, 'supplier', eq.supplier_id]]);
       return q('SELECT * FROM equipment_logs WHERE id=?').get(lid);
     });
   }
@@ -310,6 +317,6 @@ function make(db) {
     for (const [acc, amount, party, pid] of rows) if (amount) post(co, { day, memo: 'رصيد أول المدة', ref: 'opening', refId: pid ?? null, user },
       amount > 0 ? [[acc, amount, 0, party, pid], ['3100', 0, amount]] : [['3100', -amount, 0], [acc, 0, -amount, party, pid]]);
   }
-  return { q, tx, id, now, settings, log, own, active, post, reverse, openDay, sum, byAccount, customerBalance, accrueRent, createCompany, stockOf, addTicket, voidTicket, priceFor, addVoucher, addPurchase, voidDoc, addLog, setAttendance, addMove, opening, litersNow };
+  return { q, tx, id, now, settings, log, own, active, post, reverse, openDay, sum, byAccount, customerBalance, accrueRent, yearlyRent, createCompany, stockOf, addTicket, voidTicket, priceFor, addVoucher, addPurchase, voidDoc, addLog, setAttendance, addMove, opening, litersNow };
 }
 module.exports = { make, ACCOUNTS, METHODS, GOV, DEFAULTS };

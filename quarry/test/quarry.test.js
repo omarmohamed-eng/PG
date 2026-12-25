@@ -105,3 +105,39 @@ test('البيانات التجريبية متوازنة وبترجع لأوله
   const m = x.app.R.materials(k, U.addDays(T, -29), T), p = x.app.R.pnl(k, U.addDays(T, -29), T); assert.ok(Math.abs(m.reduce((s, r) => s + r.net, 0) - p.net) < 10); assert.equal(seed(x.app.K).id, k.id); seed(x.app.K, { force: true }); assert.equal(x.app.K.q('SELECT COUNT(*) n FROM companies').get().n, 1);
   const c = x.client(); await c.ok('POST', '/demo-login', { role: 'owner' }); assert.equal((await c('POST', '/users', {})).s, 400); assert.equal((await c('POST', '/signup', {})).s, 403); x.close();
 });
+const C = require('../countries'), QR = require('qrcode');
+const saudi = async (x) => { const c = x.client(); await c.ok('POST', '/signup', { quarry: 'محجر الرياض', name: 'صاحب', login: 'sa1', password: '12345678', country: 'SA' }); c.boot = await c.ok('GET', '/boot'); c.mat = Object.fromEntries(c.boot.materials.map((m) => [m.name, m.id])); return c; };
+test('السعودية: مقابل مالي للطن، ضريبة 15%، والحد الأدنى للرخصة', async () => {
+  const x = await boot(), c = await saudi(x); assert.equal(c.boot.company.country, 'SA'); assert.ok(c.boot.ores.length === 13);
+  const t = await c.ok('POST', '/tickets', slip(c)); assert.equal(t.amount, 70000); assert.equal(t.vat, 10500); assert.equal(t.total, 80500); assert.equal(t.gov, 32 * 53);
+  assert.equal((await c('PUT', '/settings', { vat_no: '123' })).s, 400);
+  await c.ok('PUT', '/settings', { vat_no: '300000000000003', ore: 'sand', area_m2: 250001, rent_year: 3650 });
+  const g = await c.ok('GET', '/gov'); assert.equal(g.min.tons, 195000); assert.equal(g.min.fee, 10335000); assert.equal(g.quarters[0].gap, 10335000 - 1696); assert.equal(g.owed.vat, 10500); assert.equal(g.quarters[0].from.slice(5), '01-01');
+  assert.equal((await c('POST', '/gov/topup', { year: T.slice(0, 4) })).s, 400);
+  await c.ok('PUT', '/settings', { area_m2: 2e6 }); assert.equal((await c.ok('GET', '/gov')).min, null); await c.ok('PUT', '/settings', { min_tons: 1000 }); assert.equal((await c.ok('GET', '/gov')).min.tons, 1000);
+  const v = await c.ok('GET', '/report/vat'); assert.equal(v.rows[0].c[2], 10500);
+  await c.ok('POST', '/vouchers', { kind: 'gov', target: 'vat', amount: 105, method: 'bank' }); assert.equal((await c.ok('GET', '/gov')).owed.vat, 0);
+  assert.ok((await c.ok('GET', `/tickets/${t.id}`)).tax_qr); assert.equal((await c('POST', '/customers', { name: 'ش', tax_no: '12' })).s, 400); balanced(x, co(x)); x.close();
+});
+test('السعودية: فرق الحد الأدنى بيتسجل مرة واحدة بعد نهاية السنة', async () => {
+  const x = await boot(), c = await saudi(x), k = co(x), y = String(Number(T.slice(0, 4)) - 1); await c.ok('PUT', '/settings', { ore: 'sand', area_m2: 1000 });
+  C.within('SA', () => x.app.K.addTicket(k, { id: 1, role: 'owner' }, slip(c), { at: `${y}-06-01T09:00:00Z` }));
+  await c.ok('POST', '/gov/topup', { year: y }); assert.equal((await c('POST', '/gov/topup', { year: y })).s, 400); const q = (await c.ok('GET', '/gov')).quarters[1]; assert.equal(q.royalty + q.topped, 6890000); balanced(x, k); x.close();
+});
+test('كود الفاتورة السعودية TLV', () => {
+  const b = Buffer.from(C.zatcaQr({ seller: 'محجر', vat_no: '300000000000003', at: '2026-01-02T03:04:05.678Z', total: 80500, vat: 10500 }), 'base64'), o = []; for (let i = 0; i < b.length;) { o.push([b[i], b.subarray(i + 2, i + 2 + b[i + 1]).toString()]); i += 2 + b[i + 1]; }
+  assert.deepEqual(o, [[1, 'محجر'], [2, '300000000000003'], [3, '2026-01-02T03:04:05Z'], [4, '805.00'], [5, '105.00']]); assert.ok(QR);
+});
+test('التوقيت والمصطلحات حسب الدولة، ومصر زي ما هي', async () => {
+  const at = '2026-12-25T21:30:00Z'; assert.equal(C.within('EG', () => U.dayOf(at)), '2026-12-25'); assert.equal(C.within('SA', () => U.dayOf(at)), '2026-12-26');
+  const x = await boot(), a = await quarry(x), s = await saudi(x); assert.equal((await a('POST', '/tickets', slip(a, { plate: '' }))).b.error, 'اكتب نمرة العربية'); assert.equal((await s('POST', '/tickets', slip(s, { plate: '' }))).b.error, 'اكتب رقم اللوحة');
+  const src = await (await fetch(`${x.base}/sa/pages.js`)).text(); assert.ok(!src.includes('جنيه')); assert.ok((await (await fetch(`${x.base}/pages.js`)).text()).includes('جنيه')); x.close();
+});
+test('قاعدة بيانات من أول نسخة بتتحدث من غير ما تضيع', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'q-')), 'q.db'), d = open(f);
+  d.exec("INSERT INTO companies (name,created_at) VALUES ('قديم','2026-01-01')"); d.exec('ALTER TABLE companies DROP COLUMN country; ALTER TABLE customers DROP COLUMN address'); d.close(); const e = open(f); assert.equal(e.prepare('SELECT country FROM companies').get().country, 'EG'); e.close();
+});
+test('البيانات التجريبية للدولتين جنب بعض', async () => {
+  const x = await boot({ demo: true, signup: false }); seed(x.app.K); seed(x.app.K, { country: 'SA' }); const k = x.app.K.q("SELECT * FROM companies WHERE country='SA'").get(); balanced(x, k); assert.equal(x.app.K.q('SELECT COUNT(*) n FROM companies').get().n, 2);
+  const c = x.client(); await c.ok('POST', '/demo-login', { role: 'owner', country: 'SA' }); assert.equal((await c.ok('GET', '/boot')).company.country, 'SA'); x.close();
+});

@@ -9,9 +9,12 @@ export const egp = (v) => { const x = (v || 0) / 100; return x.toLocaleString('e
 export const egp0 = (v) => n((v || 0) / 100);
 export const unit = (u) => (u === 'ton' ? 'طن' : 'متر');
 export const PAY = { cash: 'كاش', bank: 'بنك', wallet: 'محفظة', credit: 'آجل' };
-const df = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }), ds = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'UTC', day: 'numeric', month: 'short' }), tf = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' });
+// نفس الملف بيتقدم من /sa/ بالمصطلحات السعودية
+export const SA = new URL(import.meta.url).pathname.startsWith('/sa/'), TZ = SA ? 'Asia/Riyadh' : 'Africa/Cairo';
+export function useCountry(c) { if ((c === 'SA') === SA) return false; try { localStorage.setItem('metr-country', c); if (localStorage.getItem('metr-country') !== c) return false; } catch { return false; } location.reload(); return true; }
+const df = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }), ds = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'UTC', day: 'numeric', month: 'short' }), tf = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
 export const longDay = (d) => df.format(new Date(`${d}T12:00:00Z`)), shortDay = (d) => (d ? ds.format(new Date(`${d}T12:00:00Z`)) : ''), time = (at) => tf.format(new Date(at)).replace(/\s/g, '\u00a0');
-export const cairoDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(d);
+export const cairoDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);
 export const addDays = (day, k) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + k); return d.toISOString().slice(0, 10); };
 export class Offline extends Error {}
 export async function api(path, body, method) {
@@ -56,5 +59,5 @@ export function period(st) {
 }
 export const periodChips = (st) => `<div class="chips">${Object.entries(PERIODS).map(([k, l]) => `<button class="chip ${st.p === k ? 'on' : ''}" data-p="${k}">${l}</button>`).join('')}<button class="chip ${st.p === 'custom' ? 'on' : ''}" data-p="custom">${st.p === 'custom' ? `${shortDay(st.from)} لـ ${shortDay(st.to)}` : 'فترة تانية'}</button></div>`;
 export const bindPeriod = (root, st, go) => $$('[data-p]', root).forEach((b) => { b.onclick = () => { if (b.dataset.p !== 'custom') { st.p = b.dataset.p; return go(); } const [f, t] = period(st); form('اختار الفترة', [{ k: 'from', l: 'من', type: 'date', v: f }, { k: 'to', l: 'إلى', type: 'date', v: t }], async (v) => { if (!v.from || !v.to || v.from > v.to) { toast('راجع التاريخين', true); return false; } Object.assign(st, { p: 'custom', from: v.from, to: v.to }); }, { btn: 'اعرض', done: 'تمام', after: go }); }; });
-export const waLink = (phone, msg) => { let p = latin(phone).replace(/\D/g, ''); if (/^01\d{9}$/.test(p)) p = `2${p}`; return `https://wa.me/${p}?text=${encodeURIComponent(msg)}`; };
+export const waLink = (phone, msg) => { let p = latin(phone).replace(/\D/g, ''); if (/^01\d{9}$/.test(p)) p = `2${p}`; else if (/^0?5\d{8}$/.test(p)) p = `966${p.replace(/^0/, '')}`; return `https://wa.me/${p}?text=${encodeURIComponent(msg)}`; };
 export const copy = async (s) => { try { await navigator.clipboard.writeText(s); toast('اتنسخ'); } catch { prompt('انسخ الرابط', s); } };

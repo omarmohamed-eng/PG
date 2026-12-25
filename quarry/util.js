@@ -1,9 +1,12 @@
 const crypto = require('node:crypto');
-class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const C = require('./countries'), words = require('./words');
+// كلام السيرفر الثابت بلهجة دولة المحجر، والأسماء اللي جوه القالب ما بتتغيرش
+const tr = (s) => (C.code() === 'SA' ? words.server(s) : s);
+const W = (s, ...v) => s.map((x, i) => tr(x) + (i < v.length ? v[i] : '')).join('');
+class HttpError extends Error { constructor(status, msg) { super(tr(msg)); this.status = status; } }
 const bad = (m) => new HttpError(400, m);
-const TZ = 'Africa/Cairo';
-const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
-const dayOf = (d = new Date()) => dayFmt.format(new Date(d));
+const dayFmt = Object.fromEntries(Object.values(C.COUNTRIES).map((c) => [c.tz, new Intl.DateTimeFormat('en-CA', { timeZone: c.tz, year: 'numeric', month: '2-digit', day: '2-digit' })]));
+const dayOf = (d = new Date()) => dayFmt[C.tz()].format(new Date(d));
 const addDays = (day, n) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const daysBetween = (a, b) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
 const latin = (v) => String(v ?? '').replace(/[٠-٩]/g, (c) => c.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, (c) => c.charCodeAt(0) - 0x6f0).replace(/٫/g, '.').replace(/[٬,]/g, '');
@@ -28,4 +31,4 @@ const token = (n = 16) => crypto.randomBytes(n).toString('base64url');
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const hashPass = (p) => { const salt = crypto.randomBytes(16).toString('hex'); return `${salt}:${crypto.scryptSync(p, salt, 32).toString('hex')}`; };
 const checkPass = (p, h) => { const [salt, x] = h.split(':'); return crypto.timingSafeEqual(Buffer.from(x, 'hex'), crypto.scryptSync(p, salt, 32)); };
-module.exports = { HttpError, bad, dayOf, addDays, daysBetween, latin, text, need, num, money, day, phone, plateKey, token, sha, hashPass, checkPass, crypto };
+module.exports = { tr, W, HttpError, bad, dayOf, addDays, daysBetween, latin, text, need, num, money, day, phone, plateKey, token, sha, hashPass, checkPass, crypto };

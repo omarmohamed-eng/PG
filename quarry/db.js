@@ -94,6 +94,8 @@ function open(file = process.env.QUARRY_DB || path.join(__dirname, 'data', 'quar
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;');
   db.exec(SCHEMA);
+  // أعمدة اتضافت بعد أول نسخة
+  for (const [t, c, d] of [['companies', 'country', "TEXT NOT NULL DEFAULT 'EG'"], ['customers', 'address', 'TEXT']]) if (!db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${d}`);
   return db;
 }
 module.exports = { open };

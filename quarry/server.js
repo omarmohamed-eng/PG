@@ -2,7 +2,10 @@ const express = require('express');
 const path = require('node:path');
 const QRCode = require('qrcode');
 const { open } = require('./db');
+const fs = require('node:fs');
 const U = require('./util');
+const C = require('./countries');
+const words = require('./words');
 const { make, METHODS, DEFAULTS } = require('./core');
 const makeReports = require('./reports');
 const { HttpError, bad, dayOf, addDays, need, text, num, money, phone, day } = U;
@@ -44,9 +47,10 @@ function createApp(db = open(), opts = {}) {
     const t = cookie(req);
     if (t) {
       const u = q('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1').get(U.sha(t), K.now());
-      if (u) { req.user = u; req.co = q('SELECT * FROM companies WHERE id=?').get(u.company_id); K.accrueRent(req.co); }
+      if (u) { req.user = u; req.co = q('SELECT * FROM companies WHERE id=?').get(u.company_id); C.within(req.co.country, () => K.accrueRent(req.co)); }
     }
-    next();
+    // التوقيت والمصطلحات بتاعة دولة المحجر طول الطلب
+    C.within(req.co?.country || req.body?.country, next);
   });
   const can = (...roles) => (req, _res, next) => next(!req.user ? new HttpError(401, 'سجّل الدخول الأول') : roles.length && !roles.includes(req.user.role) ? new HttpError(403, 'مش من صلاحيتك') : undefined);
   const office = can(...OFFICE), owner = can('owner');
@@ -65,7 +69,7 @@ function createApp(db = open(), opts = {}) {
   });
   app.post('/api/demo-login', (req, res) => {
     if (!demo) throw new HttpError(404, 'مش موجود');
-    const u = q('SELECT u.id FROM users u JOIN companies c ON c.id=u.company_id WHERE c.demo=1 AND u.role=?').get(String(req.body.role)); if (!u) throw bad('اختار دور');
+    const u = q('SELECT u.id FROM users u JOIN companies c ON c.id=u.company_id WHERE c.demo=1 AND u.role=? AND c.country=?').get(String(req.body.role), C.code()); if (!u) throw bad('اختار دور');
     start(res, u.id); res.json({ ok: true });
   });
   app.post('/api/logout', (req, res) => { const t = cookie(req); if (t) q('DELETE FROM sessions WHERE token_hash=?').run(U.sha(t)); res.setHeader('Set-Cookie', 'qsid=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'); res.json({ ok: true }); });
@@ -78,8 +82,8 @@ function createApp(db = open(), opts = {}) {
   app.post('/api/signup', (req, res) => {
     if (!signup) throw new HttpError(403, 'التسجيل مقفول'); throttle(`signup:${req.ip}`, 5);
     const uid = tx(() => {
-      const co = K.createCompany({ name: need(req.body.quarry, 'اسم المحجر', 80), governorate: text(req.body.governorate, 60) });
-      for (const [n, price, den, col] of [['رمل', 125, 1.6, '#E0B65A'], ['زلط', 275, 1.65, '#8E9AA0'], ['سن', 250, 1.5, '#5F7480']]) q('INSERT INTO materials (company_id,name,price,gov_price,density,color) VALUES (?,?,?,?,?,?)').run(co.id, n, price * 100, price * 100, den, col);
+      const co = K.createCompany({ name: need(req.body.quarry, 'اسم المحجر', 80), governorate: text(req.body.governorate, 60), country: C.code() });
+      for (const [n, price, gov, den, vat, col] of C.COUNTRIES[co.country].materials) q('INSERT INTO materials (company_id,name,price,gov_price,density,vat,color) VALUES (?,?,?,?,?,?,?)').run(co.id, n, price * 100, Math.round(gov * 100), den, vat, col);
       return newUser(co, { ...req.body, role: 'owner' });
     });
     start(res, uid); res.json({ ok: true });
@@ -89,7 +93,8 @@ function createApp(db = open(), opts = {}) {
   const mats = (co, all) => q(`SELECT * FROM materials WHERE company_id=? ${all ? '' : 'AND active=1'} ORDER BY id`).all(co.id);
   get('/boot', can(), (req) => {
     const { co, user } = req, isOffice = OFFICE.includes(user.role), sells = isOffice || user.role === 'gate', s = K.settings(co);
-    const out = { user: { id: user.id, name: user.name, role: user.role, role_name: ROLES[user.role] }, company: { name: co.name, governorate: co.governorate, logo: co.logo, demo: !!co.demo, lock_day: co.lock_day, settings: isOffice ? s : { accent: s.accent, slip_footer: s.slip_footer, slip_prefix: s.slip_prefix, scale_baud: s.scale_baud } }, today: dayOf(), roles: ROLES };
+    const out = { user: { id: user.id, name: user.name, role: user.role, role_name: U.tr(ROLES[user.role]) }, company: { name: co.name, country: co.country, governorate: co.governorate, logo: co.logo, demo: !!co.demo, lock_day: co.lock_day, settings: isOffice ? s : { accent: s.accent, slip_footer: s.slip_footer, slip_prefix: s.slip_prefix, scale_baud: s.scale_baud, licence_no: s.licence_no, vat_no: s.vat_no, cr_no: s.cr_no, address: s.address } }, today: dayOf(), roles: Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, U.tr(v)])) };
+    if (isOffice && co.country === 'SA') out.ores = C.ORES;
     out.materials = mats(co).map((m) => (sells ? m : { id: m.id, name: m.name, unit: m.unit, color: m.color }));
     if (sells) {
       out.customers = q('SELECT c.id, c.name, c.phone, c.credit_limit, (SELECT COALESCE(SUM(debit-credit),0) FROM lines l WHERE l.company_id=c.company_id AND l.account=\'1200\' AND l.party=\'customer\' AND l.party_id=c.id) balance FROM customers c WHERE c.company_id=? AND c.active=1 ORDER BY c.name').all(co.id).map((c) => ({ id: c.id, name: c.name, phone: isOffice ? c.phone : undefined, left: c.credit_limit - c.balance }));
@@ -106,7 +111,7 @@ function createApp(db = open(), opts = {}) {
   postR('/alerts/dismiss', office, (req) => { q('INSERT OR IGNORE INTO dismissed (company_id,key,at) VALUES (?,?,?)').run(req.co.id, need(req.body.key, 'التنبيه', 80), K.now()); });
 
   // ---------- البونات ----------
-  const TICKET = "SELECT t.*, m.name material, COALESCE(c.name,t.buyer,'عميل نقدي') customer, u.name user FROM tickets t JOIN materials m ON m.id=t.material_id LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN users u ON u.id=t.user_id";
+  const TICKET = "SELECT t.*, m.name material, COALESCE(c.name,t.buyer,'عميل نقدي') customer, c.tax_no customer_tax, c.address customer_address, u.name user FROM tickets t JOIN materials m ON m.id=t.material_id LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN users u ON u.id=t.user_id";
   // أمين الميزان ما بيشوفش حق الدولة ولا المكسب
   const tview = (req, t) => { const v = { ...t }; if (!OFFICE.includes(req.user.role)) { delete v.gov; delete v.flags; } return v; };
   function ticketRows(req) {
@@ -133,6 +138,8 @@ function createApp(db = open(), opts = {}) {
       if (req.user.role === 'gate' && t.day !== dayOf()) throw new HttpError(403, 'مش من صلاحيتك');
       v.photo = q('SELECT data FROM ticket_photos WHERE ticket_id=?').get(t.id)?.data; v.url = slipUrl(req, t);
       v.qr = await QRCode.toDataURL(v.url, { margin: 0, width: 260 });
+      const s = K.settings(req.co);
+      if (req.co.country === 'SA' && s.vat_no && t.vat && t.status === 'ok') v.tax_qr = await QRCode.toDataURL(C.zatcaQr({ seller: req.co.name, vat_no: s.vat_no, at: t.at, total: t.total, vat: t.vat }), { margin: 0, width: 300 });
       res.json(v);
     } catch (e) { next(e); }
   });
@@ -146,13 +153,15 @@ function createApp(db = open(), opts = {}) {
   });
 
   // ---------- العملاء ----------
-  const custFields = (b) => [need(b.name, 'اسم العميل', 80), phone(b.phone), text(b.tax_no, 30), money(b.credit_limit, 'حد الآجل', { def: 0 }) || 0, num(b.terms_days, 'مهلة السداد', { def: 0, max: 365, dp: 0 }), text(b.notes, 300)];
+  // الرقم الضريبي السعودي 15 رقم، أوله وآخره 3
+  const taxNo = (v) => { const s = U.latin(text(v, 30) || '').replace(/\s/g, ''); if (s && C.code() === 'SA' && !/^3\d{13}3$/.test(s)) throw bad('الرقم الضريبي 15 رقم، يبدأ وينتهي بـ 3'); return s || null; };
+  const custFields = (b) => [need(b.name, 'اسم العميل', 80), phone(b.phone), taxNo(b.tax_no), text(b.address, 160), money(b.credit_limit, 'حد الآجل', { def: 0 }) || 0, num(b.terms_days, 'مهلة السداد', { def: 0, max: 365, dp: 0 }), text(b.notes, 300)];
   get('/customers', office, (req) => R.aging(req.co));
   postR('/customers', office, (req) => tx(() => {
-    const f = custFields(req.body), cid = K.id(q('INSERT INTO customers (company_id,name,phone,tax_no,credit_limit,terms_days,notes,token) VALUES (?,?,?,?,?,?,?,?)').run(req.co.id, ...f, U.token()));
+    const f = custFields(req.body), cid = K.id(q('INSERT INTO customers (company_id,name,phone,tax_no,address,credit_limit,terms_days,notes,token) VALUES (?,?,?,?,?,?,?,?,?)').run(req.co.id, ...f, U.token()));
     K.opening(req.co, req.user, [['1200', money(req.body.opening, 'رصيد أول المدة', { def: 0, min: -1e9 }) || 0, 'customer', cid]]); return { id: cid };
   }));
-  putR('/customers/:id', office, (req) => { const c = K.own(req.co, 'customers', req.params.id); q('UPDATE customers SET name=?,phone=?,tax_no=?,credit_limit=?,terms_days=?,notes=?,active=? WHERE id=?').run(...custFields(req.body), req.body.active === false ? 0 : 1, c.id); });
+  putR('/customers/:id', office, (req) => { const c = K.own(req.co, 'customers', req.params.id); q('UPDATE customers SET name=?,phone=?,tax_no=?,address=?,credit_limit=?,terms_days=?,notes=?,active=? WHERE id=?').run(...custFields(req.body), req.body.active === false ? 0 : 1, c.id); });
   get('/customers/:id', office, (req) => {
     const c = K.own(req.co, 'customers', req.params.id), [from, to] = range(req, 60);
     return { customer: R.aging(req.co).find((x) => x.id === c.id), from, to, statement: R.party(req.co, 'customer', '1200', c.id, from, to), url: `${req.protocol}://${req.get('host')}/k/${c.token}`,
@@ -221,6 +230,12 @@ function createApp(db = open(), opts = {}) {
   get('/stock', site, (req) => ({ rows: R.stock(req.co), moves: q('SELECT s.*, m.name material, u.name user FROM stock_moves s JOIN materials m ON m.id=s.material_id LEFT JOIN users u ON u.id=s.user_id WHERE s.company_id=? ORDER BY s.day DESC,s.id DESC LIMIT 60').all(req.co.id) }));
   postR('/stock', site, (req) => { if (req.body.kind !== 'production' && !OFFICE.includes(req.user.role)) throw new HttpError(403, 'الجرد من المكتب'); return K.addMove(req.co, req.user, req.body || {}); });
   get('/gov', office, (req) => R.gov(req.co));
+  // لو السنة خلصت والمنقول أقل من الحد الأدنى للرخصة، الفرق بيتسجل مرة واحدة
+  postR('/gov/topup', office, (req) => tx(() => {
+    const y = R.gov(req.co).quarters.find((x) => x.key === String(req.body.year)); if (!y || !y.over) throw bad('السنة لسه ما خلصتش');
+    if (!y.gap || y.topped) throw bad('مفيش فرق على السنة دي');
+    K.post(req.co, { day: dayOf(), memo: `فرق الحد الأدنى للمقابل المالي عن سنة ${y.key}`, ref: 'govmin', refId: Number(y.key), user: req.user }, [['5500', y.gap, 0], ['2200', 0, y.gap]]); K.log(req.co, req.user, `سجّل فرق الحد الأدنى عن سنة ${y.key}`);
+  }));
 
   // ---------- الحسابات ----------
   get('/journal', office, (req) => {
@@ -242,7 +257,8 @@ function createApp(db = open(), opts = {}) {
   const TABLE = {
     pnl: (co, f, t) => { const p = R.pnl(co, f, t); return { cols: ['البند', 'المبلغ'], money: [1], rows: [...p.income.map((r) => [r.name, r.value]), ['إجمالي الإيرادات', p.income_total, 'b'], ...p.expense.map((r) => [r.name, r.value]), ['إجمالي المصاريف', p.expense_total, 'b'], [p.net < 0 ? 'صافي الخسارة' : 'صافي الربح', p.net, 'b']] }; },
     materials: (co, f, t) => ({ cols: ['الخامة', 'نقلات', 'متر', 'المبيعات', 'حق الدولة', 'نصيبها من المصاريف', 'الصافي', 'صافي المتر'], money: [3, 4, 5, 6, 7], rows: R.materials(co, f, t).filter((r) => r.trips).map((r) => [r.name, r.trips, r.m3, r.sales, r.gov, r.shared, r.net, r.per_m3]) }),
-    quantities: (co, f, t) => ({ cols: ['الخامة', 'رصيد أول', 'المستخرج', 'المنقول', 'عدد النقلات', 'فرق الجرد', 'رصيد آخر', 'المبيعات'], money: [7], rows: R.quantities(co, f, t).map((r) => [r.name, r.open, r.production, r.moved, r.trips, r.adjust, r.close, r.sales]) }),
+    quantities: (co, f, t) => ({ cols: ['الخامة', 'رصيد أول', 'المستخرج', 'المنقول', 'المنقول بالطن', 'عدد النقلات', 'فرق الجرد', 'رصيد آخر', 'المبيعات'], money: [8], rows: R.quantities(co, f, t).map((r) => [r.name, r.open, r.production, r.moved, r.tons, r.trips, r.adjust, r.close, r.sales]) }),
+    vat: (co, f, t) => { const v = R.vat(co, f, t); return { cols: ['البند', 'المبلغ قبل الضريبة', 'الضريبة'], money: [1, 2], rows: [['مبيعات عليها ضريبة', v.sales.base, v.sales.vat], ['مبيعات من غير ضريبة', v.sales.zero, 0], ['مشتريات بفواتير ضريبية', v.purchases.base, v.purchases.vat], [v.net < 0 ? 'رصيد ضريبة ليك' : 'صافي الضريبة المستحقة', v.sales.base + v.sales.zero - v.purchases.base, Math.abs(v.net), 'b']] }; },
     aging: (co) => ({ cols: ['العميل', 'الرصيد', 'لسه ميعاده', '1 لـ 30 يوم', '31 لـ 60', 'أكتر من 60'], money: [1, 2, 3, 4, 5], rows: R.aging(co).filter((c) => c.balance).map((c) => [c.name, c.balance, ...c.buckets]) }),
     equipment: (co, f, t) => ({ cols: ['المعدة', 'ساعات', 'لترات', 'لتر في الساعة', 'المعتاد', 'سولار', 'إيجار', 'صيانة'], money: [5, 6, 7], rows: R.equipment(co, f, t).filter((e) => e.hours || e.liters || e.repair_cost).map((e) => [e.name, e.hours, e.liters, e.lph === null ? '' : Number(e.lph.toFixed(1)), e.normal_lph ?? '', e.fuel_cost, e.rent_cost, e.repair_cost]) }),
     customers: (co, f, t) => ({ cols: ['العميل', 'نقلات', 'متر', 'المشتريات', 'المدفوع وقتها'], money: [3, 4], rows: q("SELECT COALESCE(c.name,'عملاء نقدي') n, COUNT(*) k, SUM(t.m3) m, SUM(t.total) v, SUM(t.paid) p FROM tickets t LEFT JOIN customers c ON c.id=t.customer_id WHERE t.company_id=? AND t.status='ok' AND t.day BETWEEN ? AND ? GROUP BY t.customer_id ORDER BY v DESC").all(co.id, f, t).map((r) => [r.n, r.k, r.m, r.v, r.p]) }),
@@ -253,6 +269,7 @@ function createApp(db = open(), opts = {}) {
   get('/report/:name', office, (req, res) => {
     if (!Object.hasOwn(TABLE, req.params.name)) throw new HttpError(404, 'التقرير مش موجود');
     const [f, t] = range(req, 29), r = TABLE[req.params.name](req.co, f, t), n = r.cols.length;
+    r.cols = r.cols.map(U.tr); if (req.params.name === 'vat') r.rows.forEach((x) => { x[0] = U.tr(x[0]); });
     if (req.query.csv !== '1') return { from: f, to: t, ...r, rows: r.rows.slice(0, 2000).map((x) => ({ c: x.slice(0, n), b: x[n] === 'b' })) };
     // الخلية النصية اللي تبدأ برمز معادلة بتتعطل عشان إكسل ما ينفذهاش
     const cell = (v, i) => { let s = typeof v === 'number' ? (r.money.includes(i) ? (v / 100).toFixed(2) : String(Number(v.toFixed(3)))) : String(v ?? ''); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -265,7 +282,11 @@ function createApp(db = open(), opts = {}) {
     const n = { ...s, royalty_pct: pct('royalty_pct', 'الإتاوة'), community_pct: pct('community_pct', 'المساهمة'), tare_tolerance_pct: pct('tare_tolerance_pct', 'فرق الوزن الفاضي'),
       area_m2: b.area_m2 === undefined ? s.area_m2 : num(b.area_m2, 'المساحة', { max: 1e9 }), rent_per_m2: b.rent_per_m2 === undefined ? s.rent_per_m2 : num(b.rent_per_m2, 'الإيجار', { max: 10000 }) };
     for (const k of ['licence_from', 'licence_until']) if (b[k] !== undefined) n[k] = b[k] ? day(b[k], 'تاريخ الرخصة') : '';
-    for (const k of ['licence_no', 'slip_footer', 'slip_prefix']) if (b[k] !== undefined) n[k] = text(b[k], 160) || '';
+    if (b.vat_no !== undefined) n.vat_no = taxNo(b.vat_no) || '';
+    if (b.ore !== undefined) { if (b.ore && !C.ORES.some((o) => o.key === b.ore)) throw bad('اختار خام الرخصة'); n.ore = b.ore || ''; }
+    if (b.min_tons !== undefined) n.min_tons = num(b.min_tons, 'الحد الأدنى بالطن', { max: 1e9, def: 0 });
+    if (b.rent_year !== undefined) n.rent_year = num(b.rent_year, 'الأجور السطحية', { max: 1e9, def: 0, dp: 2 });
+    for (const k of ['licence_no', 'slip_footer', 'slip_prefix', 'cr_no', 'address']) if (b[k] !== undefined) n[k] = text(b[k], 160) || '';
     if (b.accent !== undefined) { if (!/^#[0-9a-fA-F]{6}$/.test(b.accent)) throw bad('اللون غير صحيح'); n.accent = b.accent; }
     if (b.tiles !== undefined) { if (!Array.isArray(b.tiles) || b.tiles.some((t) => !TILES.includes(t)) || new Set(b.tiles).size !== b.tiles.length) throw bad('ترتيب الصفحة غير صحيح'); n.tiles = b.tiles; }
     if (b.hidden !== undefined) { if (!Array.isArray(b.hidden) || b.hidden.length > 20) throw bad('القائمة غير صحيحة'); n.hidden = b.hidden.map((x) => String(x).slice(0, 20)); }
@@ -275,7 +296,7 @@ function createApp(db = open(), opts = {}) {
     q('UPDATE companies SET name=?, governorate=?, settings=?, logo=? WHERE id=?').run(b.name === undefined ? req.co.name : need(b.name, 'اسم المحجر', 80), b.governorate === undefined ? req.co.governorate : text(b.governorate, 60), JSON.stringify(n), logo, req.co.id);
     K.log(req.co, req.user, 'عدّل التخصيص');
   });
-  const matFields = (b) => { if (!['m3', 'ton'].includes(b.unit)) throw bad('اختار الوحدة'); if (b.color && !/^#[0-9a-fA-F]{6}$/.test(b.color)) throw bad('اللون غير صحيح'); const p = money(b.price, 'السعر', { min: 0.01 }); return [need(b.name, 'اسم الخامة', 40), b.unit, p, money(b.gov_price, 'سعر حساب الإتاوة', { def: null }) ?? p, num(b.density, 'وزن المتر بالطن', { min: 0.3, max: 5 }), num(b.vat, 'الضريبة', { def: 0, max: 100 }), b.color || null]; };
+  const matFields = (b) => { if (!['m3', 'ton'].includes(b.unit)) throw bad('اختار الوحدة'); if (b.color && !/^#[0-9a-fA-F]{6}$/.test(b.color)) throw bad('اللون غير صحيح'); const p = money(b.price, 'السعر', { min: 0.01 }); if (C.code() === 'SA' && (b.gov_price === '' || b.gov_price === undefined || b.gov_price === null)) throw bad('اكتب المقابل المالي للطن'); return [need(b.name, 'اسم الخامة', 40), b.unit, p, money(b.gov_price, 'سعر حساب الإتاوة', { def: null }) ?? p, num(b.density, 'وزن المتر بالطن', { min: 0.3, max: 5 }), num(b.vat, 'الضريبة', { def: 0, max: 100 }), b.color || null]; };
   get('/materials', office, (req) => mats(req.co, true));
   postR('/materials', office, (req) => { const f = matFields(req.body); K.log(req.co, req.user, `أضاف خامة ${f[0]}`); return { id: K.id(q('INSERT INTO materials (company_id,name,unit,price,gov_price,density,vat,color) VALUES (?,?,?,?,?,?,?,?)').run(req.co.id, ...f)) }; });
   putR('/materials/:id', office, (req) => { const m = K.own(req.co, 'materials', req.params.id), f = matFields(req.body); if (f[1] !== m.unit && q('SELECT 1 FROM tickets WHERE material_id=? LIMIT 1').get(m.id)) throw bad('الوحدة ما تتغيرش بعد ما اتعمل عليها بونات، أضف خامة جديدة'); q('UPDATE materials SET name=?,unit=?,price=?,gov_price=?,density=?,vat=?,color=?,active=? WHERE id=?').run(...f, req.body.active === false ? 0 : 1, m.id); K.log(req.co, req.user, m.price === f[2] ? `عدّل خامة ${m.name}` : `غيّر سعر ${m.name} من ${m.price / 100} لـ ${f[2] / 100}`); });
@@ -294,18 +315,22 @@ function createApp(db = open(), opts = {}) {
 
   // ---------- روابط من غير دخول: البون عند نقطة التفتيش، وكشف حساب العميل ----------
   app.get('/api/p/slip/:t', (req, res) => {
-    const t = q('SELECT t.no,t.at,t.plate,t.driver,t.qty,t.unit,t.gross,t.tare,t.status,m.name material,c.name quarry,c.governorate,c.settings,c.logo FROM tickets t JOIN materials m ON m.id=t.material_id JOIN companies c ON c.id=t.company_id WHERE t.token=?').get(String(req.params.t));
+    const t = q('SELECT t.no,t.at,t.plate,t.driver,t.qty,t.unit,t.gross,t.tare,t.status,m.name material,c.name quarry,c.governorate,c.country,c.settings,c.logo FROM tickets t JOIN materials m ON m.id=t.material_id JOIN companies c ON c.id=t.company_id WHERE t.token=?').get(String(req.params.t));
     if (!t) throw new HttpError(404, 'البون مش موجود');
     const s = JSON.parse(t.settings); delete t.settings; res.json({ ...t, licence_no: s.licence_no || null, accent: s.accent, prefix: s.slip_prefix || '' });
   });
+  const co0 = (c) => q('SELECT country FROM companies WHERE id=?').get(c.company_id).country;
   app.get('/api/p/statement/:t', (req, res) => {
     const c = q('SELECT * FROM customers WHERE token=? AND active=1').get(String(req.params.t)); if (!c) throw new HttpError(404, 'الرابط مش شغال');
-    const co = q('SELECT * FROM companies WHERE id=?').get(c.company_id), to = dayOf(), from = addDays(to, -60), st = R.party(co, 'customer', '1200', c.id, from, to);
-    res.json({ quarry: co.name, logo: co.logo, accent: K.settings(co).accent, name: c.name, from, to, open: st.open, close: st.close, rows: st.rows.map((r) => ({ day: r.day, memo: r.memo, debit: r.debit, credit: r.credit, balance: r.balance })) });
+    const co = q('SELECT * FROM companies WHERE id=?').get(c.company_id), to = C.within(co0(c), () => dayOf()), from = addDays(to, -60), st = R.party(co, 'customer', '1200', c.id, from, to);
+    res.json({ country: co.country, quarry: co.name, logo: co.logo, accent: K.settings(co).accent, name: c.name, from, to, open: st.open, close: st.close, rows: st.rows.map((r) => ({ day: r.day, memo: r.memo, debit: r.debit, credit: r.credit, balance: r.balance })) });
   });
 
   app.use('/api', (_q, _s, next) => next(new HttpError(404, 'مش موجود')));
   const pub = path.join(__dirname, 'public');
+  // الشاشات السعودية من نفس الملفات بمصطلحاتها
+  const saudi = Object.fromEntries(['app.js', 'gate.js', 'pages.js', 'ui.js', 'icons.js'].map((f) => [f, words.screen(fs.readFileSync(path.join(pub, f), 'utf8'))]));
+  app.get('/sa/:f', (req, res, next) => (Object.hasOwn(saudi, req.params.f) ? res.set('Cache-Control', 'no-cache').type('text/javascript').send(saudi[req.params.f]) : next()));
   app.use(express.static(pub, { index: false, setHeaders: (res, f) => { res.setHeader('Cache-Control', /\.(woff2|jpg|png)$/.test(f) ? 'public, max-age=604800' : 'no-cache'); } }));
   app.get('*', (req, res, next) => (path.extname(req.path) ? next(new HttpError(404, 'مش موجود')) : res.set('Cache-Control', 'no-cache').sendFile(path.join(pub, 'index.html'))));
   app.use((err, req, res, _next) => {
@@ -319,8 +344,8 @@ function createApp(db = open(), opts = {}) {
 if (require.main === module) {
   const app = createApp();
   if (process.env.DEMO === '1') {
-    const seed = require('./seed'); seed(app.K);
-    setInterval(() => { try { seed(app.K); } catch (e) { console.error('seed', e); } }, 10 * 60e3).unref();
+    const seed = require('./seed'), both = () => { seed(app.K); seed(app.K, { country: 'SA' }); }; both();
+    setInterval(() => { try { both(); } catch (e) { console.error('seed', e); } }, 10 * 60e3).unref();
   }
   const s = app.listen(Number(process.env.PORT) || 3000, () => console.log(`quarry on ${s.address().port}`));
   for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => s.close(() => process.exit(0)));

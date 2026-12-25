@@ -1,4 +1,5 @@
-const { dayOf, addDays, daysBetween } = require('./util');
+const { dayOf, addDays, daysBetween, W, tr } = require('./util');
+const C = require('./countries');
 const { GOV } = require('./core');
 
 // تقسيم التكلفة زي ما بتظهر في الصفحة الأولى
@@ -19,7 +20,7 @@ module.exports = (K) => {
   function meter(co, from, to) {
     const p = pnl(co, from, to), m3 = q("SELECT COALESCE(SUM(m3),0) v FROM tickets WHERE company_id=? AND status='ok' AND day BETWEEN ? AND ?").get(co.id, from, to).v;
     const known = GROUPS.flatMap((g) => g[2]);
-    const parts = GROUPS.map(([key, name, codes]) => ({ key, name, value: p.expense.filter((e) => codes.includes(e.code)).reduce((s, e) => s + e.value, 0) }));
+    const parts = GROUPS.map(([key, name, codes]) => ({ key, name: tr(name), value: p.expense.filter((e) => codes.includes(e.code)).reduce((s, e) => s + e.value, 0) }));
     parts.push({ key: 'other', name: 'مصاريف تانية', value: p.expense.filter((e) => !known.includes(e.code)).reduce((s, e) => s + e.value, 0) });
     return { m3, income: p.income_total, expense: p.expense_total, net: p.net, parts: parts.filter((x) => x.value) };
   }
@@ -49,7 +50,7 @@ module.exports = (K) => {
         if (late > 0) overdue += left;
         buckets[late <= 0 ? 0 : late <= 30 ? 1 : late <= 60 ? 2 : 3] += left;
       }
-      out.push({ id: c.id, name: c.name, phone: c.phone, token: c.token, tax_no: c.tax_no, notes: c.notes, credit_limit: c.credit_limit, terms_days: c.terms_days, active: c.active, balance: bal, overdue, due: first, late_days: first ? Math.max(0, daysBetween(first, today)) : 0, buckets });
+      out.push({ id: c.id, name: c.name, phone: c.phone, token: c.token, tax_no: c.tax_no, address: c.address, notes: c.notes, credit_limit: c.credit_limit, terms_days: c.terms_days, active: c.active, balance: bal, overdue, due: first, late_days: first ? Math.max(0, daysBetween(first, today)) : 0, buckets });
     }
     return out;
   }
@@ -62,17 +63,20 @@ module.exports = (K) => {
   }
   function quarterOf(day) { const y = +day.slice(0, 4), n = Math.floor((+day.slice(5, 7) - 1) / 3), end = new Date(Date.UTC(y, n * 3 + 3, 0)).toISOString().slice(0, 10); return { key: `${y}-${n + 1}`, from: `${y}-${String(n * 3 + 1).padStart(2, '0')}-01`, to: end }; }
   function gov(co) {
-    const s = settings(co), today = dayOf(), cur = quarterOf(today), quarters = [];
+    // مصر بتحاسب كل ربع، والسعودية فترتها السنة المالية وليها حد أدنى بالطن
+    const SA = co.country === 'SA', periodOf = SA ? (x) => ({ key: x.slice(0, 4), from: `${x.slice(0, 4)}-01-01`, to: `${x.slice(0, 4)}-12-31` }) : quarterOf;
+    const s = settings(co), today = dayOf(), cur = periodOf(today), quarters = [], min = SA ? C.minimum(s) : null;
     let d = cur.from;
     for (let i = 0; i < 4; i++) {
-      const Q = quarterOf(d), t = q("SELECT COALESCE(SUM(m3),0) m3 FROM tickets WHERE company_id=? AND status='ok' AND day BETWEEN ? AND ?").get(co.id, Q.from, Q.to);
+      const Q = periodOf(d), t = q("SELECT COALESCE(SUM(t.m3),0) m3, COALESCE(SUM(CASE WHEN t.gross THEN (t.gross-t.tare)/1000.0 ELSE t.m3*m.density END),0) tons FROM tickets t JOIN materials m ON m.id=t.material_id WHERE t.company_id=? AND t.status='ok' AND t.day BETWEEN ? AND ?").get(co.id, Q.from, Q.to);
       const c = (a) => q("SELECT COALESCE(SUM(l.credit-l.debit),0) v FROM lines l JOIN entries e ON e.id=l.entry_id WHERE l.company_id=? AND l.account=? AND l.day BETWEEN ? AND ? AND e.ref='ticket'").get(co.id, a, Q.from, Q.to).v;
-      quarters.push({ ...Q, m3: t.m3, royalty: c('2200'), community: c('2210') });
+      const royalty = c('2200'), topped = SA ? q("SELECT COALESCE(SUM(l.credit),0) v FROM lines l JOIN entries e ON e.id=l.entry_id WHERE l.company_id=? AND l.account='2200' AND e.ref='govmin' AND e.ref_id=?").get(co.id, Number(Q.key)).v : 0;
+      quarters.push({ ...Q, m3: t.m3, tons: t.tons, royalty, community: c('2210'), topped, gap: min && t.tons ? Math.max(0, min.fee - royalty - topped) : 0, over: Q.to < today });
       d = addDays(Q.from, -1);
     }
-    const owed = Object.fromEntries(Object.entries(GOV).map(([k, a]) => [k, -sum(co, a)]));
+    const owed = Object.fromEntries(Object.entries(GOV).map(([k, a]) => [k, -sum(co, a) || 0]));
     const money = ['1100', '1110', '1120'].reduce((x, a) => x + sum(co, a), 0);
-    return { settings: s, quarters, owed, money, due: cur.to, days: daysBetween(today, cur.to), yearly_rent: Math.round(s.area_m2 * s.rent_per_m2 * 100), short: Math.max(0, owed.royalty - money) };
+    return { settings: s, quarters, owed, money, due: cur.to, days: daysBetween(today, cur.to), yearly_rent: K.yearlyRent(co, s), min, short: Math.max(0, owed.royalty + (SA ? owed.vat : 0) - money) };
   }
   function equipment(co, from, to) {
     return q(`SELECT e.*, s.name supplier, COALESCE(SUM(l.hours),0) hours, COALESCE(SUM(l.liters),0) liters, COALESCE(SUM(l.fuel_cost),0) fuel_cost, COALESCE(SUM(l.rent_cost),0) rent_cost,
@@ -93,17 +97,18 @@ module.exports = (K) => {
   }
   const egp = (v) => Math.round(v / 100).toLocaleString('en-US');
   function alerts(co) {
-    const today = dayOf(), y = addDays(today, -1), s = settings(co), out = [], add = (key, icon, title, detail, link, high) => out.push({ key, icon, title, detail, link, high: !!high });
-    const till = sum(co, '1100'); if (till < 0) add(`till-${today}`, 'wallet', 'رصيد الخزنة بالسالب', `ناقص ${(-till / 100).toLocaleString('en')} جنيه، في قبض ما اتسجلش أو صرف متسجل غلط`, 'cash', true);
-    const time = (at) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }).format(new Date(at));
-    const when = (d) => (d === today ? 'النهارده' : 'امبارح');
-    for (const x of exits(co, y, today)) if (!x.ticket) add(`exit:${x.id}`, 'truck', 'نقلة خرجت من غير بون', `${when(x.day)} ${time(x.at)}، نمرة ${x.plate}`, 'gate', true);
+    const today = dayOf(), y = addDays(today, -1), s = settings(co), out = [], add = (key, icon, title, detail, link, high) => out.push({ key, icon, title: tr(title), detail, link, high: !!high });
+    const till = sum(co, '1100'); if (till < 0) add(`till-${today}`, 'wallet', 'رصيد الخزنة بالسالب', W`ناقص ${(-till / 100).toLocaleString('en')} جنيه، في قبض ما اتسجلش أو صرف متسجل غلط`, 'cash', true);
+    const time = (at) => new Intl.DateTimeFormat('en-GB', { timeZone: C.tz(), hour: '2-digit', minute: '2-digit' }).format(new Date(at));
+    const when = (d) => tr(d === today ? 'النهارده' : 'امبارح');
+    for (const x of exits(co, y, today)) if (!x.ticket) add(`exit:${x.id}`, 'truck', 'نقلة خرجت من غير بون', `${when(x.day)} ${time(x.at)}، ${tr('نمرة')} ${x.plate}`, 'gate', true);
     for (const l of q("SELECT l.*, e.name, e.normal_lph FROM equipment_logs l JOIN equipment e ON e.id=l.equipment_id WHERE l.company_id=? AND l.status='ok' AND l.day>=? AND l.hours>0 AND e.normal_lph>0 AND l.liters/l.hours > e.normal_lph*1.2").all(co.id, y)) add(`fuel:${l.id}`, 'fuel', `${l.name} صرف سولار زيادة`, `${when(l.day)}، ${Math.round(l.liters / l.hours)} لتر في الساعة، المعتاد ${l.normal_lph}`, 'fuel', true);
     for (const t of q("SELECT * FROM tickets WHERE company_id=? AND status='ok' AND day>=? AND (flags LIKE '%الوزن الفاضي%' OR flags LIKE '%من غير نت%')").all(co.id, y)) add(`tare:${t.id}`, 'scale', `${t.flags.includes('الوزن الفاضي') ? 'وزن فاضي مختلف' : 'مراجعة'} في بون ${t.no}`, t.flags, `ticket/${t.id}`, true);
     const vd = q("SELECT COUNT(*) n, COALESCE(SUM(total),0) v FROM tickets WHERE company_id=? AND status='void' AND day=?").get(co.id, today);
-    if (vd.n) add(`void:${today}:${vd.n}`, 'ban', `${vd.n === 1 ? 'بون ملغي' : `${vd.n} بونات ملغية`} النهارده`, `بقيمة ${egp(vd.v)} جنيه`, 'tickets?status=void');
+    if (vd.n) add(`void:${today}:${vd.n}`, 'ban', `${vd.n === 1 ? 'بون ملغي' : `${vd.n} بونات ملغية`} النهارده`, W`بقيمة ${egp(vd.v)} جنيه`, 'tickets?status=void');
     const g = gov(co);
-    if (g.owed.royalty > 0 && g.days <= 15) add(`gov:${g.due}`, 'landmark', 'إتاوة الربع قربت', `ميعادها ${g.due}، ${g.short ? `ناقصك ${egp(g.short)}` : `المطلوب ${egp(g.owed.royalty)}`}`, 'gov', !!g.short);
+    if (g.owed.royalty > 0 && g.days <= 15) add(`gov:${g.due}`, 'landmark', co.country === 'SA' ? 'نهاية سنة المقابل المالي اقتربت' : 'إتاوة الربع قربت', W`ميعادها ${g.due}، ${g.short ? `ناقصك ${egp(g.short)}` : `المطلوب ${egp(g.owed.royalty)}`}`, 'gov', !!g.short);
+    if (g.min && g.days <= 60 && g.quarters[0].gap) add(`min:${g.due}`, 'landmark', 'ما وصلت للحد الأدنى للرخصة', `باقي ${egp(g.quarters[0].gap)} ريال لنهاية السنة`, 'gov');
     if (s.licence_until) { const n = daysBetween(today, s.licence_until); if (n <= 180) add(`lic:${s.licence_until}`, 'file-clock', n < 0 ? 'رخصة المحجر انتهت' : 'جدّد رخصة المحجر', n < 0 ? `من ${-n} يوم` : `باقي ${n} يوم`, 'gov', n < 60); }
     for (const e of equipment(co, today, today)) {
       if (!e.active) continue;
@@ -142,8 +147,15 @@ module.exports = (K) => {
       const mv = (a, b, kinds) => q(`SELECT COALESCE(SUM(m3),0) v FROM stock_moves WHERE company_id=? AND material_id=? AND day BETWEEN ? AND ? AND kind IN (${kinds})`).get(co.id, m.id, a, b).v;
       const out = (a, b) => q("SELECT COALESCE(SUM(m3),0) v, COUNT(*) n, COALESCE(SUM(amount),0) s FROM tickets WHERE company_id=? AND material_id=? AND status='ok' AND day BETWEEN ? AND ?").get(co.id, m.id, a, b);
       const before = addDays(from, -1), all = "'production','open','count'", open = mv('0000', before, all) - out('0000', before).v + mv(from, to, "'open'"), prod = mv(from, to, "'production'"), adj = mv(from, to, "'count'"), sold = out(from, to);
-      return { name: m.name, open, production: prod, moved: sold.v, trips: sold.n, adjust: adj, close: open + prod + adj - sold.v, sales: sold.s };
+      const tons = q("SELECT COALESCE(SUM(CASE WHEN gross THEN (gross-tare)/1000.0 ELSE m3*? END),0) v FROM tickets WHERE company_id=? AND material_id=? AND status='ok' AND day BETWEEN ? AND ?").get(m.density, co.id, m.id, from, to).v;
+      return { name: m.name, tons, open, production: prod, moved: sold.v, trips: sold.n, adjust: adj, close: open + prod + adj - sold.v, sales: sold.s };
     });
+  }
+  // ضريبة المبيعات ناقص ضريبة المشتريات، للإقرار
+  function vat(co, from, to) {
+    const s = q("SELECT COALESCE(SUM(CASE WHEN vat>0 THEN amount+haul END),0) base, COALESCE(SUM(CASE WHEN vat=0 THEN amount+haul END),0) zero, COALESCE(SUM(vat),0) vat FROM tickets WHERE company_id=? AND status='ok' AND day BETWEEN ? AND ?").get(co.id, from, to);
+    const p = q("SELECT COALESCE(SUM(amount),0) base, COALESCE(SUM(vat),0) vat FROM purchases WHERE company_id=? AND status='ok' AND vat>0 AND day BETWEEN ? AND ?").get(co.id, from, to);
+    return { sales: s, purchases: p, net: s.vat - p.vat };
   }
   function party(co, kind, acc, pid, from, to) {
     const sign = kind === 'customer' ? 1 : -1, open = sign * sum(co, acc, { to: addDays(from, -1), party: kind, pid });
@@ -152,5 +164,5 @@ module.exports = (K) => {
       .map((r) => { b += sign * (r.debit - r.credit); return { ...r, balance: b }; });
     return { open, rows, close: b };
   }
-  return { pnl, meter, materials, aging, stock, gov, equipment, exits, alerts, home, trend, trial, balance, quantities, party, accounts };
+  return { pnl, meter, materials, aging, stock, gov, equipment, exits, alerts, home, trend, trial, balance, quantities, vat, party, accounts };
 };
