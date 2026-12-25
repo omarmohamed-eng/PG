@@ -5,6 +5,7 @@ import type { Env } from '../../shared/engine.ts'
 import { toWall } from '../../shared/dates.ts'
 import { ApiError, call } from './api.ts'
 import { lang, L } from './i18n.ts'
+import { SITE } from './sitecfg.ts'
 
 export type Person = User & { role?: string; seen?: number | null; off?: number }
 export interface SpaceOut { id: string; ws: string; name: string; icon: Icon; descr: string; kind: 'open' | 'closed' | 'private'; settings: any; members: { k: 'user' | 'group'; id: string; role: 'owner' | 'member' }[]; role: 'owner' | 'member' | null; level: Level; arch?: number | null }
@@ -178,7 +179,7 @@ export function env(): Env {
   const tz = S.me?.prefs?.tz || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   seenAt = key
   return (seen = {
-    me: S.me?.id, now: toWall(minute, tz), lang, tz, weekStart: S.me?.prefs?.weekStart ?? 0, user: (id) => S.people.get(id),
+    me: S.me?.id || SITE?.me, now: toWall(minute, tz), lang, tz, weekStart: S.me?.prefs?.weekStart ?? 0, user: (id) => S.people.get(id),
     page: (id) => { for (const d of S.dbs.values()) { const r = d.rows?.get(id); if (r) return r } const p = refOf(id); return p && !p.none && !p.trashed ? { title: p.title, icon: p.icon } : undefined },
   })
 }

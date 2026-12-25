@@ -152,7 +152,7 @@ const CSP = (ga: boolean) => `default-src 'self'; script-src 'self' 'wasm-unsafe
 const setFor = (root: PRec, base: string, app: string) => {
   const p = root.pub!
   return {
-    slug: p.slug, root: root.id, base, app, title: root.title, icon: root.icon, theme: p.theme || 'auto', look: p.look || 'dt', search: p.search !== false, crumbs: p.crumbs !== false, dup: !!p.dup && !p.pass && !!app, ga: p.ga,
+    slug: p.slug, root: root.id, base, app, ...(root.opt.shelf ? { me: root.cb } : {}), title: root.title, icon: root.icon, theme: p.theme || 'auto', look: p.look || 'dt', search: p.search !== false, crumbs: p.crumbs !== false, dup: !!p.dup && !p.pass && !!app, ga: p.ga,
     lang: (root.opt.dir === 'rtl' || root.opt.dir === 'ltr' ? root.opt.dir : dirOf(root.title)) === 'ltr' ? 'en' : 'ar',
     nav: p.nav && root.kind !== 'db' ? kids(root.id).filter((x) => can(levelFor(WEB + root.id, x.id), 'view') && !(x.kind === 'db' && dbs.get(x.id)?.settings.inline) && x.kind !== 'sync').slice(0, 8).map((x) => ({ id: x.id, title: x.title, icon: x.icon, kind: x.kind })) : [],
   }

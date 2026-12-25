@@ -194,6 +194,10 @@ export interface PageOpt {
   comments?: 'open' | 'min' | 'off'
   /** The form view this row came from. */
   form?: string
+  /** Kept by the team as a template to copy. */
+  template?: { text?: string; by?: string; at?: number }
+  /** Which ready-made template a copy on the shelf belongs to. */
+  shelf?: string
 }
 
 export interface PageMeta {

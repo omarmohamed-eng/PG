@@ -440,10 +440,11 @@ export function aggregate(rows: Row[], p: Prop | undefined, fn: AggFn, env: Env)
     case 'count_not_empty': return cnt(n - blank)
     case 'percent_empty': return pct(n ? blank / n : 0)
     case 'percent_not_empty': return pct(n ? (n - blank) / n : 0)
-    case 'checked': return cnt(n - blank)
-    case 'unchecked': return cnt(blank)
-    case 'percent_checked': return pct(n ? (n - blank) / n : 0)
-    case 'percent_unchecked': return pct(n ? blank / n : 0)
+    // A formula that says "no" has a value, so looking for empty ones would count it as ticked.
+    case 'checked': case 'unchecked': case 'percent_checked': case 'percent_unchecked': {
+      const on = rows.filter((r) => { const v = rawValue(p, r); return v === true || (p.type !== 'formula' && p.type !== 'rollup' && !isBlank(p, r)) }).length, m = fn.endsWith('unchecked') ? n - on : on
+      return fn.startsWith('percent') ? pct(n ? m / n : 0) : cnt(m)
+    }
     case 'sum': case 'average': case 'median': case 'min': case 'max': case 'range':
       return num(aggNumbers(rows.map((r) => rawValue(p, r)).filter((v) => typeof v === 'number'), fn))
     case 'earliest': case 'latest': case 'date_range': {

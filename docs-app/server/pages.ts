@@ -96,6 +96,7 @@ export function copyTree(root: string, to: { ws: string; parent?: string | null;
     for (const p of src) {
       const top = p.id === root, d = p.parent ? dbs.get(p.parent) : undefined
       const n: PRec = { ...re(p), id: map.get(p.id)!, ws: to.ws, ct: now, et: now, cb: uid, eb: uid, trashed: null, tby: null, pub: null, verify: null, restricted: false, owner: uid }
+      if (top && (n.opt.template || n.opt.shelf)) { const { template: _t, shelf: _s, ...opt } = n.opt; n.opt = opt }
       if (d && !top) {
         for (const k of hide.get(p.parent!) || []) delete n.props[k]
         // People who are not in the other workspace mean nothing there.

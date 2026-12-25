@@ -11,7 +11,7 @@ import {
   TreePine, Flower, Sprout, Sun, Moon, CloudRain, Snowflake, Umbrella, Droplet, Mountain, Waves, Tent, Anchor, Ship, Train, Bus, Fuel, PawPrint, Cat, Dog, Bird, Fish, Baby, Gift, PartyPopper,
   Gamepad2, Puzzle, Dices, Crown, Gem, Diamond, Layers, LayoutDashboard, LayoutGrid, Kanban, Table, Columns3, PanelsTopLeft, Component, Box, Boxes, Archive, Tag, Tags, Hash, AtSign, Link, Paperclip,
   Download, Upload, Share2, RefreshCw, Recycle, Power, Plug, BatteryFull, Bot, Brain, Cpu, QrCode, ScanLine, Printer, Newspaper, ScrollText, Handshake, Hand, HandHeart, LifeBuoy, CircleHelp, Info,
-  TriangleAlert, Circle, Square, Triangle, Hexagon,
+  TriangleAlert, Circle, Square, Triangle, Hexagon, Plus, Check, Play, ArrowRight, ExternalLink,
 } from 'lucide-react'
 
 export const PICONS: Record<string, LucideIcon> = {
@@ -37,7 +37,7 @@ export const PICONS: Record<string, LucideIcon> = {
   PanelsTopLeft, 'component': Component, 'box': Box, 'boxes': Boxes, 'archive': Archive, 'tag': Tag, 'tags': Tags, 'hash': Hash, 'at-sign': AtSign, 'link': Link, 'paperclip': Paperclip, 'download':
   Download, 'upload': Upload, 'share-2': Share2, 'refresh-cw': RefreshCw, 'recycle': Recycle, 'power': Power, 'plug': Plug, 'battery-full': BatteryFull, 'bot': Bot, 'brain': Brain, 'cpu': Cpu,
   'qr-code': QrCode, 'scan-line': ScanLine, 'printer': Printer, 'newspaper': Newspaper, 'scroll-text': ScrollText, 'handshake': Handshake, 'hand': Hand, 'hand-heart': HandHeart, 'life-buoy': LifeBuoy,
-  'circle-help': CircleHelp, 'info': Info, 'triangle-alert': TriangleAlert, 'circle': Circle, 'square': Square, 'triangle': Triangle, 'hexagon': Hexagon,
+  'circle-help': CircleHelp, 'info': Info, 'triangle-alert': TriangleAlert, 'circle': Circle, 'square': Square, 'triangle': Triangle, 'hexagon': Hexagon, 'plus': Plus, 'check': Check, 'play': Play, 'arrow-right': ArrowRight, 'external-link': ExternalLink,
 }
 /** Arabic words that find an icon. */
 export const PICON_AR: Record<string, string> = {

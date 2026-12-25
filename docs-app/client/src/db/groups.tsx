@@ -18,7 +18,7 @@ import { EDITABLE, PropIcon } from './types.tsx'
 
 /* ---------- groups ---------- */
 export const groupsOf = (x: Pick<Vw, 'props' | 'env'>, g: GroupBy, rows: Row[]): Group[] => groupRows(rows, g, x.props, x.env)
-export const seenGroups = (l: Group[], g: GroupBy) => { const h = new Set(g.hidden || []); return l.filter((q) => !h.has(q.key)) }
+export const seenGroups = (l: Group[], g: GroupBy) => { const h = new Set(g.hidden || []); return l.filter((q) => !h.has(q.key) && (q.key !== '' || q.rows.length > 0 || l.length < 2)) }
 export const groupColor = (g: Group) => (g.color && g.color !== 'default' ? g.color : 'default')
 /** A group's name, drawn as its value: a coloured dot, a person, a page, or plain text. */
 export function GroupName({ g, tag }: { g: Group; tag?: boolean }) {

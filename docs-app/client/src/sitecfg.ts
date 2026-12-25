@@ -12,6 +12,8 @@ export interface SiteCfg {
   /** The first page, already fetched. */
   open?: any
   locked?: boolean; gone?: boolean; none?: boolean
+  /** Who "me" is in the samples of a ready-made template. */
+  me?: string
 }
 export const SITE: SiteCfg | null = (() => { try { return JSON.parse(document.getElementById('site')?.textContent || 'null') } catch { return null } })()
 /** Page texts that came with an answer, waiting to be shown. */

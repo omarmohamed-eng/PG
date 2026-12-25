@@ -75,8 +75,10 @@ export function tplMenu(a: Anchor, x: Vw, start: (tpl: string | null) => void) {
 
 /** One line: views on one side, tools on the other, and the chips under it when they are open. */
 export function Bar({ x, views, pick, q, setQ, bare }: { x: Vw; views: View[]; pick: (id: string) => void; q: string; setQ: (q: string) => void; bare?: boolean }) {
-  const [find, setFind] = useState(false), [chips, setChips] = useState(true)
+  const [find, setFind] = useState(false), [open, setOpen] = useState<Record<string, boolean>>({})
   const { cfg, v } = x, rules = hasRules(x), plain = v.type === 'form'
+  // Saved rules stay folded behind their lit button; filters put on the bar on purpose, and changes not saved yet, show.
+  const chips = open[v.id] ?? !!cfg.quick?.length, setChips = (on: boolean) => setOpen((o) => ({ ...o, [v.id]: on }))
   pickView.f = (o, id) => { if (o === x.owner) pick(id) }
   return <><div className="dbar"><Tabs x={x} views={views} pick={pick} /><span className="sp" />
     <div className="dtools">{!plain && <><Ib tip={L('فلتر', 'Filter')} className={cx(!!(cfg.filter?.items?.length || cfg.quick?.length) && 'lit')} onClick={(e: any) => (rules && !(cfg.filter?.items?.length || cfg.quick?.length) ? (setChips(true), filterMenu(e.currentTarget, x)) : rules ? setChips(!chips) : (setChips(true), filterMenu(e.currentTarget, x)))}><ListFilter size={18} /></Ib>
@@ -85,6 +87,6 @@ export function Bar({ x, views, pick, q, setQ, bare }: { x: Vw; views: View[]; p
       {!plain && (find || q ? <span className="dfind"><Search size={15} /><input autoFocus dir="auto" value={q} placeholder={L('ابحث هنا', 'Search here')} onChange={(e) => setQ(e.target.value)} onBlur={() => !q && setFind(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setQ(''); setFind(false) } }} /><button className="ib s" aria-label={L('امسح البحث', 'Clear search')} onClick={() => { setQ(''); setFind(false) }}><X size={14} /></button></span> : <Ib tip={L('ابحث في الجدول', 'Search')} onClick={() => setFind(true)}><Search size={17} /></Ib>)}
       <Ib tip={L('إعدادات العرض', 'View settings')} onClick={(e: any) => viewPop(e.currentTarget, x)}><SlidersHorizontal size={17} /></Ib>
       <NewButton x={x} /></div></div>
-    {!plain && !bare && (rules || unsaved(v)) && chips && <FilterBar x={x} />}</>
+    {!plain && !bare && (unsaved(v) || (rules && chips)) && <FilterBar x={x} />}</>
 }
 
