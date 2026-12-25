@@ -15,6 +15,7 @@ import { look } from './look.ts'
 import { side } from './shell.tsx'
 import { sharePop } from './share.tsx'
 import { followOf, followItems, historyWin, Updates } from './history.tsx'
+import { PageViews } from './daily.tsx'
 import { CommentsPanel, loadThreads, Marks, openThread, PageTalk, threadsOf } from './comments.tsx'
 import { Body } from './editor/body.tsx'
 import { headings, jump, useEd } from './editor/blocks.tsx'
@@ -28,7 +29,7 @@ import { peekList } from './db/open.ts'
 
 interface Open { page: PageMeta; crumbs: any[]; space: string | null; mine: boolean; binned: boolean; follow: string | null; loose: PageMeta[]; back: number; row?: Row; db?: any }
 const opened = new Map<string, Open>()
-type Panel = '' | 'talk' | 'news'
+type Panel = '' | 'talk' | 'news' | 'views'
 
 /** Fetches a page and keeps it current while it is on screen. */
 function usePage(id: string, peek?: boolean) {
@@ -120,7 +121,7 @@ function View({ id, peek, thread, hash, view, bar }: { id: string; peek?: boolea
         </article>
       </div>
       {!isDb && !peek && ed && p.opt.outline !== false && !panel && <Outline ed={ed} sc={sc.current} />}
-      {panel && <aside className="panel"><header className="row"><Seg value={panel} set={(x) => setPanel(x as Panel)} list={[['talk', L('التعليقات', 'Comments')], ['news', L('النشاط', 'Activity')]]} /><span className="sp" /><Ib tip={L('إغلاق', 'Close')} onClick={() => setPanel('')}><X size={17} /></Ib></header>{panel === 'talk' ? <CommentsPanel page={id} ed={ed} may={talkOk} /> : <Updates id={id} />}</aside>}
+      {panel && <aside className="panel"><header className="row"><Seg value={panel} set={(x) => setPanel(x as Panel)} list={[['talk', L('التعليقات', 'Comments')], ['news', L('النشاط', 'Activity')], ['views', L('المشاهدات', 'Views')]]} /><span className="sp" /><Ib tip={L('إغلاق', 'Close')} onClick={() => setPanel('')}><X size={17} /></Ib></header>{panel === 'talk' ? <CommentsPanel page={id} ed={ed} may={talkOk} /> : panel === 'views' ? <PageViews id={id} /> : <Updates id={id} />}</aside>}
     </div>
   </section>
 }

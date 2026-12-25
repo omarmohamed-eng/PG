@@ -32,7 +32,10 @@ def({ 'export.info': (c, a) => {
   return { db: roots[0].p.kind === 'db', pages: own.filter((x) => x.p.kind !== 'db').length - (roots[0].p.kind === 'db' ? 0 : 1), dbs: own.filter((x) => x.p.kind === 'db').length, rows: l.filter((x) => x.row).length, files, bytes, one: one.length, long: own.length > LONG }
 } })
 
+/** Tells the page that asked that its file has started to arrive. */
+const mark = (res: Response) => { const t = res.req.query.t; if (typeof t === 'string' && /^\w{4,20}$/.test(t)) res.cookie('dtx', t, { maxAge: 60000, sameSite: 'lax', path: '/' }) }
 async function send(res: Response, name: string, type: string, make: (z: ZipOut) => Promise<void>) {
+  mark(res)
   res.setHeader('Content-Type', type)
   res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(name)}`)
   res.setHeader('Cache-Control', 'no-store')
@@ -41,9 +44,9 @@ async function send(res: Response, name: string, type: string, make: (z: ZipOut)
   out.pipe(res)
   res.on('close', () => out.destroy())
   const z = new ZipOut(out)
-  try { await make(z); await z.end(); out.end() } catch (e: any) { if (res.destroyed || e?.message === 'closed') return; if (!res.headersSent) { out.unpipe(res); res.removeHeader('Content-Disposition'); throw e } console.error('export', e); res.destroy() }
+  try { await make(z); await z.end(); out.end() } catch (e: any) { if (res.destroyed || e?.message === 'closed') return; if (!res.headersSent) { out.unpipe(res); res.removeHeader('Content-Disposition'); res.removeHeader('Set-Cookie'); throw e } console.error('export', e); res.destroy() }
 }
-const text = (res: Response, name: string, type: string, body: string) => { res.setHeader('Content-Type', type + '; charset=utf-8'); res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(name)}`); res.setHeader('Cache-Control', 'no-store'); res.send(body) }
+const text = (res: Response, name: string, type: string, body: string) => { mark(res); res.setHeader('Content-Type', type + '; charset=utf-8'); res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(name)}`); res.setHeader('Cache-Control', 'no-store'); res.send(body) }
 const busy = new Set<string>()
 
 export function exportRoutes(app: Express, k: { wrap: (f: (req: Request, res: Response) => any) => any; originOf: (r: any) => string }) {
