@@ -156,7 +156,7 @@ function Top({ id, p, o, ed, panel, setPanel, bar, peek }: { id: string; p: Page
     {p.pub?.on && <a className="ib web" href={'/s/' + (p.pub.slug || id)} target="_blank" rel="noopener" data-tip={L('منشورة على الويب، افتحها', 'Published to the web. Open it')}><Globe size={16} /></a>}
     <span className="sp" />
     <Present id={id} />
-    {me && aiOn() && <Ib tip={L('المساعد', 'Assistant') + '|Mod+J'} on={panel === 'ai'} className="hide-xs" onClick={() => setPanel(panel === 'ai' ? '' : 'ai')}><Sparkles size={18} /></Ib>}
+    {me && aiOn() && <Ib tip={L('المساعد', 'Assistant') + '|Mod+J'} on={panel === 'ai'} onClick={() => setPanel(panel === 'ai' ? '' : 'ai')}><Sparkles size={18} /></Ib>}
     {me && <><Ib tip={L('التعليقات والنشاط', 'Comments and activity')} on={!!panel && panel !== 'ai'} className="hide-xs" onClick={() => setPanel(panel && panel !== 'ai' ? '' : 'talk')}><span className="tb-c"><MessageSquare size={18} />{!!n && (!panel || panel === 'ai') && <i>{n > 9 ? '9+' : n}</i>}</span></Ib>
       <Ib tip={S.favs.includes(id) ? L('شيل من المفضلة', 'Remove from favourites') : L('ضيف للمفضلة', 'Add to favourites')} className="hide-xs" onClick={() => star(id, !S.favs.includes(id))}><Star size={18} fill={S.favs.includes(id) ? '#e8a33d' : 'none'} color={S.favs.includes(id) ? '#e8a33d' : 'currentColor'} /></Ib></>}
     <Ib tip={L('خيارات الصفحة', 'Page options')} onClick={(e: any) => pageMenu(e.currentTarget, id, { ed, o, setPanel })}><MoreHorizontal size={19} /></Ib>
