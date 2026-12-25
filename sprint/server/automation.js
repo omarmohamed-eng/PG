@@ -3,7 +3,7 @@ import dns from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
-import { afterCommit, all, get, insert, J, run, setSetting, setting, tx, update, val } from './db.js';
+import { all, get, insert, J, run, setSetting, setting, tx, update, val } from './db.js';
 import { can, isAdmin, need, project, visibleSql } from './access.js';
 import { audit } from './audit.js';
 import { metaChanged, on } from './bus.js';

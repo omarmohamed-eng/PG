@@ -3,6 +3,7 @@ import { beforeEach, test } from 'node:test';
 import { all, get, run, val } from '../server/db.js';
 import { seeItem } from '../server/access.js';
 import * as P from '../server/projects.js';
+import { minutes } from '../server/util.js';
 import { add, as, code, fresh, items, one, person, project } from './helpers.js';
 
 let owner, nour, karim, p;
@@ -43,6 +44,10 @@ test('links know their direction, blocked items know why, and blocking cannot go
 });
 test('time spent lowers what remains, and comes back when removed', () => {
   const a = add(nour, p, 'Pay', { estimate: '1d' }); const w = items.work(as(nour), a, { minutes: '2h 30m' }); assert.equal(one(a).spent, 150); assert.equal(one(a).remaining, 330); items.dropWork(as(nour), w); assert.equal(one(a).remaining, 480); assert.throws(() => items.work(as(nour), a, { minutes: 'soon' }), code('bad_duration'));
+});
+test('a length of time is understood in English and in Arabic', () => {
+  for (const [said, is] of [['90', 90], ['1h 30m', 90], ['2.5h', 150], ['1w 2d', 3360], ['3 hours', 180], ['1ي 4س', 720], ['٢س ٣٠د', 150], ['1أ', 2400], ['3 ساعات و20 دقيقة', 200], ['ساعة ونصف', 90], ['ساعة ونص', 90], ['ساعة وربع', 75], ['ساعتين', 120], ['نص ساعة', 30], ['يومين و3 ساعات', 1140], ['يوم', 480], ['أسبوعين', 4800], ['10 دقائق', 10], ['2.5 يوم', 1200]]) assert.equal(minutes(said), is, said);
+  for (const said of ['soon', 'ساعات كثيرة', '3 تفاحات', '0h', 'مساعدة']) assert.throws(() => minutes(said), code('bad_duration'), said); assert.equal(minutes(''), null);
 });
 test('comments are cleaned, mentions tell people, and team notes stay hidden from guests', () => {
   const g = person('Client', 'guest'); P.setMember(as(owner), p.id, g.id, 'viewer'); const a = add(nour, p, 'Pay'); items.comment(as(nour), a, { body: `<p onclick="x()">Hi <span data-type="mention" data-id="${karim.id}">@Karim</span><script>alert(1)</script></p>` }); const c = get('SELECT body FROM comments WHERE item_id=?', a).body; assert.ok(!/script|onclick/.test(c)); assert.equal(get('SELECT kind FROM notifications WHERE user_id=?', karim.id).kind, 'mention');

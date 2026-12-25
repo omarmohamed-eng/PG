@@ -1,5 +1,5 @@
 // Reports. The past is worked out from each item's history, so numbers stay right after items change.
-import { all, get, J, val } from './db.js';
+import { all, get, val } from './db.js';
 import { need, project, visibleSql } from './access.js';
 import { deploysOf, prTimes } from './dev.js';
 import * as items from './items.js';

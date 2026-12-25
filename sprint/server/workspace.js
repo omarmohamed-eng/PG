@@ -8,7 +8,7 @@ import * as items from './items.js';
 import { compile } from './jql.js';
 import { bad, day, denied, esc, missing, norm, now, num, textHtml, token, uniq } from './util.js';
 
-const text = (v, max, code) => { const s = String(v ?? '').trim().slice(0, max); if (!s && code) throw bad(code); return s; };
+const text = (v, max, code) => { const s = String(v ?? '').replace(/[\u2066-\u2069]/g, '').trim().slice(0, max); if (!s && code) throw bad(code); return s; };
 
 // ---- each person
 export function me(u) { const p = J(u.prefs, {}); return { ...userOut(u), email: u.email, lang: u.lang, prefs: p, onboarded: !!u.onboarded, hasPassword: !!u.password_hash, unread: val('SELECT count(*) FROM notifications WHERE user_id=? AND read_at IS NULL', u.id), stars: all('SELECT kind, ref_id id FROM stars WHERE user_id=? ORDER BY sort', u.id), timer: get('SELECT t.item_id itemId, t.started_at at, i.key, i.summary FROM timers t JOIN items i ON i.id=t.item_id WHERE t.user_id=?', u.id) || null }; }

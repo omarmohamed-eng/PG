@@ -4,7 +4,7 @@ import path from 'node:path';
 import { all, dataDir, get, insert, J, run, tx, update, val, rekey } from './db.js';
 import { can, isAdmin, need, project, roleIn, seeItem, visibleSql } from './access.js';
 import { emit, poke, touched } from './bus.js';
-import { bad, cleanHtml, day, denied, mentions, minutes, missing, norm, now, num, plain, today, uniq } from './util.js';
+import { bad, cleanHtml, day, denied, line, mentions, minutes, missing, norm, now, num, plain, today, uniq } from './util.js';
 import { compile, LINKS } from './jql.js';
 
 export const PRIORITIES = ['Highest', 'High', 'Medium', 'Low', 'Lowest'];
@@ -112,7 +112,7 @@ export function create(ctx, input) {
   return tx(() => {
     const p = need(ctx.user, Number(input.projectId), 'create');
     const type = inProject('types', Number(input.typeId) || val('SELECT id FROM types WHERE project_id=? AND level=0 ORDER BY sort LIMIT 1', p.id), p.id, 'no_type');
-    const summary = String(input.summary || '').replace(/\s+/g, ' ').trim().slice(0, 255); if (!summary) throw bad('summary_needed');
+    const summary = line(input.summary, 255); if (!summary) throw bad('summary_needed');
     const parent = checkParent(null, type, input.parentId ?? null); if (type.level < 0 && parent.project_id !== p.id) throw bad('subtask_same_project');
     const flow = flowOf(p.id, type.id); let st = flow.start; if (input.statusId && flow.statuses.some((s) => s.id === Number(input.statusId))) st = Number(input.statusId);
     const fields = {}; const defs = fieldsFor(p.id, type.id);
@@ -141,7 +141,7 @@ const claimFiles = (ctx, id, html) => { for (const m of String(html).matchAll(/\
 
 // ---- change
 const SIMPLE = { // column, how to clean the value, how to name it in history
-  summary: ['summary', (v) => { const s = String(v || '').replace(/\s+/g, ' ').trim().slice(0, 255); if (!s) throw bad('summary_needed'); return s; }],
+  summary: ['summary', (v) => { const s = line(v, 255); if (!s) throw bad('summary_needed'); return s; }],
   description: ['description', cleanHtml, () => null], priority: ['priority', (v) => { if (!PRIORITIES[v - 1]) throw bad('bad_priority'); return Number(v); }, (v) => PRIORITIES[v - 1]],
   assigneeId: ['assignee_id', (v) => person(v)?.id ?? null, (v) => nameOf('users', v), 'assignee'], reporterId: ['reporter_id', (v) => person(v)?.id ?? null, (v) => nameOf('users', v), 'reporter'],
   points: ['points', (v) => { const n = num(v); if (n !== null && (n < 0 || n > 1000)) throw bad('bad_number'); return n; }], estimate: ['estimate', minutes, null, 'time'], remaining: ['remaining', minutes], start: ['start_date', day], due: ['due_date', day],

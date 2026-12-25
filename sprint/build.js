@@ -15,9 +15,21 @@ function icons() {
   return `export default ${JSON.stringify(Object.fromEntries([...used].sort().map((n) => [n, fs.readFileSync(path.join(dir, `${n}.svg`), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/^[\s\S]*?<svg[^>]*>/, '').replace('</svg>', '').replace(/\s*\n\s*/g, '').trim()])))}`;
 }
 /** Icon names written in the code that the icon set does not have. */
-export function lostIcons() { const dir = path.join(root, 'node_modules/lucide-static/icons'); return [...new Set(sources.flatMap((s) => [...s.matchAll(/(?:\bicon[:=]\s*|\bn=|<Icon n=)\{?["']([a-z][a-z0-9-]*)["']/g)].map((m) => m[1])))].filter((n) => !fs.existsSync(path.join(dir, `${n}.svg`))); }
+export function lostIcons() { const dir = path.join(root, 'node_modules/lucide-static/icons'); return [...new Set(sources.flatMap((s) => [...s.matchAll(/(?:\bicon: |<(?:Btn|Pill|Empty|Pick|Fig|Nav|Fly|Drop)\b[^>]*? icon=|<(?:Icon|Ib) n=)\{?["']([a-z][a-z0-9-]*)["']/g)].map((m) => m[1])))].filter((n) => !fs.existsSync(path.join(dir, `${n}.svg`))); }
+/** English that the server sends and the page translates: ready rules, templates, mistakes in a search, and the words of the audit log. */
+function sent() {
+  const read = (f) => fs.readFileSync(path.join(root, 'server', f), 'utf8'), all = (s, re) => [...s.matchAll(re)].map((m) => m[1].replace(/\\(['"\\])/g, '$1')), Q = "'((?:[^'\\\\]|\\\\.)*)'";
+  const templates = read('templates.js'), search = read('jql.js'), servers = fs.readdirSync(path.join(root, 'server')).filter((f) => f.endsWith('.js')).map(read).join('\n');
+  return [
+    ...all(read('automation.js').split('export const LIBRARY')[1], new RegExp(`\\b(?:name|group): ${Q}`, 'g')), ...all(templates, new RegExp(`\\babout: ${Q}`, 'g')), ...all(templates, new RegExp(`name: ${Q}, (?:about|doc):`, 'g')),
+    ...all(search, new RegExp(`fail\\(${Q}`, 'g')), ...all(search.match(/const NONE = \{[\s\S]*?\n\};/)[0], /: '((?:[^'\\]|\\.)*)'/g), ...[...servers.matchAll(/\baudit\((?:ctx|\{[^}]*\}), '\w+', ([^;]*?), (?:p|b|i|u|n|nm|null|name|row|r|`)/g)].flatMap((m) => all(m[1], /'([a-zA-Z][^']+)'/g)).map((x) => x[0].toUpperCase() + x.slice(1)),
+  ];
+}
 /** Texts passed to t(), to see what the Arabic list still lacks. */
-export function texts() { return [...new Set(sources.flatMap((s) => [...s.matchAll(/\b[tT]\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g)].map((m) => (m[1] ?? m[2]).replace(/\\(['"\\])/g, '$1')).concat([...s.matchAll(/\bplural\([^']+?, '([^']+)', '([^']+)'/g)].flatMap((m) => [m[1], m[2]]))))].sort(); }
+export function texts() {
+  const here = sources.flatMap((s) => [...s.matchAll(/\b[tT]\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g)].map((m) => (m[1] ?? m[2]).replace(/\\(['"\\])/g, '$1')).concat([...s.matchAll(/\bplural\([^']+?, '([^']+)', '([^']+)'/g)].flatMap((m) => [m[1], m[2]])));
+  return [...new Set([...here, ...sent()])].sort();
+}
 export async function build({ dev = false } = {}) {
   fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(path.join(out, 'assets'), { recursive: true });
   const r = await esbuild.build({

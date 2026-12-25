@@ -1,6 +1,6 @@
 // Hours: a week of work written in a table. One person's week can be filled in, a team's can be read.
 import { useState } from 'preact/hooks';
-import { S, api, attempt, cx, fmtDay, fmtMin, fmtWeekday, go, num, oops, openItem, projects, setQ, t, toast, today, uniq, use, useChanges, useGet, user } from './lib.js';
+import { S, api, attempt, cx, fmtDay, fmtMin, fmtWeekday, num, oops, openItem, projects, setQ, t, toast, today, uniq, use, useChanges, useGet, user } from './lib.js';
 import { Avatar, Bones, Btn, Drop, Empty, Ib, Icon, Input, Oops, Person, Pick, Seg } from './ui.jsx';
 import { TypeIcon, projectOpts, userOpts } from './bits.jsx';
 import { FindItem } from './find.jsx';

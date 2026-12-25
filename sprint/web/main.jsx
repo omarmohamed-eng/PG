@@ -12,7 +12,7 @@ import './css/manage.css';
 import './css/settings.css';
 import './css/forms.css';
 import './css/more.css';
-import { S, applyBoot, api, live, t, use, useTitle } from './lib.js';
+import { L, S, applyBoot, api, live, loadTexts, t, use, useTitle } from './lib.js';
 import { Asks, Bones, Empty, Oops, Tips, Toasts } from './ui.jsx';
 import { lazy } from './lazy.jsx';
 import { Shell } from './shell.jsx';
@@ -30,9 +30,9 @@ function Page() {
   switch (a) { case undefined: return <Home />; case 'p': return <Project key={b} k={b} tab={c} />; case 'i': return <ItemPage k={b} />; case 'search': return <Search />; case 'filters': return <Filters />; case 'projects': return <Projects />; case 'new': return <NewProject />; case 'reviews': return <Reviews />; case 'plans': return <Plans id={b} tab={c} />; case 'dashboards': return <Dashboards id={b} />; case 'goals': return <Goals id={b} />; case 'teams': return <Teams id={b} />; case 'people': return <People id={b} />; case 'me': return <Me tab={b} />; case 'admin': return <Admin tab={b} />; case 'rules': return <RulesAll id={b} />; case 'time': return <TimePage />; case 'notifications': return <Notes page />; default: return <div class="page"><Empty icon="compass" title={t('This page does not exist')}><a class="btn" href="#/">{t('Go to the start')}</a></Empty></div>; }
 }
 function App() {
-  const [st, set] = useState('load'), [err, setErr] = useState(null), item = use(() => S.route.q.item), first = use(() => S.route.parts[0]); const start = () => { set('load'); api.get('/boot').then((b) => { applyBoot(b); live(); set('in'); }, (e) => { if (e.status === 401) set('out'); else { setErr(e); set('err'); } }); }; useEffect(start, []);
+  const [st, set] = useState('load'), [err, setErr] = useState(null), item = use(() => S.route.q.item), first = use(() => S.route.parts[0]); const start = async () => { set('load'); try { const b = await api.get('/boot'); await loadTexts(b.me.lang || L.lang); applyBoot(b); live(); set('in'); } catch (e) { if (e.status === 401) set('out'); else { setErr(e.code ? e : { code: 'offline' }); set('err'); } } }; useEffect(() => { start(); }, []);
   if (first === 'join') return <Join token={S.route.parts[1]} />; if (st === 'load') return <div class="splash" aria-busy="true"><i /></div>; if (st === 'err') return <div class="page"><Oops e={err} again={start} /></div>; if (st === 'out') return <Login onIn={start} />;
   return <Shell><Page />{item && <ItemDialog key={item} k={item} />}</Shell>;
 }
 const pub = /^\/([fs])\/([\w-]+)/.exec(location.pathname);
-render(<>{pub ? pub[1] === 'f' ? <PublicForm token={pub[2]} /> : <ClientPage token={pub[2]} /> : <App />}<Asks /><Toasts /><Tips /></>, document.getElementById('app'));
+loadTexts().catch(() => { L.lang = 'en'; }).then(() => render(<>{pub ? pub[1] === 'f' ? <PublicForm token={pub[2]} /> : <ClientPage token={pub[2]} /> : <App />}<Asks /><Toasts /><Tips /></>, document.getElementById('app')));

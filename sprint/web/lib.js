@@ -1,27 +1,41 @@
 // The page's memory: people, projects and items, kept fresh by live updates. Also the address bar, texts, dates and calls to the server.
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
-import AR from './ar.js';
 import { errText } from './errors.js';
 
 // ---- language
-const look0 = (() => { try { return JSON.parse(localStorage.getItem('sprint.look') || '{}'); } catch { return {}; } })();
-export const L = { lang: look0.lang || document.documentElement.lang || 'en' };
-/** Text in the person's language. {name} is replaced from the second argument. */
-export function t(s, v) { let x = L.lang === 'ar' ? AR[s] ?? s : s; if (v) x = x.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m); return x; }
+const saved = () => { try { return JSON.parse(localStorage.getItem('sprint.look') || '{}'); } catch { return {}; } };
+let AR = {}, COUNT = {};
+/** The direction a text is written in, from its first letter. */
+export const dirOf = (s) => { const m = /[a-z\u0590-\u08ff]/i.exec(String(s ?? '')); return m ? (/[a-z]/i.test(m[0]) ? 'ltr' : 'rtl') : undefined; };
+export const L = { lang: saved().lang || document.documentElement.lang || 'en' };
+/** The Arabic texts are a file of their own, so only people who read Arabic load them. */
+export const loadTexts = async (lang = L.lang) => { if (lang === 'ar' && !AR.Save) { const m = await import('./ar.js'); AR = m.default; COUNT = m.COUNT; } };
+const form = (n, f) => { const r = n % 100; return !Number.isInteger(n) || r < 3 ? f[4] : r <= 10 ? f[2] : f[3]; };
+const counted = (n, word) => { const x = Number(String(n).replace(/,/g, '')), f = COUNT[word]; return x === 1 ? f[0] : x === 2 ? f[1] : `${n} ${form(x, f)}`; };
+/** Keeps a name written in the other direction together, so that it does not mix with the words around it. */
+const own = (x) => typeof x === 'string' && (L.lang === 'ar' ? /[a-z]/i : /[\u0590-\u08ff]/).test(x) ? `\u2068${x}\u2069` : x;
+/** Some English words need two in Arabic. 'Open@do' is the button and 'Open' the state; English shows both as Open. */
+const bare = (s) => s.includes('@') ? s.replace(/@[a-z]+$/, '') : s;
+/** Text in the person's language. {name} is replaced from the second argument. In Arabic {n|day} is the number with the form of the noun that goes with it. */
+export function t(s, v) { let x = L.lang === 'ar' ? AR[s] ?? AR[bare(s)] ?? bare(s) : bare(s); if (v) x = x.replace(/\{(\w+)(?:\|(\w+))?\}/g, (m, k, word) => v[k] == null ? m : word ? counted(v[k], word) : own(v[k])); return x; }
 /** Marks a text that is translated later, where it is shown. */
 export const T = (s) => s;
 /** One or many: plural(3, 'item', 'items') */
-export const plural = (n, one, many) => `${num(n)} ${n === 1 ? t(one) : t(many)}`;
+export const plural = (n, one, many) => { const word = one.replace(/ (is|was)$/, ''); return L.lang === 'ar' && COUNT[word] ? counted(num(n), word) : `${num(n)} ${n === 1 ? t(one) : t(many)}`; };
+/** Only the noun, for a number that is drawn apart from it. */
+export const noun = (n, one, many) => L.lang === 'ar' && n != null && COUNT[one] ? form(Number(n), COUNT[one]) : n === 1 ? t(one) : t(many);
 const loc = () => L.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB';
 const fmt = new Map(); const dtf = (o) => { const k = loc() + JSON.stringify(o); if (!fmt.has(k)) fmt.set(k, new Intl.DateTimeFormat(loc(), o)); return fmt.get(k); };
 export const num = (n, d = 1) => n == null ? '' : Number(n).toLocaleString('en-US', { maximumFractionDigits: d });
 const utc = (d) => new Date(`${d}T00:00:00Z`);
 export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: S.settings.tz || 'Africa/Cairo' }).format(new Date());
-export function fmtDay(d, year) { if (!d) return ''; const y = d.slice(0, 4) !== today().slice(0, 4); return dtf({ day: 'numeric', month: 'short', ...(y || year ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(utc(d)); }
+/** Another year is only said when it is not clear: 12 Jan is enough in December. */
+const farYear = (d) => d.slice(0, 4) !== today().slice(0, 4) && Math.abs(utc(d) - utc(today())) > 150 * 864e5;
+export function fmtDay(d, year) { if (!d) return ''; const y = farYear(d); return dtf({ day: 'numeric', month: 'short', ...(y || year ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(utc(d)); }
 /** Day and month only. The year is added when it is not the year of the day before it. */
 export const fmtAxis = (d, before) => dtf({ day: 'numeric', month: 'short', ...(before && before.slice(0, 4) !== d.slice(0, 4) ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(utc(d));
 /** Two days as one short text: 3 – 16 Jan. */
-export function fmtRange(a, b) { if (!a || !b) return fmtDay(a || b); if (a === b) return fmtDay(a); const y = a.slice(0, 4) !== today().slice(0, 4) || b.slice(0, 4) !== today().slice(0, 4); return dtf({ day: 'numeric', month: 'short', ...(y ? { year: 'numeric' } : {}), timeZone: 'UTC' }).formatRange(utc(a), utc(b)).replace(/(\d)–(\d)/, '$1 – $2'); }
+export function fmtRange(a, b) { if (!a || !b) return fmtDay(a || b); if (a === b) return fmtDay(a); const y = farYear(a) || farYear(b); return dtf({ day: 'numeric', month: 'short', ...(y ? { year: 'numeric' } : {}), timeZone: 'UTC' }).formatRange(utc(a), utc(b)).replace(/(\d)–(\d)/, '$1 – $2'); }
 export const fmtWeekday = (d, w = 'short') => dtf({ weekday: w, timeZone: 'UTC' }).format(utc(d));
 export const fmtMonth = (d, m = 'long') => dtf({ month: m, year: 'numeric', timeZone: 'UTC' }).format(utc(d));
 export const fmtTime = (iso) => dtf({ hour: 'numeric', minute: '2-digit', hour12: true, timeZone: S.settings.tz }).format(new Date(iso));
@@ -34,6 +48,10 @@ export const fmtSize = (n) => n > 1e6 ? `${num(n / 1048576)} MB` : n > 1000 ? `$
 export const norm = (s) => String(s ?? '').toLowerCase().replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/\s+/g, ' ').trim();
 export const cx = (...a) => a.filter(Boolean).join(' ');
 export const uniq = (a) => [...new Set(a)];
+/** Several names or keys in one line, with the comma of the language. */
+export const commas = (a) => a.filter(Boolean).join(t(', '));
+/** Parts of one line with a dot between them. A name in the other direction keeps to itself, so the line still reads in order. */
+export const dots = (...a) => a.filter(Boolean).map(own).join(' · ');
 
 // ---- memory
 export const S = { ready: false, me: null, users: new Map(), teams: [], projects: new Map(), items: new Map(), loaded: new Map(), idx: {}, filters: [], dashboards: [], plans: [], settings: {}, jql: { fields: {}, funcs: [] }, admin: false, demo: false, online: [], route: null };
@@ -42,6 +60,8 @@ export function bump() { if (queued) return; queued = true; queueMicrotask(() =>
 const same = (a, b) => { if (Object.is(a, b)) return true; if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => Object.is(x, b[i])); if (a && b && Object.getPrototypeOf(a) === Object.prototype && Object.getPrototypeOf(b) === Object.prototype) { const k = Object.keys(a); return k.length === Object.keys(b).length && k.every((x) => Object.is(a[x], b[x])); } return false; };
 /** Reads something from memory and draws again only when that thing changes. */
 export function use(fn) { const [, draw] = useReducer((x) => x + 1, 0), last = useRef(), f = useRef(fn); f.current = fn; const v = fn(); if (!same(v, last.current)) last.current = v; useEffect(() => { const s = () => { const n = f.current(); if (!same(n, last.current)) draw(); }; subs.add(s); s(); return () => subs.delete(s); }, []); return last.current; }
+/** Draws again when the language is switched. */
+export const useLang = () => use(() => L.lang);
 export const user = (id) => S.users.get(id), st = (id) => S.idx.statuses?.get(id), ty = (id) => S.idx.types?.get(id), sprint = (id) => S.idx.sprints?.get(id), release = (id) => S.idx.releases?.get(id), component = (id) => S.idx.components?.get(id), level = (id) => S.idx.levels?.get(id), field = (id) => S.idx.fields?.get(Number(id)), team = (id) => S.teams.find((x) => x.id === id), project = (k) => typeof k === 'number' ? S.projects.get(k) : byKey(String(k).toUpperCase());
 /** A project by its key. A key it had before still finds it. */
 function byKey(k) { const l = [...S.projects.values()]; return l.find((p) => p.key === k) || l.find((p) => p.options?.oldKeys?.includes(k)); }
@@ -91,7 +111,9 @@ export const openItem = (key) => setQ({ item: key }, false);
 export const itemUrl = (key) => `${location.origin}/#/i/${key}`;
 
 // ---- look
-export function applyLook(p) { const x = { look: 'classic', theme: 'light', ...(S.me?.prefs?.view || {}), ...p }, lang = S.me?.lang || L.lang; L.lang = lang; const d = document.documentElement; const dark = x.theme === 'dark' || (x.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); d.dataset.look = x.look; d.dataset.theme = dark ? 'dark' : 'light'; d.dataset.dense = x.dense ? '1' : ''; d.lang = lang; d.dir = lang === 'ar' ? 'rtl' : 'ltr'; document.querySelector('meta[name=theme-color]').content = getComputedStyle(d).getPropertyValue('--top').trim() || '#ffffff'; try { localStorage.setItem('sprint.look', JSON.stringify({ look: x.look, theme: x.theme, dense: x.dense, lang })); } catch { /* private window */ } }
+export function applyLook(p) { const x = { look: 'classic', theme: 'light', ...(S.me ? S.me.prefs?.view : saved()), ...p }, lang = S.me?.lang || L.lang; L.lang = lang; const d = document.documentElement; const dark = x.theme === 'dark' || (x.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); d.dataset.look = x.look; d.dataset.theme = dark ? 'dark' : 'light'; d.dataset.dense = x.dense ? '1' : ''; d.lang = lang; d.dir = lang === 'ar' ? 'rtl' : 'ltr'; document.querySelector('meta[name=theme-color]').content = getComputedStyle(d).getPropertyValue('--top').trim() || '#ffffff'; try { localStorage.setItem('sprint.look', JSON.stringify({ look: x.look, theme: x.theme, dense: x.dense, lang })); } catch { /* private window */ } }
+/** Switches the language for someone who has not signed in. */
+export async function flipLang() { const lang = L.lang === 'ar' ? 'en' : 'ar'; try { await loadTexts(lang); } catch { return toast(t('No connection. Check your internet and try again.'), { bad: true }); } L.lang = lang; applyLook(); bump(); }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyLook());
 export const isRtl = () => document.documentElement.dir === 'rtl';
 export const view = () => ({ look: 'classic', theme: 'light', ...(S.me?.prefs?.view || {}) });

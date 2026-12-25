@@ -2,15 +2,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import logo from './img/logo.png';
 import logoDark from './img/logo-dark.png';
-import { L, S, T, api, attempt, bump, cx, fmtMin, go, itemByKey, loadItems, num, openItem, project, projects, refreshMe, setPref, setQ, st, t, toast, today, use, useLocal, usePhone, user, view } from './lib.js';
-import { Avatar, Btn, Drop, Ib, Icon, MenuList, Menu, Seg, layered, prompt } from './ui.jsx';
-import { Line, Square, can, itemMenu, save } from './bits.jsx';
+import { L, S, T, api, attempt, bump, cx, fmtMin, go, itemByKey, num, openItem, project, projects, setQ, st, t, toast, use, useLocal, usePhone, view } from './lib.js';
+import { Avatar, Btn, Drop, Ib, Icon, MenuList, Menu, Seg } from './ui.jsx';
+import { Line, Square, can, save } from './bits.jsx';
 import { create } from './create.jsx';
 import { Notes, TABS, help, palette, setLang, setView } from './panels.jsx';
 
 export const Logo = ({ h = 29 }) => <span class="logo" style={{ '--h': `${h}px` }}><img class="lt" src={logo} alt="DigiTell" height={h} /><img class="dk" src={logoDark} alt="DigiTell" height={h} /><b>Sprint</b></span>;
 const MAIN = [['/', T('For you'), 'circle-user-round'], ['/reviews', T('Reviews'), 'git-pull-request'], ['/plans', T('Plans'), 'chart-gantt'], ['/filters', T('Filters'), 'filter'], ['/dashboards', T('Dashboards'), 'layout-dashboard'], ['/goals', T('Goals'), 'goal'], ['/teams', T('Teams'), 'users']];
-const isAt = (to, path) => to === '/' ? path === '/' : path === to || path.startsWith(`${to}/`) || (to === '/filters' && path === '/search');
+const isAt = (to, path) => to === '/' ? path === '/' : path === to || path.startsWith(`${to}/`) || (to === '/filters' && path === '/search') || (to === '/teams' && isAt('/people', path));
 const look = () => use(() => view().look);
 
 function Timer() {

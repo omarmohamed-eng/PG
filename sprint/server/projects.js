@@ -6,9 +6,9 @@ import { emit, metaChanged, touched } from './bus.js';
 import { change, flowOf, log, notify, refreshSearch } from './items.js';
 import { TEMPLATES } from './templates.js';
 import { placeFlow } from '../shared/flow.js';
-import { addDays, bad, day, denied, missing, norm, now, num, today, token, uniq } from './util.js';
+import { addDays, bad, day, denied, line, missing, norm, now, num, today, token, uniq } from './util.js';
 
-const text = (v, max, code) => { const s = String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max); if (!s && code) throw bad(code); return s || null; };
+const text = (v, max, code) => { const s = line(v, max); if (!s && code) throw bad(code); return s || null; };
 const count = (sql, ...p) => val(`SELECT count(*) FROM ${sql}`, ...p);
 const own = (table, id, projectId, code = 'not_found') => { const r = get(`SELECT * FROM ${table} WHERE id=? AND project_id=?`, Number(id), projectId); if (!r) throw missing(code); return r; };
 const sortNext = (table, projectId) => (val(`SELECT max(sort) FROM ${table} WHERE project_id=?`, projectId) ?? -1) + 1;

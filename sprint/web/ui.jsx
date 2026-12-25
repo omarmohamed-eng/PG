@@ -2,7 +2,7 @@
 import { createPortal } from 'preact/compat';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import ICONS from 'icons';
-import { S, attempt, bump, cx, fmtDay, fmtMonth, fmtWeekday, isRtl, norm, t, toasts, today, untoast, use, user } from './lib.js';
+import { S, attempt, bump, commas, cx, fmtDay, fmtMonth, fmtWeekday, isRtl, norm, t, toasts, today, untoast, use, user } from './lib.js';
 import { errText } from './errors.js';
 import { addDays, dow, isDay } from '../shared/dates.js';
 
@@ -35,7 +35,7 @@ export const Person = ({ id, size = 22, none }) => <span class="person"><Avatar 
 /** A row of faces. With onPick they work as filters. */
 export function Faces({ ids, size = 30, max = 6, on = [], onPick }) {
   const list = ids.slice(0, max), rest = ids.slice(max); const one = (id) => onPick ? <button type="button" key={id ?? 0} class={cx('face', on.includes(id) && 'on')} onClick={(e) => onPick(id, e)} aria-pressed={on.includes(id)} aria-label={id ? user(id)?.name : t('Nobody')}><Avatar id={id} size={size} /></button> : <span key={id} class="face"><Avatar id={id} size={size} /></span>;
-  return <span class="faces">{list.map(one)}{rest.length > 0 && (onPick ? <Drop button={(p) => <button type="button" class={cx('face more', rest.some((x) => on.includes(x)) && 'on')} style={{ width: size, height: size }} aria-label={t('More people')} {...p}>+{rest.length}</button>}><PickList multi value={on} options={rest.map((id) => userOpt(id))} onChange={(v, x) => onPick(x)} /></Drop> : <span class="face more" style={{ width: size, height: size }}>+{rest.length}</span>)}</span>;
+  return <span class="faces">{list.map(one)}{rest.length > 0 && (onPick ? <Drop button={(p) => <button type="button" class={cx('face more', rest.some((x) => on.includes(x)) && 'on')} style={{ width: size, height: size }} aria-label={t('More people')} {...p}><bdi dir="ltr">+{rest.length}</bdi></button>}><PickList multi value={on} options={rest.map((id) => userOpt(id))} onChange={(v, x) => onPick(x)} /></Drop> : <span class="face more" style={{ width: size, height: size }}><bdi dir="ltr">+{rest.length}</bdi></span>)}</span>;
 }
 export const userOpt = (id) => { const u = user(id); return id && u ? { id, label: u.name, node: <Avatar u={u} size={22} tip={false} />, hint: u.title || undefined, words: u.name } : { id: null, label: t('Nobody'), node: <Avatar size={22} tip={false} /> }; };
 
@@ -80,7 +80,7 @@ export function PickList({ options, value, multi, onChange, close, search, place
 }
 /** A field that opens a list. */
 export function Pick({ value, options, onChange, multi, placeholder, label, clear, small, plain, icon, class: c, disabled, show, width, ...rest }) {
-  const opts = typeof options === 'function' ? options() : options, cur = multi ? opts.filter((o) => value?.includes(o.id)) : opts.find((o) => o.id === value); const text = multi ? cur.map((o) => o.label).join(', ') : cur?.label; const filled = multi ? cur.length > 0 : cur && value != null;
+  const opts = typeof options === 'function' ? options() : options, cur = multi ? opts.filter((o) => value?.includes(o.id)) : opts.find((o) => o.id === value); const text = multi ? commas(cur.map((o) => o.label)) : cur?.label; const filled = multi ? cur.length > 0 : cur && value != null;
   return <Drop width={width} button={(p) => <button type="button" class={cx('sel', small && 'sm', plain && 'plain', !filled && 'empty', c)} disabled={disabled} aria-label={label ? `${label}: ${text || t('None')}` : undefined} {...p}>{icon && <Icon n={icon} s={15} />}{show ? show(cur) : <>{!multi && cur?.node}<span class="cut">{text || placeholder || t('None')}</span></>}{!plain && <Icon n="chevron-down" s={14} w={2} />}</button>}>{(close) => <PickList options={opts} value={multi ? value || [] : value} multi={multi} onChange={onChange} close={close} foot={clear && filled ? <button type="button" class="link" onClick={() => { onChange(multi ? [] : null); close(); }}>{typeof clear === 'string' ? clear : t('Clear')}</button> : null} {...rest} />}</Drop>;
 }
 

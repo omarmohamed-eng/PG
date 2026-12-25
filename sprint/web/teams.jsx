@@ -1,6 +1,6 @@
 // Teams and people: who works with whom, what each one carries, and how much a team can take on.
 import { useState } from 'preact/hooks';
-import { S, api, attempt, cat, cx, fmtDay, fmtMin, go, norm, num, plural, reboot, t, today, use, useGet, user } from './lib.js';
+import { S, T, api, attempt, cat, dots, fmtMin, go, norm, num, plural, reboot, t, today, use, useGet, user } from './lib.js';
 import { Area, Avatar, Bones, Btn, Colors, Dialog, Empty, Faces, HUES, Ib, Icon, Input, Menu, Pick, Pill, Row, Seg, confirm, show, userOpt } from './ui.jsx';
 import { TeamDot, people } from './bits.jsx';
 import { useSearch } from './search.jsx';
@@ -13,7 +13,7 @@ import { addDays } from '../shared/dates.js';
 
 const OPEN = 'statusCategory != Done AND archived = no', find = (jql) => `/search?jql=${encodeURIComponent(jql)}`, q = (s) => `"${s.replace(/["\\]/g, '\\$&')}"`;
 const by = (d) => new Map((d?.rows || []).map((r) => [r.key, r])); const count = (jql, field) => `/reports/breakdown?field=${field}&jql=${encodeURIComponent(jql)}`;
-const mayEdit = (x) => S.admin || x.leadId === S.me.id, ROLE = { owner: 'Owner', admin: 'Admin', member: 'Member', guest: 'Guest' };
+const mayEdit = (x) => S.admin || x.leadId === S.me.id, ROLE = { owner: T('Owner'), admin: T('Admin@role'), member: T('Member'), guest: T('Guest') };
 export const roleName = (r) => t(ROLE[r]);
 
 export function Teams({ id }) { const x = use(() => id && S.teams.find((y) => y.id === Number(id))); return x ? <Team key={x.id} x={x} /> : <All at="teams" />; }
@@ -48,6 +48,6 @@ function Team({ x }) {
 function Profile({ u }) {
   const me = u.id === S.me.id, who = `assignee = ${q(u.name)}`, a = useSearch(`${who} AND ${OPEN} ORDER BY due, priority`, 60), since = addDays(today(), -30), b = useSearch(`${who} AND resolved >= ${since} AND archived = no ORDER BY resolved DESC`, 8), [h] = useGet(`/reports/time?userId=${u.id}&from=${addDays(today(), -6)}&to=${today()}`), teams = use(() => S.teams.filter((x) => x.members.includes(u.id))), doing = a.items.filter((i) => cat(i) === 'prog'), next = a.items.filter((i) => cat(i) === 'todo'), late = a.items.filter((i) => i.due && i.due < today()).length, spent = (h?.rows || []).reduce((n, r) => n + r.minutes, 0);
   const Part = ({ title, l, wait, empty, cols }) => <section class="panel"><header><h3>{title}</h3></header>{wait ? <Bones n={3} /> : l.length ? <MiniTable items={l} cols={cols} /> : <p class="mut">{empty}</p>}</section>;
-  return <div class="page"><nav class="bc"><a href="#/people">{t('People')}</a></nav><header class="phead who_"><Avatar u={u} size={64} tip={false} /><div><h1>{u.name}</h1><p>{[u.title, u.role === 'guest' ? t('Guest') : null, !u.active && t('Not active')].filter(Boolean).join(' · ')}</p>{teams.length > 0 && <div class="flex">{teams.map((x) => <a key={x.id} class="tag_" href={`#/teams/${x.id}`}>{x.name}</a>)}</div>}</div><span class="sp" />{!me && u.active && S.me.role !== 'guest' && <Btn icon="plus" onClick={() => create({ assigneeId: u.id })}>{t('Give an item')}</Btn>}{me ? <a class="btn" href="#/me"><Icon n="pencil" s={16} />{t('Edit profile')}</a> : S.admin && <a class="btn" href={`#/admin/people?u=${u.id}`}><Icon n="settings-2" s={16} />{t('Manage')}</a>}</header>
+  return <div class="page"><nav class="bc"><a href="#/people">{t('People')}</a></nav><header class="phead who_"><Avatar u={u} size={64} tip={false} /><div><h1>{u.name}</h1><p>{dots(u.title, u.role === 'guest' && t('Guest'), !u.active && t('Not active'))}</p>{teams.length > 0 && <div class="flex">{teams.map((x) => <a key={x.id} class="tag_" href={`#/teams/${x.id}`}>{x.name}</a>)}</div>}</div><span class="sp" />{!me && u.active && S.me.role !== 'guest' && <Btn icon="plus" onClick={() => create({ assigneeId: u.id })}>{t('Give an item')}</Btn>}{me ? <a class="btn" href="#/me"><Icon n="pencil" s={16} />{t('Edit profile')}</a> : S.admin && <a class="btn" href={`#/admin/people?u=${u.id}`}><Icon n="settings-2" s={16} />{t('Manage')}</a>}</header>
     <div class="relcols"><div class="stackwide"><section class="panel"><div class="stats"><Stat label={t('In progress')} value={num(doing.length)} /><Stat label={t('Waiting')} value={num(next.length)} /><Stat label={t('Late')} value={num(late)} tone={late ? 'bad-ink' : undefined} /><Stat label={t('Finished in 30 days')} value={num(b.d?.total || 0)} />{spent > 0 && <Stat label={t('Hours in 7 days')} value={fmtMin(spent)} />}</div></section><Part title={t('Working on now')} l={doing} wait={a.wait} empty={t('Nothing is in progress')} cols={['key', 'summary', 'status', 'due']} /><Part title={t('Next')} l={next.slice(0, 12)} wait={a.wait} empty={t('Nothing is waiting')} cols={['key', 'summary', 'priority', 'due']} /><Part title={t('Finished lately')} l={b.items} wait={b.wait} empty={t('Nothing in the last 30 days')} cols={['key', 'summary', 'status']} /></div><div class="stackwide"><Recent userId={u.id} limit={40} n={10} title={t('Lately')} /></div></div></div>;
 }

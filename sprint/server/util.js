@@ -42,14 +42,27 @@ export const cleanHtml = (html) => {
 export const textHtml = (s) => String(s ?? '').trim().split(/\n{2,}/).filter(Boolean).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
 export const mentions = (html) => [...String(html).matchAll(/data-type="mention"[^>]*data-id="(\d+)"|data-id="(\d+)"[^>]*data-type="mention"/g)].map((m) => Number(m[1] || m[2]));
 
+/** One line of text as it is kept: no line breaks, and none of the marks the page puts around names. */
+export const line = (v, max) => String(v ?? '').replace(/[\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+
 // ---- numbers and time
 export const num = (v) => { if (v === null || v === undefined || v === '') return null; const n = Number(v); if (!Number.isFinite(n)) throw bad('bad_number'); return n; };
-/** "1d 4h", "90m", "2.5h", "1w" to minutes. A day is 8 hours and a week 5 days. */
+// The Arabic words for time as norm() leaves them: the unit, one of it, its other forms, and the start of "two of it".
+const TIME = [['w', 'اسبوع', 'ا|اسبوعا|اسابيع', 'اسبوع'], ['d', 'يوم', 'ي|يوما|ايام', 'يوم'], ['h', 'ساعه', 'س|ساعات', 'ساعت'], ['m', 'دقيقه', 'د|دقايق', 'دقيقت']]
+  .map(([u, one, more, two]) => [u, new RegExp(`(?<![ء-ي])(?:(\\d+(?:\\.\\d+)?|نصف?|ربع|ثلث)\\s*)?(?:(${two}(?:ين|ان))|(${one})|(?:${more}))(?:\\s*و\\s*(نصف?|ربع|ثلث))?(?![ء-ي])`, 'g')]);
+const PART = { نص: 0.5, نصف: 0.5, ربع: 0.25, ثلث: 1 / 3 };
+/** "ساعتين و20 دقيقة" as "2h 20m". A plural or a letter without a number is left as it is, so it is refused. */
+function timeInEnglish(s) {
+  let x = s.replace(/(^|\s)و\s*(?=\d)/g, '$1');
+  for (const [u, re] of TIME) x = x.replace(re, (all, n, two, one, part) => two || one || n !== undefined ? ` ${(two ? 2 : n === undefined ? 1 : PART[n] ?? Number(n)) + (PART[part] || 0)}${u} ` : all);
+  return x.replace(/\sو(?=\s)/g, ' ');
+}
+/** "1d 4h", "90m", "2.5h", "1w" to minutes, also in Arabic: "1ي 4س", "ساعة ونصف". A day is 8 hours and a week 5 days. */
 export function minutes(v) {
   if (v === null || v === undefined || v === '') return null;
   if (typeof v === 'number') return Math.round(v);
   const s = norm(v); if (/^\d+$/.test(s)) return Number(s);
-  let total = 0, rest = s;
+  let total = 0, rest = timeInEnglish(s);
   rest = rest.replace(/(\d+(?:\.\d+)?)\s*(w|d|h|m)[a-z]*/g, (_, n, u) => { total += n * { w: 2400, d: 480, h: 60, m: 1 }[u]; return ''; });
   if (rest.trim() || !total) throw bad('bad_duration');
   return Math.round(total);
