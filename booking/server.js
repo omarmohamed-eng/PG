@@ -8,6 +8,7 @@ const googleClient = require('./lib/google');
 const { mailer, render } = require('./lib/mail');
 const makeService = require('./lib/service');
 const more = require('./more');
+const { HOME, dialOf, phone: cleanPhone } = require('./lib/country');
 
 const { Bad, need, str, int, mailOk, slugOk, link, hours, week, coverOk, design: cleanDesign } = require('./lib/check');
 const DEFAULT_WEEK = [[[600, 1020]], [[600, 1020]], [[600, 1020]], [[600, 1020]], [[600, 1020]], [], []];
@@ -69,7 +70,7 @@ function build(opts = {}) {
   const typeCard = (t) => ({ places: t.places.map((p) => ({ kind: p.kind, detail: p.kind === 'place' ? p.detail : '' })), durations: t.durations, design: t.design, thanks: t.thanks, form: t.form, guests: t.guests, repeat_max: t.repeat_max, approval: !!t.approval, waitlist: !!t.waitlist,
     slug: t.slug, name: t.name, name_en: t.name_en, about: t.about, about_en: t.about_en, mins: t.mins, kind: t.kind, capacity: t.capacity, location: t.location, place: t.place, cover: t.cover });
 
-  pub.get('/config', h(() => ({ company: svc.company(), logo: db.setting('logo'), demo, design: svc.json(db.setting('design'), {}) })));
+  pub.get('/config', h(() => ({ company: svc.company(), logo: db.setting('logo'), demo, country: svc.country(), design: svc.json(db.setting('design'), {}) })));
   // Opened from a private link: the link says which meeting it is and who it was made for.
   const linkOf = (key) => { const l = db.get('SELECT * FROM links WHERE key=?', String(key)); need(l, 'missing', 404); need((!l.max_uses || l.uses < l.max_uses) && (!l.exp || l.exp > now()), 'link_used', 410); return l; };
   const allowed = (t, key) => { if (key) { const l = linkOf(key); need(l.type_id === t.id, 'missing', 404); return l; } need(t.secret !== 2, 'missing', 404); return null; };
@@ -78,7 +79,7 @@ function build(opts = {}) {
     const t = openType(req.params.slug); if (!(req.query.preview === '1' && current(req))) allowed(t, req.query.key); let hosts = svc.typeHosts(t.id);
     if (req.query.with && t.kind !== 'collective') hosts = hosts.filter((u) => u.slug === req.query.with);
     need(hosts.length, 'missing', 404);
-    if (req.query.preview !== '1') db.run('INSERT INTO visits VALUES(?,?,?,1) ON CONFLICT(day,type_id,source) DO UPDATE SET n=n+1', dateIn(now(), 'Asia/Riyadh'), t.id, svc.knownSource(t.id, str(req.query.source, 80, 'source')));
+    if (req.query.preview !== '1') db.run('INSERT INTO visits VALUES(?,?,?,1) ON CONFLICT(day,type_id,source) DO UPDATE SET n=n+1', dateIn(now(), svc.homeTz()), t.id, svc.knownSource(t.id, str(req.query.source, 80, 'source')));
     return { ...typeCard(t), questions: t.questions, hosts: hosts.map(face) };
   }));
   const lengthOf = (t, m) => { const n = Number(m || t.mins); need(n === t.mins || t.durations.includes(n), 'mins'); return n; };
@@ -101,6 +102,8 @@ function build(opts = {}) {
       month = next;
     }
   }));
+  // The country comes from the list beside the number, then from the client's time zone, then from the company.
+  const phoneOf = (raw, dial, tz) => { const p = cleanPhone(str(raw, 40, 'phone'), /^\d{1,3}$/.test(dial || '') ? String(dial) : dialOf(tz) || HOME[svc.country()].dial); need(p !== null, 'phone'); return p; };
   // A question may depend on the answer to an earlier choice. Hidden questions are neither required nor kept.
   function readAnswers(questions, given) {
     const raw = questions.map((q, i) => (Array.isArray(given) ? given[i] : '')), out = [];
@@ -122,14 +125,14 @@ function build(opts = {}) {
     const t = openType(req.params.slug), b = req.body; allowed(t, b.key); need(!b.website, 'spam'); need(t.waitlist, 'missing', 404); need(validTz(b.tz), 'tz'); need(validDate(b.date) && b.date >= dateIn(now(), b.tz) && b.date <= dateIn(now() + t.horizon_days * DAY, b.tz), 'date');
     const email = str(b.email, 200, 'email', 5), name = str(b.name, 100, 'name', 2).replace(/[\r\n]+/g, ' '); need(mailOk(email), 'email');
     if (db.get("SELECT 1 FROM waitlist WHERE type_id=? AND date=? AND email=? AND state='waiting'", t.id, b.date, email)) return;
-    db.run('INSERT INTO waitlist(type_id,date,name,email,phone,tz,lang,created) VALUES(?,?,?,?,?,?,?,?)', t.id, b.date, name, email, str(b.phone, 25, 'phone'), b.tz, b.lang === 'en' ? 'en' : 'ar', now());
+    db.run('INSERT INTO waitlist(type_id,date,name,email,phone,tz,lang,created) VALUES(?,?,?,?,?,?,?,?)', t.id, b.date, name, email, phoneOf(b.phone, b.dial, b.tz), b.tz, b.lang === 'en' ? 'en' : 'ar', now());
   }));
   pub.post('/book/:slug', limit('book'), h(async (req) => {
     const t = openType(req.params.slug), b = req.body || {};
     need(!b.website, 'spam');
     const key = allowed(t, b.key), email = str(b.email, 200, 'email', 5); need(mailOk(email), 'email');
     const place = t.places[int(b.place || 0, 0, t.places.length - 1, 'place')];
-    const phone = str(b.phone, 25, 'phone'); need(!phone || /^\+?[\d\s()-]{7,25}$/.test(phone), 'phone'); need(!(['phone', 'whatsapp'].includes(place.kind) || t.form.phone === 'required') || phone, 'phone');
+    const phone = phoneOf(b.phone, b.dial, b.tz); need(!(['phone', 'whatsapp'].includes(place.kind) || t.form.phone === 'required') || phone, 'phone');
     const company = str(b.company, 120, 'company'); need(t.form.company !== 'required' || company, 'company_name');
     need(validTz(b.tz), 'tz'); need(Number.isInteger(b.start), 'taken', 409);
     const guests = [...new Set((Array.isArray(b.guests) ? b.guests : []).map((x) => str(x, 200, 'guests').toLowerCase()).filter(Boolean))]; need(guests.length <= t.guests && guests.every(mailOk), 'guests');
@@ -176,8 +179,8 @@ function build(opts = {}) {
     // SETUP_CODE stops a stranger from claiming a fresh install that is already on the internet.
     need(!db.get('SELECT 1 FROM users'), 'done', 409); need(!production || env.SETUP_CODE, 'setup_off', 403); need(!env.SETUP_CODE || sha(req.body.code || '') === sha(env.SETUP_CODE), 'code', 403);
     const email = str(req.body.email, 200, 'email', 5); need(mailOk(email), 'email');
-    const pass = hashPass(goodPass(req.body.password));
-    const r = db.run("INSERT INTO users(email,slug,name,role,pass,weekly) VALUES(?,?,?,'admin',?,?)", email, freeSlug(email.split('@')[0]), str(req.body.name, 80, 'name', 2), pass, JSON.stringify(DEFAULT_WEEK));
+    const pass = hashPass(goodPass(req.body.password)), home = req.body.country || 'sa'; need(HOME[home], 'country'); db.set('country', home);
+    const r = db.run("INSERT INTO users(email,slug,name,role,pass,weekly,country,tz) VALUES(?,?,?,'admin',?,?,?,?)", email, freeSlug(email.split('@')[0]), str(req.body.name, 80, 'name', 2), pass, JSON.stringify(DEFAULT_WEEK), home, HOME[home].tz);
     signIn(res, r.lastInsertRowid);
   }));
   app.post('/api/login', limit('login'), limit('login', (r) => `e:${String(r.body.email).toLowerCase()}`), h((req, res) => {
@@ -198,15 +201,15 @@ function build(opts = {}) {
   const api = express.Router();
   api.use(auth);
   const isAdmin = (req) => req.user.role === 'admin';
-  const self = (u) => ({ ...face(u), id: u.id, email: u.email, role: u.role, tz: u.tz, weekly: JSON.parse(u.weekly), meet_link: u.meet_link, notify: !!u.notify, active: !!u.active,
+  const self = (u) => ({ ...face(u), id: u.id, email: u.email, role: u.role, tz: u.tz, country: svc.countryOf(u), weekly: JSON.parse(u.weekly), meet_link: u.meet_link, notify: !!u.notify, active: !!u.active,
     google: !!u.google_token, google_email: u.google_email, google_error: u.google_error, bio: u.bio, bio_en: u.bio_en, color: u.color, tasks_name: u.tasks_name, joined: !!u.pass || demo });
   const typeOut = (t) => ({ ...svc.parseType(t), active: !!t.active, hosts: db.all('SELECT user_id id FROM type_hosts WHERE type_id=?', t.id).map((x) => x.id), weights: Object.fromEntries(db.all('SELECT user_id,weight FROM type_hosts WHERE type_id=?', t.id).map((x) => [x.user_id, x.weight])), month: db.get("SELECT count(*) n FROM bookings WHERE type_id=? AND status!='cancelled' AND created>?", t.id, now() - 30 * DAY).n });
   const meeting = (b) => ({ ...svc.view(b), id: b.id, type_id: b.type_id, tags: svc.json((db.get('SELECT tags FROM clients WHERE email=?', b.email) || {}).tags, []), phone: b.phone, answers: JSON.parse(b.answers), note: b.note, source: b.source, sync: b.sync, cancel_reason: b.cancel_reason, cancelled_by: b.cancelled_by, created: b.created,
     messages: db.all("SELECT kind,state,due,sent FROM outbox WHERE booking_id=? AND state!='dropped' ORDER BY due", b.id) });
 
-  api.get('/me', h((req) => ({ user: self(req.user), company: svc.company(), logo: db.setting('logo'), demo, base: baseUrl(), mail: mail.configured(), google: google.configured() && !demo, now: now(), design: svc.json(db.setting('design'), {}), unseen: db.get('SELECT count(*) n FROM notices WHERE user_id=? AND seen=0', req.user.id).n,
+  api.get('/me', h((req) => ({ user: self(req.user), country: svc.country(), company: svc.company(), logo: db.setting('logo'), demo, base: baseUrl(), mail: mail.configured(), google: google.configured() && !demo, now: now(), design: svc.json(db.setting('design'), {}), unseen: db.get('SELECT count(*) n FROM notices WHERE user_id=? AND seen=0', req.user.id).n,
     waiting: db.get("SELECT count(*) n FROM bookings b WHERE b.waiting=1 AND b.status='confirmed' AND b.start>? AND (? OR EXISTS(SELECT 1 FROM booking_hosts h WHERE h.booking_id=b.id AND h.user_id=?))", now(), +isAdmin(req), req.user.id).n,
-    team: db.all('SELECT * FROM users WHERE active=1 ORDER BY id').map((u) => ({ id: u.id, ...face(u), color: u.color, tz: u.tz })),
+    team: db.all('SELECT * FROM users WHERE active=1 ORDER BY id').map((u) => ({ id: u.id, ...face(u), color: u.color, tz: u.tz, country: svc.countryOf(u) })),
     types: db.all('SELECT * FROM types ORDER BY id').map(typeOut).filter((t) => isAdmin(req) || (t.active && t.hosts.includes(req.user.id))) })));
 
   api.get('/meetings', h((req) => {
@@ -281,8 +284,9 @@ function build(opts = {}) {
   api.get('/team', admin, h(() => db.all('SELECT * FROM users ORDER BY active DESC, id').map(self)));
   api.post('/team', admin, live, h((req) => {
     const email = str(req.body.email, 200, 'email', 5); need(mailOk(email), 'email'); need(!db.get('SELECT 1 FROM users WHERE email=?', email), 'email_used', 409);
-    const r = db.run('INSERT INTO users(email,slug,name,name_en,title,title_en,role,weekly,tz) VALUES(?,?,?,?,?,?,?,?,?)', email, freeSlug(email.split('@')[0]), str(req.body.name, 80, 'name', 2), str(req.body.name_en, 80, 'name'),
-      str(req.body.title, 80, 'title'), str(req.body.title_en, 80, 'title'), req.body.role === 'admin' ? 'admin' : 'member', JSON.stringify(DEFAULT_WEEK), req.user.tz);
+    const c = req.body.country || svc.country(); need(HOME[c], 'country');
+    const r = db.run('INSERT INTO users(email,slug,name,name_en,title,title_en,role,weekly,country,tz) VALUES(?,?,?,?,?,?,?,?,?,?)', email, freeSlug(email.split('@')[0]), str(req.body.name, 80, 'name', 2), str(req.body.name_en, 80, 'name'),
+      str(req.body.title, 80, 'title'), str(req.body.title_en, 80, 'title'), req.body.role === 'admin' ? 'admin' : 'member', JSON.stringify(DEFAULT_WEEK), c, HOME[c].tz);
     return invite(r.lastInsertRowid);
   }));
   api.post('/team/:id/invite', admin, live, found('users'), h((req) => { need(req.row.active, 'closed', 409); return invite(req.row.id); }));
@@ -308,8 +312,8 @@ function build(opts = {}) {
     need(checkPass(String(req.body.old || '').slice(0, 200), req.user.pass), 'login', 403); db.run('UPDATE users SET pass=? WHERE id=?', hashPass(goodPass(req.body.password)), req.user.id);
     db.run('DELETE FROM sessions WHERE user_id=?', req.user.id); signIn(res, req.user.id);
   }));
-  api.get('/hours/:id', h((req) => { const u = target(req); return { id: u.id, tz: u.tz, weekly: JSON.parse(u.weekly), seasons: db.all('SELECT id,name,from_date,to_date,weekly FROM seasons WHERE user_id=? AND to_date>=? ORDER BY from_date', u.id, dateIn(now(), u.tz)).map((x) => ({ ...x, weekly: JSON.parse(x.weekly) })), overrides: db.all('SELECT date,hours,note FROM overrides WHERE user_id=? AND date>=? ORDER BY date', u.id, dateIn(now(), u.tz)).map((o) => ({ ...o, hours: JSON.parse(o.hours) })) }; }));
-  api.put('/hours/:id', h((req) => { const u = target(req); need(validTz(req.body.tz), 'tz'); db.run('UPDATE users SET weekly=?, tz=? WHERE id=?', JSON.stringify(week(req.body.weekly)), req.body.tz, u.id); }));
+  api.get('/hours/:id', h((req) => { const u = target(req); return { id: u.id, tz: u.tz, country: svc.countryOf(u), weekly: JSON.parse(u.weekly), seasons: db.all('SELECT id,name,from_date,to_date,weekly FROM seasons WHERE user_id=? AND to_date>=? ORDER BY from_date', u.id, dateIn(now(), u.tz)).map((x) => ({ ...x, weekly: JSON.parse(x.weekly) })), overrides: db.all('SELECT date,hours,note FROM overrides WHERE user_id=? AND date>=? ORDER BY date', u.id, dateIn(now(), u.tz)).map((o) => ({ ...o, hours: JSON.parse(o.hours) })) }; }));
+  api.put('/hours/:id', h((req) => { const u = target(req); const c = req.body.country || ''; need(validTz(req.body.tz), 'tz'); need(!c || HOME[c], 'country'); db.run('UPDATE users SET weekly=?, tz=?, country=? WHERE id=?', JSON.stringify(week(req.body.weekly)), req.body.tz, c || u.country, u.id); }));
   api.post('/hours/:id/days', h((req) => {
     const u = target(req), { from, to } = req.body; need(validDate(from) && validDate(to) && from <= to && addDays(from, 60) >= to, 'date'); const hs = JSON.stringify(hours(req.body.hours || [])), note = str(req.body.note, 80, 'note');
     db.tx(() => { for (let d = from; d <= to; d = addDays(d, 1)) db.run('INSERT INTO overrides VALUES(?,?,?,?) ON CONFLICT(user_id,date) DO UPDATE SET hours=excluded.hours, note=excluded.note', u.id, d, hs, note); });
@@ -347,12 +351,12 @@ function build(opts = {}) {
   }));
 
   // settings and Google
-  api.get('/settings', admin, h(() => ({ company: svc.company(), logo: db.setting('logo'), google_id: db.setting('google_id'), google_secret: !!db.setting('google_secret'), redirect: google.redirect(),
+  api.get('/settings', admin, h(() => ({ company: svc.company(), country: svc.country(), logo: db.setting('logo'), google_id: db.setting('google_id'), google_secret: !!db.setting('google_secret'), redirect: google.redirect(),
     smtp_host: db.setting('smtp_host'), smtp_port: db.setting('smtp_port', '465'), smtp_user: db.setting('smtp_user'), smtp_from: db.setting('smtp_from'), smtp_pass: !!db.setting('smtp_pass'),
     failed: db.get("SELECT count(*) n FROM outbox WHERE state='failed'").n, last_error: (db.get("SELECT error FROM outbox WHERE error!='' ORDER BY id DESC LIMIT 1") || {}).error || '' })));
   api.put('/settings', admin, live, h((req) => {
     const b = req.body;
-    if ('company' in b) { const name = str(b.company, 60, 'company', 2); if (b.logo && b.logo !== db.setting('logo')) { const next = saveImage(b.logo, 'logo'); dropImage(db.setting('logo')); db.set('logo', next); } db.set('company', name); }
+    if ('company' in b) { const name = str(b.company, 60, 'company', 2); if (b.logo && b.logo !== db.setting('logo')) { const next = saveImage(b.logo, 'logo'); dropImage(db.setting('logo')); db.set('logo', next); } db.set('company', name); if (b.country) { need(HOME[b.country], 'country'); db.set('country', b.country); } }
     if ('google_id' in b) { db.set('google_id', str(b.google_id, 200, 'google_id')); if (b.google_secret) db.set('google_secret', vault.seal(str(b.google_secret, 200, 'google_secret'))); }
     if ('smtp_host' in b) {
       const host = str(b.smtp_host, 200, 'smtp_host'); need(!host || /^[a-z0-9.-]+$/i.test(host), 'smtp_host'); const port = int(b.smtp_port, 1, 65535, 'smtp_port'); need(!opts.strictPorts || [465, 587].includes(port), 'smtp_port');

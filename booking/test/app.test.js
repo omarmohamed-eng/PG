@@ -212,6 +212,28 @@ test('version 2: feed, export, design and wording', async () => {
   await admin('/api/wording/confirm', 'PUT', { ar: { title: 'أهلاً {client}', body: 'نشوفك {date}' } }); const p = (await admin('/api/wording/confirm/preview', 'POST', { lang: 'ar', title: 'أهلاً {client}', body: '<b>{x}' })).body; assert.equal(p.subject, 'أهلاً سارة أحمد'); assert(p.html.includes('&lt;b&gt;{x}'));
   assert.equal((await admin('/api/funnel?days=30')).status, 200); assert.equal((await admin('/api/qr?u=https://evil.test/')).status, 400); assert.match((await admin('/api/qr?u=https://book.test/b/plan')).body.svg, /^<svg/);
 });
+test('both countries: numbers, holidays, defaults and clocks', async () => {
+  const no = async (phone, dial, tz = TZ, n) => (await client('/api/p/book/eg', 'POST', guest(n, at('2027-01-19', n - 60), { phone, dial, tz, answers: [] })));
+  const eg = x.db.run("INSERT INTO users(email,slug,name,weekly,tz,country,active) VALUES('eg@x.test','eg','مصري',?,'Africa/Cairo','',1)", JSON.stringify([0, 1, 2, 3, 4, 5, 6].map(() => [[540, 1020]]))).lastInsertRowid;
+  await admin('/api/types', 'POST', { ...T0, slug: 'eg', hosts: [eg], questions: [], horizon_days: 365 });
+  const saved = async (r) => x.db.get('SELECT phone p FROM bookings WHERE token=?', r.body.token).p;
+  assert.equal(await saved(await no('010 1234 5678', '20', 'Africa/Cairo', 71)), '+201012345678'); assert.equal(await saved(await no('0512345678', '966', TZ, 72)), '+966512345678');
+  assert.equal(await saved(await no('01012345678', '', 'Africa/Cairo', 73)), '+201012345678'); assert.equal((await no('12345678', '966', TZ, 74)).body.error, 'phone');
+  // Cairo is an hour behind Riyadh in winter and level with it once summer time starts.
+  const days = async (m, slug = 'eg') => (await client(`/api/p/slots/${slug}?month=${m}&tz=${TZ}`)).body.days;
+  assert.equal((await days('2027-02'))['2027-02-15'][0].t, at('2027-02-15', 10)); assert.equal((await days('2027-06'))['2027-06-15'][0].t, at('2027-06-15', 9));
+  // A holiday in one country leaves the other one open.
+  const put = (date, country) => admin('/api/holidays', 'POST', { days: [{ date, country, name: 'إجازة' }] }); await put('2027-03-22', 'sa'); await put('2027-03-23', 'eg');
+  assert.equal((await put('2027-03-24', 'xx')).status, 400);
+  const e = await days('2027-03'); assert(e['2027-03-22']); assert(!e['2027-03-23']);
+  const sa = x.db.get('SELECT * FROM users WHERE id=1'); assert.equal(x.svc.countryOf(sa), 'sa');
+  await admin('/api/types', 'POST', { ...T0, slug: 'sa', hosts: [1], questions: [], horizon_days: 365 }); const g = await days('2027-03', 'sa'); assert(!g['2027-03-22']); assert(g['2027-03-23']);
+  await admin('/api/holidays/2027-03-23?country=eg', 'DELETE'); assert((await days('2027-03'))['2027-03-23']);
+  // The team's own entry takes the client's clock from their number, and the company country can change.
+  const m = await admin('/api/meetings', 'POST', { type_id: x.db.get("SELECT id FROM types WHERE slug='eg'").id, host: eg, start: at('2027-02-16', 12), name: 'عميل مصر', email: 'eg@client.test', phone: '01112345678', dial: '20' }); assert.equal(m.body.tz, 'Africa/Cairo');
+  assert.equal((await admin(`/api/meetings/${m.body.id}/whatsapp`)).body.phone, '201112345678');
+  assert.equal((await admin('/api/settings', 'PUT', { company: 'شركة', country: 'eg' })).status, 200); assert.equal((await client('/api/p/config')).body.country, 'eg'); assert.equal((await admin('/api/settings', 'PUT', { company: 'شركة', country: 'fr' })).status, 400);
+});
 
 test('an account that is turned off is signed out and no longer offered', async () => {
   await admin(`/api/team/${mate.id}/state`, 'POST', { role: 'member', active: false }); assert.equal((await member('/api/me')).status, 401); assert.equal((await client('/api/p/type/class')).status, 404); assert.equal((await admin('/api/team/1/state', 'POST', { role: 'member', active: true })).status, 409);

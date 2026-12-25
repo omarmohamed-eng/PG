@@ -36,7 +36,7 @@ function post(url, body, headers, open) {
   });
 }
 
-module.exports = function rules({ db, mail, vault, view, read, bookingHosts, notice, company, baseUrl, accent, demo, open, now }) {
+module.exports = function rules({ db, mail, vault, view, read, bookingHosts, notice, homeTz, company, baseUrl, accent, demo, open, now }) {
   const dueFor = (rule, b) => (rule.trigger === 'before' ? b.start - rule.delay * MIN : rule.trigger === 'after' ? b.end + rule.delay * MIN : now() + rule.delay * MIN);
   const add = (rule, b) => {
     const due = dueFor(rule, b);
@@ -80,7 +80,7 @@ module.exports = function rules({ db, mail, vault, view, read, bookingHosts, not
     if (rule.action === 'task') {
       const token = vault.open(db.setting('tasks_token')), base = db.setting('tasks_url', 'https://tasks.digi-tell.co');
       if (!token) throw new Error('Tasks is not connected');
-      const host = bookingHosts(b.id)[0], today = dateIn(now(), host ? host.tz : 'Asia/Riyadh');
+      const host = bookingHosts(b.id)[0], today = dateIn(now(), host ? host.tz : homeTz());
       await post(`${base}/api/v1/create_task`, { title: fill(c.title, values), description: fill(c.body || '', values), assignee: c.assignee || (host && (host.tasks_name || host.name_en || host.name)) || undefined, client: b.company || undefined, due_on: addDays(today, c.days || 0) }, { authorization: `Bearer ${token}` }, open);
     }
     return 'done';

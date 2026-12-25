@@ -65,11 +65,13 @@ CREATE INDEX IF NOT EXISTS runs_due ON runs(state, due);
 CREATE TABLE IF NOT EXISTS clients (email TEXT PRIMARY KEY COLLATE NOCASE, tags TEXT NOT NULL DEFAULT '[]', note TEXT NOT NULL DEFAULT '', blocked INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS notices (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, booking_id INTEGER, text TEXT NOT NULL, start INTEGER, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS notices_user ON notices(user_id, created);
+-- A day may be a holiday in one country only. An empty country means everyone.
+CREATE TABLE IF NOT EXISTS holidays (date TEXT NOT NULL, country TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, PRIMARY KEY (date, country));
 CREATE TABLE IF NOT EXISTS visits (day TEXT NOT NULL, type_id INTEGER NOT NULL REFERENCES types(id) ON DELETE CASCADE, source TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, type_id, source));
 `);
   // Columns added after the first release. Each runs once on an older database.
   const columns = {
-    users: ["bio TEXT NOT NULL DEFAULT ''", "bio_en TEXT NOT NULL DEFAULT ''", "color TEXT NOT NULL DEFAULT ''", 'feed_key TEXT', "tasks_name TEXT NOT NULL DEFAULT ''"],
+    users: ["bio TEXT NOT NULL DEFAULT ''", "bio_en TEXT NOT NULL DEFAULT ''", "color TEXT NOT NULL DEFAULT ''", 'feed_key TEXT', "tasks_name TEXT NOT NULL DEFAULT ''", "country TEXT NOT NULL DEFAULT ''"],
     types: ["places TEXT NOT NULL DEFAULT '[]'", "durations TEXT NOT NULL DEFAULT '[]'", "design TEXT NOT NULL DEFAULT '{}'", "form TEXT NOT NULL DEFAULT '{}'", "thanks TEXT NOT NULL DEFAULT '{}'", 'hours TEXT',
       'approval INTEGER NOT NULL DEFAULT 0', 'guests INTEGER NOT NULL DEFAULT 0', 'repeat_max INTEGER NOT NULL DEFAULT 0', 'client_max INTEGER NOT NULL DEFAULT 0', 'weekly_max INTEGER NOT NULL DEFAULT 0',
       "from_date TEXT NOT NULL DEFAULT ''", "to_date TEXT NOT NULL DEFAULT ''", 'waitlist INTEGER NOT NULL DEFAULT 0', 'secret INTEGER NOT NULL DEFAULT 0', 'rating INTEGER NOT NULL DEFAULT 0'],
@@ -80,6 +82,8 @@ CREATE TABLE IF NOT EXISTS visits (day TEXT NOT NULL, type_id INTEGER NOT NULL R
     const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
     for (const c of list) if (!have.has(c.split(' ')[0])) db.exec(`ALTER TABLE ${table} ADD COLUMN ${c}`);
   }
+  // Company holidays used to be one list for everyone.
+  db.exec("BEGIN; INSERT OR IGNORE INTO holidays(date,country,name) SELECT date,'',name FROM closed; DELETE FROM closed; COMMIT");
   const cache = new Map();
   const q = (sql) => { let s = cache.get(sql); if (!s) cache.set(sql, s = db.prepare(sql)); return s; };
   return {

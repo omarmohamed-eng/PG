@@ -3,14 +3,16 @@ const QR = require('qrcode');
 const { MIN, DAY, validTz, validDate, wallToUtc, dateIn, addDays } = require('./lib/time');
 const { token } = require('./lib/secure');
 const { need, str, int, email, link, week, coverOk, design } = require('./lib/check');
+const { HOME, zoneOf, dialOf, phone: cleanPhone } = require('./lib/country');
 const { render, vars, fill, COPY, calendar } = require('./lib/mail');
 
 const KINDS = ['confirm', 'moved', 'cancel', 'remind', 'request', 'declined', 'assigned', 'rate', 'waitlist', 'whatsapp'];
-const WHATSAPP = { ar: 'أهلاً {client}، بفكرك بميعادنا "{meeting}" يوم {date} الساعة {time}. التفاصيل: {link}', en: 'Hi {client}, a reminder of our meeting "{meeting}" on {date} at {time}. Details: {link}' };
+const WHATSAPP = { ar: 'مرحباً {client}، نذكّرك بموعدنا "{meeting}" يوم {date} الساعة {time}. التفاصيل: {link}', en: 'Hi {client}, a reminder of our meeting "{meeting}" on {date} at {time}. Details: {link}' };
 
 module.exports = function more({ app, api, pub, db, svc, h, admin, live, limit, isAdmin, reach, meeting, target, found, saveImage, dropImage, vault, mail, baseUrl }) {
   const now = svc.now, { json } = svc;
   const ownType = (req, id) => { const t = svc.type(Number(id) || 0); need(t && (isAdmin(req) || svc.typeHosts(t.id).some((u) => u.id === req.user.id)), 'missing', 404); return t; };
+  const phoneOf = (raw, dial, u) => { const p = cleanPhone(str(raw, 40, 'phone'), /^\d{1,3}$/.test(dial || '') ? String(dial) : HOME[svc.countryOf(u)].dial); need(p !== null, 'phone'); return p; };
   const lengthOf = (t, m) => (m ? int(m, 5, 480, 'mins') : t.mins);
 
   // ---------------------------------------------------------------- calendar actions
@@ -21,9 +23,9 @@ module.exports = function more({ app, api, pub, db, svc, h, admin, live, limit, 
   }));
   api.post('/meetings', h(async (req) => {
     const b = req.body, t = ownType(req, b.type_id); need(Number.isInteger(b.start), 'taken', 409);
-    const host = b.host ? int(b.host, 1, 1e9, 'hosts') : 0; need(isAdmin(req) || t.kind === 'collective' || host === req.user.id, 'admin', 403);
-    const made = await svc.book(t, { start: b.start, host: t.kind === 'collective' ? 0 : host, mins: lengthOf(t, b.mins), name: str(b.name, 100, 'name', 2).replace(/[\r\n]+/g, ' '), email: email(b.email), phone: str(b.phone, 25, 'phone'), company: str(b.company, 120, 'company'),
-      place: t.places[int(b.place || 0, 0, t.places.length - 1, 'place')], guests: [], repeat: int(b.repeat || 1, 1, 12, 'repeat'), tz: validTz(b.tz) ? b.tz : req.user.tz, lang: b.lang === 'en' ? 'en' : 'ar', answers: [], source: 'team', force: true, by: req.user.id });
+    const host = b.host ? int(b.host, 1, 1e9, 'hosts') : 0, number = phoneOf(b.phone, b.dial, req.user); need(isAdmin(req) || t.kind === 'collective' || host === req.user.id, 'admin', 403);
+    const made = await svc.book(t, { start: b.start, host: t.kind === 'collective' ? 0 : host, mins: lengthOf(t, b.mins), name: str(b.name, 100, 'name', 2).replace(/[\r\n]+/g, ' '), email: email(b.email), phone: number, company: str(b.company, 120, 'company'),
+      place: t.places[int(b.place || 0, 0, t.places.length - 1, 'place')], guests: [], repeat: int(b.repeat || 1, 1, 12, 'repeat'), tz: validTz(b.tz) ? b.tz : zoneOf(number) || req.user.tz, lang: b.lang === 'en' ? 'en' : 'ar', answers: [], source: 'team', force: true, by: req.user.id });
     if (b.note) db.run('UPDATE bookings SET note=? WHERE id=?', str(b.note, 4000, 'note'), made.first.id);
     return { ...meeting(svc.read(made.first.id)), skipped: made.skipped };
   }));
@@ -31,7 +33,7 @@ module.exports = function more({ app, api, pub, db, svc, h, admin, live, limit, 
   api.post('/meetings/:id/move', h(async (req) => { const b = reach(req); need(Number.isInteger(req.body.start), 'taken', 409); return meeting(await svc.move(b, req.body.start, { force: true, by: 'host' })); }));
   api.post('/meetings/:id/assign', admin, h(async (req) => { const u = db.get('SELECT * FROM users WHERE id=? AND active=1', Number(req.body.user_id) || 0); need(u, 'hosts'); return meeting(await svc.reassign(reach(req), u)); }));
   api.get('/meetings/:id/whatsapp', h((req) => {
-    const b = reach(req), v = svc.view(b), own = (svc.wording().whatsapp || {})[b.lang] || {}, phone = b.phone.replace(/[^\d+]/g, '').replace(/^00/, '+');
+    const b = reach(req), v = svc.view(b), own = (svc.wording().whatsapp || {})[b.lang] || {}, phone = cleanPhone(b.phone, dialOf(b.tz) || HOME[svc.country()].dial) || '';
     return { phone: phone.startsWith('+') ? phone.slice(1) : '', text: fill(own.body || WHATSAPP[b.lang], vars(v, { company: svc.company(), baseUrl: baseUrl() })) };
   }));
 
@@ -106,19 +108,20 @@ module.exports = function more({ app, api, pub, db, svc, h, admin, live, limit, 
 
   // ---------------------------------------------------------------- seasons and holidays
   api.post('/hours/:id/seasons', h((req) => {
-    const u = target(req), b = req.body; need(validDate(b.from) && validDate(b.to) && b.from <= b.to && addDays(b.from, 366) >= b.to, 'dates'); const w = JSON.stringify(week(b.weekly)), name = str(b.name, 60, 'name', 2);
+    const u = target(req), b = req.body; need(validDate(b.from) && validDate(b.to) && b.from <= b.to && addDays(b.from, 366) >= b.to, 'dates'); need(!b.country || HOME[b.country], 'country'); const w = JSON.stringify(week(b.weekly)), name = str(b.name, 60, 'name', 2);
     need(!b.everyone || isAdmin(req), 'admin', 403);
-    db.tx(() => { for (const x of b.everyone ? db.all('SELECT id FROM users WHERE active=1') : [u]) db.run('INSERT INTO seasons(user_id,name,from_date,to_date,weekly) VALUES(?,?,?,?,?)', x.id, name, b.from, b.to, w); });
+    db.tx(() => { for (const x of b.everyone ? db.all('SELECT * FROM users WHERE active=1').filter((y) => !b.country || svc.countryOf(y) === b.country) : [u]) db.run('INSERT INTO seasons(user_id,name,from_date,to_date,weekly) VALUES(?,?,?,?,?)', x.id, name, b.from, b.to, w); });
   }));
   api.delete('/hours/:id/seasons/:sid', h((req) => { db.run('DELETE FROM seasons WHERE user_id=? AND id=?', target(req).id, Number(req.params.sid) || 0); }));
-  const booked = (from, to) => db.get("SELECT count(*) n FROM bookings WHERE status='confirmed' AND start>=? AND start<?", Math.max(now(), wallToUtc(from, 0, 'Asia/Riyadh')), wallToUtc(addDays(to, 1), 0, 'Asia/Riyadh')).n;
-  api.get('/holidays', h((req) => db.all('SELECT * FROM closed WHERE date>=? ORDER BY date', dateIn(now(), req.user.tz))));
+  // Meetings that already sit on a new holiday, counted by the day and country of the people in them.
+  const booked = (days) => db.all("SELECT id,start FROM bookings WHERE status='confirmed' AND start>=?", now()).filter((b) => svc.bookingHosts(b.id).some((u) => days.some((d) => d.date === dateIn(b.start, u.tz) && (!d.country || d.country === svc.countryOf(u))))).length;
+  api.get('/holidays', h((req) => db.all('SELECT * FROM holidays WHERE date>=? ORDER BY date, country', dateIn(now(), req.user.tz))));
   api.post('/holidays', admin, h((req) => {
-    const list = req.body.days; need(Array.isArray(list) && list.length && list.length <= 60 && list.every((d) => validDate(d.date)), 'date');
-    db.tx(() => { for (const d of list) db.run('INSERT INTO closed VALUES(?,?) ON CONFLICT(date) DO UPDATE SET name=excluded.name', d.date, str(d.name, 80, 'name', 2)); });
-    return { booked: list.reduce((n, d) => n + booked(d.date, d.date), 0) };
+    const list = req.body.days; need(Array.isArray(list) && list.length && list.length <= 60 && list.every((d) => validDate(d.date)), 'date'); need(list.every((d) => !d.country || HOME[d.country]), 'country');
+    db.tx(() => { for (const d of list) db.run('INSERT INTO holidays(date,country,name) VALUES(?,?,?) ON CONFLICT(date,country) DO UPDATE SET name=excluded.name', d.date, d.country || '', str(d.name, 80, 'name', 2)); });
+    return { booked: booked(list) };
   }));
-  api.delete('/holidays/:date', admin, h((req) => { db.run('DELETE FROM closed WHERE date=?', req.params.date); }));
+  api.delete('/holidays/:date', admin, h((req) => { db.run('DELETE FROM holidays WHERE date=? AND country=?', req.params.date, HOME[req.query.country] ? req.query.country : ''); }));
 
   // ---------------------------------------------------------------- automation
   const ruleOut = (r) => { const c = JSON.parse(r.config); return { ...r, active: !!r.active, config: { ...c, secret: undefined, has_secret: !!c.secret }, runs: db.all('SELECT r.state,r.error,r.done,r.due,b.name FROM runs r JOIN bookings b ON b.id=r.booking_id WHERE r.rule_id=? AND r.state!=? ORDER BY r.id DESC LIMIT 5', r.id, 'dropped') }; };
@@ -180,7 +183,7 @@ module.exports = function more({ app, api, pub, db, svc, h, admin, live, limit, 
     res.type('text/csv').set('Content-Disposition', 'attachment; filename="meetings.csv"').send(`\ufeff${[head, ...body].map((r) => r.map(cell).join(',')).join('\r\n')}`);
   }));
   api.get('/funnel', admin, h((req) => {
-    const days = int(req.query.days || 30, 7, 365, 'days'), from = dateIn(now() - days * DAY, 'Asia/Riyadh'), since = wallToUtc(from, 0, 'Asia/Riyadh');
+    const days = int(req.query.days || 30, 7, 365, 'days'), from = dateIn(now() - days * DAY, svc.homeTz()), since = wallToUtc(from, 0, svc.homeTz());
     const visits = db.all('SELECT source, sum(n) n FROM visits WHERE day>=? GROUP BY source', from), made = db.all("SELECT source, count(*) n FROM bookings WHERE created>=? AND source NOT IN ('team','poll') GROUP BY source", since), map = new Map();
     for (const v of visits) map.set(v.source, { source: v.source, visits: v.n, booked: 0 }); for (const m of made) { const x = map.get(m.source) || { source: m.source, visits: 0, booked: 0 }; x.booked = m.n; map.set(m.source, x); }
     const rated = db.get('SELECT avg(rating) avg, count(rating) n FROM bookings WHERE start>=? AND rating IS NOT NULL', since);

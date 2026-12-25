@@ -4,6 +4,7 @@ const { openSlots, hostFree, seatsLeft, cut, windows } = require('./slots');
 const { token } = require('./secure');
 const { render, ics } = require('./mail');
 const makeRules = require('./rules');
+const { HOME, byZone } = require('./country');
 
 class Refusal extends Error { constructor(code, status = 409) { super(code); this.code = code; this.status = status; } }
 
@@ -18,10 +19,14 @@ module.exports = function service({ db, google, mail, vault, baseUrl, demo, open
       durations: json(t.durations, []), design: json(t.design, {}), thanks: json(t.thanks, {}), form: json(t.form, {}), hours: json(t.hours, null) };
   };
   const placeOf = (b, t) => ({ kind: b.place_kind || t.location, detail: b.place_detail || (b.place_kind ? '' : t.place) });
+  // The company's own country sets the defaults. Each person may work from another one.
+  const country = () => (HOME[db.setting('country')] ? db.setting('country') : 'sa');
+  const homeTz = () => HOME[country()].tz;
+  const countryOf = (u) => u.country || byZone(u.tz) || country();
   const wording = () => json(db.setting('messages'), {});
   const accent = () => json(db.setting('design'), {}).accent;
   // Free text from the address bar must not fill the table: past 60 names a day, new ones count as one.
-  const knownSource = (typeId, name) => (!name || db.get('SELECT 1 FROM visits WHERE day=? AND type_id=? AND source=?', dateIn(now(), 'Asia/Riyadh'), typeId, name) || db.get('SELECT count(*) n FROM visits WHERE day=? AND type_id=?', dateIn(now(), 'Asia/Riyadh'), typeId).n < 60 ? name : 'other');
+  const knownSource = (typeId, name) => (!name || db.get('SELECT 1 FROM visits WHERE day=? AND type_id=? AND source=?', dateIn(now(), homeTz()), typeId, name) || db.get('SELECT count(*) n FROM visits WHERE day=? AND type_id=?', dateIn(now(), homeTz()), typeId).n < 60 ? name : 'other');
   const typeHosts = (id) => db.all('SELECT u.* FROM users u JOIN type_hosts h ON h.user_id=u.id WHERE h.type_id=? AND u.active=1 ORDER BY u.id', id);
   const bookingHosts = (id) => db.all('SELECT u.* FROM users u JOIN booking_hosts h ON h.user_id=u.id WHERE h.booking_id=? ORDER BY u.id', id);
   const byToken = (t) => db.get('SELECT * FROM bookings WHERE token=?', String(t));
@@ -29,7 +34,7 @@ module.exports = function service({ db, google, mail, vault, baseUrl, demo, open
   // Everything openSlots needs to know about one person. `skip` is a booking being moved.
   function hostState(u, from, to, skip) {
     const overrides = {};
-    for (const c of db.all('SELECT date FROM closed')) overrides[c.date] = [];
+    for (const c of db.all("SELECT date FROM holidays WHERE country='' OR country=?", countryOf(u))) overrides[c.date] = [];
     for (const o of db.all('SELECT date,hours FROM overrides WHERE user_id=?', u.id)) overrides[o.date] = JSON.parse(o.hours);
     const bookings = db.all(`SELECT b.id,b.start,b.end,b.before,b.after,b.type_id FROM bookings b JOIN booking_hosts h ON h.booking_id=b.id
       WHERE h.user_id=? AND b.status='confirmed' AND b.end>? AND b.start<?`, u.id, from - 2 * DAY, to + 2 * DAY).filter((b) => b.id !== skip);
@@ -344,7 +349,7 @@ module.exports = function service({ db, google, mail, vault, baseUrl, demo, open
 
   // Tells people on the waiting list when their day has a free time again.
   async function openings() {
-    db.run("UPDATE waitlist SET state='over' WHERE state='waiting' AND date<?", dateIn(now(), 'Asia/Riyadh'));
+    db.run("UPDATE waitlist SET state='over' WHERE state='waiting' AND date<?", dateIn(now(), homeTz()));
     for (const w of db.all("SELECT * FROM waitlist WHERE state='waiting' AND tries<5 ORDER BY id LIMIT 50")) {
       const t = type(w.type_id); if (!t.active) continue;
       const free = await slots(t, { from: wallToUtc(w.date, 0, w.tz), to: wallToUtc(addDays(w.date, 1), 0, w.tz) });
@@ -365,7 +370,7 @@ module.exports = function service({ db, google, mail, vault, baseUrl, demo, open
     await deliver(); await rules.work(); await openings();
     db.run('DELETE FROM sessions WHERE exp<?', now()); db.run('DELETE FROM notices WHERE created<?', now() - 60 * DAY);
   }
-  const rules = makeRules({ db, mail, vault, view, read, bookingHosts, notice, company, baseUrl, accent, demo, open: openHooks, now });
+  const rules = makeRules({ db, mail, vault, view, read, bookingHosts, notice, homeTz, company, baseUrl, accent, demo, open: openHooks, now });
 
-  return { Refusal, type, parseType, typeHosts, bookingHosts, byToken, slots, book, approve, move, cancel, reassign, result, rate, view, read, rules, notice, wording, accent, placeOf, json, knownSource, fullDays, calendarFile, deliver, openings, tick, company, now, dateIn, addDays, wallToUtc };
+  return { Refusal, type, parseType, typeHosts, country, homeTz, countryOf, bookingHosts, byToken, slots, book, approve, move, cancel, reassign, result, rate, view, read, rules, notice, wording, accent, placeOf, json, knownSource, fullDays, calendarFile, deliver, openings, tick, company, now, dateIn, addDays, wallToUtc };
 };

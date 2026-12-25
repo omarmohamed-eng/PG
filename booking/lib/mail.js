@@ -1,12 +1,13 @@
 const nodemailer = require('nodemailer');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+const CITY = { 'Asia/Riyadh': { ar: 'الرياض', en: 'Riyadh' }, 'Africa/Cairo': { ar: 'القاهرة', en: 'Cairo' } };
 function when(ts, tz, lang) {
   const loc = lang === 'en' ? 'en-GB' : 'ar-EG-u-nu-latn';
   return {
     day: new Intl.DateTimeFormat(loc, { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(ts),
     time: new Intl.DateTimeFormat(loc, { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true }).format(ts),
-    zone: new Intl.DateTimeFormat(loc, { timeZone: tz, timeZoneName: 'longGeneric' }).formatToParts(ts).find((p) => p.type === 'timeZoneName').value,
+    zone: (CITY[tz] || {})[lang === 'en' ? 'en' : 'ar'] || new Intl.DateTimeFormat(loc, { timeZone: tz, timeZoneName: 'longGeneric' }).formatToParts(ts).find((p) => p.type === 'timeZoneName').value,
   };
 }
 
@@ -31,11 +32,11 @@ const ics = (v) => calendar(v.cancelled ? 'CANCEL' : 'PUBLISH', '', [v]);
 
 const COPY = {
   ar: {
-    confirm: ['اتأكد ميعادك', 'ميعادك اتحجز. التفاصيل تحت.'], moved: ['ميعادك اتغيّر', 'ده الميعاد الجديد.'],
-    cancel: ['الميعاد اتلغى', 'الميعاد ده اتلغى، ومش محتاج تعمل حاجة.'], remind: ['تذكير بميعادك', 'ميعادك قرّب.'], host: ['حجز جديد', 'عميل حجز معاك ميعاد.'],
-    request: ['طلبك وصلنا', 'هنراجع الميعاد ونأكده لك في أقرب وقت.'], declined: ['مش هنقدر نأكد الميعاد', 'الوقت ده مش مناسب. تقدر تختار وقت تاني.'], assigned: ['هيقابلك زميل تاني', 'الميعاد زي ما هو، بس هيقابلك شخص تاني من الفريق.'],
-    rate: ['إيه رأيك في الاجتماع؟', 'تقييمك بياخد ثواني وبيساعدنا نتحسن.'], waitlist: ['فيه ميعاد فضي', 'اليوم اللي كنت مستنيه فضي فيه وقت. احجزه قبل ما يروح.'], rateIt: 'قيّم الاجتماع', bookIt: 'احجز دلوقتي',
-    with: 'مع', zone: 'التوقيت', where: 'المكان', join: 'ادخل الاجتماع', manage: 'تغيير الميعاد أو إلغاؤه', again: 'احجز ميعاد تاني', open: 'افتح المواعيد', later: 'رابط الاجتماع هيوصلك قبل الميعاد',
+    confirm: ['تم تأكيد موعدك', 'تم حجز موعدك. التفاصيل أدناه.'], moved: ['تم تغيير موعدك', 'هذا هو الموعد الجديد.'],
+    cancel: ['تم إلغاء الموعد', 'تم إلغاء هذا الموعد، ولا يلزمك أي إجراء.'], remind: ['تذكير بموعدك', 'موعدك يقترب.'], host: ['حجز جديد', 'حجز معك عميل موعداً.'],
+    request: ['وصلنا طلبك', 'سنراجع الموعد ونؤكده لك في أقرب وقت.'], declined: ['تعذّر تأكيد الموعد', 'هذا الوقت غير مناسب. يمكنك اختيار وقت آخر.'], assigned: ['سيقابلك زميل آخر', 'الموعد كما هو، وسيقابلك شخص آخر من الفريق.'],
+    rate: ['ما رأيك في الاجتماع؟', 'تقييمك يستغرق ثواني ويساعدنا على التحسن.'], waitlist: ['يوجد موعد متاح الآن', 'اليوم الذي كنت تنتظره أصبح فيه وقت متاح. احجزه قبل غيرك.'], rateIt: 'قيّم الاجتماع', bookIt: 'احجز الآن',
+    with: 'مع', zone: 'التوقيت', where: 'المكان', join: 'دخول الاجتماع', manage: 'تغيير الموعد أو إلغاؤه', again: 'احجز موعداً آخر', open: 'افتح المواعيد', later: 'سيصلك رابط الاجتماع قبل الموعد',
   },
   en: {
     confirm: ['Your meeting is booked', 'You are all set. The details are below.'], moved: ['Your meeting has moved', 'Here is the new time.'],

@@ -54,3 +54,8 @@ textarea.in { min-height: 92px; resize: vertical; }
 .spin { width: 30px; height: 30px; border: 3px solid var(--line); border-top-color: var(--gold); border-radius: 50%; animation: spin .8s linear infinite; margin: 40px auto; }
 @keyframes spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
+
+/* phone number with its country */
+.tel { display: flex; gap: 8px; }
+.tel select { flex: 0 0 148px; width: 148px; padding-inline: 10px; font-size: 14px; }
+.tel input { flex: 1; min-width: 0; }
