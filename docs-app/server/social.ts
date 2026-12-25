@@ -7,6 +7,7 @@ import { can, canSeeSpace, Deny, isAdmin, levelFor, need, needRole, roleIn, spac
 import { dbs, dropGroup, groups, isRow, kids, pages, roles, saveGroup, saveSpace, saveWs, setRole, spaces, users, wss, type Role, type Space } from './store.ts'
 import { lite, peopleOf, safeWs, slot, spaceOut } from './pages.ts'
 import { cleanAi } from './ai/client.ts'
+import { cleanBrand, cleanFirst } from './brand.ts'
 import { arr, audit, bad, def, email, limit, obj, oneOf, optStr, secret, sha, str } from './rpc.ts'
 import { conns, endSignIns, send, toUser, toWs } from './rt.ts'
 import { editDoc } from './docs.ts'
@@ -230,6 +231,8 @@ def({
       const x = obj(a.settings, 20000)
       for (const [k, f] of [['smtp', 'pass'], ['sso', 'secret'], ['ai', 'key']] as const) if (x[k]?.[f] === '•') x[k][f] = (w.settings as any)[k]?.[f]
       if (x.ai) x.ai = cleanAi(w.settings.ai, x.ai)
+      if (x.brand) x.brand = cleanBrand(w.id, x.brand)
+      if (x.first) x.first = cleanFirst(x.first)
       w.settings = { ...w.settings, ...x }
       for (const k of Object.keys(w.settings) as any[]) if ((w.settings as any)[k] === null) delete (w.settings as any)[k]
     }

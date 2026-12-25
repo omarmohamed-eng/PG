@@ -6,6 +6,7 @@ import { atLeast } from '../../shared/types.ts'
 import { dirOf } from '../../shared/schema.ts'
 import { call, copyText } from './api.ts'
 import { L, rtl } from './i18n.ts'
+import { freshOpt } from './custom.ts'
 import { bump, did, isGuest, putPage, refOf, S, toast, tryIt, typed, UNTITLED, type SpaceOut } from './store.ts'
 import { go, openPage, pagePath, parse } from './route.ts'
 import { pop, PIcon, type Anchor, type Item } from './ui.tsx'
@@ -23,7 +24,7 @@ export const mayFull = (p?: { level?: any } | null) => !!p && atLeast(p.level, '
 export async function newPage(w: Where = {}, o: { kind?: 'page' | 'db'; title?: string; open?: boolean; view?: any; blocks?: any[]; icon?: any; cover?: any } = {}): Promise<PageMeta | undefined> {
   const to = w.parent || w.space ? w : { ws: S.ws.id, ...w }
   const { open, ...rest } = o
-  const p = await tryIt(call('page.create', { ...to, ...rest }))
+  const p = await tryIt(call('page.create', { ...to, ...(o.kind === 'db' ? {} : freshOpt()), ...rest }))
   if (!p) return
   putPage(p)
   if (open !== false) { fresh.id = p.id; go(pagePath(p.id)) }

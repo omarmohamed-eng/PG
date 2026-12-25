@@ -107,7 +107,7 @@ function Layout({ x }: { x: Vw }) {
     {card && <><Row t={L('صورة الكارت', 'Card preview')}><Pick now={c.from === 'prop' ? 'p:' + c.p : c.from} set={(k) => x.set({ cover: k.startsWith('p:') ? { ...c, from: 'prop', p: k.slice(2) } : { ...c, from: k as 'cover', p: undefined } })} list={[['none', L('من غير', 'None')], ['cover', L('غلاف الصفحة', 'Page cover')], ['content', L('أول صورة في الصفحة', 'Page content')], ...files.map((p): [string, string] => ['p:' + p.id, p.name])]} /></Row>
       <Row t={L('حجم الكارت', 'Card size')}><Seg value={c.size || 'm'} set={(s) => x.set({ cover: { ...c, size: s } })} list={[['s', L('صغير', 'S')], ['m', L('وسط', 'M')], ['l', L('كبير', 'L')]]} /></Row>
       {c.from !== 'none' && tog(L('اعرض الصورة كاملة', 'Fit image'), !!c.fit, (on) => x.set({ cover: { ...c, fit: on } }))}</>}
-    {t === 'board' && tog(L('لوّن الأعمدة', 'Colour columns'), cfg.colorCols ?? look.v === 'classic', (on) => x.set({ colorCols: on }))}
+    {t === 'board' && tog(L('لوّن الأعمدة', 'Colour columns'), cfg.colorCols ?? look.look === 'classic', (on) => x.set({ colorCols: on }))}
     {['table', 'board', 'gallery', 'list'].includes(t) && tog(t === 'table' ? L('لف الكلام في كل الأعمدة', 'Wrap all content') : L('لف كل القيم', 'Wrap all content'), wrap, (on) => x.set({ wrap: on }))}
     {t === 'table' && tog(L('خطوط بين الأعمدة', 'Vertical lines'), cfg.lines !== false, (on) => x.set({ lines: on }))}
     {x.inline && tog(L('اسم الجدول فوق العرض', 'Show database title'), cfg.showTitle !== false, (on) => x.set({ showTitle: on }))}
@@ -134,7 +134,7 @@ export function dragLine(e: React.PointerEvent, sel: string, done: (from: string
   e.stopPropagation()
   drag(e, (_x, _y, ev) => { last = ev; see(); es.at(ev, see) }, (ok) => { es.end(); clear(); if (ok && to) done(key, to, after) })
 }
-const moved = (l: string[], k: string, to: string, after: boolean) => { const o = l.filter((q) => q !== k); o.splice(o.indexOf(to) + (after ? 1 : 0), 0, k); return o }
+export const moved = (l: string[], k: string, to: string, after: boolean) => { const o = l.filter((q) => q !== k); o.splice(o.indexOf(to) + (after ? 1 : 0), 0, k); return o }
 function PropsList({ x }: { x: Vw }) {
   const [q, setQ] = useState('')
   const all = orderProps(x.props, x.cfg.order).filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase())), on = new Set(x.shown.map((p) => p.id)), table = x.v.type === 'table'

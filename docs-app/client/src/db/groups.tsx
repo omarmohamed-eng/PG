@@ -73,7 +73,7 @@ export function rowTint(x: Pick<Vw, 'cfg' | 'props' | 'env'>, r: Row): Color | u
 /** The colour a page carries on the calendar and the timeline: from the view's own rules, else from the column it is grouped by or its status. */
 export function toneOf(x: Pick<Vw, 'cfg' | 'props' | 'env'>, r: Row): Color | undefined {
   const t = rowTint(x, r)
-  if (t || look.v === 'classic') return t
+  if (t || look.look === 'classic') return t
   const has = (p?: Prop) => p && ['select', 'status'].includes(p.type), g = x.props.find((p) => p.id === x.cfg.group?.p)
   const p = has(g) ? g : x.props.find((q) => q.type === 'status') || x.props.find((q) => q.type === 'select')
   return p && optOf(p, r.props[p.id])?.color

@@ -5,7 +5,7 @@ import { atLeast, type Cover, type PageMeta, type PageOpt, type Row } from '../.
 import { B, docText } from '../../shared/schema.ts'
 import { call, copyText } from './api.ts'
 import { ago, count, keyOf, L, rtl, when } from './i18n.ts'
-import { addRefs, atWork, bump, knowPeople, loadDb, local, nameOf, on, oops, person, putPage, S, setLocal, toast, tryIt, UNTITLED, useT } from './store.ts'
+import { addRefs, atWork, bump, knowPeople, loadDb, local, nameOf, on, oops, person, putPage, S, sawPage, setLocal, toast, tryIt, UNTITLED, useT } from './store.ts'
 import { ask, cx, drag, Face, Faces, Grow, Ib, keys, Loading, menu, onPhone, PIcon, pop, popOpen, Safe, Seg, Sw, touch, useSize, winOpen, type Item, MenuOf } from './ui.tsx'
 import { closeDoc, openDoc, presence, unwatch, watch } from './live.ts'
 import { go, leaving, openPage, pagePath, setQuery, useRoute } from './route.ts'
@@ -41,7 +41,7 @@ const AiSide = lazy(() => import('./ai.tsx').then((m) => ({ default: m.AiSide })
 /** A published page brings its first answer with it. */
 function first(id: string, peek?: boolean): Promise<any> { const o = SITE?.open; if (o?.page.id === id) { SITE!.open = undefined; return Promise.resolve(o) } return call('page.open', { id, peek }) }
 /** Fetches a page and keeps it current while it is on screen. */
-function usePage(id: string, peek?: boolean) {
+export function usePage(id: string, peek?: boolean) {
   useT('page:' + id)
   const [, re] = useState(0), [err, setErr] = useState<any>(null)
   const load = useCallback(() => first(id, peek).then((r: Open) => {
@@ -50,6 +50,7 @@ function usePage(id: string, peek?: boolean) {
     opened.set(id, r)
     followOf.set(id, r.follow as any)
     if (r.row) { S.pages.set(id, { ...r.page, ...r.row, level: r.page.level }); S.refs.delete(id); bump('page:' + id) } else putPage(r.page)
+    if (!peek && !SITE && !EMBED) sawPage(r.page)
     setErr(null); re((n) => n + 1)
   }).catch((e) => { if (e?.code === 'offline' && opened.has(id)) return; setErr(e) }), [id, peek])
   useEffect(() => { load(); return on('again', load) }, [load])
@@ -183,7 +184,7 @@ function Crumbs({ p, o }: { p: PageMeta; o: Open }) {
     {first && room > 2 && <><button className="cr-s" onClick={() => side.set(true)}>{first.icon}<span className="ell" dir="auto">{first.t}</span></button><Sep /></>}
     {!!gone.length && <><button onClick={(e) => menu(e.currentTarget, gone.map((c): Item => ({ text: c.title || UNTITLED(), icon: <PIcon icon={c.icon} kind={c.kind} />, f: (ev) => openPage(c.id, ev) })))}>…</button><Sep /></>}
     {shown.map((c) => <span className="cr" key={c.id}><button onClick={(e) => openPage(c.id, e)} onAuxClick={(e) => openPage(c.id, e)}>{c.icon && <PIcon icon={c.icon} s={16} />}<span className="ell" dir="auto">{c.title || UNTITLED()}</span></button><Sep /></span>)}
-    <button className="cr-l" onClick={() => document.querySelector('.view .scroller')?.scrollTo({ top: 0, behavior: 'smooth' })}>{p.icon && look.v === 'classic' && <PIcon icon={p.icon} s={16} />}<span className="ell" dir="auto">{p.title || UNTITLED()}</span></button>
+    <button className="cr-l" onClick={() => document.querySelector('.view .scroller')?.scrollTo({ top: 0, behavior: 'smooth' })}>{p.icon && look.look === 'classic' && <PIcon icon={p.icon} s={16} />}<span className="ell" dir="auto">{p.title || UNTITLED()}</span></button>
   </div>
 }
 const Sep = () => <span className="sep">{rtl() ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}</span>
@@ -274,7 +275,7 @@ function Head({ p, o, ed, may, talkOk, onTalk, row }: { p: PageMeta; o: Open; ed
   return <header className={cx('p-head', near && 'is-near')} onFocusCapture={(e) => { if ((e.target as Element).closest('.p-title, .p-acts')) { clearTimeout(off.current); setNear(true) } }} onBlurCapture={() => { off.current = window.setTimeout(() => setNear(false), 400) }}>
     {acts}
     <div className="p-t">
-      {p.icon && <button className="p-icon" disabled={!may} aria-label={L('غيّر الأيقونة', 'Change icon')} onClick={icon}><PIcon icon={p.icon} s={look.v === 'classic' ? 62 : 36} /></button>}
+      {p.icon && <button className="p-icon" disabled={!may} aria-label={L('غيّر الأيقونة', 'Change icon')} onClick={icon}><PIcon icon={p.icon} s={look.look === 'classic' ? 62 : 36} /></button>}
       <div className="sp"><Title p={p} may={may && !(row && titleFixed(row))} ed={ed} />{p.kind === 'db' ? <Descr id={p.id} may={may} /> : row ? <Safe small><RowChips {...row} /></Safe> : SITE ? null : <Chips p={p} o={o} />}</div>
     </div>
   </header>

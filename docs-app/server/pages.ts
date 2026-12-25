@@ -2,6 +2,7 @@
 import { generateKeyBetween } from 'fractional-indexing'
 import type { DbSettings, Level, PageMeta, Prop, View } from '../shared/types.ts'
 import { LEVELS } from '../shared/types.ts'
+import { accentOf } from '../shared/custom.ts'
 import { emptyDoc, walkDoc, type J } from '../shared/schema.ts'
 import { all, get, js, newId, run, tx } from './db.ts'
 import { can, canSeeSpace, Deny, hiddenProps, isAdmin, levelFor, need, needRole, roleIn, spaceLevel, spaceRole, WEB } from './access.ts'
@@ -513,7 +514,7 @@ def({
       if (host && (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(host) || c.origin.includes('//' + host))) return bad('bad_host')
       if (host) for (const x of pages.values()) if (x.id !== p.id && x.pub?.host === host) return bad('host_taken')
       const old = [...new Set([...(p.pub?.old || []), ...(p.pub?.slug && p.pub.slug !== slug ? [p.pub.slug] : [])])].filter((x) => x !== slug).slice(-8)
-      p.pub = { on: true, slug, dup: !!s.dup, index: !!s.index, until: s.until || null, theme: oneOf(s.theme, ['auto', 'light', 'dark'] as const, 'auto'), look: s.look === 'classic' ? 'classic' : undefined, nav: !!s.nav, search: s.search !== false, crumbs: s.crumbs !== false, desc: String(s.desc || '').slice(0, 400), ga: /^G-[A-Z0-9]{4,20}$/.test(s.ga || '') ? s.ga : undefined, host: host || undefined, old: old.length ? old : undefined, ...(pass ? { pass } : {}) }
+      p.pub = { on: true, slug, dup: !!s.dup, index: !!s.index, until: s.until || null, theme: oneOf(s.theme, ['auto', 'light', 'dark'] as const, 'auto'), look: s.look === 'classic' ? 'classic' : undefined, acc: accentOf(s.acc) === 'auto' ? undefined : accentOf(s.acc), nav: !!s.nav, search: s.search !== false, crumbs: s.crumbs !== false, desc: String(s.desc || '').slice(0, 400), ga: /^G-[A-Z0-9]{4,20}$/.test(s.ga || '') ? s.ga : undefined, host: host || undefined, old: old.length ? old : undefined, ...(pass ? { pass } : {}) }
     }
     savePage(p); audit(c, p.ws, p.pub!.on ? 'page.publish' : 'page.unpublish', p.id, { slug: p.pub!.slug }); touch(p.id)
     return metaOut(p, c.uid)

@@ -21,9 +21,11 @@ function tour(ar: boolean, boss: boolean): J[] {
     todo(L('اختار قالب جاهز من [القوالب](/templates)، زي خطة حملة أو محضر اجتماع.', 'Pick a ready-made one from [Templates](/templates), such as a campaign plan or meeting notes.')),
     todo(L('هات اللي عندك من [Notion أو Excel أو Word](/import).', 'Bring in what you have from [Notion, Excel or Word](/import).')),
     todo(L('دوس **مشاركة** فوق، وشوف إزاي تختار مين يشوف الصفحة ومين يعدلها.', 'Press **Share** at the top to see how you choose who can view a page and who can edit it.')),
+    todo(L('خليه على مزاجك: من [الرئيسية](/) دوس **خصّص** ورتّبها، واختار لونك وحجم الكلام من [الشكل](/?settings=prefs).', 'Make it yours: press **Customize** on [Home](/) to arrange it, and choose your colour and text size in [Appearance](/?settings=prefs).')),
     ...(boss ? [
       B('h2', L('عشان إنت المسؤول', 'Because you run this workspace')),
       todo(companyDoor() ? L('الفريق يدخل بنفس حساب DigiTell بتاعه. لو محتاج حد من بره، [ادعيه من هنا](/?settings=people).', 'The team comes in with their DigiTell account. To add someone from outside, [invite them here](/?settings=people).') : L('[ادعي الفريق](/?settings=people).', '[Invite the team](/?settings=people).')),
+      todo(L('حط [لوجو الشركة ولونها](/?settings=ws)، عشان الفريق يلاقي البرنامج بشكلكم.', 'Add [the company’s logo and colour](/?settings=ws), so the team finds the app in your own look.')),
       todo(L('اعمل فريق عمل لكل قسم من [فرق العمل](/spaces)، وكل فريق ليه صفحاته وأعضاؤه.', 'Make a teamspace for each department in [Teamspaces](/spaces). Each has its own pages and members.')),
       todo(L('شغّل [المساعد الذكي](/?settings=ai) بمفتاح Claude بتاع الشركة.', 'Turn on [the assistant](/?settings=ai) with the company’s Claude key.')),
     ] : []),

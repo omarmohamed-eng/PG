@@ -1,6 +1,7 @@
 // Addresses and the row of open tabs. Each tab remembers its own address; the browser's back button works across them.
 import type { Icon } from '../../shared/types.ts'
 import { BOT } from '../../shared/agents.ts'
+import { startPath } from '../../shared/custom.ts'
 import { EMBED, SITE } from './sitecfg.ts'
 import { bump, local, S, setLocal, useT } from './store.ts'
 
@@ -18,7 +19,15 @@ let nk = Date.now() % 1e9
 const ASIDE = /^\/((join|link|oauth)\/|clip$)/.test(location.pathname)
 const saved = SITE || EMBED || ASIDE ? { tabs: [], at: 0 } : local<{ tabs: Tab[]; at: number }>('tabs', { tabs: [], at: 0 })
 R.tabs = (saved.tabs || []).filter((t) => typeof t?.path === 'string').slice(0, 30)
-{
+/** A window opened at the front door goes where its person asked. One that was already open, and is only loaded again, stays where it was. */
+const fresh = !SITE && !EMBED && !ASIDE && R.path === '/' && (() => { try { const been = sessionStorage.getItem('dt:on'); sessionStorage.setItem('dt:on', '1'); return !been } catch { return false } })()
+const start = fresh ? startPath(local<unknown>('start', null)) : ''
+if (start) {
+  let t = R.tabs.find((x) => x.path === start)
+  if (!t) R.tabs.push((t = { k: ++nk, path: start }))
+  R.at = t.k; R.path = start
+  history.replaceState({ tab: t.k }, '', start)
+} else {
   const same = R.tabs.find((t) => t.path === R.path)
   const cur = R.tabs.find((t) => t.k === saved.at)
   if (same) R.at = same.k
@@ -93,4 +102,9 @@ export const openPage = (id: string, e?: { ctrlKey?: boolean; metaKey?: boolean;
   go(p, { tab: !!(e?.ctrlKey || e?.metaKey || e?.button === 1), back: !!(e?.ctrlKey || e?.metaKey || e?.button === 1) })
 }
 export type { Icon }
-export const homePath = () => (S.me?.prefs?.start === 'last' && S.recents[0] ? pagePath(S.recents[0].id) : '/')
+/** Keeps the person's choice for the next window. A device that did not know it yet follows it right away. */
+export function startHere(want: unknown) {
+  const was = local<unknown>('start', null), p = startPath(want)
+  setLocal('start', want ?? null)
+  if (was == null && fresh && p && R.path === '/') go(p, { replace: true })
+}

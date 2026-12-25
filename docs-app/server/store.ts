@@ -1,5 +1,6 @@
 // Everything except page bodies lives in memory and is written through to the database, so trees,
 // permissions, relations and formulas never wait for a query.
+import type { Brand, HomeSet, SideSet } from '../shared/custom.ts'
 import type { DbData, DbSettings, Icon, Level, PageMeta, Prop, User, Val, View } from '../shared/types.ts'
 import { all, get, js, newId, run } from './db.ts'
 import { FRESH, type AgentConf } from '../shared/agents.ts'
@@ -9,9 +10,13 @@ export interface URec extends User { pass: string | null; prefs: any; ct: number
 export interface Ws { id: string; name: string; icon: Icon; settings: WsSettings; ct: number }
 export interface WsSettings {
   noPublic?: boolean; noGuests?: boolean; noExport?: boolean; noCopyOut?: boolean; membersInvite?: boolean; noApi?: boolean; /** False: a company account needs an invitation too. */ autoJoin?: boolean
-  domains?: string[]; home?: string; lang?: string; ai?: { key?: string; model?: string; on?: boolean; /** Dollars a month, all people together. */ cap?: number; who?: 'members' | 'admins'; web?: boolean; notes?: string; /** Who may make agents. Everyone with the assistant, unless it says otherwise. */ agents?: 'admins' | 'off' }
+  domains?: string[]; lang?: string; ai?: { key?: string; model?: string; on?: boolean; /** Dollars a month, all people together. */ cap?: number; who?: 'members' | 'admins'; web?: boolean; notes?: string; /** Who may make agents. Everyone with the assistant, unless it says otherwise. */ agents?: 'admins' | 'off' }
+  /** The company's logo, and how the app looks for people who have not chosen for themselves. */
+  brand?: Brand
+  /** The first page and side list of people who have not arranged their own. */
+  first?: { home?: HomeSet; side?: SideSet }
   smtp?: { host: string; port: number; user?: string; pass?: string; from: string }
-  trashDays?: number; sso?: { on?: boolean; issuer?: string; id?: string; secret?: string }; site?: { home?: string; name?: string }
+  trashDays?: number; sso?: { on?: boolean; issuer?: string; id?: string; secret?: string }
 }
 export interface Space {
   id: string; ws: string; name: string; icon: Icon; descr: string; kind: 'open' | 'closed' | 'private'; pos: string; arch: number | null; ct: number

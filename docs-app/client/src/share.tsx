@@ -1,13 +1,14 @@
 // Who can open a page: people, groups, the whole workspace, anyone with the link, and the open web.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Building2, CalendarClock, ChevronDown, Copy, ExternalLink, EyeOff, Globe, KeyRound, Link2, Lock, Mail, Split, Trash2, Users, X } from 'lucide-react'
+import { accentOf } from '../../shared/custom.ts'
 import type { Level, PubCfg } from '../../shared/types.ts'
 import { call, copyText } from './api.ts'
 import { count, iso, L, when } from './i18n.ts'
 import { isAdmin, isGuest, nameOf, oops, person, putPage, S, toast, tryIt, UNTITLED, useT, refOf } from './store.ts'
 import { cx, Face, Grow, Ib, Loading, Menu, menu, people, PIcon, pop, Seg, Spin, Sw, touch, type Anchor, type Item } from './ui.tsx'
 import { fold } from '../../shared/engine.ts'
-import { coverStyle, DatePick } from './pickers.tsx'
+import { coverStyle, DatePick, Swatches } from './pickers.tsx'
 import { copyLink, spaceIcon } from './actions.tsx'
 import { levelName } from './spaces.tsx'
 import { agentPath, go, openPage } from './route.ts'
@@ -142,6 +143,7 @@ function Publish({ id, p, off }: { id: string; p: any; off: boolean }) {
     {more && <>
       <div className="set-row"><span>{L('الشكل', 'Theme')}</span><Seg value={pub.theme || 'auto'} set={(theme) => { save(true, { theme }) }} list={[['auto', L('حسب الجهاز', 'Auto')], ['light', L('فاتح', 'Light')], ['dark', L('غامق', 'Dark')]]} /></div>
       <div className="set-row"><span>{L('الستايل', 'Style')}</span><Seg value={pub.look || 'dt'} set={(look) => { save(true, { look }) }} list={[['dt', L('هادي', 'Calm')], ['classic', L('كلاسيك', 'Classic')]]} /></div>
+      <div className="set-row is-tall"><span>{L('اللون', 'Colour')}</span><Swatches value={accentOf(pub.acc)} set={(acc) => { save(true, { acc }) }} none={L('الأصلي', 'Usual')} /></div>
       {p.kind !== 'db' && <div className="set-row"><span>{L('الصفحات الفرعية فوق كقايمة', 'Subpages as links along the top')}</span><Sw on={!!pub.nav} set={(nav) => { save(true, { nav }) }} /></div>}
       <div className="set-row"><span>{L('مسار الصفحة فوق', 'Breadcrumb bar')}</span><Sw on={pub.crumbs !== false} set={(crumbs) => { save(true, { crumbs }) }} /></div>
       <div className="set-row"><span>{L('ينتهي النشر في', 'Link expires')}</span><button className="btn sm" onClick={(e) => pop(e.currentTarget, (c) => <DatePick day close={c} value={pub.until ? { s: new Date(pub.until).toISOString().slice(0, 10) } : null} set={(v) => { save(true, { until: v ? +new Date(v.s.slice(0, 10) + 'T23:59') : null }) }} />, { w: 290 })}>{pub.until ? when(pub.until) : L('من غير نهاية', 'Never')}</button></div>

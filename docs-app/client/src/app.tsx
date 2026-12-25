@@ -4,10 +4,10 @@ import { boot, oops, putPage, redo, S, undo, useT } from './store.ts'
 import { call, getJson } from './api.ts'
 import { keyOf, L, lang, setLang } from './i18n.ts'
 import { Fresh, Join, Login, Setup } from './auth.tsx'
-import { go, parse, queryOf, R, setQuery, useRoute } from './route.ts'
-import { isDark, lookFromPrefs, setLook } from './look.ts'
+import { go, parse, queryOf, R, setQuery, startHere, useRoute } from './route.ts'
+import { firstLook, isDark, lookFromPrefs, setLook } from './look.ts'
 import { connect } from './live.ts'
-import { Loading, PopLayer, popOpen, Safe, TipLayer, ToastLayer, WinLayer, winOpen } from './ui.tsx'
+import { cx, Loading, Mark, PopLayer, popOpen, Safe, TipLayer, ToastLayer, WinLayer, winOpen } from './ui.tsx'
 import { keysWin } from './keys.tsx'
 import { PhoneBar, Side, side, TabRow } from './shell.tsx'
 import { HomePage, TrashPage } from './home.tsx'
@@ -56,12 +56,14 @@ function App() {
   const enter = async () => {
     try {
       S.pub = await getJson('/api/public')
+      if (!S.pub.me) firstLook(S.pub.brand)
       if (S.pub.setup) { setSt('setup'); return }
       if (!S.pub.me) { setSt(r.name === 'page' ? 'open' : 'login'); return }
       const b = await boot()
       if (b.me?.prefs?.lang && b.me.prefs.lang !== lang && !localStorage.getItem('lang')) { setLang(b.me.prefs.lang); return }
       lookFromPrefs()
       if (!b.ws) { setSt('none'); return }
+      startHere(S.me.prefs.start)
       connect(); setSt('in')
       if (!S.me.prefs.hello && S.ws.role !== 'guest') call('hello.page', { ws: S.ws.id, lang }).then((x) => { S.me.prefs.hello = 1; if (x.page) putPage(x.page) }).catch(() => {})
     } catch (e: any) { if (e?.code === 'sign_in') setSt('login'); else { oops(e); setTimeout(enter, 3000) } }
@@ -80,12 +82,12 @@ function App() {
   // Someone with only a link: the page by itself, and a way to sign in.
   if (st === 'open') return <Guest login={() => setSt('login')} />
   if (r.name === 'clip') return <Suspense fallback={<Loading />}><Clip /></Suspense>
-  return <div className={'app' + (side.open ? '' : ' noside')}><Side /><div className="main"><TabRow /><div className="sheet"><Safe key={R.at + ':' + r.name + ((r as any).id || '')}><Suspense fallback={<Loading />}><Screen /></Suspense></Safe></div></div><PhoneBar /><WriterLayer /><MeetLayer /></div>
+  return <div className={cx('app', !side.open && 'noside')}><Side /><div className="main"><TabRow /><div className="sheet"><Safe key={R.at + ':' + r.name + ((r as any).id || '')}><Suspense fallback={<Loading />}><Screen /></Suspense></Safe></div></div><PhoneBar /><WriterLayer /><MeetLayer /></div>
 }
 function Guest({ login }: { login: () => void }) {
   signIn.f = login
   useEffect(() => { S.me = { id: '', name: '', email: '', prefs: {} }; connect() }, [])
-  return <div className="app noside guest"><div className="main"><div className="tabrow"><span className="logo"><img src="/logo.png" alt="DigiTell" /></span><b>Docs</b><span className="sp" /><button className="btn main sm" onClick={login}>{L('ادخل', 'Sign in')}</button></div><div className="sheet"><Safe><Screen /></Safe></div></div></div>
+  return <div className="app noside guest"><div className="main"><div className="tabrow"><Mark {...S.pub?.brand} /><span className="sp" /><button className="btn main sm" onClick={login}>{L('ادخل', 'Sign in')}</button></div><div className="sheet"><Safe><Screen /></Safe></div></div></div>
 }
 addEventListener('keydown', (e) => {
   if (!S.ws) return

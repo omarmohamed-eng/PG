@@ -1,7 +1,8 @@
 // Choosing things: icons, covers, dates, people, pages, colours.
+import type { Accent } from '../../shared/custom.ts'
 import { GRADS } from '../../shared/covers.ts'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ImagePlus, Search, Shuffle, Trash2, Upload, UserPlus } from 'lucide-react'
+import { Bell, Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ImagePlus, Search, Shuffle, Trash2, Upload, UserPlus } from 'lucide-react'
 import type { Color, Cover, DateVal, Icon } from '../../shared/types.ts'
 import { COLORS } from '../../shared/types.ts'
 import { DAY, addMonths, dayName, fmtDate, monthName, parseWall, startOfDay, startOfMonth, startOfWeek, wallDay, wallTime } from '../../shared/dates.ts'
@@ -90,6 +91,14 @@ export function CoverPick({ set, close, page }: { set: (c: Cover) => void; close
     {tab === 'u' && <div className="updrop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); up(e.dataTransfer.files[0]) }}><button className="btn main" disabled={busy} onClick={() => up()}>{busy ? <Spin /> : <ImagePlus size={16} />}{L('اختار صورة', 'Choose an image')}</button><small>{L('الصور الأعرض من 1500 بكسل بتبان أحسن.', 'Images wider than 1500 pixels look best.')}</small></div>}
     {tab === 'l' && <form className="row pad" onSubmit={(e) => { e.preventDefault(); if (/^https?:\/\//.test(url)) { set({ t: 'img', v: url }); close() } }}><input className="inp" autoFocus dir="ltr" placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value)} /><button className="btn main">{L('حط', 'Use')}</button></form>}
   </div>
+}
+
+/* ---------- a colour of one's own ---------- */
+const HUES: [Accent, string, string, string][] = [['orange', '#d9572b', 'برتقاني DigiTell', 'DigiTell orange'], ['blue', '#2e75ce', 'أزرق', 'Blue'], ['teal', '#088187', 'تركواز', 'Teal'], ['green', '#1c854f', 'أخضر', 'Green'], ['purple', '#885ed0', 'بنفسجي', 'Purple'], ['pink', '#c64380', 'وردي', 'Pink'], ['wine', '#902c41', 'عنابي', 'Wine'], ['graphite', '#454e59', 'رمادي غامق', 'Graphite']]
+/** The colour of buttons, links and chosen things. The first choice leaves it to the look. */
+export function Swatches({ value, set, none }: { value: Accent; set: (a: Accent) => void; none: string }) {
+  return <div className="hues" role="radiogroup" aria-label={L('اللون', 'Colour')}><button type="button" role="radio" aria-checked={value === 'auto'} className={cx('hue-0', value === 'auto' && 'is-on')} onClick={() => set('auto')}>{none}</button>
+    {HUES.map(([k, c, ar, en]) => <button type="button" key={k} role="radio" aria-checked={value === k} aria-label={L(ar, en)} data-tip={L(ar, en)} className={cx('hue', value === k && 'is-on')} style={{ '--hue': c } as any} onClick={() => set(k)}>{value === k && <Check size={14} strokeWidth={3} />}</button>)}</div>
 }
 
 /* ---------- dates ---------- */

@@ -3,11 +3,12 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'rea
 import { Activity, Bell, Bot, Building2, ChartNoAxesColumn, Copy, DatabaseBackup, Download, Globe, KeyRound, Link2, Mail, Paintbrush, Plug, Plus, Search, Shield, Smile, Trash2, Upload, User, UserPlus, Users, X, Monitor } from 'lucide-react'
 import { ApiError, call, copyText, pickFiles, upload } from './api.ts'
 import { ago, count, errText, L, lang, setLang, size, when } from './i18n.ts'
-import { bump, isAdmin, isGuest, nameOf, oops, S, savePrefs, toast, tryIt, UNTITLED, useT } from './store.ts'
+import { bump, isAdmin, isGuest, nameOf, oops, refOf, S, savePrefs, setLocal, toast, tryIt, UNTITLED, useT } from './store.ts'
 import { ask, askText, cx, Edit, Face, Ib, Loading, menu, modal, people, PIcon, pop, Seg, Spin, Sw, type Item } from './ui.tsx'
-import { look, setLook, type Look, type Mode } from './look.ts'
+import { accentOf, pageStart, startPath, type Brand as BrandSet, type PageStart, type TextSize } from '../../shared/custom.ts'
+import { firstLook, look, ownAcc, setLook, type Look, type Mode } from './look.ts'
 import { openPage } from './route.ts'
-import { PeoplePick, pickIcon } from './pickers.tsx'
+import { PagePick, PeoplePick, pickIcon, Swatches } from './pickers.tsx'
 import { exportWin } from './export.tsx'
 import { Daily, DAYS } from './daily.tsx'
 import { Links } from './links.tsx'
@@ -61,18 +62,37 @@ function PassForm({ close }: { close: () => void }) {
 }
 
 function Prefs() {
-  useT('look')
-  const p = S.me.prefs
+  useT('look'); useT('me')
+  const p = S.me.prefs, fresh: PageStart = pageStart(p.page)
   const zones: string[] = (Intl as any).supportedValuesOf?.('timeZone') || ['Asia/Riyadh', 'Africa/Cairo', 'UTC']
   return <><H>{L('الشكل والتفضيلات', 'Appearance')}</H>
-    <div className="looks">{([['dt', 'DigiTell'], ['classic', L('كلاسيك', 'Classic')]] as [Look, string][]).map(([k, t]) => <button key={k} className={cx('lk', look.v === k && 'on')} onClick={() => setLook({ v: k })}><span className={'lk-p ' + (k === 'classic' ? k : '')}><i /><u><b /><b /><b /></u></span>{t}</button>)}</div>
+    <div className="looks">{([['dt', 'DigiTell'], ['classic', L('كلاسيك', 'Classic')]] as [Look, string][]).map(([k, t]) => <button key={k} className={cx('lk', look.look === k && 'on')} onClick={() => setLook({ look: k })}><span className={'lk-p ' + (k === 'classic' ? k : '')}><i /><u><b /><b /><b /></u></span>{t}</button>)}</div>
+    <Row t={L('اللون', 'Colour')} d={L('الزراير واللينكات والحاجات المختارة، عندك إنت بس.', 'Buttons, links and chosen things, only for you.')}><Swatches value={ownAcc()} set={(acc) => setLook({ acc })} none={S.ws.settings.brand?.acc ? L('لون الشركة', 'Company’s') : L('الأصلي', 'Usual')} /></Row>
     <Row t={L('الإضاءة', 'Theme')}><Seg<Mode> value={look.mode} set={(mode) => setLook({ mode })} list={[['light', L('فاتح', 'Light')], ['dark', L('غامق', 'Dark')], ['auto', L('زي الجهاز', 'Match system')]]} /></Row>
+    <Row t={L('حجم الكلام في الصفحات', 'Text size in pages')}><Seg<TextSize> value={look.text} set={(text) => setLook({ text })} list={[['s', L('صغير', 'Small')], ['m', L('عادي', 'Normal')], ['l', L('كبير', 'Large')], ['xl', L('أكبر', 'Larger')]]} /></Row>
     <Row t={L('تباين أعلى', 'High contrast')} d={L('نصوص وخطوط أوضح.', 'Stronger text and lines.')}><Sw on={look.high} set={(high) => setLook({ high })} /></Row>
+    <h3>{L('القايمة والرئيسية', 'Sidebar and home')}</h3>
+    <Row t={L('القايمة الجانبية', 'Sidebar')} d={L('رتّب الأقسام، واخفي اللي مش بتستخدمه.', 'Reorder its sections and hide what you do not use.')}><button className="btn sm" onClick={(e) => { const el = e.currentTarget; import('./arrange.tsx').then((m) => m.sidePop(el)).catch(oops) }}>{L('رتّبها', 'Customize')}</button></Row>
+    <StartRow />
+    <h3>{L('الصفحات الجديدة بتبدأ بـ', 'New pages start with')}</h3>
+    <Row t={L('الخط', 'Font')}><Seg value={fresh.font || 'sans'} set={(font) => savePrefs({ page: pageStart({ ...fresh, font }) })} list={[['sans', L('عادي', 'Default')], ['serif', L('كتاب', 'Serif')], ['mono', L('كود', 'Mono')]]} /></Row>
+    <Row t={L('خط أصغر', 'Small text')}><Sw on={!!fresh.small} set={(small) => savePrefs({ page: pageStart({ ...fresh, small }) })} /></Row>
+    <Row t={L('عرض الشاشة كله', 'Full width')}><Sw on={!!fresh.full} set={(full) => savePrefs({ page: pageStart({ ...fresh, full }) })} /></Row>
+    <h3>{L('اللغة والوقت', 'Language and time')}</h3>
     <Row t={L('اللغة', 'Language')}><Seg value={lang} set={(l) => { call('me.set', { prefs: { lang: l } }).finally(() => setLang(l)) }} list={[['ar', 'العربية'], ['en', 'English']]} /></Row>
     <Row t={L('أول يوم في الأسبوع', 'Start of the week')}><Pick v={p.weekStart ?? 0} set={(v) => savePrefs({ weekStart: +v })} list={[[6, L('السبت', 'Saturday')], [0, L('الأحد', 'Sunday')], [1, L('الاثنين', 'Monday')]]} /></Row>
     <Row t={L('المنطقة الزمنية', 'Time zone')} d={L('بتتحسب بيها التذكيرات و"النهارده".', 'Used for reminders and for "today".')}><Pick v={p.tz || Intl.DateTimeFormat().resolvedOptions().timeZone} set={(tz) => savePrefs({ tz })} list={zones.map((z) => [z, z.replace(/_/g, ' ')])} /></Row>
-    <Row t={L('لما أفتح البرنامج', 'When the app opens')}><Pick v={p.start || 'home'} set={(start) => savePrefs({ start })} list={[['home', L('الرئيسية', 'Home')], ['last', L('آخر صفحة فتحتها', 'The last page I opened')]]} /></Row>
+    <h3>{L('الخصوصية', 'Privacy')}</h3>
     <Row t={L('اخفي إني فتحت الصفحات', 'Hide my page views')} d={L('اسمك مش هيظهر في إحصائيات الصفحات.', 'Your name does not show in page analytics.')}><Sw on={!!p.hideViews} set={(hideViews) => savePrefs({ hideViews })} /></Row></>
+}
+/** Where a new window opens. */
+function StartRow() {
+  useT('me'); useT('refs')
+  const v = S.me.prefs.start, id = startPath(v).slice(3), q = id ? refOf(id) : null, box = useRef<HTMLDivElement>(null)
+  const set = (start: string) => { savePrefs({ start }); setLocal('start', start) }
+  const find = () => pop(box.current, (c) => <PagePick close={c} pick={(x) => set('p:' + x.id)} />, { w: 320, side: 'bottom-end' })
+  return <Row t={L('لما أفتح البرنامج', 'When the app opens')}><div className="st-start" ref={box}>{q && <button className="btn sm line" onClick={find}><PIcon icon={q.icon} kind={q.kind} s={16} /><span className="ell" dir="auto">{q.none ? L('مش متاحة', 'Not available') : q.title || UNTITLED()}</span></button>}
+    <Pick v={id ? 'page' : v === 'home' ? 'home' : 'last'} set={(x) => (x === 'page' ? find() : set(x))} list={[['last', L('مكان ما وقفت', 'Where I left off')], ['home', L('الرئيسية', 'Home')], ['page', L('صفحة أختارها', 'A page I choose')]]} /></div></Row>
 }
 function Notif() {
   const p = S.me.prefs, ok = 'Notification' in window ? Notification.permission : 'denied'
@@ -82,9 +102,22 @@ function Notif() {
     <Row t={L('صوت مع الإشعار', 'Sound')}><Sw on={!!p.sound} set={(sound) => { savePrefs({ sound }); if (sound) import('./nudge.ts').then((x) => x.ding()) }} /></Row></>
 }
 
+/** The company's logo, and how the app first looks for people who have not chosen for themselves. */
+function Brand() {
+  const b: BrandSet = S.ws.settings.brand || {}, set = async (p: Partial<BrandSet>) => { if (await wsSet({ settings: { brand: { ...b, ...p } } })) firstLook(S.ws.settings.brand) }, [busy, setBusy] = useState(false)
+  const pick = async () => { const f = (await pickFiles('image/*'))[0]; if (!f) return; setBusy(true); const r = await tryIt(upload(f, { ws: S.ws.id })); if (r) await set({ logo: r.url }); setBusy(false) }
+  return <><h3>{L('شكل الشركة', 'Company look')}</h3>
+    <Row t={L('اللوجو', 'Logo')} d={S.ws.main ? L('فوق القايمة الجانبية وفي صفحة الدخول. الأحسن صورة بخلفية شفافة.', 'On top of the sidebar and on the sign-in page. A picture with a clear background looks best.') : L('فوق القايمة الجانبية. الأحسن صورة بخلفية شفافة.', 'On top of the sidebar. A picture with a clear background looks best.')}><div className="st-logo">{b.logo && <><span className="logo"><img src={b.logo} alt="" /></span><button className="btn sm red" onClick={() => set({ logo: undefined })}>{L('شيله', 'Remove')}</button></>}<button className="btn sm" disabled={busy} onClick={pick}>{busy ? <Spin /> : <Upload size={15} />}{b.logo ? L('غيّره', 'Change') : L('ارفع لوجو', 'Upload logo')}</button></div></Row>
+    <p className="mut st-n">{L('الشكل ده لأي حد لسه ماغيّرش شكله بنفسه، وللي بيدخل أول مرة:', 'This is how it looks for people who have not chosen their own look, and for newcomers:')}</p>
+    <Row t={L('الستايل', 'Style')}><Seg<Look> value={b.look || 'dt'} set={(look) => set({ look })} list={[['dt', L('هادي', 'Calm')], ['classic', L('كلاسيك', 'Classic')]]} /></Row>
+    <Row t={L('الإضاءة', 'Theme')}><Seg<Mode> value={b.mode || 'light'} set={(mode) => set({ mode })} list={[['light', L('فاتح', 'Light')], ['dark', L('غامق', 'Dark')], ['auto', L('زي الجهاز', 'Match system')]]} /></Row>
+    <Row t={L('اللون', 'Colour')}><Swatches value={accentOf(b.acc)} set={(acc) => set({ acc })} none={L('الأصلي', 'Usual')} /></Row></>
+}
 function Ws() {
   return <><H>{L('مساحة العمل', 'Workspace')}</H>
     <div className="row" style={{ gap: 14 }}><button className="ib big xl" onClick={(e) => pickIcon(e.currentTarget, (icon) => { wsSet({ icon }) })}>{S.ws.icon ? <PIcon icon={S.ws.icon} s={32} /> : <Building2 size={26} />}</button><label className="fld sp"><span>{L('الاسم', 'Name')}</span><input className="inp" dir="auto" defaultValue={S.ws.name} onBlur={(e) => e.target.value.trim() && e.target.value !== S.ws.name && wsSet({ name: e.target.value })} /></label></div>
+    <Brand />
+    <h3>{L('الشغل اليومي', 'Everyday work')}</h3>
     <Row t={L('لغة الأسماء الجاهزة', 'Language for ready-made names')} d={L('زي "نسخة من" وأسماء الأعمدة الجديدة.', 'Such as copies of pages and new columns.')}><Pick v={S.ws.settings.lang || 'ar'} set={(v) => wsSet({ settings: { lang: v } })} list={[['ar', 'العربية'], ['en', 'English']]} /></Row>
     <Row t={L('امسح المهملات لوحدها بعد', 'Empty the trash after')}><Pick v={S.ws.settings.trashDays || 0} set={(v) => wsSet({ settings: { trashDays: +v || null } })} list={[[0, L('ماتمسحش لوحدها', 'Never')], [30, L('30 يوم', '30 days')], [90, L('90 يوم', '90 days')], [365, L('سنة', 'One year')]]} /></Row>
     <Row t={L('تصدير مساحة العمل كلها', 'Export the whole workspace')} d={L('كل الصفحات والجداول والملفات اللي تقدر تشوفها، في ملف ZIP واحد.', 'Every page, database and file you can see, in one ZIP.')}><button className="btn sm" onClick={() => exportWin()}><Download size={15} />{L('نزّل', 'Export')}</button></Row>

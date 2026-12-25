@@ -28,7 +28,7 @@ function useRow({ id, db, def, may }: RowOf) {
   useT('db:' + db); useT('page:' + id); useT('look'); useT('rowprops')
   const d = S.dbs.get(db), data = (d?.db || def) as RowOf['def'], r = rowOf(db, id), mayDb = !!d && atLeast(d.level, 'edit') && !d.db.settings.locked && !d.page?.opt?.lock
   const props = (data?.props || []).filter((p) => p.type !== 'title'), pins = (data?.settings.layout?.pinned || []).flatMap((q) => props.find((p) => p.id === q) || [])
-  const open = look.v === 'classic' || !!local('props', false), can = (p: Prop) => may && !data?.fixed?.includes(p.id)
+  const open = look.look === 'classic' || !!local('props', false), can = (p: Prop) => may && !data?.fixed?.includes(p.id)
   return { r, data, props, pins, open, mayDb, can }
 }
 const setOpen = (on: boolean) => { setLocal('props', on || null); bump('rowprops') }
@@ -87,7 +87,7 @@ export function RowProps(o: RowOf) {
     <div className="rp-f">
       {!!hidden.length && <button onClick={() => { setLocal('props+', all ? null : true); bump('rowprops') }}>{all ? <ChevronUp size={15} /> : <ChevronDown size={15} />}<bdi>{all ? L('اخفي الخانات المخفية', 'Hide hidden properties') : L(`كمان ${count(hidden.length, ['خانة واحدة', 'خانتين', 'خانات', 'خانة'], ['', ''])}`, `${hidden.length} more ${hidden.length > 1 ? 'properties' : 'property'}`)}</bdi></button>}
       {mayDb && may && <button onClick={(e) => newProp(e.currentTarget, { db, v: undefined as any, props: data.props }, { anchor: (q) => box.current?.querySelector(`[data-k="${q}"] .rp-k`) || null })}><Plus size={15} />{L('ضيف خانة', 'Add a property')}</button>}
-      {look.v !== 'classic' && <button onClick={() => setOpen(false)} data-id={id}><ChevronUp size={15} />{L('لم الخانات', 'Show less')}</button>}
+      {look.look !== 'classic' && <button onClick={() => setOpen(false)} data-id={id}><ChevronUp size={15} />{L('لم الخانات', 'Show less')}</button>}
     </div>
   </div>
 }

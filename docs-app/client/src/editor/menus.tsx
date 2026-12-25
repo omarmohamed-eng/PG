@@ -16,6 +16,7 @@ import { colorItems, findEmos, loadEmos, PagePick, pickIcon, readDate } from '..
 import { urlOf } from '../actions.tsx'
 import { go, openPage, pagePath } from '../route.ts'
 import { aiOn, askInPage, writer } from '../aistore.ts'
+import { freshOpt } from '../custom.ts'
 import { openMeet } from '../meetstore.ts'
 import { allMarked, blockAt, find, fresh, fromJ, isText, kidsOf, lineOf, newBlk, picked, roots, toggleMark, turn, type Into } from './pm.ts'
 import { hooks, type Ed } from './ed.ts'
@@ -44,7 +45,7 @@ const nCols = (n: number) => (ed: Ed) => {
 }
 async function subPage(ed: Ed) {
   const id = bid()
-  const p = await tryIt(call('page.create', { parent: ed.id, block: false }))
+  const p = await tryIt(call('page.create', { parent: ed.id, block: false, ...freshOpt() }))
   if (!p) return
   putPage(p)
   ed.insert([schema.nodes.page.create({ id, pid: p.id, link: false })], { focus: false })
@@ -254,7 +255,7 @@ async function atRows(ed: Ed, q: string, k: '@' | '['): Promise<Row[]> {
   }
   const r = S.ws ? await call('search', { ws: S.ws.id, q, titles: true, plain: true, n: 12 }).catch(() => ({ list: [] })) : { list: [] }
   r.list.filter((p: any) => p.id !== ed.id).slice(0, k === '[' ? 12 : 7).forEach((p: any, i: number) => out.push({ id: p.id, icon: <PIcon icon={p.icon} kind={p.kind} s={18} />, text: p.title || UNTITLED(), desc: (p.crumbs || []).map((x: string) => x || UNTITLED()).join(' / ') || undefined, head: i ? undefined : L('صفحات', 'Pages'), run: put(schema.nodes.mention.create({ k: p.kind === 'db' ? 'db' : 'page', id: p.id, text: p.title, uid: bid() })) }))
-  if (q.trim() && !/^\d/.test(q)) out.push({ id: 'new', icon: <FilePlus2 />, text: L(`صفحة جديدة "${q.trim()}" جوه الصفحة دي`, `New "${q.trim()}" page inside this one`), head: L('جديد', 'New'), run: async () => { ed.eat(); const p = await tryIt(call('page.create', { parent: ed.id, title: q.trim(), block: false })); if (p) { putPage(p); putInline(ed, schema.nodes.mention.create({ k: 'page', id: p.id, text: p.title, uid: bid() })) } } })
+  if (q.trim() && !/^\d/.test(q)) out.push({ id: 'new', icon: <FilePlus2 />, text: L(`صفحة جديدة "${q.trim()}" جوه الصفحة دي`, `New "${q.trim()}" page inside this one`), head: L('جديد', 'New'), run: async () => { ed.eat(); const p = await tryIt(call('page.create', { parent: ed.id, title: q.trim(), block: false, ...freshOpt() })); if (p) { putPage(p); putInline(ed, schema.nodes.mention.create({ k: 'page', id: p.id, text: p.title, uid: bid() })) } } })
   return out
 }
 
@@ -334,7 +335,7 @@ async function toPage(ed: Ed, ids: string[]) {
     const f = find(ed.state.doc, id)
     if (!f || !isText(f.node)) continue
     const kids = kidsOf(f.node)
-    const p = await tryIt(call('page.create', { parent: ed.id, title: lineOf(f.node).textContent.slice(0, 500), blocks: kids.map((k) => k.toJSON()), block: false }))
+    const p = await tryIt(call('page.create', { parent: ed.id, title: lineOf(f.node).textContent.slice(0, 500), blocks: kids.map((k) => k.toJSON()), block: false, ...freshOpt() }))
     if (!p) return
     putPage(p)
     ed.edit((tr) => { const g = find(tr.doc, id); if (!g) return false; tr.replaceWith(g.pos, g.pos + g.node.nodeSize, schema.nodes.page.create({ id: bid(), pid: p.id, link: false })); return true })

@@ -57,6 +57,12 @@ function enterPop(n?: number) {
 function stepBack(n: number) { const u = pops.find((p) => p.n === n)?.under; shutPop(n); enterPop(u) }
 export const closePops = () => { for (const p of [...pops]) shutPop(p.n) }
 export const popOpen = () => pops.length > 0
+/** Whose app this is: the company's own logo and name, or ours. A wide logo already says the name, so it stands alone. */
+export function Mark({ logo, name }: { logo?: string; name?: string }) {
+  const [wide, setWide] = useState(false)
+  if (!logo) return <><span className="logo"><img src="/logo.png" alt="DigiTell" /></span><b>Docs</b></>
+  return <><span className="logo is-own"><img src={logo} alt={wide ? name : ''} onLoad={(e) => setWide(e.currentTarget.naturalWidth > e.currentTarget.naturalHeight * 2.2)} /></span>{!wide && <b className="ell" dir="auto">{name}</b>}</>
+}
 const rectOf = (a: Anchor): DOMRect => (a instanceof Element ? a.getBoundingClientRect() : a instanceof DOMRect ? a : a ? new DOMRect(a.x, a.y, 0, 0) : new DOMRect(innerWidth / 2, innerHeight / 3, 0, 0))
 
 function PopBox({ e }: { e: PopE }) {

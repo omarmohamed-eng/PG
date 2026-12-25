@@ -1,21 +1,43 @@
 // The frame around every screen: the side list of pages, the open tabs, and the switch between looks.
-import { useEffect, useRef, type PointerEvent as PE } from 'react'
-import { ArrowLeft, ArrowRight, Bot, ChevronDown, ChevronRight, ChevronsUpDown, Download, Home, Inbox, Keyboard, Languages, LayoutTemplate, LogOut, Moon, MoreHorizontal, PanelRight, Plus, Search, Settings, Sparkles, SquarePen, Sun, Table2, Trash2, UserPlus, Users, X, Lock, Building2, Compass } from 'lucide-react'
+import { Fragment, useEffect, useRef, type PointerEvent as PE, type ReactNode } from 'react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bot, ChevronDown, ChevronRight, ChevronsUpDown, Download, EyeOff, Home, Inbox, Keyboard, Languages, LayoutTemplate, LogOut, Moon, MoreHorizontal, PanelRight, Plus, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Sun, Table2, Trash2, UserPlus, Users, X, Lock, Building2, Compass } from 'lucide-react'
 import { atLeast } from '../../shared/types.ts'
-import { bump, isAdmin, isGuest, loadKids, local, person, S, setLocal, UNTITLED, useT, refOf, tryIt, type SpaceOut } from './store.ts'
+import { bump, isAdmin, isGuest, loadKids, local, oops, person, S, setLocal, toast, undo, UNTITLED, useT, refOf, tryIt, type SpaceOut } from './store.ts'
 import { aiOn, talks } from './aistore.ts'
+import { ownLogo, saveSide, sideNow } from './custom.ts'
+import { moved } from './db/settings.tsx'
 import { keysWin } from './keys.tsx'
 import { L, lang, setLang, rtl } from './i18n.ts'
 import { closeOthers, closeTab, go, moveTab, openPage, parse, pickTab, R, useRoute, type Tab } from './route.ts'
-import { ctx, cx, drag, Face, Ib, menu, people, PIcon, Seg, touch, type Item } from './ui.tsx'
+import { ctx, cx, drag, Face, Ib, Mark, menu, people, PIcon, popOpen, Seg, touch, type Item } from './ui.tsx'
 import { look, isDark, setLook, type Look } from './look.ts'
+import { EMBED, SITE } from './sitecfg.ts'
 import { call, post } from './api.ts'
 import { mayEdit, mayFull, moveTo, newPage, pageItems, quickNew, spaceIcon } from './actions.tsx'
 import { openSearch } from './search.tsx'
 import { openSettings } from './settings.tsx'
 import { spaceMenu, newSpace } from './spaces.tsx'
 
-export const side = { open: local('side', innerWidth > 900), set(v: boolean) { side.open = v; if (innerWidth > 900) setLocal('side', v); bump('side') } }
+export const side = {
+  open: local('side', innerWidth > 900), /** Closed, and shown for a moment because the mouse is at its edge. */ peek: false,
+  set(v: boolean) { side.open = v; side.peek = false; if (innerWidth > 900) setLocal('side', v); bump('side') },
+  look(v: boolean) { if (side.peek !== v && !(v && side.open)) { side.peek = v; bump('side') } },
+}
+/** How wide the side list is. None of its own leaves it to the look. */
+const LEAST = 210, MOST = 420
+function widen(w: number | null, keep = true) {
+  const n = w && Math.round(Math.min(MOST, Math.max(LEAST, w)))
+  if (n) document.documentElement.style.setProperty('--side', n + 'px'); else document.documentElement.style.removeProperty('--side')
+  if (keep) setLocal('sidew', n || null)
+}
+if (!SITE && !EMBED) widen(local<number | null>('sidew', null), false)
+/** The line between the side list and the page: dragged, moved with the arrow keys, and pressed twice for the usual width. */
+function Edge() {
+  const now = (e: { currentTarget: Element }) => (e.currentTarget.parentElement as HTMLElement).offsetWidth
+  const grab = (e: PE) => { if (e.button) return; const w = now(e), k = rtl() ? -1 : 1; let to = w; document.body.classList.add('is-sizing'); drag(e, (dx) => { to = w + dx * k; widen(to, false) }, (did) => { document.body.classList.remove('is-sizing'); if (did) widen(to) }, 2) }
+  return <div className="s-edge" role="separator" aria-orientation="vertical" tabIndex={0} aria-label={L('عرض القايمة', 'Sidebar width')} data-tip={L('اسحب لتغيير العرض. دوستين للعرض الأصلي.', 'Drag to resize. Double-click for the usual width.')} onPointerDown={grab} onDoubleClick={() => widen(null)}
+    onKeyDown={(e) => { const n = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0; if (n) { e.preventDefault(); widen(now(e) + n * 16 * (rtl() ? -1 : 1)) } }} />
+}
 const opened = new Set<string>(local<string[]>('tree', []))
 export const unfold = (id: string, on: boolean) => { if (on) opened.add(id); else opened.delete(id); setLocal('tree', [...opened].slice(-800)); bump('tree') }
 
@@ -106,12 +128,22 @@ function Branch({ k, depth, fav }: { k: string; depth: number; fav?: boolean }) 
   if (!list.length) return <div className="leaf none" style={{ paddingInlineStart: 16 + depth * 18 }}>{L('مفيش صفحات جواها', 'No pages inside')}</div>
   return <>{list.map((i) => <Leaf key={i} id={i} depth={depth} fav={fav} />)}</>
 }
-function Section({ k, title, right, children }: { k: string; title: string; right?: any; children: any }) {
+/** A part of the list, which its person can move and put away. */
+function Section({ k, title, right, more = [], children }: { k: string; title: string; right?: any; more?: Item[]; children: any }) {
   const key = 'sec:' + k
   useT('tree')
   const shut = opened.has(key)
-  return <section className="s-sec"><div className="s-head"><button onClick={() => unfold(key, !shut)}>{title}{shut && <ChevronDown size={13} />}</button><span className="leaf-b">{right}</span></div>{!shut && children}</section>
+  const items = (el: Element): Item[] => {
+    const s = sideNow(), ids = s.secs.map((p) => p.id), seen = [...document.querySelectorAll<HTMLElement>('.s-sec')].map((x) => x.dataset.sec!), i = seen.indexOf(k)
+    const move = (n: number) => () => { const l = moved(ids, k, seen[i + n], n > 0); saveSide({ ...s, secs: l.map((x) => s.secs.find((p) => p.id === x)!) }) }
+    return [...more, ...(more.length ? [{ sep: true } as Item] : []), { text: L('طلّعه لفوق', 'Move up'), icon: <ArrowUp />, off: i < 1, f: move(-1) }, { text: L('نزّله لتحت', 'Move down'), icon: <ArrowDown />, off: i === seen.length - 1, f: move(1) },
+      { text: L('اخفي القسم', 'Hide section'), icon: <EyeOff />, f: () => { saveSide({ ...s, secs: s.secs.map((p) => (p.id === k ? { ...p, off: true } : p)) }); toast(L('القسم اتخفى. بيرجع من "رتّب القايمة".', 'Section hidden. Customize sidebar brings it back.'), { act: { label: L('رجّعه', 'Undo'), f: undo } }) } },
+      { sep: true }, { text: L('رتّب القايمة', 'Customize sidebar'), icon: <SlidersHorizontal />, f: () => arrange(el) }]
+  }
+  return <section className="s-sec" data-sec={k}><div className="s-head"><button onClick={() => unfold(key, !shut)}>{title}{shut && <ChevronDown size={13} />}</button><span className="leaf-b"><Ib className="s" tip={L('خيارات', 'Options')} onClick={(e: any) => { const el = e.currentTarget; menu(el, () => items(el), { w: 220 }) }}><MoreHorizontal size={15} /></Ib>{right}</span></div>{!shut && children}</section>
 }
+/** Opens after the menu it was chosen from has gone. */
+const arrange = (a: Element | null) => { setTimeout(() => { import('./arrange.tsx').then((m) => m.sidePop(a?.isConnected ? a : document.querySelector('.brand'))).catch(oops) }) }
 function Space({ s }: { s: SpaceOut }) {
   useT('tree')
   const key = 'sp:' + s.id
@@ -130,28 +162,36 @@ const NavI = ({ icon, text, on, f, badge, kid }: { icon: any; text: string; on?:
 /** Shows from anywhere that an answer is being written, or waits for a yes. */
 function AiDot() { useT('ais'); const l = [...talks.values()].map((t) => t.chat); return l.some((c) => c.live && c.ask) ? <span className="s-dot is-ask" /> : l.some((c) => c.live) ? <span className="s-dot" /> : null }
 export function Side() {
-  useT('tree'); useT('team'); useT('me'); useT('inbox'); useT('side')
-  const r = useRoute()
+  useT('tree'); useT('team'); useT('me'); useT('inbox'); useT('side'); useT('recents')
+  const r = useRoute(), el = useRef<HTMLElement>(null), away = useRef(0)
+  // It goes when the mouse has left it, but not while a menu opened from it is still being used.
+  const leave = () => { clearTimeout(away.current); away.current = window.setTimeout(() => { if (el.current?.matches(':hover') || popOpen() || document.body.matches('.is-sizing, .dragging')) leave(); else side.look(false) }, 280) }
+  useEffect(() => () => clearTimeout(away.current), [])
   if (!S.ws) return null
   const mine = S.spaces.filter((s) => s.role)
   const shared = (S.kids.get('shared') || []).filter((i) => S.pages.has(i) && !S.pages.get(i)!.trashed)
-  const privs = (S.kids.get('me') || []).filter((i) => S.pages.has(i))
+  const privs = (S.kids.get('me') || []).filter((i) => S.pages.has(i)), my = sideNow(), shows = (k: string) => !my.hide.includes(k)
+  const secs: Record<string, () => ReactNode> = {
+    fav: () => !!S.favs.length && <Section k="fav" title={L('المفضلة', 'Favourites')}>{S.favs.map((i) => <Leaf key={i} id={i} depth={0} fav />)}</Section>,
+    rec: () => !!S.recents.length && <Section k="rec" title={L('فتحتها قريب', 'Recent')}>{S.recents.slice(0, 5).map((p) => <div key={p.id} className={cx('leaf', r.name === 'page' && r.id === p.id && 'on')} style={{ paddingInlineStart: 8 }} onClick={(e) => { openPage(p.id, e); if (innerWidth <= 900) side.set(false) }} onAuxClick={(e) => { if (e.button === 1) openPage(p.id, e) }}><span className="tw none"><span className="tw-i"><PIcon icon={p.icon} kind={p.kind} s={18} /></span></span><span className="ell sp" dir="auto">{p.title || UNTITLED()}</span></div>)}</Section>,
+    sp: () => !isGuest() && <Section k="sp" title={L('فرق العمل', 'Teamspaces')} more={[{ text: L('كل الفرق', 'Browse teamspaces'), icon: <Compass />, f: () => go('/spaces') }]} right={<Ib className="s" tip={L('فريق جديد', 'New teamspace')} onClick={() => newSpace()}><Plus size={15} /></Ib>}>{mine.map((s) => <Space key={s.id} s={s} />)}</Section>,
+    sh: () => !!shared.length && <Section k="sh" title={L('مشترك معايا', 'Shared')}>{shared.map((i) => <Leaf key={i} id={i} depth={0} />)}</Section>,
+    me: () => !isGuest() && <Section k="me" title={L('الخاص بيا', 'Private')} right={<Ib className="s" tip={L('صفحة جديدة', 'New page')} onClick={() => newPage()}><Plus size={15} /></Ib>}><div data-root="me" className="s-root">{privs.map((i) => <Leaf key={i} id={i} depth={0} />)}{!privs.length && <button className="leaf none" onClick={() => newPage()}><Plus size={14} />{L('صفحة جديدة', 'New page')}</button>}</div></Section>,
+  }
   return <>
-    {side.open && <div className="s-veil" onClick={() => side.set(false)} />}
-    <aside className={cx('side', side.open && 'open')}>
+    {side.open ? <div className="s-veil" onClick={() => side.set(false)} /> : <div className="s-zone" onPointerEnter={(e) => { if (e.pointerType === 'mouse') { side.look(true); leave() } }} />}
+    <aside ref={el} className={cx('side', side.open && 'open', side.peek && 'is-peek')}>
       <div className="s-top">
-        <button className="brand" onClick={(e) => menu(e.currentTarget, wsItems(), { w: 290 })}><span className="logo"><img src="/logo.png" alt="DigiTell" /></span><b>Docs</b><ChevronsUpDown size={14} className="dim" /></button>
-        <span className="sp" />{!isGuest() && <Ib tip={L('صفحة جديدة', 'New page') + '|Alt+N'} onClick={quickNew}><SquarePen size={17} /></Ib>}<Ib tip={L('اخفي القايمة', 'Hide sidebar') + '|Mod+\\'} onClick={() => side.set(false)}><PanelRight size={17} className="flip" /></Ib>
+        <button className="brand" onClick={(e) => menu(e.currentTarget, wsItems(), { w: 290 })}><Mark logo={ownLogo()} name={S.ws.name} /><ChevronsUpDown size={14} className="dim" /></button>
+        <span className="sp" />{!isGuest() && <Ib tip={L('صفحة جديدة', 'New page') + '|Alt+N'} onClick={quickNew}><SquarePen size={17} /></Ib>}<Ib tip={(side.open ? L('اخفي القايمة', 'Hide sidebar') : L('سيبها مفتوحة', 'Keep it open')) + '|Mod+\\'} onClick={() => side.set(!side.open)}><PanelRight size={17} className="flip" /></Ib>
       </div>
       <button className="s-search" onClick={() => openSearch()}><Search size={16} /><span className="sp">{L('ابحث في كل حاجة', 'Search everything')}</span><kbd>{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd></button>
-      <nav><NavI icon={<Home />} text={L('الرئيسية', 'Home')} on={r.name === 'home'} f={() => go('/')} /><NavI icon={<Inbox />} text={L('الوارد', 'Inbox')} on={r.name === 'inbox'} badge={S.unread} f={() => go('/inbox')} />{(aiOn() || (isAdmin() && S.ws.settings.ai?.on !== false)) && <NavI icon={<Sparkles />} text={L('المساعد', 'Assistant')} on={r.name === 'ai' || r.name === 'agents'} f={() => go('/ai')} kid={<AiDot />} />}</nav>
+      <nav><NavI icon={<Home />} text={L('الرئيسية', 'Home')} on={r.name === 'home'} f={() => go('/')} /><NavI icon={<Inbox />} text={L('الوارد', 'Inbox')} on={r.name === 'inbox'} badge={S.unread} f={() => go('/inbox')} />{shows('ai') && (aiOn() || (isAdmin() && S.ws.settings.ai?.on !== false)) && <NavI icon={<Sparkles />} text={L('المساعد', 'Assistant')} on={r.name === 'ai' || r.name === 'agents'} f={() => go('/ai')} kid={<AiDot />} />}</nav>
       <div className="s-scroll" role="tree" onWheel={hands} onPointerDown={hands}>
-        {!!S.favs.length && <Section k="fav" title={L('المفضلة', 'Favourites')}>{S.favs.map((i) => <Leaf key={i} id={i} depth={0} fav />)}</Section>}
-        {!isGuest() && <Section k="sp" title={L('فرق العمل', 'Teamspaces')} right={<><Ib className="s" tip={L('كل الفرق', 'Browse teamspaces')} onClick={() => go('/spaces')}><Compass size={14} /></Ib><Ib className="s" tip={L('فريق جديد', 'New teamspace')} onClick={() => newSpace()}><Plus size={15} /></Ib></>}>{mine.map((s) => <Space key={s.id} s={s} />)}</Section>}
-        {!!shared.length && <Section k="sh" title={L('مشترك معايا', 'Shared')}>{shared.map((i) => <Leaf key={i} id={i} depth={0} />)}</Section>}
-        {!isGuest() && <Section k="me" title={L('الخاص بيا', 'Private')} right={<Ib className="s" tip={L('صفحة جديدة', 'New page')} onClick={() => newPage()}><Plus size={15} /></Ib>}><div data-root="me" className="s-root">{privs.map((i) => <Leaf key={i} id={i} depth={0} />)}{!privs.length && <button className="leaf none" onClick={() => newPage()}><Plus size={14} />{L('صفحة جديدة', 'New page')}</button>}</div></Section>}
+        {my.secs.filter((p) => !p.off).map((p) => <Fragment key={p.id}>{secs[p.id]()}</Fragment>)}
       </div>
-      <nav className="s-foot">{!isGuest() && <><NavI icon={<LayoutTemplate />} text={L('القوالب', 'Templates')} on={r.name === 'templates'} f={() => go('/templates')} /><NavI icon={<Download />} text={L('استيراد من Notion', 'Import from Notion')} on={r.name === 'import'} f={() => go('/import')} /></>}<NavI icon={<Trash2 />} text={L('المهملات', 'Trash')} on={r.name === 'trash'} f={() => go('/trash')} /><NavI icon={<Settings />} text={L('الإعدادات', 'Settings')} f={() => openSettings()} /></nav>
+      <nav className="s-foot">{!isGuest() && shows('templates') && <NavI icon={<LayoutTemplate />} text={L('القوالب', 'Templates')} on={r.name === 'templates'} f={() => go('/templates')} />}{!isGuest() && shows('import') && <NavI icon={<Download />} text={L('استيراد من Notion', 'Import from Notion')} on={r.name === 'import'} f={() => go('/import')} />}{shows('trash') && <NavI icon={<Trash2 />} text={L('المهملات', 'Trash')} on={r.name === 'trash'} f={() => go('/trash')} />}<NavI icon={<Settings />} text={L('الإعدادات', 'Settings')} f={() => openSettings()} /></nav>
+      <Edge />
     </aside>
   </>
 }
@@ -159,6 +199,7 @@ function wsItems(): Item[] {
   return [
     { node: <div className="ws-now" key="now"><span className="tile big">{S.ws.icon ? <PIcon icon={S.ws.icon} s={26} /> : S.ws.name[0]}</span><div><b dir="auto">{S.ws.name}</b><small>{L(`${people().length} في مساحة العمل`, `${people().length} people`)}</small></div></div> },
     { text: L('إعدادات مساحة العمل', 'Workspace settings'), icon: <Settings />, f: () => openSettings('ws') },
+    { text: L('رتّب القايمة الجانبية', 'Customize sidebar'), icon: <SlidersHorizontal />, f: () => arrange(document.querySelector('.brand')) },
     ...(isAdmin() || S.ws.settings.membersInvite !== false ? [{ text: L('ادعي ناس', 'Invite people'), icon: <UserPlus />, f: () => openSettings('people') } as Item] : []),
     { sep: true }, ...S.wss.map((w): Item => ({ id: w.id, text: w.name, icon: w.icon ? <PIcon icon={w.icon} /> : <Building2 />, on: w.id === S.ws.id, f: () => { if (w.id !== S.ws.id) switchWs(w.id) } })),
     ...(isGuest() ? [] : [{ text: L('مساحة عمل جديدة', 'New workspace'), icon: <Plus />, f: async () => { const { askText } = await import('./ui.tsx'); const n = await askText({ title: L('اسم مساحة العمل', 'Workspace name'), yes: L('اعملها', 'Create') }); if (n?.trim()) { const r = await tryIt(call('ws.new', { name: n.trim() })); if (r) switchWs(r.id) } } } as Item]),
@@ -200,13 +241,13 @@ export function TabRow() {
   useT('route'); useT('look'); useT('me'); useT('side'); useT('online')
   const Bk = rtl() ? ArrowRight : ArrowLeft, Fw = rtl() ? ArrowLeft : ArrowRight
   return <div className="tabrow">
-    {!side.open && <Ib tip={L('افتح القايمة', 'Show sidebar') + '|Mod+\\'} onClick={() => side.set(true)}><PanelRight size={17} className="flip" /></Ib>}
+    {!side.open && <Ib tip={L('افتح القايمة', 'Show sidebar') + '|Mod+\\'} onPointerEnter={(e: PE) => { if (e.pointerType === 'mouse') side.look(true) }} onClick={() => side.set(true)}><PanelRight size={17} className="flip" /></Ib>}
     <span className="nav-b"><Ib className="s" tip={L('رجوع', 'Back') + '|Alt+←'} onClick={() => history.back()}><Bk size={16} /></Ib><Ib className="s" tip={L('قدام', 'Forward')} onClick={() => history.forward()}><Fw size={16} /></Ib></span>
     <div className="tabs-in">{R.tabs.map((t) => <TabB key={t.k} t={t} />)}<Ib className="tab-new" tip={L('تاب جديد', 'New tab')} onClick={() => go('/', { tab: true })}><Plus size={17} /></Ib></div>
     <span className="sp" />
     {S.pub?.demo && <span className="off-chip hide-s" data-tip={L('الناس والبيانات هنا مثال. اعمل اللي إنت عايزه، وكل حاجة بترجع لأولها لوحدها.', 'The people and data here are examples. Do what you like, everything starts again by itself.')}>{L('نسخة للتجربة', 'Try-out copy')}</span>}
     {!S.online && <span className="off-chip" data-tip={L('اللي بتكتبه محفوظ هنا وهيتبعت أول ما النت يرجع.', 'What you write is kept here and sent when the connection is back.')}>{L('مفيش اتصال', 'Offline')}</span>}
-    <Seg<Look> value={look.v} set={(v) => setLook({ v })} list={[['dt', 'DigiTell'], ['classic', L('كلاسيك', 'Classic')]]} />
+    <Seg<Look> value={look.look} set={(v) => setLook({ look: v })} list={[['dt', 'DigiTell'], ['classic', L('كلاسيك', 'Classic')]]} />
     <Ib tip={isDark() ? L('وضع فاتح', 'Light mode') : L('وضع غامق', 'Dark mode')} onClick={() => setLook({ mode: isDark() ? 'light' : 'dark' })}>{isDark() ? <Sun size={17} /> : <Moon size={17} />}</Ib>
     <button className="me-b" aria-label={L('حسابي', 'My account')} onClick={(e) => menu(e.currentTarget, meItems, { w: 270, side: 'bottom-end' })}><Face id={S.me.id} s={30} tip={false} /></button>
   </div>

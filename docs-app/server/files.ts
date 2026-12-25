@@ -99,6 +99,15 @@ export function cloneFile(id: string, o: { ws: string; page: string | null; uid:
 export function sendFile(req: Request, res: Response, uid: string | null) {
   const f = get('SELECT * FROM files WHERE id=?', String(req.params.id))
   if (!f || !(mayFile(f, uid, req.headers.cookie) || fileLinkOk(f.id, req.query.k)) || !fs.existsSync(fileAt(f.id))) throw new Deny('not_found', 404)
+  deliver(req, res, f)
+}
+/** A picture that belongs to this workspace, from its address. */
+export function pictureOf(url: string | undefined, ws: string) {
+  const id = /^\/f\/([0-9a-z]+)\//.exec(url || '')?.[1], f = id ? get('SELECT * FROM files WHERE id=? AND ws=?', id, ws) : null
+  return f && /^image\//.test(f.mime) && fs.existsSync(fileAt(f.id)) ? f : null
+}
+/** Sends a file somebody was allowed to have. */
+export function deliver(req: Request, res: Response, f: any) {
   const show = /^(image|video|audio)\//.test(f.mime) || f.mime === 'application/pdf' || f.mime === 'text/plain'
   res.setHeader('X-Content-Type-Options', 'nosniff')
   // A picture file can carry scripts; shown on its own it gets no rights at all.

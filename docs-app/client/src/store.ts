@@ -217,6 +217,13 @@ export function env(): Env {
   })
 }
 
+/** A page that was just opened goes to the top of what was opened lately, as it does on the server. */
+export function sawPage(p: PageMeta) {
+  if (!S.me?.id || p.ws !== S.ws?.id || p.kind === 'sync') return
+  S.recents = [{ id: p.id, title: p.title, icon: p.icon, kind: p.kind, cover: p.cover, img: S.recents.find((r) => r.id === p.id)?.img, at: Date.now() }, ...S.recents.filter((r) => r.id !== p.id)].slice(0, 30)
+  bump('recents')
+}
+
 /* ---------- starting ---------- */
 export async function boot(ws?: string) {
   const b = await call('boot', { ws })

@@ -3,11 +3,12 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, Eye, EyeOff, KeyRound } from 'lucide-react'
 import { ApiError, getJson, post } from './api.ts'
 import { L, lang, rtl, setLang } from './i18n.ts'
-import { Face, Loading, Spin } from './ui.tsx'
+import { S } from './store.ts'
+import { Face, Loading, Mark, Spin } from './ui.tsx'
 
 export function Frame({ children, one }: { children: ReactNode; /** By itself in the middle, without the picture. */ one?: boolean }) {
   return <div className={one ? 'gate one' : 'gate'}>{!one && <div className="gate-pic" style={{ backgroundImage: 'url(/covers/office.jpg)' }}><div><h2>{L('كل شغل الفريق في مكان واحد', 'All of the team’s work in one place')}</h2><p>{L('صفحات وجداول وخطط، بتتكتب مع بعض في نفس اللحظة.', 'Pages, databases and plans, written together at the same moment.')}</p></div></div>}
-    <main><div className="gate-top"><span className="logo"><img src="/logo.png" alt="DigiTell" /></span><b>Docs</b><span className="sp" /><button className="btn sm ghost" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{lang === 'ar' ? 'English' : 'العربية'}</button></div>{children}</main></div>
+    <main><div className="gate-top"><Mark {...S.pub?.brand} /><span className="sp" /><button className="btn sm ghost" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{lang === 'ar' ? 'English' : 'العربية'}</button></div>{children}</main></div>
 }
 const Pass = ({ v, set, place, fresh }: { v: string; set: (v: string) => void; place: string; fresh?: boolean }) => { const [s, setS] = useState(false); return <div className="passf"><input className="inp" type={s ? 'text' : 'password'} required dir="ltr" autoComplete={fresh ? 'new-password' : 'current-password'} placeholder={place} value={v} onChange={(e) => set(e.target.value)} /><button type="button" className="ib" aria-label={s ? L('اخفي', 'Hide') : L('اظهر', 'Show')} onClick={() => setS(!s)}>{s ? <EyeOff size={17} /> : <Eye size={17} />}</button></div> }
 /** A form that says plainly when something is wrong. */

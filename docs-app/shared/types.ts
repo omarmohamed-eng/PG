@@ -1,4 +1,5 @@
 // Types shared by the server and the browser.
+import type { Accent } from './custom.ts'
 import type { FeedNow } from './feeds.ts'
 
 export type Color = 'default' | 'gray' | 'brown' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'pink' | 'red'
@@ -248,6 +249,7 @@ export interface PubCfg {
   until?: number | null
   theme?: 'auto' | 'light' | 'dark'
   look?: 'dt' | 'classic'
+  acc?: Accent
   /** The pages right under this one, as links along the top. */
   nav?: boolean
   /** An address of its own that points at this server. */

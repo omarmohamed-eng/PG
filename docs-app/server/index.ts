@@ -8,12 +8,13 @@ import { WebSocketServer } from 'ws'
 import { get } from './db.ts'
 import { Deny, can, levelFor, roleIn } from './access.ts'
 import { loadAll, pages, users, dbs, wss as workspaces } from './store.ts'
-import { accept, firstOwners, forgot, invite, linkOf, login, logout, mailOn, setup, setupCode, ssoBack, ssoOn, ssoStart, useLink, who, wsOf } from './auth.ts'
+import { accept, firstOwners, forgot, invite, linkOf, login, logout, mailOn, mainWs, setup, setupCode, ssoBack, ssoOn, ssoStart, useLink, who, wsOf } from './auth.ts'
 import { companyDoor } from './company.ts'
 import { demo, demoDoor, demoEnter, demoStart } from './demo.ts'
 import { methods, limit, type Ctx } from './rpc.ts'
 import { conns, endSignIns, lost, send, type Conn } from './rt.ts'
 import { closeAll, freshIndex, joinRoom, leaveRoom, onBinary } from './docs.ts'
+import { brandOut, sendLogo } from './brand.ts'
 import { sendFile, takeUpload } from './files.ts'
 import { daily, tick } from './auto.ts'
 import { tasksOn } from './tasks.ts'
@@ -60,7 +61,7 @@ const own = (req: Request, _res: Response, next: NextFunction) => {
 const json = express.json({ limit: '30mb' })
 
 siteHosts(app, { wrap, own, json, originOf })
-app.get('/api/public', wrap((req) => ({ ok: true, setup: users.size === 0, code: users.size === 0 && process.env.NODE_ENV === 'production', demo: demo.on ? demoDoor() : undefined, company: companyDoor(), mail: mailOn(), sso: ssoOn(), me: !!who(req.headers.cookie), name: 'DigiTell Docs', tasks: tasksOn(), tasksUrl: process.env.TASKS_PUBLIC_URL || null })))
+app.get('/api/public', wrap((req) => ({ ok: true, setup: users.size === 0, code: users.size === 0 && process.env.NODE_ENV === 'production', demo: demo.on ? demoDoor() : undefined, company: companyDoor(), mail: mailOn(), sso: ssoOn(), me: !!who(req.headers.cookie), name: 'DigiTell Docs', tasks: tasksOn(), tasksUrl: process.env.TASKS_PUBLIC_URL || null, brand: brandOut(mainWs()) })))
 app.post('/api/login', own, json, wrap((req, res) => { if (demo.ready && demo.on) throw new Deny('demo_code'); return login(req, res) }))
 app.post('/api/demo', own, json, wrap(demoEnter))
 app.post('/api/setup', own, json, wrap(setup))
@@ -95,6 +96,7 @@ app.post('/api/upload', own, wrap(async (req) => {
   return takeUpload(req, w.uid, ws, page)
 }))
 app.get(['/f/:id', '/f/:id/:name'], (req, res, next) => { try { sendFile(req, res, who(req.headers.cookie)?.uid || null) } catch (e) { next(e) } })
+app.get('/brand/:ws', (req, res, next) => { try { sendLogo(req, res, who(req.headers.cookie)?.uid || null) } catch (e) { next(e) } })
 app.get('/x/:page/:block', (req, res, next) => {
   try {
     const page = String(req.params.page), h = htmlBlock(siteOf(req, page) || who(req.headers.cookie)?.uid || null, page, String(req.params.block))

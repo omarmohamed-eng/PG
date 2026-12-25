@@ -106,14 +106,14 @@ docker run --rm -v digitell-docs-data:/d:ro -v "$PWD":/out node:22-slim sh -c 'c
 
 | Folder | What is in it |
 | --- | --- |
-| `server/` | The engine. `access.ts` who may do what, `pages.ts` pages and sharing, `data.ts` databases, `docs.ts` writing together, `find.ts` search, `compute.ts` formulas, `auto.ts` automations, `site.ts` published pages, `cals.ts` calendar links, `clip.ts` pages saved from the web, `backup.ts` copies |
+| `server/` | The engine. `access.ts` who may do what, `pages.ts` pages and sharing, `data.ts` databases, `docs.ts` writing together, `find.ts` search, `compute.ts` formulas, `auto.ts` automations, `site.ts` published pages, `cals.ts` calendar links, `clip.ts` pages saved from the web, `brand.ts` the company's logo and first look, `backup.ts` copies |
 | `server/import`, `server/export` | Notion, Excel, Word and Markdown in; HTML, PDF, Word, Markdown and CSV out |
 | `server/feeds` | Tables that follow Google Sheets, calendars, GitHub, Jira, Notion, Sprint, Tasks, or any list on the web |
 | `server/ai` | The assistant, agents that work by themselves (`agents.ts` how they work, `crew.ts` making and running them), column filling and meeting notes |
 | `server/api` | The API (`/v1`), and the connection for Claude and ChatGPT (`/mcp`) |
 | `server/templates` | The ready templates, in both languages |
-| `shared/` | The shape of a page, dates, filters and formulas: the same code on the server and in the browser |
-| `client/` | The page, React and plain CSS |
+| `shared/` | The shape of a page, dates, filters, formulas, and what people arrange for themselves (`custom.ts`): the same code on the server and in the browser |
+| `client/` | The page, React and plain CSS. `look.ts` has the looks and colours, `arrange.tsx` and `pins.tsx` the first page and side list that each person puts in order |
 | `test/` | The rules of the engine. The outside services in them are stand-ins, so no key is needed |
 | `deploy/`, `tools/` | The release script and the database copy; the example data and the pictures of the templates |
 

@@ -102,7 +102,7 @@ function Look({ t, own, to, ln: first, close, changed }: { t?: Ready; own?: Own;
 function Frame({ src, name }: { src: string; name: string }) {
   const [box, w] = useSize<HTMLDivElement>(), [on, setOn] = useState(false)
   const wide = w < 620 ? w : Math.max(w, 1200), k = w && wide ? w / wide : 1
-  return <div className={cx('tp-view', on && 'on')} ref={box}>{!on && <Loading />}{!!src && w > 0 && <iframe title={L('معاينة ', 'Preview of ') + name} src={`${src}?embed=1&mode=${isDark() ? 'dark' : 'light'}&look=${look.v}`} onLoad={() => setTimeout(() => setOn(true), 350)} style={{ width: wide, height: `${100 / k}%`, transform: `scale(${k})` }} />}</div>
+  return <div className={cx('tp-view', on && 'on')} ref={box}>{!on && <Loading />}{!!src && w > 0 && <iframe title={L('معاينة ', 'Preview of ') + name} src={`${src}?embed=1&mode=${isDark() ? 'dark' : 'light'}&look=${look.look}&acc=${look.acc}`} onLoad={() => setTimeout(() => setOn(true), 350)} style={{ width: wide, height: `${100 / k}%`, transform: `scale(${k})` }} />}</div>
 }
 
 /* ---------- a copy of a page someone published ---------- */

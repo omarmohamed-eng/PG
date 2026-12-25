@@ -85,6 +85,25 @@ def({
     }
     return out.sort((x, y) => (x.due?.s || '9').localeCompare(y.due?.s || '9') || y.et - x.et).slice(0, 25)
   },
+  /** What carries the person's name on seven days in a row, finished or not. */
+  'home.week': (c, a) => {
+    const ws = str(a.ws, 40), from = str(a.from, 10)
+    if (!roleIn(c.uid, ws)) throw new Deny('no_access')
+    if (!/^\d{4}-\d\d-\d\d$/.test(from) || Number.isNaN(Date.parse(from))) return bad('bad_value')
+    const to = new Date(Date.parse(from) + 6 * 86400000).toISOString().slice(0, 10)
+    const out: { id: string; icon: any; title: string; status: any; done: boolean; due: DateVal; dbTitle: string }[] = []
+    for (const t of given(c.uid, ws)) {
+      const date = t.props.find((p) => p.type === 'date'), st = t.props.find((p) => p.type === 'status'), box = st ? null : t.props.find((p) => p.type === 'checkbox')
+      if (!date) continue
+      for (const r of t.rows) {
+        const v = r.props[date.id] as DateVal | null
+        if (!v?.s || v.s.slice(0, 10) > to || (v.e || v.s).slice(0, 10) < from) continue
+        const o = st?.opts?.find((x) => x.id === r.props[st.id])
+        out.push({ id: r.id, icon: r.icon, title: r.title, status: o ? { name: o.name, color: o.color } : null, done: o?.group === 'done' || !!(box && r.props[box.id]), due: v, dbTitle: t.page.title })
+      }
+    }
+    return out.sort((x, y) => x.due.s.localeCompare(y.due.s) || x.title.localeCompare(y.title)).slice(0, 200)
+  },
 })
 
 /** Someone's own HTML block, served with no access to the app: it runs as if it came from another site. */
