@@ -77,7 +77,7 @@ const TABSETS = { scrum: ['summary', 'timeline', 'backlog', 'board', 'calendar',
 const tidy = (p) => ({ ...p, tabs: p.tabs?.length ? p.tabs : TABSETS[p.kind] || TABSETS.kanban });
 export function setProject(m) { S.projects.set(m.id, tidy(m)); index(); bump(); }
 function index() { const ix = { statuses: new Map(), types: new Map(), sprints: new Map(), releases: new Map(), components: new Map(), levels: new Map(), fields: new Map(S.fields?.map((f) => [f.id, f]) || []) }; for (const p of S.projects.values()) for (const k of Object.keys(ix)) for (const x of p[k] || []) ix[k].set(x.id, { ...x, projectId: p.id }); S.idx = ix; }
-export function applyBoot(b) { Object.assign(S, { ready: true, me: b.me, users: new Map(b.users.map((u) => [u.id, u])), teams: b.teams, projects: new Map(b.projects.map((p) => [p.id, tidy(p)])), fields: b.fields, filters: b.filters, dashboards: b.dashboards, plans: b.plans, settings: b.settings, jql: b.jql, demo: b.demo, admin: b.admin, online: b.online }); index(); applyLook(); bump(); }
+export function applyBoot(b) { if (S.build && b.build && b.build !== S.build && !S.old) { S.old = true; toast(t('There is a new version of Sprint.'), { act: [t('Load it'), () => location.reload()], ms: 6e5 }); } S.build ||= b.build; Object.assign(S, { ready: true, me: b.me, users: new Map(b.users.map((u) => [u.id, u])), teams: b.teams, projects: new Map(b.projects.map((p) => [p.id, tidy(p)])), fields: b.fields, filters: b.filters, dashboards: b.dashboards, plans: b.plans, settings: b.settings, jql: b.jql, demo: b.demo, admin: b.admin, online: b.online }); index(); applyLook(); bump(); }
 export const reboot = async () => applyBoot(await api.get('/boot'));
 export function putItems(list) { for (const i of list) if (i) S.items.set(i.id, i); bump(); }
 /** Loads the items above these ones, so their epic can be shown. */
@@ -107,7 +107,7 @@ export const attempt = async (f, done) => { try { const r = await f(); if (done)
 
 // ---- address
 const read = () => { const [p, q] = location.hash.replace(/^#/, '').split('?'); return { path: p || '/', parts: p.split('/').filter(Boolean).map(decodeURIComponent), q: Object.fromEntries(new URLSearchParams(q || '')) }; };
-S.route = read(); addEventListener('hashchange', () => { S.route = read(); bump(); });
+S.route = read(); addEventListener('hashchange', () => { if (S.old && !document.querySelector('.dialog,.pop')) { location.reload(); return; } S.route = read(); bump(); });
 export const go = (to, replace) => { const h = `#${to}`; if (replace) { history.replaceState(null, '', h); S.route = read(); bump(); } else location.hash = h; };
 export const useRoute = () => use(() => S.route);
 /** Change parts of the address after the ?, null removes one. */

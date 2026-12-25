@@ -293,7 +293,7 @@ export function work(ctx, id, { minutes: m, day: d, note, remaining, userId }) {
 }
 export function dropWork(ctx, id) { const w = get('SELECT * FROM worklogs WHERE id=?', id); if (!w) throw missing(); const it = seeItem(ctx.user, w.item_id); if (w.user_id !== ctx.user.id && !can(ctx.user, project(it.project_id), 'manage')) throw denied(); run('DELETE FROM worklogs WHERE id=?', id); respend(it.id); if (it.remaining != null) update('items', it.id, { remaining: it.remaining + w.minutes }); touched([it.id]); }
 export function saveFile(ctx, itemId, { name, mime, data }) {
-  if (itemId) need(ctx.user, seeItem(ctx.user, itemId).project_id, 'comment'); if (!data?.length) throw bad('empty_file'); if (data.length > 100 * 1024 * 1024) throw bad('file_too_big');
+  if (itemId) need(ctx.user, seeItem(ctx.user, itemId).project_id, 'comment'); if (!data?.length) throw bad('empty_file'); if (data.length > 100 * 1024 * 1024) throw bad('file_too_big'); if (process.env.DEMO === '1' && data.length > 5 * 1024 * 1024) throw bad('demo_file');
   const rel = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`; fs.writeFileSync(path.join(dataDir, 'files', rel), data); const clean = String(name || 'file').replace(/[\\/\0-\x1f]/g, '_').slice(0, 180);
   const id = insert('files', { item_id: itemId || null, user_id: ctx.user.id, name: clean, mime: /^[\w.+-]+\/[\w.+-]+$/.test(mime || '') ? mime : 'application/octet-stream', size: data.length, path: rel, created_at: now() });
   if (itemId) { log(ctx, itemId, 'file', null, id, null, clean); update('items', itemId, { updated_at: now() }); touched([itemId]); } return { id, name: clean, url: `/api/files/${id}/${encodeURIComponent(clean)}` };

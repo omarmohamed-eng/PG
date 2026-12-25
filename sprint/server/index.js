@@ -1,10 +1,11 @@
 // The web server: sign-in, the API, live updates, files and the page itself.
 import express from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { all, dataDir, db, get, insert, open, run, val } from './db.js';
+import { all, dataDir, db, get, insert, open, run, setSetting, setting, val } from './db.js';
 import { isAdmin, need, seeItem, visibleProjects } from './access.js';
 import * as A from './auth.js';
 import * as D from './admin.js';
@@ -24,6 +25,8 @@ import { bad, denied, minutes, missing, now, Oops } from './util.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url))); const BUILD = path.join(root, 'web', 'build');
 const demo = () => process.env.DEMO === '1';
+/** Which build of the page this server gives out. Open pages compare it with their own, and load again after an update. */
+const buildId = (() => { try { return crypto.createHash('sha1').update(fs.readFileSync(path.join(BUILD, 'index.html'))).digest('hex').slice(0, 12); } catch { return ''; } })();
 const cookie = (req) => /(?:^|;\s*)sprint=([^;]+)/.exec(req.headers.cookie || '')?.[1];
 const setCookie = (req, res, t) => res.append('set-cookie', `sprint=${t || ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${t ? 30 * 86400 : 0}${req.secure ? '; Secure' : ''}`);
 function reply(req, res, data) { if (res.headersSent) return; const s = JSON.stringify(data ?? { ok: true }); res.setHeader('content-type', 'application/json; charset=utf-8'); res.setHeader('cache-control', 'no-store'); if (s.length > 2000 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) { res.setHeader('content-encoding', 'gzip'); res.setHeader('vary', 'accept-encoding'); res.end(zlib.gzipSync(s, { level: 4 })); } else res.end(s); }
@@ -34,12 +37,12 @@ function fail(req, res, e) { if (res.headersSent) return res.end(); if (e instan
 
 export function boot(u) {
   const guest = u.role === 'guest', projects = visibleProjects(u, { archived: true }), ids = projects.map((p) => p.id); const people = all('SELECT * FROM users ORDER BY name').filter((x) => !guest || x.id === u.id || ids.some((p) => get('SELECT 1 FROM project_members WHERE project_id=? AND user_id=?', p, x.id)));
-  return { me: W.me(u), users: people.map((x) => ({ ...A.userOut(x), github: guest ? undefined : JSON.parse(x.prefs || '{}').github || undefined })), teams: guest ? [] : W.teams(), projects: projects.map((p) => P.meta(u, p)), fields: all('SELECT * FROM fields WHERE project_id IS NULL ORDER BY sort, id').map((f) => ({ ...f, project_id: undefined, options: JSON.parse(f.options), types: JSON.parse(f.types), required: !!f.required })), filters: W.filters(u), dashboards: W.dashboards(u), plans: guest ? [] : Plans.plans(u), settings: D.publicSettings(), demo: demo(), jql: { fields: FIELDS, funcs: FUNCS }, online: online(), admin: isAdmin(u) };
+  return { me: W.me(u), users: people.map((x) => ({ ...A.userOut(x), github: guest ? undefined : JSON.parse(x.prefs || '{}').github || undefined })), teams: guest ? [] : W.teams(), projects: projects.map((p) => P.meta(u, p)), fields: all('SELECT * FROM fields WHERE project_id IS NULL ORDER BY sort, id').map((f) => ({ ...f, project_id: undefined, options: JSON.parse(f.options), types: JSON.parse(f.types), required: !!f.required })), filters: W.filters(u), dashboards: W.dashboards(u), plans: guest ? [] : Plans.plans(u), settings: D.publicSettings(), build: buildId, demo: demo(), jql: { fields: FIELDS, funcs: FUNCS }, online: online(), admin: isAdmin(u) };
 }
 
 export function makeApp() {
   const app = express(); app.disable('x-powered-by'); if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1);
-  app.use((req, res, next) => { res.set({ 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'x-frame-options': 'SAMEORIGIN', 'permissions-policy': 'camera=(), geolocation=(), microphone=(self)', 'content-security-policy': "default-src 'self'; img-src 'self' https: data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'" }); if (req.secure) res.set('strict-transport-security', 'max-age=31536000'); next(); });
+  app.use((req, res, next) => { res.set({ 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'x-frame-options': 'SAMEORIGIN', 'x-robots-tag': 'noindex, nofollow', 'permissions-policy': 'camera=(), geolocation=(), microphone=(self)', 'content-security-policy': "default-src 'self'; img-src 'self' https: data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'" }); if (req.secure) res.set('strict-transport-security', 'max-age=31536000'); next(); });
   app.get('/healthz', (_, res) => { val('SELECT 1'); res.type('text').send('ok'); });
   // Calls from other systems: they carry their own proof, so no sign-in.
   app.post('/hooks/github/:token', express.raw({ type: () => true, limit: '25mb' }), wrap((c, q) => Dev.github(q.params.token, q.get('x-github-event'), q.body.toString('utf8'), q.get('x-hub-signature-256'))));
@@ -49,7 +52,7 @@ export function makeApp() {
   // ---- before signing in
   api.get('/public/forms/:token', wrap((c, q) => W.publicForm(q.params.token))); api.post('/public/forms/:token', express.json({ limit: '22mb' }), wrap((c, q) => { W.answerPublic(q.params.token, q.body, sent(q.body), q.ip); return { ok: true }; })); api.get('/public/share/:token', wrap((c, q) => { A.limit(`share:${q.ip}`, 200); return W.clientPage(q.params.token); }));
   api.use(guard);
-  api.get('/hello', wrap(() => ({ setup: A.needsSetup(), company: D.publicSettings().company, digitell: !!process.env.DIGITELL_LOGIN_URL, demo: demo() ? all("SELECT * FROM users WHERE active=1 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'member' THEN 2 ELSE 3 END, id LIMIT 12").map(A.userOut) : null })));
+  api.get('/hello', wrap(() => ({ build: buildId, setup: A.needsSetup(), company: D.publicSettings().company, digitell: !!process.env.DIGITELL_LOGIN_URL, demo: demo() ? all("SELECT * FROM users WHERE active=1 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'member' THEN 2 ELSE 3 END, id LIMIT 12").map(A.userOut) : null })));
   const enter = (q, res, t) => { setCookie(q, res, t); return { ok: true }; }; const proof = (req, res, next) => req.get('x-sprint') || req.bearer ? next() : fail(req, res, denied('no_header'));
   api.post('/login', json, proof, wrap(async (c, q, res) => enter(q, res, (await A.login({ ...q.body, ip: q.ip, ua: q.get('user-agent') })).token))); api.post('/setup', json, proof, wrap(async (c, q, res) => enter(q, res, await A.setup(q.body, q.ip, q.get('user-agent'))))); api.get('/join/:t', wrap((c, q) => { const i = A.invited(q.params.t); return { name: i.user.name, email: i.user.email }; })); api.post('/join/:t', json, proof, wrap(async (c, q, res) => enter(q, res, await A.join(q.params.t, q.body, q.ip, q.get('user-agent')))));
   api.post('/demo', json, proof, wrap((c, q, res) => { if (!demo()) throw missing(); const u = get('SELECT * FROM users WHERE id=? AND active=1', Number(q.body.userId)); if (!u) throw missing(); return enter(q, res, A.session(u.id, q.ip, q.get('user-agent'))); }));
@@ -95,8 +98,13 @@ export function makeApp() {
   app.use(express.static(BUILD, { index: false, maxAge: '1h' })); app.get(['/', '/f/:token', '/s/:token'], (_, res) => { res.set('cache-control', 'no-cache'); res.sendFile(path.join(BUILD, 'index.html')); }); app.use((_, res) => res.status(404).type('text').send('Not found')); app.use((e, req, res, next) => { fail(req, res, e); }); return app;
 }
 export async function start({ port = Number(process.env.PORT) || 3000, file = process.env.DB_FILE || path.join(root, 'data', 'sprint.db') } = {}) {
-  open(file); if (demo() && A.needsSetup()) { const { seed } = await import('./seed.js'); seed(); } const own = process.env.OWNER_EMAIL?.toLowerCase(); if (own && !get('SELECT 1 FROM users WHERE email=?', own)) insert('users', { email: own, name: process.env.OWNER_NAME || own.split('@')[0], role: 'owner', created_at: now() });
+  open(file);
+  // In a demo anyone comes in as anyone, so it only runs on data it made itself.
+  if (demo() && A.needsSetup()) { const { seed } = await import('./seed.js'); seed(); setSetting('demo', true); } else if (demo() && !setting('demo')) throw new Error('DEMO=1 would let anyone into this database without a password. It is only for data the demo made. Take DEMO out, or use another DB_FILE.');
+  const list = (v) => String(v || '').split(',').map((x) => x.trim()), names = list(process.env.OWNER_NAME); list(process.env.OWNER_EMAIL?.toLowerCase()).forEach((email, n) => { if (email && !get('SELECT 1 FROM users WHERE email=?', email)) insert('users', { email, name: names[n] || email.split('@')[0], role: 'owner', created_at: now() }); });
   const app = makeApp(), server = app.listen(port, () => { console.log(`DigiTell Sprint is on http://localhost:${port}`); if (A.needsSetup()) console.log(`First run: open the page and use this code to make the owner account: ${A.setupCode}`); }); const every = [setInterval(() => Rules.tick(), 30000), setInterval(() => { A.tidy(); D.dailyBackup(); }, 36e5)]; if (!demo()) D.dailyBackup();
-  const stop = () => { every.forEach(clearInterval); closeAll(); server.close(() => { db.close(); process.exit(0); }); setTimeout(() => process.exit(0), 5000).unref(); }; process.once('SIGTERM', stop); process.once('SIGINT', stop); return server;
+  const stop = () => { every.forEach(clearInterval); closeAll(); server.close(() => { db.close(); process.exit(0); }); setTimeout(() => process.exit(0), 5000).unref(); }; process.once('SIGTERM', stop); process.once('SIGINT', stop);
+  if (demo() && Number(process.env.DEMO_HOURS)) setTimeout(stop, Number(process.env.DEMO_HOURS) * 36e5).unref(); // Docker starts it again, with new example data
+  return server;
 }
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await start();
