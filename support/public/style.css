@@ -28,7 +28,7 @@ svg{flex:none;display:block}[dir=ltr] .flip{transform:scaleX(-1)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px}
 .ch{width:var(--z,26px);height:var(--z,26px);border-radius:8px;display:inline-flex;align-items:center;justify-content:center;flex:none}
 .ch.whatsapp{background:#def3e6;color:#1c7a4b}.ch.web{background:#e2eafb;color:#2b4f9c}.ch.phone{background:#fae1e8;color:#8c2f4b}.ch.manual{background:#fbeccf;color:#7a4b12}.ch.email{background:#ece5f8;color:#5b3f8c}
-[data-theme=dark] .ch{filter:brightness(.86) saturate(1.1)}
+[data-theme=dark] .pill.ty{color:color-mix(in srgb,var(--c) 38%,#fff)}[data-theme=dark] .ch{filter:brightness(.86) saturate(1.1)}
 input,select,textarea{border:1px solid var(--line);background:var(--card);border-radius:11px;padding:9px 12px;width:100%;min-width:0}
 select{appearance:none;padding-inline-end:32px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23557080' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat left 11px center}[dir=ltr] select{background-position:right 11px center}
 input::placeholder,textarea::placeholder{color:var(--mut);opacity:.85}
