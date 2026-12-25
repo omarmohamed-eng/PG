@@ -10,7 +10,7 @@ import type { DateVal } from '../../../shared/types.ts'
 import { fold } from '../../../shared/engine.ts'
 import { call, copyText } from '../api.ts'
 import { keyOf, L, lang, rtl } from '../i18n.ts'
-import { env, putPage, refOf, S, toast, tryIt, UNTITLED, useT } from '../store.ts'
+import { env, oops, putPage, refOf, S, toast, tryIt, UNTITLED, useT } from '../store.ts'
 import { cx, Face, Ib, keys, Menu, menu, people, PIcon, pop, touch, type Anchor, type Item } from '../ui.tsx'
 import { colorItems, findEmos, loadEmos, PagePick, pickIcon, readDate } from '../pickers.tsx'
 import { urlOf } from '../actions.tsx'
@@ -418,13 +418,13 @@ askUrl.f = (ed, url, from, to) => {
   const alone = (() => { const $p = ed.state.doc.resolve(from); return $p.parent.type.name === 'line' && !inTable(ed) })()
   const items: Item[] = own
     ? [{ text: L('اسم الصفحة', 'Mention page'), icon: <AtSign />, f: () => swap(schema.nodes.mention.create({ k: 'page', id: own, text: refOf(own)?.title || '', uid: bid() }), false) }, ...(alone ? [{ text: L('بلوك لينك للصفحة', 'Link to page'), icon: <FileText />, f: () => swap(schema.nodes.page.create({ id: bid(), pid: own, link: true }), true) }] : []), { text: L('سيبه لينك', 'Keep as link'), icon: <Link2 />, f: () => ed.view.focus() }]
-    : [{ text: L('سيبه لينك', 'Keep as link'), icon: <Link2 />, f: () => ed.view.focus() }, ...(alone ? [{ text: L('كارت للينك', 'Bookmark'), icon: <Bookmark />, f: () => swap(schema.nodes.bookmark.create({ id: bid(), url }), true) }, { text: m ? L('اعرضه هنا', 'Show it here') : k ? L(`اعرض ${NAMES[k]} هنا`, `Embed ${NAMES[k]}`) : L('اعرض الموقع هنا', 'Embed'), icon: <Frame />, f: () => swap(m ? schema.nodes.media.create({ id: bid(), k: m, src: url, name: decodeURIComponent(u.pathname.split('/').pop() || '') }) : schema.nodes.embed.create({ id: bid(), url, kind: k }), true) }] : [])]
+    : [{ text: L('سيبه لينك', 'Keep as link'), icon: <Link2 />, f: () => ed.view.focus() }, ...(alone ? [{ text: L('كارت للينك', 'Bookmark'), icon: <Bookmark />, f: () => swap(schema.nodes.bookmark.create({ id: bid(), url }), true) }, ...(k || m || !S.me?.id ? [] : [{ text: L('كلام الصفحة كله هنا', 'The whole text of the page'), icon: <Newspaper />, f: () => { const b = blockAt(ed.state.doc.resolve(from)); ed.view.focus(); if (b) import('../clipper.tsx').then((x) => x.intoPage(ed, url, b.node.attrs.id)).catch(oops) } }]), { text: m ? L('اعرضه هنا', 'Show it here') : k ? L(`اعرض ${NAMES[k]} هنا`, `Embed ${NAMES[k]}`) : L('اعرض الموقع هنا', 'Embed'), icon: <Frame />, f: () => swap(m ? schema.nodes.media.create({ id: bid(), k: m, src: url, name: decodeURIComponent(u.pathname.split('/').pop() || '') }) : schema.nodes.embed.create({ id: bid(), url, kind: k }), true) }] : [])]
   if (items.length < 2) return
   const c = ed.view.coordsAtPos(to)
   let done = false
   const shut = pop(new DOMRect(c.left - 10, c.top, 10, c.bottom - c.top), (close) => <PasteMenu items={items} close={() => { done = true; close() }} ed={ed} />, { w: 220, cls: 'mini' })
-  // Typing on means the link was fine as it is.
-  const off = ed.on('doc', () => { off(); if (!done) shut() })
+  // Typing on means the link was fine as it is. The first word of a change is of the paste itself.
+  const doc = ed.state.doc, off = ed.on('doc', () => { if (ed.state.doc === doc) return; off(); if (!done) shut() })
 }
 function PasteMenu({ items, close, ed }: { items: Item[]; close: () => void; ed: Ed }) {
   const [n, setN] = useState(0)

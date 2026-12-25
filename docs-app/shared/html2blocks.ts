@@ -235,8 +235,9 @@ export const langOf = (s?: string) => { const k = (s || 'plain').toLowerCase().t
 export function embedKind(u: string): string {
   try {
     const h = new URL(u).hostname.replace(/^www\./, '')
-    const t: [RegExp, string][] = [[/youtube\.com|youtu\.be/, 'youtube'], [/vimeo\.com/, 'vimeo'], [/loom\.com/, 'loom'], [/figma\.com/, 'figma'], [/docs\.google|drive\.google/, 'gdrive'], [/google\.[a-z.]+$|goo\.gl/, /\/maps/.test(u) ? 'gmaps' : ''], [/spotify\.com/, 'spotify'], [/soundcloud\.com/, 'soundcloud'], [/miro\.com/, 'miro'], [/codepen\.io/, 'codepen'], [/typeform\.com/, 'typeform'], [/airtable\.com/, 'airtable'], [/canva\.com/, 'canva'], [/twitter\.com|x\.com/, 'x'], [/instagram\.com/, 'instagram'], [/tiktok\.com/, 'tiktok'], [/lookerstudio\.google|datastudio\.google/, 'looker']]
-    return t.find(([r, k]) => k && r.test(h))?.[1] || ''
+    // The whole name of the site: "x.com" is also how dropbox.com and netflix.com end.
+    const t: [RegExp, string][] = [[/youtube(-nocookie)?\.com|youtu\.be/, 'youtube'], [/vimeo\.com/, 'vimeo'], [/loom\.com/, 'loom'], [/figma\.com/, 'figma'], [/(docs|drive)\.google\.com/, 'gdrive'], [/google\.[a-z.]+|goo\.gl/, /\/maps/.test(u) || h === 'maps.app.goo.gl' ? 'gmaps' : ''], [/spotify\.com/, 'spotify'], [/soundcloud\.com/, 'soundcloud'], [/miro\.com/, 'miro'], [/codepen\.io/, 'codepen'], [/typeform\.com/, 'typeform'], [/airtable\.com/, 'airtable'], [/canva\.com/, 'canva'], [/twitter\.com|x\.com/, 'x'], [/instagram\.com/, 'instagram'], [/tiktok\.com/, 'tiktok'], [/(lookerstudio|datastudio)\.google\.com/, 'looker']]
+    return t.find(([r, k]) => k && new RegExp(`(^|\\.)(${r.source})$`).test(h))?.[1] || ''
   } catch { return '' }
 }
 const extKind = (name: string, mime = ''): string => {

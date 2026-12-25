@@ -164,7 +164,7 @@ function wsItems(): Item[] {
     ...(isGuest() ? [] : [{ text: L('مساحة عمل جديدة', 'New workspace'), icon: <Plus />, f: async () => { const { askText } = await import('./ui.tsx'); const n = await askText({ title: L('اسم مساحة العمل', 'Workspace name'), yes: L('اعملها', 'Create') }); if (n?.trim()) { const r = await tryIt(call('ws.new', { name: n.trim() })); if (r) switchWs(r.id) } } } as Item]),
   ]
 }
-export function switchWs(id: string) { savePrefsWs(id).then(() => { setLocal('tabs', null); location.href = '/' }) }
+export function switchWs(id: string, to = '/') { savePrefsWs(id).then(() => { setLocal('tabs', null); location.href = to }) }
 const savePrefsWs = (id: string) => call('boot', { ws: id })
 export function meItems(): Item[] {
   return [

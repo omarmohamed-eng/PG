@@ -1,14 +1,15 @@
 // Ctrl+K: finding anything, and doing common things by name.
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpDown, Calendar, CaseSensitive, CornerDownLeft, FileText, Folder, Inbox, LayoutTemplate, Moon, Plus, Search, Settings, Sparkles, Table2, User, X } from 'lucide-react'
+import { ArrowUpDown, Calendar, CaseSensitive, CornerDownLeft, FileText, Folder, Globe, Inbox, LayoutTemplate, Moon, Plus, Search, Settings, Sparkles, Table2, User, X } from 'lucide-react'
 import { call } from './api.ts'
 import { ago, L } from './i18n.ts'
 import { nameOf, oops, S, UNTITLED } from './store.ts'
 import { cx, menu, modal, PIcon, pop, Spin } from './ui.tsx'
 import { go, openPage } from './route.ts'
-import { newPage } from './actions.tsx'
+import { newPage, spaceIcon } from './actions.tsx'
 import { isDark, setLook } from './look.ts'
 import { aiOn } from './aistore.ts'
+import { fullUrl, isUrl } from './editor/embeds.ts'
 import { PagePick, PeoplePick } from './pickers.tsx'
 
 let shut: (() => void) | null = null
@@ -27,10 +28,13 @@ function SearchWin({ close, q0 }: { close: () => void; q0: string }) {
     return () => { live = false; clearTimeout(t) }
   }, [q, JSON.stringify(f)])
   useEffect(() => { box.current?.querySelector('.at')?.scrollIntoView({ block: 'nearest' }) }, [at])
-  const plain = !q && !Object.values(f).some(Boolean)
+  const plain = !q && !Object.values(f).some(Boolean), page = isUrl(q)
+  const web = { t: page ? L('احفظ الصفحة دي من الويب', 'Save this page from the web') : L('احفظ صفحة من الويب', 'Save a page from the web'), k: 'web clipper save link url ويب لينك رابط موقع مقال ' + (page && q), i: <Globe size={17} />, f: () => { import('./clipper.tsx').then((m) => m.clipWin({ url: page ? fullUrl(q) : '' })).catch(oops) } }
   const acts = [
+    ...(page ? [web] : []),
     { t: q ? L(`صفحة جديدة باسم "${q}"`, `New page called "${q}"`) : L('صفحة جديدة', 'New page'), k: 'new page جديد', i: <Plus size={17} />, f: () => newPage({}, { title: q }) },
     { t: L('جدول جديد', 'New database'), k: 'new database table', i: <Table2 size={17} />, f: () => newPage({}, { kind: 'db', title: '' }) },
+    ...(page ? [] : [web]),
     { t: L('القوالب', 'Templates'), k: 'templates', i: <LayoutTemplate size={17} />, f: () => go('/templates') },
     { t: L('الوارد', 'Inbox'), k: 'inbox notifications', i: <Inbox size={17} />, f: () => go('/inbox') },
     { t: L('الإعدادات', 'Settings'), k: 'settings', i: <Settings size={17} />, f: () => { import('./settings.tsx').then((m) => m.openSettings()) } },
@@ -47,7 +51,7 @@ function SearchWin({ close, q0 }: { close: () => void; q0: string }) {
       {chip(f.sort, <ArrowUpDown size={14} />, f.sort === 'edited' ? L('آخر تعديل', 'Last edited') : f.sort === 'created' ? L('الأحدث', 'Newest') : L('الأقرب', 'Best match'), (e) => menu(e.currentTarget, [['', L('الأقرب', 'Best match')], ['edited', L('آخر تعديل', 'Last edited')], ['created', L('الأحدث', 'Newest')]].map(([k, t]) => ({ text: t, on: (f.sort || '') === k, f: () => setF({ ...f, sort: k || undefined }) }))))}
       {chip(f.titles, <CaseSensitive size={15} />, L('العنوان بس', 'Title only'), () => setF({ ...f, titles: !f.titles }))}
       {chip(f.by?.length, <User size={14} />, f.by?.length ? (f.by.length === 1 ? nameOf(f.by[0]) : L(`${f.by.length} أشخاص`, `${f.by.length} people`)) : L('مين عملها', 'Created by'), (e) => pop(e.currentTarget, (cl) => <PeoplePick value={f.by || []} close={cl} set={(by) => setF((x) => ({ ...x, by: by.length ? by : undefined }))} />, { w: 280 }), () => setF({ ...f, by: undefined }))}
-      {chip(f.in, <Folder size={14} />, f.inName || L('جوه', 'In'), (e) => pop(e.currentTarget, (cl) => <PagePick close={cl} pick={(p) => setF((x) => ({ ...x, in: p.id, inName: p.title || UNTITLED() }))} extra={() => S.spaces.map((s) => ({ text: s.name, icon: <Folder size={16} />, f: () => setF((x) => ({ ...x, in: s.id, inName: s.name })) }))} />, { w: 300 }), () => setF({ ...f, in: undefined, inName: undefined }))}
+      {chip(f.in, <Folder size={14} />, f.inName || L('جوه', 'In'), (e) => pop(e.currentTarget, (cl) => <PagePick close={cl} pick={(p) => setF((x) => ({ ...x, in: p.id, inName: p.title || UNTITLED() }))} spaces={S.spaces.map((s) => ({ text: s.name, icon: spaceIcon(s, 18), f: () => setF((x) => ({ ...x, in: s.id, inName: s.name })) }))} />, { w: 300 }), () => setF({ ...f, in: undefined, inName: undefined }))}
       {chip(f.since, <Calendar size={14} />, day(f.since) || L('التاريخ', 'Date'), (e) => menu(e.currentTarget, [1, 7, 30, 365].map((n) => ({ text: day(n), on: f.since === n, f: () => setF({ ...f, since: n }) }))), () => setF({ ...f, since: undefined }))}
       {chip(f.kind, <FileText size={14} />, f.kind === 'db' ? L('جداول', 'Databases') : f.kind === 'page' ? L('صفحات', 'Pages') : L('النوع', 'Type'), (e) => menu(e.currentTarget, [{ text: L('صفحات', 'Pages'), icon: <FileText />, on: f.kind === 'page', f: () => setF({ ...f, kind: 'page' }) }, { text: L('جداول', 'Databases'), icon: <Table2 />, on: f.kind === 'db', f: () => setF({ ...f, kind: 'db' }) }]), () => setF({ ...f, kind: undefined }))}
     </div>

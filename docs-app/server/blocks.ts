@@ -13,6 +13,11 @@ import { arr, bad, def, limit, safeFetch, str } from './rpc.ts'
 /* ---------- link cards ---------- */
 const metas = new Map<string, { at: number; v: any }>()
 const abs = (u: string | undefined, base: string) => { try { const x = new URL(u || '', base); return /^https?:$/.test(x.protocol) && u ? x.href.slice(0, 2000) : '' } catch { return '' } }
+/** A page of the web as text, whichever alphabet table it was written with. */
+export function pageText(type: string, body: Buffer): string {
+  const set = /charset=["']?([\w-]+)/i.exec(type)?.[1] || /<meta[^>]+charset=["']?([\w-]+)/i.exec(body.subarray(0, 3000).toString('latin1'))?.[1] || 'utf-8'
+  try { return new TextDecoder(set).decode(body) } catch { return new TextDecoder().decode(body) }
+}
 export async function linkMeta(url: string): Promise<{ title: string; desc: string; img: string; fav: string }> {
   const hit = metas.get(url)
   if (hit && Date.now() - hit.at < 3600000) return hit.v
@@ -20,8 +25,6 @@ export async function linkMeta(url: string): Promise<{ title: string; desc: stri
   const out = { title: '', desc: '', img: '', fav: '' }
   const type = String(r.headers.get('content-type') || '')
   if (r.status < 400 && /html|xml/.test(type)) {
-    let set = /charset=([\w-]+)/i.exec(type)?.[1] || /<meta[^>]+charset=["']?([\w-]+)/i.exec(r.body.subarray(0, 3000).toString('latin1'))?.[1] || 'utf-8'
-    try { new TextDecoder(set) } catch { set = 'utf-8' }
     const m: Record<string, string> = {}
     let title = '', icon = ''
     const walk = (n: any) => {
@@ -31,7 +34,7 @@ export async function linkMeta(url: string): Promise<{ title: string; desc: stri
       if (n.nodeName === 'link' && /(^|\s)icon(\s|$)/i.test(a.rel || '') && a.href && !icon) icon = a.href
       if (n.nodeName !== 'body') for (const c of n.childNodes || []) walk(c)
     }
-    walk(parse(new TextDecoder(set).decode(r.body.subarray(0, 600000))))
+    walk(parse(pageText(type, r.body.subarray(0, 600000))))
     out.title = (m['og:title'] || m['twitter:title'] || title).trim().replace(/\s+/g, ' ').slice(0, 300)
     out.desc = (m['og:description'] || m['twitter:description'] || m.description || '').trim().replace(/\s+/g, ' ').slice(0, 500)
     out.img = abs(m['og:image'] || m['twitter:image'], r.url)

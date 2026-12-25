@@ -203,6 +203,8 @@ export interface PageOpt {
   template?: { text?: string; by?: string; at?: number }
   /** Which ready-made template a copy on the shelf belongs to. */
   shelf?: string
+  /** The address of the web page this one was saved from. */
+  src?: string
 }
 
 export interface PageMeta {

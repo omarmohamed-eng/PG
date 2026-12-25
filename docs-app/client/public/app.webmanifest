@@ -6,6 +6,7 @@
   "display": "standalone",
   "background_color": "#f1efec",
   "theme_color": "#f1efec",
+  "share_target": { "action": "/clip", "method": "GET", "params": { "title": "title", "text": "text", "url": "url" } },
   "icons": [
     { "src": "/icon.svg", "type": "image/svg+xml", "sizes": "any" },
     { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any" },

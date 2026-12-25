@@ -8,10 +8,10 @@ import { call } from './api.ts'
 import { ago, count, errText, L, lang, rtl, when } from './i18n.ts'
 import { bump, nameOf, oops, putPage, S, toast, tryIt, UNTITLED, useT } from './store.ts'
 import { ask, cx, Face, Ib, Loading, menu, modal, Seg, Spin, Sw, type Item } from './ui.tsx'
-import { wherePop, type Spot } from './actions.tsx'
+import { placeOf, wherePop, type Spot } from './actions.tsx'
 import { go, pagePath } from './route.ts'
 import { bid, schema } from '../../shared/schema.ts'
-import { K, place, Sheet, Steps, useSpot } from './import.tsx'
+import { K, Sheet, Steps, useSpot } from './import.tsx'
 import { TypeIcon } from './db/types.tsx'
 import { everyText, feedName, feedNow, FeedTile, KIND, rowsText } from './feedkinds.tsx'
 import type { Ed } from './editor/ed.ts'
@@ -197,7 +197,7 @@ function Check1({ kind, d, seen: s0, o, busy, err, look, back, close }: { kind: 
   }
   const make = async () => {
     setMaking(true)
-    const at = o.ed && !o.ed.dead ? { parent: o.ed.id, inline: true, block: false } : place(spot)
+    const at = o.ed && !o.ed.dead ? { parent: o.ed.id, inline: true, block: false } : placeOf(spot)
     const p = await tryIt(call('feed.make', { look: seen.look, ...at, title: name, every, grow, keep, cols: cols.map(({ key, name, type, order }) => ({ key, name, type, order })) }))
     setMaking(false)
     if (!p) return

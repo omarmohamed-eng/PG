@@ -1,6 +1,6 @@
 // Choosing things: icons, covers, dates, people, pages, colours.
 import { GRADS } from '../../shared/covers.ts'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ImagePlus, Search, Shuffle, Trash2, Upload, UserPlus } from 'lucide-react'
 import type { Color, Cover, DateVal, Icon } from '../../shared/types.ts'
 import { COLORS } from '../../shared/types.ts'
@@ -165,7 +165,8 @@ export const PEOPLE_NONE = <UserPlus size={15} />
 
 /* ---------- pages ---------- */
 /** Finds a page or database by name, with an extra choice such as "make a new one". */
-export function PagePick({ pick, close, kind, extra, skip, place }: { pick: (p: any) => void; close: () => void; kind?: 'page' | 'db'; extra?: (q: string) => Item[]; skip?: (p: any) => boolean; place?: string }) {
+/** `spaces` stand before the pages and are looked through by name; `extra` is always offered, after them. */
+export function PagePick({ pick, close, kind, spaces, extra, skip, place }: { pick: (p: any) => void; close: () => void; kind?: 'page' | 'db'; spaces?: Item[]; extra?: Item[]; skip?: (p: any) => boolean; place?: string }) {
   const [q, setQ] = useState('')
   const [list, setList] = useState<any[] | null>(null)
   const [at, setAt] = useState(0)
@@ -175,14 +176,15 @@ export function PagePick({ pick, close, kind, extra, skip, place }: { pick: (p: 
     const t = setTimeout(() => { (kind === 'db' ? call('db.list', { ws: S.ws.id, q }) : call('search', { ws: S.ws.id, q, titles: true, plain: true, n: 30, kind }).then((r) => r.list)).then((l) => { if (live) { setList(l.filter((p: any) => !skip?.(p))); setAt(0) } }).catch(oops) }, q ? 140 : 0)
     return () => { live = false; clearTimeout(t) }
   }, [q])
-  const rows: { p?: any; i?: Item }[] = [...(list || []).map((p) => ({ p })), ...(extra?.(q) || []).map((i) => ({ i }))]
+  const near = (spaces || []).filter((i) => fold(i.text || '').includes(fold(q.trim())))
+  const rows: { p?: any; i?: Item }[] = [...near.map((i) => ({ i })), ...(list || []).map((p) => ({ p })), ...(extra || []).map((i) => ({ i }))]
   const go = (r?: { p?: any; i?: Item }) => { if (!r) return; if (r.p) pick(r.p); else r.i!.f?.(); close() }
   useEffect(() => { box.current?.querySelector('.at')?.scrollIntoView({ block: 'nearest' }) }, [at])
   return <div className="menu" ref={box}>
     <div className="msearch"><Search size={15} /><input autoFocus={!touch} value={q} placeholder={place || L('ابحث عن صفحة', 'Search pages')} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setAt((n) => Math.min(rows.length - 1, n + 1)) } if (e.key === 'ArrowUp') { e.preventDefault(); setAt((n) => Math.max(0, n - 1)) } if (e.key === 'Enter') { e.preventDefault(); go(rows[at]) } }} /></div>
-    <div className="mlist">{!list && <div className="mempty"><Spin /></div>}
-      {rows.map((r, n) => <div key={r.p?.id || r.i!.text} className={cx('mi', n === at && 'at', !!(r.p?.crumbs?.length || r.p?.up) && 'tall')} onPointerMove={() => n !== at && setAt(n)} onClick={() => go(r)}>
-        <span className="mic">{r.p ? <PIcon icon={r.p.icon} kind={kind || r.p.kind} /> : r.i!.icon}</span><span className="mtx"><span dir="auto">{r.p ? r.p.title || UNTITLED() : r.i!.text}</span>{r.p && (r.p.crumbs?.length || r.p.up) ? <small dir="auto">{r.p.up ?? r.p.crumbs.map((x: string) => x || UNTITLED()).join(' / ')}</small> : null}</span></div>)}
+    <div className="mlist">{!list && !near.length && <div className="mempty"><Spin /></div>}
+      {rows.map((r, n) => <Fragment key={r.p?.id || 'i' + n}>{!!n && n === near.length && r.p && <div className="mhead">{L('صفحات', 'Pages')}</div>}<div className={cx('mi', n === at && 'at', !!(r.p?.crumbs?.length || r.p?.up) && 'tall')} onPointerMove={() => n !== at && setAt(n)} onClick={() => go(r)}>
+        <span className="mic">{r.p ? <PIcon icon={r.p.icon} kind={kind || r.p.kind} /> : r.i!.icon}</span><span className="mtx"><span dir="auto">{r.p ? r.p.title || UNTITLED() : r.i!.text}</span>{r.p && (r.p.crumbs?.length || r.p.up) ? <small dir="auto">{r.p.up ?? r.p.crumbs.map((x: string) => x || UNTITLED()).join(' / ')}</small> : null}</span></div></Fragment>)}
       {list && !rows.length && <div className="mempty">{L('مفيش نتايج', 'No results')}</div>}</div>
   </div>
 }

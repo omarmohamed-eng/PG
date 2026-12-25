@@ -117,7 +117,7 @@ export function copyTree(root: string, to: { ws: string; parent?: string | null;
 const dbsUnder = (root: string) => { const s = new Set([root]); for (const p of below(root)) if (p.kind === 'db') s.add(p.id); return s }
 
 /** Page options a person sets. What the app notes there for itself is not among them. */
-const ownOpt = (o: any) => { const { shelf: _s, template: _t, form: _f, ...rest } = obj(o, 4000); return rest }
+const ownOpt = (o: any) => { const { shelf: _s, template: _t, form: _f, src: _u, ...rest } = obj(o, 4000); return rest }
 
 /* ---------- opening ---------- */
 export const lite = (p: PRec) => ({ id: p.id, title: p.title, icon: p.icon, kind: p.kind, parent: p.parent, ...(isRow(p) ? { row: true } : {}), ...(p.trashed ? { trashed: p.trashed } : {}) })

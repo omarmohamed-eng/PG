@@ -48,7 +48,7 @@ function Source({ ed, id }: { ed: Ed; id: string; open: boolean }) {
   }
   const fresh = async () => { setBusy(true); const p = await tryIt(call('page.create', { parent: ed.id, kind: 'db', view: 'table', inline: true, block: false })); if (p) { putPage(p); freshDb.id = p.id; put({ db: p.id, link: false }) } setBusy(false) }
   if (!ed.o.edit) return null
-  return <div className="dbsrc"><b><bdi>{L('اعرض بيانات من أي جدول؟', 'Which database should this show?')}</bdi></b>{busy ? <Loading /> : <PagePick kind="db" close={() => {}} pick={use} place={L('ابحث عن جدول', 'Search databases')} extra={() => [{ text: L('جدول جديد فاضي', 'New empty database'), icon: <Plus size={17} />, f: fresh }]} />}</div>
+  return <div className="dbsrc"><b><bdi>{L('اعرض بيانات من أي جدول؟', 'Which database should this show?')}</bdi></b>{busy ? <Loading /> : <PagePick kind="db" close={() => {}} pick={use} place={L('ابحث عن جدول', 'Search databases')} extra={[{ text: L('جدول جديد فاضي', 'New empty database'), icon: <Plus size={17} />, f: fresh }]} />}</div>
 }
 
 interface BoxO { db: string; owner: string; page: string; view?: string; full?: boolean; mayPage?: boolean; ed?: Ed; block?: string; link?: boolean }

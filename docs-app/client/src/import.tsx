@@ -1,6 +1,6 @@
 // Bringing work in: where it comes from, a look at what was found, then the writing, with a way back.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleAlert, Download, Eye, EyeOff, FileArchive, FileCode2, FileSpreadsheet, FileText, FolderOpen, KeyRound, LayoutTemplate, NotebookText, Plus, RotateCcw, Search, Upload, Users, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleAlert, Download, Eye, EyeOff, FileArchive, FileCode2, FileSpreadsheet, FileText, FolderOpen, Globe, KeyRound, LayoutTemplate, NotebookText, Plus, RotateCcw, Search, Upload, Users, X } from 'lucide-react'
 import type { Icon, Prop, PropType } from '../../shared/types.ts'
 import type { FeedKind } from '../../shared/feeds.ts'
 import { fold } from '../../shared/engine.ts'
@@ -9,7 +9,7 @@ import { ago, count, errText, fname, iso, L, lang, rtl } from './i18n.ts'
 import { bump, isAdmin, isGuest, oops, person, refOf, S, toast, tryIt, UNTITLED, useT } from './store.ts'
 import { ask, cx, Face, Ib, Loading, menu, modal, people, PIcon, pop, Spin, Sw, type Item } from './ui.tsx'
 import { PeoplePick } from './pickers.tsx'
-import { mySpot, pageSpot, wherePop, type Spot } from './actions.tsx'
+import { mySpot, pageSpot, placeOf, wherePop, type Spot } from './actions.tsx'
 import { keepWin } from './kept.tsx'
 import { feedName, FeedTile } from './feedkinds.tsx'
 import { go, openPage, R, setQuery, useRoute } from './route.ts'
@@ -161,7 +161,7 @@ function Drop({ take, over, big, notion }: { take: (l: Some[]) => void; over: bo
   </div>
 }
 function Start({ take, over, to }: { take: (l: Some[]) => void; over: boolean; to: string | null }) {
-  const [feeds, setFeeds] = useState<FeedKind[]>([])
+  const [feeds, setFeeds] = useState<FeedKind[]>([]), [web, setWeb] = useState('')
   useEffect(() => { call('feed.kinds', {}).then((r) => setFeeds(r.list)).catch(oops) }, [])
   const card = (from: string, I: any, c: string, t: string, d: string, badge?: string) => <button className="im-card" onClick={() => setQuery({ from })}><span className={cx('im-t', c)}><I size={20} /></span><span className="sp"><b>{t}{badge && <em>{badge}</em>}</b><small>{d}</small></span></button>
   const kind = (I: any, c: string, t: string, accept: string) => <button className="im-kind" onClick={async () => take(some(await pickFiles(accept, true)))}><span className={cx('im-t s', c)}><I size={17} /></span>{t}</button>
@@ -175,6 +175,9 @@ function Start({ take, over, to }: { take: (l: Some[]) => void; over: boolean; t
     </div>
     <h2>{L('من برامج تانية', 'From other apps')}</h2>
     <div className="im-kinds">{kind(FileSpreadsheet, 'c-green', L('Excel وCSV', 'Excel and CSV'), '.xlsx,.xlsm,.csv,.tsv')}{kind(FileText, 'c-blue', 'Word', '.docx')}{kind(NotebookText, 'c-purple', L('Markdown وObsidian', 'Markdown and Obsidian'), '.md,.markdown,.zip')}{kind(FileCode2, 'c-red', L('HTML ونصوص', 'HTML and text'), '.html,.htm,.txt,.zip')}</div>
+    <h2>{L('صفحة من الويب', 'A page from the web')}</h2>
+    <form className="im-key" onSubmit={(e) => { e.preventDefault(); if (web.trim()) import('./clipper.tsx').then((m) => { m.clipWin({ url: web.trim(), to }); setWeb('') }).catch(oops) }}><Globe size={18} /><input dir="ltr" inputMode="url" autoComplete="off" spellCheck={false} value={web} placeholder="https://" aria-label={L('لينك الصفحة', 'Link of the page')} onChange={(e) => setWeb(e.target.value)} /><button className="btn main" disabled={!web.trim()}>{L('هاتها', 'Get it')}</button></form>
+    <p className="im-tip">{L('بتيجي بكلامها وصورها من غير قوايم وإعلانات. ', 'It comes with its words and pictures, without menus and ads. ')}<a className="lnk" href="/import?settings=link" onClick={(e) => { e.preventDefault(); setQuery({ settings: 'link' }) }}>{L('زرار للمتصفح يحفظ أي صفحة بضغطة', 'A browser button that saves any page in one press')}</a></p>
     {!!feeds.length && <><h2>{L('جداول بتتحدّث لوحدها', 'Tables that update themselves')}</h2>
       <div className="im-kinds">{feeds.map((k) => <button key={k} className="im-kind" onClick={() => import('./feed.tsx').then((m) => m.newFeed({ kind: k, to }))}><FeedTile k={k} s />{feedName(k)}</button>)}</div></>}
     <Past />
@@ -246,7 +249,6 @@ function Foot({ spot, setSpot, yes, off, on, again, children }: { spot: Spot; se
   return <footer className="im-foot"><span className="mut">{L('هيتحط في', 'Goes into')}</span><button className="btn line" onClick={(e) => wherePop(e.currentTarget, setSpot, { place: L('يتحط فين؟', 'Where should it go?'), skip: (p) => p.kind === 'db' })}>{spot.icon}<span className="ell" dir="auto">{spot.text}</span><ChevronDown size={14} /></button>{children}<span className="sp" />
     <button className="btn ghost" onClick={again}>{L('إلغاء', 'Cancel')}</button><button className="btn main" disabled={off || busy} onClick={async () => { setBusy(true); await on(); setBusy(false) }}>{busy ? <Spin size={16} /> : null}{yes}</button></footer>
 }
-export const place = (s: Spot) => (s.parent ? { parent: s.parent } : s.space ? { space: s.space } : { ws: S.ws.id })
 function Look({ j, to, again }: { j: Job; to: string | null; again: () => void }) {
   const [spot, setSpot] = useSpot(to)
   const [who, setWho] = useState<Record<string, string | null>>(() => Object.fromEntries((j.people || []).map((p) => [p.key, p.uid])))
@@ -266,7 +268,7 @@ function Look({ j, to, again }: { j: Job; to: string | null; again: () => void }
     {tabs.map((t, i) => <Sheet key={t.key} t={t} open={i < 2} cols={cols[t.key]} set={(c) => setCols((x) => ({ ...x, [t.key]: c }))} name={names[t.key]} setName={(n) => setNames((x) => ({ ...x, [t.key]: n }))} />)}
     {!!j.people?.length && <Match list={j.people} who={who} set={(k, u) => setWho((x) => ({ ...x, [k]: u }))} />}
     <Notes l={(j.notes || []).filter((n) => ['formula_flat', 'rollup_flat', 'relation_out', 'unread'].includes(n.k))} />
-    <Foot spot={spot} setSpot={setSpot} again={cancel} yes={L('ضيفهم', 'Import')} off={!roots.length && tabs.every((t) => cols[t.key].every((c) => c.type === 'skip'))} on={() => run(j, { to: place(spot), people: who, cols, names, wrap: wrap ? name : false })}>
+    <Foot spot={spot} setSpot={setSpot} again={cancel} yes={L('ضيفهم', 'Import')} off={!roots.length && tabs.every((t) => cols[t.key].every((c) => c.type === 'skip'))} on={() => run(j, { to: placeOf(spot), people: who, cols, names, wrap: wrap ? name : false })}>
       {tops > 1 && <label className="row im-wrap"><Sw on={wrap} set={setWrap} /><span className="ell">{L('جوه صفحة واحدة باسم ', 'Inside one page named ')}<b dir="auto">{name}</b></span></label>}
     </Foot>
   </div>
@@ -329,7 +331,7 @@ function Choose({ j, to, again }: { j: Job; to: string | null; again: () => void
       <div className="im-l">{list.slice(0, n).map((i) => (hits ? <label key={i.id} className={cx('im-n', above(i) && 'up')}><input type="checkbox" checked={above(i) || on.has(i.id)} disabled={above(i)} onChange={() => flip(i.id)} /><PIcon icon={i.icon} kind={i.kind} s={18} /><span className="sp"><span className="ell" dir="auto">{i.title || UNTITLED()}</span><small className="dim ell" dir="auto">{crumbs(i)}</small></span></label> : row(i, 0)))}
         {!list.length && <p className="mempty">{L('مفيش نتايج', 'No results')}</p>}{list.length > n && <button className="btn ghost wide" onClick={() => setN(n + 400)}>{L(`اعرض الباقي (${list.length - n})`, `Show ${list.length - n} more`)}</button>}</div></section>
     {j.tree!.more && <p className="im-tip">{L('مساحة العمل كبيرة، فعرضنا أحدث 10,000 صفحة.', 'This workspace is large, so the latest 10,000 pages are listed.')}</p>}
-    <Foot spot={spot} setSpot={setSpot} again={cancel} off={!picked.length} yes={picked.length ? L(`هات ${nPages(picked.length)}`, `Import ${nPages(picked.length)}`) : L('اختار صفحة الأول', 'Pick a page first')} on={() => run(j, { to: place(spot), pick: picked.map((id) => `${by.at.get(id)!.kind}:${id}`), wrap: wrap && picked.length > 1 ? j.name : false })}>
+    <Foot spot={spot} setSpot={setSpot} again={cancel} off={!picked.length} yes={picked.length ? L(`هات ${nPages(picked.length)}`, `Import ${nPages(picked.length)}`) : L('اختار صفحة الأول', 'Pick a page first')} on={() => run(j, { to: placeOf(spot), pick: picked.map((id) => `${by.at.get(id)!.kind}:${id}`), wrap: wrap && picked.length > 1 ? j.name : false })}>
       {picked.length > 1 && <label className="row im-wrap"><Sw on={wrap} set={setWrap} /><span className="ell">{L('جوه صفحة واحدة باسم ', 'Inside one page named ')}<b dir="auto">{j.name}</b></span></label>}
     </Foot>
   </div>

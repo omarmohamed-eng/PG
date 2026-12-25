@@ -90,14 +90,16 @@ async function sendTitle(id: string) {
 addEventListener('pagehide', () => { for (const id of wait.keys()) sendTitle(id) })
 
 export const spaceIcon = (s: SpaceOut, z = 20) => (s.icon ? <PIcon icon={s.icon} s={z} /> : <span className="tile" style={{ width: z + 2, height: z + 2, fontSize: z * 0.56 }} data-c={s.name.charCodeAt(0) % 6}>{s.name.trim()[0]?.toUpperCase()}</span>)
-export type Spot = { parent?: string; space?: string; text: string; icon: ReactNode }
+export type Spot = { parent?: string; space?: string; text: string; icon: ReactNode; /** What the chosen page is: new pages in a database are rows of it. */ kind?: string }
 export const mySpot = (): Spot => ({ text: L('الخاص بيا', 'Private'), icon: <Lock size={16} /> })
-export const pageSpot = (p: { id: string; title: string; icon?: any; kind?: string }): Spot => ({ parent: p.id, text: p.title || UNTITLED(), icon: <PIcon icon={p.icon} kind={p.kind} s={17} /> })
+export const pageSpot = (p: { id: string; title: string; icon?: any; kind?: string }): Spot => ({ parent: p.id, text: p.title || UNTITLED(), icon: <PIcon icon={p.icon} kind={p.kind} s={17} />, kind: p.kind })
 export const spaceSpot = (s: SpaceOut): Spot => ({ space: s.id, text: s.name, icon: spaceIcon(s, 17) })
+/** The same place, the way the server wants to hear it. */
+export const placeOf = (s: Spot) => (s.parent ? { parent: s.parent } : s.space ? { space: s.space } : { ws: S.ws.id })
 /** Choosing a place: any page, any teamspace, or the person's own pages. */
 export function wherePop(a: Anchor, set: (w: Spot) => void, o: { place?: string; skip?: (p: any) => boolean } = {}) {
   pop(a, (close) => <PagePick close={close} place={o.place} skip={o.skip} pick={(p) => set(pageSpot(p))}
-    extra={(q) => [...S.spaces.filter((s) => s.role && atLeast(s.level, 'content') && s.name.toLowerCase().includes(q.toLowerCase())).map((s): Item => ({ text: s.name, icon: spaceIcon(s, 18), f: () => set(spaceSpot(s)) })), ...(isGuest() || (q && !mySpot().text.toLowerCase().includes(q.toLowerCase())) ? [] : [{ text: mySpot().text, icon: mySpot().icon, f: () => set(mySpot()) }])]} />, { w: 320 })
+    spaces={[...S.spaces.filter((s) => s.role && atLeast(s.level, 'content')).map((s): Item => ({ text: s.name, icon: spaceIcon(s, 18), f: () => set(spaceSpot(s)) })), ...(isGuest() ? [] : [{ text: mySpot().text, icon: mySpot().icon, f: () => set(mySpot()) }])]} />, { w: 320 })
 }
 export function movePop(a: Anchor, id: string, then?: () => void) {
   wherePop(a, (w) => { moveTo(id, { parent: w.parent, space: w.space }).then((r) => { if (r) { toast(w.parent ? L(`اتنقلت لـ "${w.text}"`, `Moved to "${w.text}"`) : w.space ? L(`اتنقلت لفريق ${w.text}`, `Moved to ${w.text}`) : L('بقت خاصة بيك', 'Moved to private')); then?.() } }) }, { place: L('انقل الصفحة لفين؟', 'Move page to…'), skip: (p) => p.id === id })

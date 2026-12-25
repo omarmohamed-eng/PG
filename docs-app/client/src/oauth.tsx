@@ -4,7 +4,7 @@ import { ArrowLeftRight, Building2, Check, Eye, Laptop, PencilLine, ShieldAlert,
 import { ApiError, call, getJson, post } from './api.ts'
 import { Frame, Login, Setup } from './auth.tsx'
 import { L } from './i18n.ts'
-import { cx, Face, Loading, PIcon, Spin } from './ui.tsx'
+import { cx, Face, Loading, meant, PIcon, Spin } from './ui.tsx'
 
 interface Ask { me: any; name: string; site: string | null; logo: string | null; host: string; local: boolean; known: string | null; scope: 'read' | 'write'; wss: { id: string; name: string; icon: any; off: boolean }[] }
 function Logo({ a }: { a: Ask }) {
@@ -54,6 +54,6 @@ export function Allow() {
     {a.local ? <p className="note-b"><Laptop size={18} /><span>{L('البرنامج ده شغال على الجهاز اللي قدامك. وافق بس لو انت اللي بدأت الربط دلوقتي.', 'This program runs on the computer in front of you. Only allow it if you started connecting it just now.')}</span></p>
       : <p className="mut al-h">{a.known ? L('بعد الموافقة هترجع لـ ', 'After you allow it you go back to ') : L('الاسم كتبه البرنامج بنفسه، فاتأكد إن العنوان ده بتاعه: ', 'The program wrote its own name, so check that this address belongs to it: ')}<b className="ltr">{a.host}</b></p>}
     {err && <p className="err" role="alert">{err}</p>}
-    <div className="al-b"><button className="btn lg" disabled={busy} onClick={() => answer(false)}>{L('لا', 'Cancel')}</button>{may && <button className="btn main lg" disabled={busy || !ws} onClick={() => answer(true)}>{busy ? <Spin /> : L('وافق ووصّل', 'Allow')}</button>}</div>
+    <div className="al-b"><button className="btn lg" disabled={busy} onClick={() => answer(false)}>{L('لا', 'Cancel')}</button>{may && <button className="btn main lg" disabled={busy || !ws} onClick={() => { if (meant()) answer(true) }}>{busy ? <Spin /> : L('وافق ووصّل', 'Allow')}</button>}</div>
   </div></Frame>
 }

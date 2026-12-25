@@ -26,6 +26,7 @@ const Import = lazy(() => import('./import.tsx').then((m) => ({ default: m.Impor
 const Allow = lazy(() => import('./oauth.tsx').then((m) => ({ default: m.Allow })))
 const Writer = lazy(() => import('./aiwrite.tsx').then((m) => ({ default: m.AiWriter })))
 const Meet = lazy(() => import('./meet.tsx').then((m) => ({ default: m.MeetDock })))
+const Clip = lazy(() => import('./clipper.tsx').then((m) => ({ default: m.ClipPage })))
 const Ai = lazy(() => import('./ai.tsx').then((m) => ({ default: m.AiPage })))
 
 /** The box that writes in a page, fetched the first time somebody asks for it. */
@@ -76,6 +77,7 @@ function App() {
   if (st === 'none') return <div className="empty" style={{ paddingTop: '20vh' }}><h3>{L('حسابك مش في أي مساحة عمل', 'Your account is not in any workspace')}</h3><p>{L('اطلب من مدير مساحة العمل يبعتلك دعوة.', 'Ask a workspace admin to invite you.')}</p></div>
   // Someone with only a link: the page by itself, and a way to sign in.
   if (st === 'open') return <Guest login={() => setSt('login')} />
+  if (r.name === 'clip') return <Suspense fallback={<Loading />}><Clip /></Suspense>
   return <div className={'app' + (side.open ? '' : ' noside')}><Side /><div className="main"><TabRow /><div className="sheet"><Safe key={R.at + ':' + r.name + ((r as any).id || '')}><Suspense fallback={<Loading />}><Screen /></Suspense></Safe></div></div><PhoneBar /><WriterLayer /><MeetLayer /></div>
 }
 function Guest({ login }: { login: () => void }) {

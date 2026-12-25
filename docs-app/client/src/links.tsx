@@ -1,10 +1,11 @@
 // Letting other programs work with the team's pages: assistants, access keys, and the guide to the API.
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { BookOpen, ChevronDown, Copy, ExternalLink, KeyRound, Plug, Plus, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { BookmarkPlus, BookOpen, ChevronDown, Copy, ExternalLink, KeyRound, Plug, Plus, X } from 'lucide-react'
 import { call, copyText, getJson } from './api.ts'
 import { ago, errText, L } from './i18n.ts'
 import { bump, isAdmin, isGuest, on, oops, S, toast, tryIt, UNTITLED, useT } from './store.ts'
-import { ask, askText, cx, Ib, Loading, menu, modal, Seg, type Item } from './ui.tsx'
+import { ask, askText, cx, Ib, isMac, Loading, menu, modal, Seg, touch, type Item } from './ui.tsx'
+import { clipCode } from './clipcode.ts'
 import { everyText, feedName, FeedTile, syncWin } from './feedkinds.tsx'
 
 const copy = (t: string) => copyText(t).then((ok) => ok && toast(L('اتنسخ', 'Copied')))
@@ -15,6 +16,17 @@ const Row = ({ i, t, d, children }: { i?: ReactNode; t: ReactNode; d?: ReactNode
 const rights = (s: string) => (s === 'read' ? L('بيقرا بس', 'Read only') : L('بيقرا ويعدّل', 'Read and write'))
 const lately = (n: number | null) => (n ? L('آخر استخدام ', 'last used ') + ago(n) : L('لسه ما اتستخدمش', 'never used'))
 
+/** The button people drag to their bookmarks bar, and how to do the same on a phone. */
+function FromWeb() {
+  const a = useRef<HTMLAnchorElement>(null), code = clipCode(location.origin), open = () => { import('./clipper.tsx').then((m) => m.clipWin()).catch(oops) }
+  // React refuses an address that runs code, and running code is all this one is for.
+  useEffect(() => { a.current?.setAttribute('href', code) }, [])
+  return <><h3>{L('الحفظ من المواقع', 'Saving from websites')}</h3>
+    {!touch && <><p className="mut">{L('اسحب الزرار ده لشريط المفضلة في المتصفح. بعدها، على أي مقال أو صفحة، دوس عليه فتتحفظ هنا بكلامها وصورها.', 'Drag this button to your browser’s bookmarks bar. Then press it on any article or page to save it here, words and pictures.')}</p>
+      <div className="row"><a ref={a} className="btn main fw-b" draggable onClick={(e) => { e.preventDefault(); toast(L('اسحبه بالماوس لشريط المفضلة، مش هنا.', 'Drag it to the bookmarks bar with the mouse. It works from there.')) }}><BookmarkPlus size={17} />{L('احفظ في Docs', 'Save to Docs')}</a><button className="btn ghost sm" onClick={() => copy(code)}><Copy size={15} />{L('انسخ الكود', 'Copy the code')}</button></div>
+      <p className="im-tip">{L('الشريط مش ظاهر؟ دوس ', 'No bar? Press ')}<Key>{isMac ? '⌘ ⇧ B' : 'Ctrl Shift B'}</Key>{L('. ولو السحب مش نافع، اعمل علامة جديدة وحط الكود مكان العنوان. ولو الزرار مافتحش حاجة على موقع معين، ', '. If dragging does not work, make a new bookmark and put the code in place of its address. If the button does nothing on some site, ')}<button className="lnk" onClick={open}>{L('احفظ الصفحة باللينك بتاعها', 'save the page by its link')}</button>.</p></>}
+    <p className="im-tip">{L('على موبايل Android: ثبّت DigiTell Docs من قايمة المتصفح، وبعدها هتلاقيه في قايمة المشاركة بتاعة أي صفحة. على iPhone: انسخ لينك الصفحة، وبعدين ', 'On an Android phone, install DigiTell Docs from the browser menu. It then shows in the share menu of any page. On iPhone, copy the link of the page, then ')}<button className="lnk" onClick={open}>{L('الصقه هنا', 'paste it here')}</button>.</p></>
+}
 type Who = 'claude' | 'chatgpt' | 'code' | 'other'
 function How({ who }: { who: Who }) {
   const url = location.origin + '/mcp'
@@ -67,6 +79,7 @@ export function Links() {
   }
   return <><div className="st-h"><h2>{L('الربط مع البرامج', 'Connections')}</h2><p>{L('خلي Claude أو ChatGPT أو n8n يشتغلوا على صفحات الفريق. أي برنامج بيشوف اللي انت بتشوفه بس.', 'Let Claude, ChatGPT or n8n work with the team’s pages. A program only sees what you can see.')}</p></div>
     {S.pub?.tasks && <Row t="DigiTell Tasks" d={S.me.prefs.tasks ? L('متوصل. تقدر تعمل مهمة من أي سطر في صفحة، أو تربطه بمهمة موجودة.', 'Connected. You can make a task from any line of a page, or point it to one that is there.') : L('حط مفتاحك من Tasks: صفحتك الشخصية، وصول للبرامج التانية.', 'Add your key from Tasks: your profile, access for other programs.')}>{S.me.prefs.tasks ? <button className="btn sm" onClick={async () => { await tryIt(call('tasks.key', {})); S.me.prefs.tasks = false; bump('me') }}>{L('افصل', 'Disconnect')}</button> : <button className="btn sm main" onClick={async () => { const k = await askText({ title: L('مفتاح DigiTell Tasks', 'DigiTell Tasks key'), place: 'tk_…', yes: L('وصّل', 'Connect') }); if (k && await tryIt(call('tasks.key', { key: k }))) { S.me.prefs.tasks = true; bump('me'); toast(L('اتوصل', 'Connected')) } }}>{L('وصّل', 'Connect')}</button>}</Row>}
+    <FromWeb />
     {!isGuest() && <Feeds />}
     {isGuest() ? null : off ? <p className="note-b"><Plug size={18} /><span>{isAdmin() ? L('ربط البرامج مقفول لكل مساحة العمل. افتحه من تاب الأمان.', 'Connections are turned off for the whole workspace. Turn them on in Security.') : L('مدير مساحة العمل قافل ربط البرامج.', 'An admin of this workspace turned connections off.')}</span></p> : <>
       <h3>{L('وصّل مساعد ذكي', 'Connect an assistant')}</h3>

@@ -8,12 +8,12 @@ export type Route =
   | { name: 'page'; id: string; view?: string; peek?: string; mode?: string; thread?: string; hash?: string }
   | { name: 'home' | 'inbox' | 'trash' | 'templates' | 'import' | 'ai' | 'spaces' }
   | { name: 'join' | 'link'; token: string }
-  | { name: 'oauth' }
+  | { name: 'oauth' | 'clip' }
 
 export const R = { tabs: [] as Tab[], at: 0, path: location.pathname + location.search + location.hash }
 let nk = Date.now() % 1e9
 /** Pages on the way in or out: they never become one of the person's tabs. */
-const ASIDE = /^\/(join|link|oauth)\//.test(location.pathname)
+const ASIDE = /^\/((join|link|oauth)\/|clip$)/.test(location.pathname)
 const saved = SITE || EMBED || ASIDE ? { tabs: [], at: 0 } : local<{ tabs: Tab[]; at: number }>('tabs', { tabs: [], at: 0 })
 R.tabs = (saved.tabs || []).filter((t) => typeof t?.path === 'string').slice(0, 30)
 {
@@ -32,7 +32,7 @@ export function parse(path = R.path): Route {
   if (SITE) return { name: 'page', id: /(?:^|-)([0-9a-z]{16})$/.exec(u.pathname.slice(SITE.base ? encodeURI(decodeURI(SITE.base)).length : 0))?.[1] || SITE.root, view: u.searchParams.get('v') || undefined, peek: u.searchParams.get('peek') || undefined, mode: u.searchParams.get('m') || undefined, hash: u.hash.slice(1) || undefined }
   if (p[0] === 'p' && p[1]) return { name: 'page', id: p[1], view: u.searchParams.get('v') || undefined, peek: u.searchParams.get('peek') || undefined, mode: u.searchParams.get('m') || undefined, thread: u.searchParams.get('c') || undefined, hash: u.hash.slice(1) || undefined }
   if ((p[0] === 'join' || p[0] === 'link') && p[1]) return { name: p[0], token: p[1] }
-  if (p[0] === 'oauth') return { name: 'oauth' }
+  if (p[0] === 'oauth' || p[0] === 'clip') return { name: p[0] }
   if (['inbox', 'trash', 'templates', 'import', 'ai', 'spaces'].includes(p[0])) return { name: p[0] as 'inbox' }
   return { name: 'home' }
 }

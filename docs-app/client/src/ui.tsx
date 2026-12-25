@@ -361,6 +361,15 @@ export function edgeScroll() {
 const still = (t: Element) => { for (let q: Element | null = t, n = 0; q && n < 4; q = q.parentElement, n++) if (getComputedStyle(q).touchAction === 'none') return true; return false }
 // Safari lets a listener stop the page from scrolling only when there was one before the finger came down.
 if (touch) addEventListener('touchmove', () => {}, { passive: false })
+// A page can open ours under its own window and close that window between the two presses of a double click, so the second one lands here.
+let front = performance.now(), moved = false
+const turned = () => { front = performance.now(); moved = false }
+addEventListener('focus', turned)
+document.addEventListener('visibilitychange', turned)
+addEventListener('pointermove', (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) moved = true }, { capture: true, passive: true })
+addEventListener('keydown', (e) => { if (!e.repeat) moved = true }, true)
+/** Whether a press can have been meant for this window: it has been in front for a moment, or the person moved inside it. */
+export const meant = () => moved || performance.now() - front > 500
 export const useUi = () => { const [, r] = useState(0); return () => r((n) => n + 1) }
 export function Seg<T extends string>({ value, set, list }: { value: T; set: (v: T) => void; list: [T, ReactNode][] }) { return <div className="seg" role="tablist">{list.map(([k, t]) => <button type="button" role="tab" aria-selected={k === value} key={k} className={cx(k === value && 'on')} onClick={() => set(k)}>{t}</button>)}</div> }
 export const people = () => [...S.people.values()].filter((p) => !p.off)

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parse, parseFragment } from 'parse5'
-import { fromParse5, htmlToDoc, blocksOf } from '../shared/html2blocks.ts'
+import { fromParse5, htmlToDoc, blocksOf, embedKind } from '../shared/html2blocks.ts'
 import { schema, docText, type J } from '../shared/schema.ts'
 
 const doc = (h: string, o = {}) => { const d = htmlToDoc(fromParse5(parseFragment(h)), o); schema.nodeFromJSON(d).check(); return d }
@@ -86,4 +86,10 @@ test('web pages and Google Docs', () => {
 test('a whole HTML document only keeps its content', () => {
   const d = htmlToDoc(fromParse5(parse('<html><head><title>T</title><style>p{}</style></head><body><p>Hi</p></body></html>')))
   assert.equal(pic(d), 'p: Hi')
+})
+test('a site is known by its whole name', () => {
+  const k = (u: string) => embedKind('https://' + u)
+  assert.deepEqual(['x.com/a/status/1', 'mobile.twitter.com/a/status/1', 'www.youtube.com/watch?v=a', 'www.google.com.eg/maps/@30,31', 'docs.google.com/document/d/1'].map(k), ['x', 'x', 'youtube', 'gmaps', 'gdrive'])
+  // They end with the same letters and are something else.
+  assert.deepEqual(['www.dropbox.com/s/1', 'netflix.com/title/1', 'notfigma.com/file/1', 'www.google.com/search?q=maps'].map(k), ['', '', '', ''])
 })

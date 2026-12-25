@@ -63,7 +63,7 @@ export function Login({ pub, done }: { pub: any; done: () => void }) {
     {s.err && <p className="err" role="alert">{s.err}</p>}
     <button className="btn main lg wide" disabled={s.busy}>{s.busy ? <Spin /> : L('ادخل', 'Sign in')}</button>
     <button type="button" className="lnk" onClick={() => setLost(true)}>{L('نسيت الباسورد؟', 'Forgot your password?')}</button>
-    {pub.sso && <a className="btn line lg wide" href={'/api/sso?back=' + encodeURIComponent(location.pathname + (location.pathname === '/oauth/authorize' ? location.search : ''))}><KeyRound size={17} />{L('ادخل بحساب الشركة', 'Continue with company sign-in')}</a>}
+    {pub.sso && <a className="btn line lg wide" href={'/api/sso?back=' + encodeURIComponent(location.pathname + (['/oauth/authorize', '/clip'].includes(location.pathname) ? location.search : ''))}><KeyRound size={17} />{L('ادخل بحساب الشركة', 'Continue with company sign-in')}</a>}
   </form></Frame>
 }
 export function Setup({ pub, done }: { pub: any; done: () => void }) {
