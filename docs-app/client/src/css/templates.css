@@ -1,0 +1,24 @@
+/* The template gallery and its preview window. */
+.tp-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap } .tp-top > div:first-child { flex: 1 1 300px; min-width: 0 } .tp-top p { margin-top: 2px } .tp-top p b { font-weight: 600; color: var(--ink) }
+.tp-q { display: flex; align-items: center; gap: 8px; width: 230px; height: 38px; padding: 0 11px } .tp-q svg { color: var(--dim); flex: none } .tp-q input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font: inherit; color: inherit }
+.tp-cats { display: flex; gap: 6px; flex-wrap: wrap } .tp-cats button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 99px; font-size: 14px; color: var(--mut); background: var(--soft) } .tp-cats button:hover { color: var(--ink) } .tp-cats button.on { background: var(--accs); color: var(--acct); font-weight: 600 } .tp-cats small { font-size: 12px; opacity: .75 }
+.tp-notion { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; background: var(--soft) } .tp-notion .sp { display: flex; flex-direction: column; min-width: 0 } .tp-notion b { font-weight: 600 } .tp-notion small { color: var(--mut); font-size: 13.5px } .tp-notion .btn { flex: none; background: var(--sheet) }
+.tp section > h2 { margin: 6px 0 12px }
+.tp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 26px 20px }
+.tp-card { display: flex; flex-direction: column; text-align: start; min-width: 0; border-radius: 16px } .tp-card > b { font: 600 15.5px/1.5 var(--head); margin-top: 11px; max-width: 100% } .tp-card > small { color: var(--mut); font-size: 13.5px; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.tp-pic { display: block; aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden; background: var(--soft); box-shadow: 0 0 0 1px var(--line); transition: box-shadow .18s, transform .18s } .tp-pic img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block }
+.tp-card:hover .tp-pic, .tp-card:focus-visible .tp-pic { box-shadow: 0 0 0 1px var(--line), var(--sh2, 0 10px 26px rgb(0 0 0 / .1)); transform: translateY(-2px) }
+.tp-pic.own { display: grid; place-items: center; background-size: cover; background-position: center } .tp-pic.own.c-orange { background: var(--tb) } .tp-pic.own > span { display: grid; place-items: center; width: 68px; height: 68px; border-radius: 18px; background: var(--sheet); color: var(--ink) }
+.tp-none { padding: 34px 20px; border-radius: 16px; background: var(--soft) } .tp-none .im-t { margin: 0 auto 10px }
+.tp-where { max-width: 190px; min-width: 0 }
+.win.tp-win { width: min(1240px, 100%); height: min(860px, 92dvh); padding: 0; overflow: hidden }
+.tp-look { display: flex; height: 100%; min-height: 0 } .tp-look > aside { flex: 0 0 330px; display: flex; flex-direction: column; gap: 10px; padding: 22px 22px 20px; overflow: auto; border-inline-end: 1px solid var(--line) } .tp-look h2 { font: 600 21px/1.4 var(--head) } .tp-look .sp { flex: 1 }
+.tp-head { display: flex; align-items: center; justify-content: space-between } .tp-emo { font-size: 34px; line-height: 1.15 }
+.tp-has { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 7px; margin-top: 4px } .tp-has li { display: flex; gap: 9px; font-size: 14.5px; line-height: 1.5 } .tp-has svg { color: var(--ok); flex: none; margin-top: 3px } .tp-n { font-size: 13px }
+.tp-opts { display: flex; flex-direction: column } .tp-opts .set-row { min-height: 46px; gap: 10px } .tp-opts .set-row > span:first-child { flex: 1; font-size: 14px } .tp-own { justify-content: space-between; margin-top: -2px }
+.tp-view { position: relative; flex: 1; min-width: 0; overflow: hidden; background: var(--sheet) } .tp-view iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; opacity: 0; transition: opacity .2s } .tp-view.on iframe { opacity: 1 }
+@media (max-width: 860px) {
+  .tp-top > .tp-q { flex: 1 1 160px; width: auto } .tp-cats { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding-inline: 16px; scrollbar-width: none } .tp-cats button { flex: none } .tp-grid { grid-template-columns: 1fr 1fr; gap: 20px 14px } .tp-notion { flex-wrap: wrap } .tp-notion .sp { flex: 1 1 200px } .tp-notion .btn { width: 100% }
+  .win.tp-win { height: 94dvh } .tp-look { flex-direction: column } .tp-look > aside { flex: none; order: 0; border: 0; border-bottom: 1px solid var(--line); max-height: 62%; padding: 16px 18px; gap: 7px } .tp-view { flex: 1; min-height: 200px } .tp-has { display: none }
+}
+@media (max-width: 460px) { .tp-grid { grid-template-columns: 1fr } }
