@@ -319,6 +319,11 @@ test('what a page said before a big change is kept', async () => {
   for (const w of ['one', 'two', 'three']) put(p.id, 'something else', w)
   const now = await said(p.id)
   assert.equal(now.length, 5); assert.ok(now[0].includes('three')); assert.equal((await said(p.id)).length, 5)
+  // A program can write twice within one millisecond: what stood in between is still kept, and so is the end.
+  const clock = Date.now, q = await boss.call('page.create', { ws: boss.ws, title: 'Fast', blocks: [B('p', 'start')] }), t = clock() + 5
+  try { Date.now = () => t; put(q.id, 'kept as it is'); put(q.id, long, long); put(q.id, 'the end') } finally { Date.now = clock }
+  const quick = await said(q.id)
+  assert.equal(quick[0], 'the end'); assert.ok(quick.some((x) => x.includes(long))); assert.equal((await said(q.id)).length, quick.length)
 })
 test('files are only for people who can see where they are used', async () => {
   const p = await boss.call('page.create', { ws: boss.ws, title: 'Files' })

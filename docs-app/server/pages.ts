@@ -396,7 +396,7 @@ def({
 
   /* ---------- versions ---------- */
   // The newest one is the page as it stands.
-  'page.history': (c, a) => { const p = need(c.uid, str(a.id, 40), 'content'); if (!p.empty || isRow(p)) keep(p, p.eb || p.cb); return all('SELECT id,ct,by,title,note FROM snaps WHERE page=? ORDER BY ct DESC LIMIT 500', p.id) },
+  'page.history': (c, a) => { const p = need(c.uid, str(a.id, 40), 'content'); if (!p.empty || isRow(p)) keep(p, p.eb || p.cb); return all('SELECT id,ct,by,title,note FROM snaps WHERE page=? ORDER BY ct DESC,rowid DESC LIMIT 500', p.id) },
   'page.version': (c, a) => { const s = snapRead(str(a.id, 40)); if (!s) throw new Deny('not_found', 404); const p = need(c.uid, s.page, 'content'); return { id: s.id, ct: s.ct, by: s.by, ...s.data, ...(isRow(p) ? { props: seenOf(c.uid, p, s.data.props) } : {}) } },
   'page.revert': (c, a) => {
     const s = snapRead(str(a.id, 40))

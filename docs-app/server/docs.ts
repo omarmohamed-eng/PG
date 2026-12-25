@@ -308,27 +308,30 @@ function reminders(p: PRec, ds: { dst: string; txt: string; d?: any }[], by: str
 }
 
 /* ---------- earlier versions ---------- */
-export function snap(p: PRec, by: string | null, note: string | null = null, json: J = readDoc(p.id), at = Date.now()) {
-  const data = gzipSync(JSON.stringify({ doc: json, title: p.title, icon: p.icon, cover: p.cover, props: p.props }))
+const said = (p: PRec, json: J) => JSON.stringify({ doc: json, title: p.title, icon: p.icon, cover: p.cover, props: p.props })
+export function snap(p: PRec, by: string | null, note: string | null = null, json: J = readDoc(p.id), at = Math.max(Date.now(), p.et || 0)) {
+  const data = gzipSync(said(p, json))
   run('INSERT INTO snaps(id,page,ct,by,title,data,note) VALUES(?,?,?,?,?,?,?)', newId(), p.id, at, by, p.title, data, note)
 }
 /** Keeps a version of the page as it stands, unless the newest one already says the same. */
 export function keep(p: PRec, by: string | null, note: string | null = null) {
   upToDate(p.id)
-  const last = get('SELECT ct FROM snaps WHERE page=? ORDER BY ct DESC LIMIT 1', p.id)
-  if (!last || last.ct < p.et) snap(p, by, note)
+  if (!holds(newest(p.id), p, p.et)) snap(p, by, note)
 }
+const newest = (page: string) => get('SELECT id,ct,by FROM snaps WHERE page=? ORDER BY ct DESC,rowid DESC LIMIT 1', page)
+/** Whether that version has the page as it stood at a time. Two changes can fall in one millisecond, so equal times are settled by what the version says. */
+const holds = (last: any, p: PRec, at: number, json?: J) => !!last && (last.ct > at || (last.ct === at && gunzipSync(get('SELECT data FROM snaps WHERE id=?', last.id).data).toString() === said(p, json || readDoc(p.id))))
 export const snapRead = (id: string) => { const s = get('SELECT * FROM snaps WHERE id=?', id); return s ? { ...s, data: JSON.parse(gunzipSync(s.data).toString()) } : null }
 const SNAP_EVERY = 10 * 60000
 const endSnap = new Map<string, NodeJS.Timeout>()
 /** What stood before is kept when nothing was kept yet, and when half the text is about to go. */
 function snapBefore(p: PRec, txt: string) {
   const was = p.empty ? undefined : get('SELECT json,txt,et FROM docs WHERE id=?', p.id)
-  const last = was && get('SELECT ct FROM snaps WHERE page=? ORDER BY ct DESC LIMIT 1', p.id)
-  if (was && (!last || (last.ct < was.et && was.txt.length > 60 && txt.length < was.txt.length / 2))) snap(p, p.eb || p.cb || null, null, JSON.parse(was.json), was.et)
+  const last = was && newest(p.id)
+  if (was && (!last || (was.txt.length > 60 && txt.length < was.txt.length / 2 && !holds(last, p, was.et, JSON.parse(was.json))))) snap(p, p.eb || p.cb || null, null, JSON.parse(was.json), was.et)
 }
 function snapMaybe(p: PRec, json: J, by: string) {
-  const last = get('SELECT ct,by FROM snaps WHERE page=? ORDER BY ct DESC LIMIT 1', p.id)
+  const last = newest(p.id)
   if (!last || Date.now() - last.ct > SNAP_EVERY || last.by !== by) snap(p, by, null, json)
   // And once more two minutes after the last change, so the final state is always kept.
   clearTimeout(endSnap.get(p.id))
