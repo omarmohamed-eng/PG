@@ -21,7 +21,7 @@ const set = (ai: any) => wsSet({ settings: { ai } })
 
 /** What stands in the way. When it is something we have no words for, the service's own are shown. */
 interface Bad { code: string; detail?: string }
-const Why = ({ r }: { r: Bad }) => <div>{r.detail ? L('Claude رفض الطلب، وقال:', 'Claude refused the request and said:') : errText(r.code)}{r.detail && <small dir="auto">{r.detail}</small>}</div>
+const Trouble = ({ r }: { r: Bad }) => <div className="err row aik-e"><CircleAlert size={15} /><div>{r.detail ? L('Claude رفض الطلب، وقال:', 'Claude refused the request and said:') : errText(r.code)}{r.detail && <small dir="auto">{r.detail}</small>}</div></div>
 /** Tries a key with the service before it is kept. */
 function KeyBox({ first, done }: { first?: boolean; done?: () => void }) {
   const [k, setK] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState<Bad | null>(null)
@@ -37,12 +37,21 @@ function KeyBox({ first, done }: { first?: boolean; done?: () => void }) {
   }
   return <form className="aik" onSubmit={(e) => { e.preventDefault(); go() }}>
     <div className="row"><input className="inp sp" type="password" dir="ltr" autoComplete="off" autoFocus={!first} placeholder="sk-ant-…" aria-label="Claude API key" value={k} onChange={(e) => { setK(e.target.value); setErr(null) }} /><button className="btn main" disabled={!k.trim() || busy}>{busy && <Spin size={16} />}{first ? L('جرّبه وشغّل المساعد', 'Test and switch on') : L('جرّبه واحفظه', 'Test and save')}</button></div>
-    {err && <div className="err row aik-e"><CircleAlert size={15} /><Why r={err} /></div>}</form>
+    {err && <Trouble r={err} />}</form>
 }
-function Check1() {
-  const [r, setR] = useState<any>(null), [busy, setBusy] = useState(false)
+/** The key that is kept: tried, changed or taken away. What stands in its way is said below it. */
+function KeyRow({ a }: { a: any }) {
+  const [r, setR] = useState<(Partial<Bad> & { ok: boolean }) | null>(null), [busy, setBusy] = useState(false), [edit, setEdit] = useState(false)
   const go = async () => { setBusy(true); setR(null); try { setR(await call('ai.test', { ws: S.ws.id, model: S.ws.settings.ai?.model })) } catch (e) { oops(e) } setBusy(false) }
-  return <>{r && (r.ok ? <span className="row" style={{ fontSize: 13.5, color: 'var(--ok)' }}><CircleCheck size={16} />{L('شغّال', 'Working')}</span> : <span className="row red aik-e"><Why r={r} /></span>)}<button className="btn sm" disabled={busy} onClick={go}>{busy && <Spin size={14} />}{L('جرّبه', 'Test')}</button></>
+  const drop = async () => { if (await ask({ title: L('نشيل المفتاح؟', 'Remove the key?'), text: L('المساعد هيقف عند كل الناس لحد ما يتحط مفتاح تاني.', 'The assistant stops for everyone until another key is added.'), yes: L('شيله', 'Remove'), danger: true })) set({ key: '' }) }
+  return <>
+    <Row t={L('مفتاح Claude API', 'Claude API key')} d={a.key ? L('محفوظ على السيرفر عندكم.', 'Kept on your own server.') : L('متحط في إعدادات السيرفر نفسه.', 'Set on the server itself.')}>
+      {r?.ok && <span className="row aik-ok"><CircleCheck size={16} />{L('شغّال', 'Working')}</span>}
+      <button className="btn sm" disabled={busy} onClick={go}>{busy && <Spin size={14} />}{L('جرّبه', 'Test')}</button>
+      <button className="btn sm" onClick={() => setEdit(!edit)}>{L('غيّره', 'Change')}</button>
+      {a.key && <button className="btn sm ghost red" onClick={drop}>{L('شيله', 'Remove')}</button>}</Row>
+    {r && !r.ok && <Trouble r={r as Bad} />}
+    {edit && <KeyBox done={() => { setEdit(false); setR(null) }} />}</>
 }
 /** Amounts beside thin bars, longest first. */
 function Bars({ list }: { list: { k: string; t: ReactNode; n: number; d?: string }[] }) {
@@ -66,7 +75,7 @@ function Use({ cap }: { cap: number }) {
 export default function AiTab() {
   useT('team')
   const a = S.ws.settings.ai || {}, has = !!a.key || !!a.env, on = !!S.ws.settings.aiOn
-  const [edit, setEdit] = useState(false), [notes, setNotes] = useState<string>(a.notes || ''), [cap, setCap] = useState<string>(a.cap ? String(a.cap) : '')
+  const [notes, setNotes] = useState<string>(a.notes || ''), [cap, setCap] = useState<string>(a.cap ? String(a.cap) : '')
   const model = a.model || MODELS[0][0]
   const head = <H sub={L('بيرد من صفحات الفريق اللي السائل يقدر يفتحها بس، وبيكتب ويلخص ويترجم ويملا أعمدة الجداول. شغّال بـClaude من شركة Anthropic، والتكلفة بتتحسب على حساب شركتكم عندهم.', 'Answers from the pages the person asking can open, and writes, summarises, translates and fills database columns. It runs on Claude by Anthropic and is billed to your company’s own account there.')}>{L('المساعد الذكي', 'AI assistant')}</H>
   if (!has) return <>{head}<ol className="im-steps">
@@ -75,8 +84,7 @@ export default function AiTab() {
     <li><i>3</i><div>{L('الصقه هنا. بيتحفظ على السيرفر عندكم، ومحدش يقدر يشوفه بعد كده من البرنامج.', 'Paste it here. It is kept on your own server, and nobody can read it back from the app.')}<KeyBox first /></div></li></ol></>
   return <>{head}
     <Row t={L('المساعد شغّال', 'Assistant is on')} d={on ? L('ظاهر في القايمة الجانبية وفي كل الصفحات.', 'Shown in the side menu and in every page.') : L('مقفول، ومش ظاهر لحد.', 'Off and hidden from everyone.')}><Sw on={on} set={(v) => set({ on: v })} /></Row>
-    <Row t={L('مفتاح Claude API', 'Claude API key')} d={a.key ? L('محفوظ على السيرفر عندكم.', 'Kept on your own server.') : L('متحط في إعدادات السيرفر نفسه.', 'Set on the server itself.')}><Check1 /><button className="btn sm" onClick={() => setEdit(!edit)}>{L('غيّره', 'Change')}</button>{a.key && <button className="btn sm ghost red" onClick={async () => { if (await ask({ title: L('نشيل المفتاح؟', 'Remove the key?'), text: L('المساعد هيقف عند كل الناس لحد ما يتحط مفتاح تاني.', 'The assistant stops for everyone until another key is added.'), yes: L('شيله', 'Remove'), danger: true })) set({ key: '' }) }}>{L('شيله', 'Remove')}</button>}</Row>
-    {edit && <KeyBox done={() => setEdit(false)} />}
+    <KeyRow a={a} />
     <h3>{L('أنهي Claude يرد؟', 'Which Claude answers')}</h3>
     <div className="aimod" role="radiogroup">{MODELS.map(([k, n, price, ar, en], i) => <button key={k} role="radio" aria-checked={model === k} className={cx(model === k && 'on')} onClick={() => model !== k && set({ model: k })}><span className="row"><b className="ltr">{n}</b>{i === 0 && <small className="aimod-r">{L('المقترح', 'Suggested')}</small>}<span className="sp" />{model === k && <Check size={16} />}</span><span>{L(ar, en)}</span><small className="num"><span className="ltr">{price}</span></small></button>)}</div>
     <p className="dim note">{L('السعر لكل مليون توكن (التوكن جزء من كلمة): اللي بيقراه / اللي بيكتبه. ومع Opus 5.6 شركة Anthropic بتحتفظ بالطلبات 30 يوم.', 'Price per million tokens (a token is part of a word): read / written. With Opus 5.6, Anthropic keeps requests for 30 days.')}</p>
