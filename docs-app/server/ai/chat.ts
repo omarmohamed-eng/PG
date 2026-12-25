@@ -1,6 +1,6 @@
 // Conversations with the assistant. A run goes on here, on the server: closing the tab does not stop it,
 // and every tab the person has open follows along.
-import type { AiChat, AiPart, AiRef, AiSrc, AiStep, AiTurn } from '../../shared/ai.ts'
+import { bulk, type AiChat, type AiPart, type AiRef, type AiSrc, type AiStep, type AiTurn } from '../../shared/ai.ts'
 import { dayName, toWall, wallDay, wallTime } from '../../shared/dates.ts'
 import { all, get, js, newId, run as sql, tx } from '../db.ts'
 import { Deny, levelFor, roleIn } from '../access.ts'
@@ -290,7 +290,7 @@ function finish(r: Run, end: string | null, skip = false) {
   // A declined question would be declined again each time it is sent, so it is left out from now on.
   if (skip) sql('UPDATE ai_turns SET skip=1 WHERE chat=? AND n>=(SELECT max(n) FROM ai_turns WHERE chat=? AND role=\'user\')', r.chat.id, r.chat.id)
   sql('UPDATE ai_chats SET et=? WHERE id=?', (r.chat.et = Date.now()), r.chat.id)
-  toUser(r.uid, { t: 'ai', chat: r.chat.id, turn: r.turn, end: end || 'ok', size: r.chat.size, title: r.chat.title })
+  toUser(r.uid, { t: 'ai', chat: r.chat.id, turn: r.turn, end: end || 'ok', size: r.chat.size, title: r.chat.title, len: bulk(r.parts) })
 }
 /** Every tool call must have its answer in the conversation, also when the app stopped in the middle. */
 export function mend(api: MsgIn[]): MsgIn[] {

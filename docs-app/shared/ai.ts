@@ -35,5 +35,7 @@ export type AiPart =
 export interface AiTurn { id: string; role: 'user' | 'assistant'; parts: AiPart[]; ct: number; live?: boolean }
 export interface AiChat { id: string; title: string; page: string | null; ct: number; et: number; /** Tokens the last question read. */ size: number; model: string; live?: boolean; ask?: boolean }
 
+/** How much there is in an answer, to tell whether all of it has arrived. */
+export const bulk = (parts: AiPart[]) => parts.reduce((n, p) => n + 1 + ('s' in p ? p.s.length : 0), 0)
 /** Numbered marks inside an answer that lead to its web sources: ⟦2⟧. */
 export const MARK = /⟦(\d+)⟧/g

@@ -6,6 +6,7 @@ import { call } from './api.ts'
 import { L } from './i18n.ts'
 import { SITE, texts } from './sitecfg.ts'
 import { knowPeople } from './store.ts'
+import { aiAgain, takeAi } from './aistore.ts'
 
 let sock: WebSocket | null = null
 let tries = 0
@@ -92,6 +93,7 @@ function take(m: any) {
     case 'notif': S.unread = m.unread; bump('inbox'); news.notif(m.n); break
     case 'unread': S.unread = m.n; bump('inbox'); break
     case 'team': boot(S.ws?.id).catch(() => {}); break
+    case 'ai': case 'aiw': case 'aif': takeAi(m); break
     case 'job': S.jobs.set(m.j.id, m.j); bump('job:' + m.j.id); if (m.j.state === 'done' || m.j.state === 'fail') import('./import.tsx').then((x) => x.jobNews(m.j)); break
   }
 }
@@ -110,7 +112,7 @@ export function connect() {
     for (const d of docs.values()) d.start()
     for (const db of watching.keys()) say({ t: 'watch', db })
     // After a break, whatever changed meanwhile is fetched again.
-    if (ever && S.me) { boot(S.ws?.id).catch(() => {}); for (const db of watching.keys()) { const o = [...S.views.keys()].find((k) => S.views.get(k)!.some((v) => v.db === db)) || db; loadDb(db, o, true).catch(() => {}) } bump('again') }
+    if (ever && S.me) { boot(S.ws?.id).catch(() => {}); for (const db of watching.keys()) { const o = [...S.views.keys()].find((k) => S.views.get(k)!.some((v) => v.db === db)) || db; loadDb(db, o, true).catch(() => {}) } bump('again'); aiAgain() }
     ever = true
   }
   s.onclose = () => {

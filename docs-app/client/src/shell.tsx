@@ -1,8 +1,9 @@
 // The frame around every screen: the side list of pages, the open tabs, and the switch between looks.
 import { useEffect, useRef, type PointerEvent as PE } from 'react'
-import { ArrowLeft, ArrowRight, Bot, ChevronDown, ChevronRight, ChevronsUpDown, Download, Home, Inbox, Languages, LayoutTemplate, LogOut, Moon, MoreHorizontal, PanelRight, Plus, Search, Settings, SquarePen, Sun, Table2, Trash2, UserPlus, Users, X, Lock, Building2, Compass } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, ChevronsUpDown, Download, Home, Inbox, Languages, LayoutTemplate, LogOut, Moon, MoreHorizontal, PanelRight, Plus, Search, Settings, Sparkles, SquarePen, Sun, Table2, Trash2, UserPlus, Users, X, Lock, Building2, Compass } from 'lucide-react'
 import { atLeast } from '../../shared/types.ts'
 import { bump, isAdmin, isGuest, loadKids, local, S, setLocal, UNTITLED, useT, refOf, tryIt, type SpaceOut } from './store.ts'
+import { aiOn, talks } from './aistore.ts'
 import { L, lang, setLang, rtl } from './i18n.ts'
 import { closeOthers, closeTab, go, moveTab, openPage, parse, pickTab, R, useRoute, type Tab } from './route.ts'
 import { ctx, cx, drag, Face, Ib, menu, PIcon, Seg, touch, type Item } from './ui.tsx'
@@ -115,6 +116,8 @@ function Space({ s }: { s: SpaceOut }) {
 }
 
 const NavI = ({ icon, text, on, f, badge, kid }: { icon: any; text: string; on?: boolean; f: () => void; badge?: number; kid?: any }) => <button className={cx('s-nav', on && 'on')} onClick={() => { f(); if (innerWidth <= 900) side.set(false) }}>{icon}<span className="ell sp">{text}</span>{!!badge && <span className="badge num">{badge > 99 ? '99+' : badge}</span>}{kid}</button>
+/** Shows from anywhere that an answer is being written, or waits for a yes. */
+function AiDot() { useT('ais'); const l = [...talks.values()].map((t) => t.chat); return l.some((c) => c.live && c.ask) ? <span className="s-dot ask" /> : l.some((c) => c.live) ? <span className="s-dot" /> : null }
 export function Side() {
   useT('tree'); useT('team'); useT('me'); useT('inbox'); useT('side')
   const r = useRoute()
@@ -130,7 +133,7 @@ export function Side() {
         <span className="sp" /><Ib tip={L('صفحة جديدة', 'New page') + '|Alt+N'} onClick={quickNew}><SquarePen size={17} /></Ib><Ib tip={L('اخفي القايمة', 'Hide sidebar') + '|Mod+\\'} onClick={() => side.set(false)}><PanelRight size={17} className="flip" /></Ib>
       </div>
       <button className="s-search" onClick={() => openSearch()}><Search size={16} /><span className="sp">{L('ابحث في كل حاجة', 'Search everything')}</span><kbd>{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd></button>
-      <nav><NavI icon={<Home />} text={L('الرئيسية', 'Home')} on={r.name === 'home'} f={() => go('/')} /><NavI icon={<Inbox />} text={L('الوارد', 'Inbox')} on={r.name === 'inbox'} badge={S.unread} f={() => go('/inbox')} />{S.ws.settings.aiOn && <NavI icon={<Bot />} text={L('المساعد', 'Assistant')} on={r.name === 'ai'} f={() => go('/ai')} />}</nav>
+      <nav><NavI icon={<Home />} text={L('الرئيسية', 'Home')} on={r.name === 'home'} f={() => go('/')} /><NavI icon={<Inbox />} text={L('الوارد', 'Inbox')} on={r.name === 'inbox'} badge={S.unread} f={() => go('/inbox')} />{(aiOn() || (isAdmin() && S.ws.settings.ai?.on !== false)) && <NavI icon={<Sparkles />} text={L('المساعد', 'Assistant')} on={r.name === 'ai'} f={() => go('/ai')} kid={<AiDot />} />}</nav>
       <div className="s-scroll" role="tree">
         {!!S.favs.length && <Section k="fav" title={L('المفضلة', 'Favourites')}>{S.favs.map((i) => <Leaf key={i} id={i} depth={0} fav />)}</Section>}
         {!isGuest() && <Section k="sp" title={L('فرق العمل', 'Teamspaces')} right={<><Ib className="s" tip={L('كل الفرق', 'Browse teamspaces')} onClick={() => go('/spaces')}><Compass size={14} /></Ib><Ib className="s" tip={L('فريق جديد', 'New teamspace')} onClick={() => newSpace()}><Plus size={15} /></Ib></>}>{mine.map((s) => <Space key={s.id} s={s} />)}</Section>}
@@ -163,7 +166,7 @@ export function meItems(): Item[] {
 }
 
 /* ---------- tabs ---------- */
-const NAMES: Record<string, [any, string, string]> = { home: [Home, 'الرئيسية', 'Home'], inbox: [Inbox, 'الوارد', 'Inbox'], trash: [Trash2, 'المهملات', 'Trash'], templates: [LayoutTemplate, 'القوالب', 'Templates'], import: [Download, 'استيراد', 'Import'], ai: [Bot, 'المساعد', 'Assistant'], spaces: [Compass, 'فرق العمل', 'Teamspaces'], join: [Users, 'دعوة', 'Invitation'] }
+const NAMES: Record<string, [any, string, string]> = { home: [Home, 'الرئيسية', 'Home'], inbox: [Inbox, 'الوارد', 'Inbox'], trash: [Trash2, 'المهملات', 'Trash'], templates: [LayoutTemplate, 'القوالب', 'Templates'], import: [Download, 'استيراد', 'Import'], ai: [Sparkles, 'المساعد', 'Assistant'], spaces: [Compass, 'فرق العمل', 'Teamspaces'], join: [Users, 'دعوة', 'Invitation'] }
 function TabB({ t }: { t: Tab }) {
   const r = parse(t.path)
   useT(r.name === 'page' ? 'page:' + r.id : 'tree')

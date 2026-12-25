@@ -1,6 +1,6 @@
 // Ctrl+K: finding anything, and doing common things by name.
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpDown, Calendar, CaseSensitive, CornerDownLeft, FileText, Folder, Inbox, LayoutTemplate, Moon, Plus, Search, Settings, Table2, User, X } from 'lucide-react'
+import { ArrowUpDown, Calendar, CaseSensitive, CornerDownLeft, FileText, Folder, Inbox, LayoutTemplate, Moon, Plus, Search, Settings, Sparkles, Table2, User, X } from 'lucide-react'
 import { call } from './api.ts'
 import { ago, L } from './i18n.ts'
 import { nameOf, oops, S, UNTITLED } from './store.ts'
@@ -8,6 +8,7 @@ import { cx, menu, modal, PIcon, pop, Spin } from './ui.tsx'
 import { go, openPage } from './route.ts'
 import { newPage } from './actions.tsx'
 import { isDark, setLook } from './look.ts'
+import { aiOn } from './aistore.ts'
 import { PagePick, PeoplePick } from './pickers.tsx'
 
 let shut: (() => void) | null = null
@@ -34,6 +35,7 @@ function SearchWin({ close, q0 }: { close: () => void; q0: string }) {
     { t: L('الوارد', 'Inbox'), k: 'inbox notifications', i: <Inbox size={17} />, f: () => go('/inbox') },
     { t: L('الإعدادات', 'Settings'), k: 'settings', i: <Settings size={17} />, f: () => { import('./settings.tsx').then((m) => m.openSettings()) } },
     { t: isDark() ? L('وضع فاتح', 'Light mode') : L('وضع غامق', 'Dark mode'), k: 'dark light theme', i: <Moon size={17} />, f: () => setLook({ mode: isDark() ? 'light' : 'dark' }) },
+    ...(aiOn() && q ? [{ t: L(`اسأل المساعد: ${q}`, `Ask the assistant: ${q}`), k: q, i: <Sparkles size={17} />, f: () => go('/ai?q=' + encodeURIComponent(q)) }] : []),
   ].filter((a, i) => (i === 0 ? true : !!q && (a.t + ' ' + a.k).toLowerCase().includes(q.toLowerCase())))
   const rows: any[] = [...(plain ? S.recents.slice(0, 8).map((r) => ({ ...r, rec: true })) : list || []), ...acts.map((a) => ({ act: a }))]
   const run = (r: any, e?: any) => { if (!r) return; close(); if (r.act) r.act.f(); else openPage(r.id, e) }

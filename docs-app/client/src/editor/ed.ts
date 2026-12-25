@@ -13,6 +13,7 @@ import { dirOf, schema, type J, type TextType } from '../../../shared/schema.ts'
 import type { Doc } from '../live.ts'
 import { S } from '../store.ts'
 import { L, rtl } from '../i18n.ts'
+import { aiOn, askInPage } from '../aistore.ts'
 import { backspace, between, blockAt, blockSelection, caret, caretIn, childrenOf, del, duplicate, enter, find, folds, idKeeper, inCell, indent, indentCmd, isOpen, isText, isToggle, kidsOf, lineBreak, lineOf, newBlk, outdent, outdentCmd, outline, pickBlocks, picked, removeIds, roots, selKey, swap, toggleMark, turn, type Into } from './pm.ts'
 import { hljsPlugin } from './code.ts'
 
@@ -120,6 +121,13 @@ export class Ed {
     if (!y || !l.a) return [l.from, l.to]
     const a = relativePositionToAbsolutePosition(y.doc, y.type, l.a, y.mapping), b = relativePositionToAbsolutePosition(y.doc, y.type, l.b, y.mapping)
     return a == null || b == null || b <= a ? null : [a, b]
+  }
+  /** The end of the kept words, or the kept place when no words were chosen. */
+  keptAt(): number | null {
+    const l = this.lit
+    if (!l) return null
+    const y = ySyncPluginKey.getState(this.state)?.binding
+    return !y || !l.b ? l.to : relativePositionToAbsolutePosition(y.doc, y.type, l.b, y.mapping)
   }
   release() { if (!this.lit) return; this.lit = null; if (!this.dead) this.redraw() }
   redraw() { this.view.dispatch(this.state.tr.setMeta('sug', 1)) }
@@ -317,7 +325,22 @@ export class Ed {
     const m = (n: string, a?: any): Command => (s, d) => (ed.o.edit ? (s.selection.empty && ed.picked().length ? ids((l) => ed.markAll(l, n, a))(s, d) : toggleMark(n, a)(s, d)) : false)
     const into = (t: Into): Command => ids((i) => ed.turn(i, t))
     const moveUD = (up: boolean): Command => ids((i) => { const had = ed.picked().length; const s = ed.state.selection; const b = blockAt(s.$from); const off = b ? s.from - b.pos : 0; ed.edit((tr) => { const ok = swap(tr, i, up); if (!ok) return false; if (had) pickBlocks(tr, i); else { const f = find(tr.doc, i[0]); if (f) tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(f.pos + off, tr.doc.content.size)))) } tr.scrollIntoView(); return true }) })
+    // The browser gives up on these keys when the page begins or ends with something that is not text, such as a table of data.
+    const edge = (end: boolean, more = false): Command => (s, d) => {
+      const { doc } = s
+      let at = end ? doc.content.size : 0, to: Selection | null = null
+      while ((to = Selection.findFrom(doc.resolve(at), end ? -1 : 1, true))) {
+        const b = blockAt(to.$head), el = b && ed.el(b.node.attrs.id)
+        if (!b || !el || el.getClientRects().length) break
+        // Inside something folded: on to the text before or after it.
+        at = end ? b.pos : b.pos + b.node.nodeSize
+      }
+      if (!to) return false
+      d?.(s.tr.setSelection(more ? TextSelection.between(s.selection.$anchor, to.$head) : to).scrollIntoView())
+      return true
+    }
     const k: Record<string, Command> = {
+      'Ctrl-Home': edge(false), 'Ctrl-End': edge(true), 'Ctrl-Shift-Home': edge(false, true), 'Ctrl-Shift-End': edge(true, true), 'Cmd-ArrowUp': edge(false), 'Cmd-ArrowDown': edge(true),
       Enter: chainCommands(inPre('\n'), enter), 'Shift-Enter': chainCommands(inPre('\n'), lineBreak),
       Backspace: chainCommands(backspace, selectNodeBackward), 'Mod-Backspace': chainCommands(emptyOnly(backspace)), Delete: chainCommands(del, selectNodeForward),
       Tab: chainCommands(inPre('  '), goToNextCell(1), tableEnd, indentCmd), 'Shift-Tab': chainCommands(unPre, goToNextCell(-1), outdentCmd),
@@ -325,6 +348,7 @@ export class Ed {
       'Mod-b': m('b'), 'Mod-i': m('i'), 'Mod-u': m('u'), 'Mod-Shift-s': m('s'), 'Mod-Shift-x': m('s'), 'Mod-e': m('code'),
       'Mod-Shift-h': () => { let c = ''; try { c = localStorage.getItem('dt:lastc') || '' } catch { /* private window */ } if (!c || !ed.o.edit) return true; if (ed.state.selection.empty) ed.color(ed.current(), c.slice(1) || null); else if (c.slice(1)) ed.run(toggleMark(c.endsWith('_background') ? 'bg' : 'fg', { c: c.slice(1).replace('_background', '') })); return true },
       'Mod-d': ids((i) => { ed.dup(i) }),
+      'Mod-j': () => { if (!ed.o.edit || !aiOn()) return false; askInPage(ed, 'edit'); return true },
       'Mod-Shift-ArrowUp': moveUD(true), 'Mod-Shift-ArrowDown': moveUD(false),
       'Mod-Enter': ids((i) => { const f = find(ed.state.doc, i[0]); if (!f) return; if (isText(f.node) && f.node.attrs.t === 'todo') { const on = !f.node.attrs.chk; ed.edit((tr) => { for (const x of i) { const g = find(tr.doc, x); if (g && isText(g.node) && g.node.attrs.t === 'todo') tr.setNodeMarkup(g.pos, null, { ...g.node.attrs, chk: on }) } }) } else if (isToggle(f.node)) ed.fold(i[0]); else if (f.node.isAtom) (ed.el(i[0])?.querySelector('button,a,[data-go]') as HTMLElement | null)?.click() }),
       'Mod-a': (s, _d, v) => { const f = blockAt(s.selection.$from); if (!f) return false; if (f.node.type.name === 'pre' && s.selection.to - s.selection.from < f.node.content.size) { v!.dispatch(s.tr.setSelection(TextSelection.create(s.doc, f.pos + 1, f.pos + f.node.nodeSize - 1))); return true } if (isText(f.node)) { const a = f.pos + 2, b = a + lineOf(f.node).content.size; if ((s.selection.from > a || s.selection.to < b) && b > a) { v!.dispatch(s.tr.setSelection(TextSelection.create(s.doc, a, b))); return true } } ed.pick([f.node.attrs.id]); return true },

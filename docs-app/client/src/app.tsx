@@ -4,7 +4,7 @@ import { boot, oops, redo, S, undo, useT } from './store.ts'
 import { getJson } from './api.ts'
 import { L, lang, setLang } from './i18n.ts'
 import { Join, Login, Setup } from './auth.tsx'
-import { queryOf, R, setQuery, useRoute } from './route.ts'
+import { go, parse, queryOf, R, setQuery, useRoute } from './route.ts'
 import { isDark, lookFromPrefs, setLook } from './look.ts'
 import { connect } from './live.ts'
 import { Loading, PopLayer, Safe, TipLayer, ToastLayer, WinLayer, winOpen } from './ui.tsx'
@@ -17,12 +17,16 @@ import { openSettings } from './settings.tsx'
 import { PageScreen, signIn } from './page.tsx'
 import { quickNew } from './actions.tsx'
 import { EMBED } from './sitecfg.ts'
+import { aiOn, writer } from './aistore.ts'
 
 const Templates = lazy(() => import('./templates.tsx').then((m) => ({ default: m.TemplatesPage })))
 const Import = lazy(() => import('./import.tsx').then((m) => ({ default: m.ImportPage })))
 const Allow = lazy(() => import('./oauth.tsx').then((m) => ({ default: m.Allow })))
+const Writer = lazy(() => import('./aiwrite.tsx').then((m) => ({ default: m.AiWriter })))
 const Ai = lazy(() => import('./ai.tsx').then((m) => ({ default: m.AiPage })))
 
+/** The box that writes in a page, fetched the first time somebody asks for it. */
+function WriterLayer() { useT('aiwriter'); return writer.v ? <Suspense fallback={null}><Writer /></Suspense> : null }
 function Screen() {
   const r = useRoute()
   const top = <div className="topbar thin" />
@@ -64,7 +68,7 @@ function App() {
   if (st === 'none') return <div className="empty" style={{ paddingTop: '20vh' }}><h3>{L('حسابك مش في أي مساحة عمل', 'Your account is not in any workspace')}</h3><p>{L('اطلب من مدير مساحة العمل يبعتلك دعوة.', 'Ask a workspace admin to invite you.')}</p></div>
   // Someone with only a link: the page by itself, and a way to sign in.
   if (st === 'open') return <Guest login={() => setSt('login')} />
-  return <div className={'app' + (side.open ? '' : ' noside')}><Side /><div className="main"><TabRow /><div className="sheet"><Safe key={R.at + ':' + r.name + ((r as any).id || '')}><Suspense fallback={<Loading />}><Screen /></Suspense></Safe></div></div><PhoneBar /></div>
+  return <div className={'app' + (side.open ? '' : ' noside')}><Side /><div className="main"><TabRow /><div className="sheet"><Safe key={R.at + ':' + r.name + ((r as any).id || '')}><Suspense fallback={<Loading />}><Screen /></Suspense></Safe></div></div><PhoneBar /><WriterLayer /></div>
 }
 function Guest({ login }: { login: () => void }) {
   signIn.f = login
@@ -76,7 +80,7 @@ addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey
   const typing = (e.target as Element)?.closest?.('input,textarea,select,.ProseMirror')
   const k = e.key.toLowerCase()
-  if (mod && (k === 'k' || k === 'p') && !e.shiftKey && !e.altKey) { if (k === 'k' && (e.target as Element)?.closest?.('.ProseMirror') && !getSelection()?.isCollapsed) return; e.preventDefault(); openSearch() } else if (mod && e.key === '\\') { e.preventDefault(); side.set(!side.open) } else if (mod && e.shiftKey && k === 'l') { e.preventDefault(); setLook({ mode: isDark() ? 'light' : 'dark' }) } else if (e.altKey && !mod && e.code === 'KeyN') { e.preventDefault(); quickNew() } else if (mod && !typing && !winOpen() && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() } else if (mod && !typing && k === 'y') { e.preventDefault(); redo() }
+  if (mod && (k === 'k' || k === 'p') && !e.shiftKey && !e.altKey) { if (k === 'k' && (e.target as Element)?.closest?.('.ProseMirror') && !getSelection()?.isCollapsed) return; e.preventDefault(); openSearch() } else if (mod && k === 'j' && !e.shiftKey && !e.altKey && aiOn()) { if (e.defaultPrevented) return; e.preventDefault(); if (parse().name === 'page') dispatchEvent(new CustomEvent('ai-open')); else go('/ai') } else if (mod && e.key === '\\') { e.preventDefault(); side.set(!side.open) } else if (mod && e.shiftKey && k === 'l') { e.preventDefault(); setLook({ mode: isDark() ? 'light' : 'dark' }) } else if (e.altKey && !mod && e.code === 'KeyN') { e.preventDefault(); quickNew() } else if (mod && !typing && !winOpen() && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() } else if (mod && !typing && k === 'y') { e.preventDefault(); redo() }
 })
 /** One page by itself, to look through inside a window of the app. */
 function Small() {

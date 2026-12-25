@@ -10,11 +10,12 @@ import type { DateVal } from '../../../shared/types.ts'
 import { fold } from '../../../shared/engine.ts'
 import { call, copyText } from '../api.ts'
 import { L, lang, rtl } from '../i18n.ts'
-import { env, putPage, refOf, S, toast, tryIt, UNTITLED } from '../store.ts'
+import { env, putPage, refOf, S, toast, tryIt, UNTITLED, useT } from '../store.ts'
 import { cx, Face, Ib, keys, Menu, menu, people, PIcon, pop, touch, type Anchor, type Item } from '../ui.tsx'
 import { colorItems, findEmos, loadEmos, PagePick, pickIcon, readDate } from '../pickers.tsx'
 import { urlOf } from '../actions.tsx'
 import { go, openPage, pagePath } from '../route.ts'
+import { aiOn, askInPage, writer } from '../aistore.ts'
 import { allMarked, blockAt, find, fresh, fromJ, isText, kidsOf, lineOf, newBlk, picked, roots, toggleMark, turn, type Into } from './pm.ts'
 import { hooks, type Ed } from './ed.ts'
 import { justMade, useEd } from './blocks.tsx'
@@ -82,7 +83,6 @@ const mentionDate = (d: DateVal) => schema.nodes.mention.create({ k: 'date', d, 
 export const putInline = (ed: Ed, n: any) => { ed.stop(); ed.view.dispatch(ed.state.tr.replaceSelectionWith(n, false).insertText(' ').scrollIntoView()); ed.view.focus() }
 const today = (n = 0) => wallDay(startOfDay(env().now) + n * DAY)
 const at = (ed: Ed): Anchor => { const c = ed.view.coordsAtPos(ed.state.selection.head); return new DOMRect(c.left, c.top, 0, c.bottom - c.top) }
-const aiOn = () => !!S.ws?.settings?.aiOn
 
 export const TURN: [Into, ReactNode, string, string, string?][] = [['p', <Type />, 'نص', 'Text', 'text paragraph'], ['h1', <Heading1 />, 'عنوان 1', 'Heading 1', 'h1'], ['h2', <Heading2 />, 'عنوان 2', 'Heading 2', 'h2'], ['h3', <Heading3 />, 'عنوان 3', 'Heading 3', 'h3'], ['h4', <Heading4 />, 'عنوان 4', 'Heading 4', 'h4'], ['todo', <ListChecks />, 'قايمة مهام', 'To-do list', 'todo checkbox'], ['bullet', <List />, 'قايمة نقط', 'Bulleted list', 'bullet'], ['number', <ListOrdered />, 'قايمة مرقمة', 'Numbered list', 'number'], ['toggle', <ChevronsRight />, 'قايمة بتتفتح', 'Toggle list', 'toggle'], ['pre', <Code />, 'كود', 'Code', 'code'], ['quote', <Quote />, 'اقتباس', 'Quote', 'quote'], ['callout', <Lightbulb />, 'صندوق مميز', 'Callout', 'callout'], ['math', <Sigma />, 'معادلة', 'Block equation', 'math latex'], ['th1', <Heading1 />, 'عنوان 1 بيتفتح', 'Toggle heading 1', 'th1'], ['th2', <Heading2 />, 'عنوان 2 بيتفتح', 'Toggle heading 2', 'th2'], ['th3', <Heading3 />, 'عنوان 3 بيتفتح', 'Toggle heading 3', 'th3']]
 const VT: [string, ReactNode, string, string, string, string][] = [['table', <Table2 />, 'جدول بيانات', 'Table view', 'صفوف وأعمدة بكل أنواع البيانات', 'Rows and columns of anything'], ['board', <Kanban />, 'بورد', 'Board view', 'كروت بتتحرك بين الحالات', 'Cards moving between stages'], ['gallery', <LayoutGrid />, 'معرض', 'Gallery view', 'كروت بصور', 'Cards with pictures'], ['list', <Rows3 />, 'قايمة', 'List view', 'صفحات في قايمة بسيطة', 'A simple list of pages'], ['calendar', <CalendarDays />, 'تقويم', 'Calendar view', 'كل حاجة في يومها', 'Everything on its day'], ['timeline', <GanttChart />, 'خط زمني', 'Timeline view', 'مواعيد البداية والنهاية', 'Start and end dates'], ['chart', <ChartColumn />, 'رسم بياني', 'Chart', 'أعمدة وخطوط ودواير', 'Columns, lines and donuts'], ['form', <ClipboardList />, 'فورم', 'Form', 'اجمع إجابات في جدول', 'Collect answers in a database'], ['map', <MapI />, 'خريطة', 'Map view', 'أماكن على الخريطة', 'Places on a map'], ['feed', <Newspaper />, 'أخبار', 'Feed view', 'الصفحات تحت بعضها زي الأخبار', 'Pages one after the other'], ['dashboard', <LayoutDashboard />, 'لوحة متابعة', 'Dashboard', 'كذا عرض وأرقام في مكان واحد', 'Several views and numbers together']]
@@ -142,7 +142,7 @@ const colors = (ed: Ed): Cmd[] => { const f = blockAt(ed.state.selection.$from);
 
 export const linkTo = async (ed: Ed, id: string) => { let r: Ed = ed; while (r.o.nested) r = r.o.nested; if (await copyText(urlOf(r.id, { block: id }))) toast(L('لينك البلوك اتنسخ', 'Link to block copied')) }
 export const comment = (ed: Ed, ids: string[]) => { import('../comments.tsx').then((m) => m.newThread(ed, { block: ids[0] })) }
-export function ask(ed: Ed, k: string) { import('../ai.tsx').then((m) => m.askInPage(ed, k)) }
+export const ask = (ed: Ed, k: string) => askInPage(ed, k)
 /** Sends blocks to the end of another page. */
 export function moveBlocks(ed: Ed, ids: string[], a: Anchor) {
   pop(a, (close) => <PagePick close={close} kind="page" place={L('انقل البلوكات لصفحة', 'Move blocks to…')} skip={(p) => p.id === ed.id} pick={(p) => { sendBlocks(ed, ids, p.id, p.title) }} />, { w: 320 })
@@ -242,13 +242,13 @@ async function atRows(ed: Ed, q: string, k: '@' | '['): Promise<Row[]> {
 
 /* ---------- the bar over chosen words ---------- */
 export function Bar({ ed }: { ed: Ed }) {
-  useEd(ed, 'state'); useEd(ed, 'focus')
+  useEd(ed, 'state'); useEd(ed, 'focus'); useT('aiwriter')
   const [down, setDown] = useState(false)
   const [hold, setHold] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => { const d = (e: PointerEvent) => { if (ed.view.dom.contains(e.target as Element)) setDown(true) }, u = () => setTimeout(() => setDown(false), 10); addEventListener('pointerdown', d, true); addEventListener('pointerup', u, true); return () => { removeEventListener('pointerdown', d, true); removeEventListener('pointerup', u, true) } }, [])
   const s = ed.dead ? null : ed.state.selection
-  const ok = !!s && s instanceof TextSelection && !s.empty && !down && (ed.o.edit || ed.o.comment) && !s.$from.parent.type.spec.code && !picked(ed.state).length && (ed.view.hasFocus() || hold > 0) && ed.state.doc.textBetween(s.from, s.to, ' ', '.').trim() !== ''
+  const ok = !!s && s instanceof TextSelection && !s.empty && !down && writer.v?.ed !== ed && (ed.o.edit || ed.o.comment) && !s.$from.parent.type.spec.code && !picked(ed.state).length && (ed.view.hasFocus() || hold > 0) && ed.state.doc.textBetween(s.from, s.to, ' ', '.').trim() !== ''
   useLayoutEffect(() => {
     if (!ok || !ref.current) return
     const el = ref.current

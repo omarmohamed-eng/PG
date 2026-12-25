@@ -14,6 +14,8 @@ export interface RenderO {
   /** Markdown that can be read back into the same blocks: what it has no sign for is written as small tags. */
   rich?: boolean
   tags?: boolean
+  /** Words that were added or taken out are drawn as such. Without it, what was taken out is left out. */
+  marks?: boolean
 }
 export const HEX: Record<string, string> = { gray: '#7b746c', brown: '#93603f', orange: '#c4611c', yellow: '#a97a08', green: '#2f7f56', blue: '#2f6bc4', purple: '#7a4ebf', pink: '#b5407c', red: '#c2413a' }
 export const HEXB: Record<string, string> = { gray: '#f1efec', brown: '#f5ece5', orange: '#fcecdf', yellow: '#fbf2d8', green: '#e6f3ec', blue: '#e5eefb', purple: '#f0eafa', pink: '#fbe9f2', red: '#fce9e7' }
@@ -44,7 +46,7 @@ export function inlineHtml(xs: J[], o: RenderO = {}): string {
     else if (x.type === 'mention') { const m = mention(x, o); s = m.href ? `<a href="${esc(m.href)}">${esc(m.text)}</a>` : `<span class="ment">${esc(m.text)}</span>` } else return ''
     for (const m of x.marks || []) {
       const a = m.attrs || {}
-      s = m.type === 'b' ? `<strong>${s}</strong>` : m.type === 'i' ? `<em>${s}</em>` : m.type === 'u' ? `<u>${s}</u>` : m.type === 's' ? `<s>${s}</s>` : m.type === 'code' ? `<code>${s}</code>` : m.type === 'link' ? `<a href="${esc(safeLink(a.href))}">${s}</a>` : m.type === 'fg' ? `<span style="color:${HEX[a.c] || 'inherit'}">${s}</span>` : m.type === 'bg' ? `<span style="background:${HEXB[a.c] || 'none'}">${s}</span>` : m.type === 'del' ? '' : s
+      s = m.type === 'b' ? `<strong>${s}</strong>` : m.type === 'i' ? `<em>${s}</em>` : m.type === 'u' ? `<u>${s}</u>` : m.type === 's' ? `<s>${s}</s>` : m.type === 'code' ? `<code>${s}</code>` : m.type === 'link' ? `<a href="${esc(safeLink(a.href))}">${s}</a>` : m.type === 'fg' ? `<span style="color:${HEX[a.c] || 'inherit'}">${s}</span>` : m.type === 'bg' ? `<span style="background:${HEXB[a.c] || 'none'}">${s}</span>` : m.type === 'del' ? (o.marks ? `<del>${s}</del>` : '') : m.type === 'ins' && o.marks ? `<ins>${s}</ins>` : s
     }
     return s
   }).join('')

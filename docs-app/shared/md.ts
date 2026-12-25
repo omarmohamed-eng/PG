@@ -11,7 +11,8 @@ export interface MdO {
   wiki?: (name: string) => string | null
 }
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
-export function mdHtml(src: string, o: MdO = {}): string {
+/** The reader by itself, for places that want to show some parts their own way. */
+export function mdMaker(o: MdO = {}) {
   const md = new MarkdownIt({ html: !!o.html, linkify: true, breaks: !!o.breaks })
   md.inline.ruler.before('escape', 'tex', (st, silent) => {
     if (st.src[st.pos] !== '$' || st.src[st.pos - 1] === '\\') return false
@@ -79,6 +80,10 @@ export function mdHtml(src: string, o: MdO = {}): string {
   })
   md.renderer.rules.tex = (t, i) => `<span data-math="${esc(t[i].content)}"></span>`
   md.renderer.rules.texblock = (t, i) => `<figure class="equation"><annotation>${esc(t[i].content)}</annotation></figure>\n`
+  return md
+}
+export function mdHtml(src: string, o: MdO = {}): string {
+  const md = mdMaker(o)
   return md.render(o.rich ? airy(src, (s) => md.renderInline(s)) : o.html ? airy(src) : src)
 }
 const HOLDS = 'aside|details|div|section|figure', OURS = HOLDS + '|callout|columns|column|tabs|tab|block'

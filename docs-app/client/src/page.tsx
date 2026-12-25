@@ -1,12 +1,12 @@
 // One page on screen: its bar, cover, title, body and talk, the panel beside it, and a page opened on top of it.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Activity, AlignLeft, ArrowDown, ArrowUp, BadgeCheck, BellRing, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, Copy, CornerUpRight, Download, FileClock, Globe, Image as Pic, LayoutTemplate, Link2, ListChecks, ListTree, Lock, LockOpen, Maximize2, MessageSquare, MoreHorizontal, MoveHorizontal, MoveVertical, PanelRight, PictureInPicture2, RotateCcw, Share2, SmilePlus, Sparkles, SquareKanban, Star, Table2, Trash2, Type, Upload, X } from 'lucide-react'
 import { atLeast, type Cover, type PageMeta, type PageOpt, type Row } from '../../shared/types.ts'
 import { B, docText } from '../../shared/schema.ts'
 import { call, copyText } from './api.ts'
 import { ago, count, L, rtl, when } from './i18n.ts'
 import { addRefs, bump, knowPeople, loadDb, local, nameOf, on, oops, putPage, S, setLocal, toast, tryIt, UNTITLED, useT } from './store.ts'
-import { ask, cx, drag, Face, Faces, Grow, Ib, Loading, menu, PIcon, pop, popOpen, Safe, Seg, Sw, touch, useSize, winOpen, type Item, MenuOf } from './ui.tsx'
+import { ask, cx, drag, Face, Faces, Grow, Ib, keys, Loading, menu, PIcon, pop, popOpen, Safe, Seg, Sw, touch, useSize, winOpen, type Item, MenuOf } from './ui.tsx'
 import { closeDoc, openDoc, presence, unwatch, watch } from './live.ts'
 import { go, leaving, openPage, pagePath, setQuery, useRoute } from './route.ts'
 import { copyLink, dup, fresh, mayEdit, mayFull, movePop, newPage, setPage, setTitle, spaceIcon, star, trash } from './actions.tsx'
@@ -29,10 +29,12 @@ import { DbFull, freshDb } from './db/index.tsx'
 import { RowChips, RowProps, type RowOf } from './db/props.tsx'
 import { peekList } from './db/open.ts'
 import { dropKept, KeptBar, keepWin } from './kept.tsx'
+import { aiOn, askInPage } from './aistore.ts'
 
 interface Open { page: PageMeta; crumbs: any[]; space: string | null; mine: boolean; binned: boolean; follow: string | null; loose: PageMeta[]; back: number; row?: Row; db?: any }
 const opened = new Map<string, Open>()
-type Panel = '' | 'talk' | 'news' | 'views'
+type Panel = '' | 'talk' | 'news' | 'views' | 'ai'
+const AiSide = lazy(() => import('./ai.tsx').then((m) => ({ default: m.AiSide })))
 
 /** A published page brings its first answer with it. */
 function first(id: string, peek?: boolean): Promise<any> { const o = SITE?.open; if (o?.page.id === id) { SITE!.open = undefined; return Promise.resolve(o) } return call('page.open', { id, peek }) }
@@ -73,6 +75,7 @@ function View({ id, peek, thread, hash, view, bar }: { id: string; peek?: boolea
   const [ed, setEd] = useState<Ed | null>(null), [panel, setP] = useState<Panel>(() => (peek || touch ? '' : local<Panel>('panel', ''))), [talk, setTalk] = useState(false)
   const sc = useRef<HTMLDivElement>(null)
   const setPanel = (x: Panel) => { setP(x); if (!peek) setLocal('panel', x || null) }
+  useEffect(() => { if (peek) return; const f = () => setPanel('ai'); addEventListener('ai-open', f); return () => removeEventListener('ai-open', f) }, [])
   const db = p && o?.db ? p.parent! : null
   useEffect(() => { if (!db) return; watch(db); loadDb(db).catch(() => {}); return () => unwatch(db) }, [db])
   // Coming back to a page puts it where it was.
@@ -128,7 +131,8 @@ function View({ id, peek, thread, hash, view, bar }: { id: string; peek?: boolea
         </article>
       </div>
       {!isDb && !peek && ed && p.opt.outline !== false && !panel && <Outline ed={ed} sc={sc.current} />}
-      {panel && <aside className="panel"><header className="row"><Seg value={panel} set={(x) => setPanel(x as Panel)} list={[['talk', L('التعليقات', 'Comments')], ['news', L('النشاط', 'Activity')], ['views', L('المشاهدات', 'Views')]]} /><span className="sp" /><Ib tip={L('إغلاق', 'Close')} onClick={() => setPanel('')}><X size={17} /></Ib></header>{panel === 'talk' ? <CommentsPanel page={id} ed={ed} may={talkOk} /> : panel === 'views' ? <PageViews id={id} /> : <Updates id={id} />}</aside>}
+      {panel === 'ai' && aiOn() && <Safe><Suspense fallback={<aside className="panel" />}><AiSide page={id} ed={ed} close={() => setPanel('')} /></Suspense></Safe>}
+      {panel && panel !== 'ai' && <aside className="panel"><header className="row"><Seg value={panel} set={(x) => setPanel(x as Panel)} list={[['talk', L('التعليقات', 'Comments')], ['news', L('النشاط', 'Activity')], ['views', L('المشاهدات', 'Views')]]} /><span className="sp" /><Ib tip={L('إغلاق', 'Close')} onClick={() => setPanel('')}><X size={17} /></Ib></header>{panel === 'talk' ? <CommentsPanel page={id} ed={ed} may={talkOk} /> : panel === 'views' ? <PageViews id={id} /> : <Updates id={id} />}</aside>}
     </div>
   </section>
 }
@@ -152,7 +156,8 @@ function Top({ id, p, o, ed, panel, setPanel, bar, peek }: { id: string; p: Page
     {p.pub?.on && <a className="ib web" href={'/s/' + (p.pub.slug || id)} target="_blank" rel="noopener" data-tip={L('منشورة على الويب، افتحها', 'Published to the web. Open it')}><Globe size={16} /></a>}
     <span className="sp" />
     <Present id={id} />
-    {me && <><Ib tip={L('التعليقات والنشاط', 'Comments and activity')} on={!!panel} className="hide-xs" onClick={() => setPanel(panel ? '' : 'talk')}><span className="tb-c"><MessageSquare size={18} />{!!n && !panel && <i>{n > 9 ? '9+' : n}</i>}</span></Ib>
+    {me && aiOn() && <Ib tip={L('المساعد', 'Assistant') + '|Mod+J'} on={panel === 'ai'} className="hide-xs" onClick={() => setPanel(panel === 'ai' ? '' : 'ai')}><Sparkles size={18} /></Ib>}
+    {me && <><Ib tip={L('التعليقات والنشاط', 'Comments and activity')} on={!!panel && panel !== 'ai'} className="hide-xs" onClick={() => setPanel(panel && panel !== 'ai' ? '' : 'talk')}><span className="tb-c"><MessageSquare size={18} />{!!n && (!panel || panel === 'ai') && <i>{n > 9 ? '9+' : n}</i>}</span></Ib>
       <Ib tip={S.favs.includes(id) ? L('شيل من المفضلة', 'Remove from favourites') : L('ضيف للمفضلة', 'Add to favourites')} className="hide-xs" onClick={() => star(id, !S.favs.includes(id))}><Star size={18} fill={S.favs.includes(id) ? '#e8a33d' : 'none'} color={S.favs.includes(id) ? '#e8a33d' : 'currentColor'} /></Ib></>}
     <Ib tip={L('خيارات الصفحة', 'Page options')} onClick={(e: any) => pageMenu(e.currentTarget, id, { ed, o, setPanel })}><MoreHorizontal size={19} /></Ib>
     {me && <button className={cx('btn t-share', peek ? 'sm' : 'main')} onClick={(e) => sharePop(e.currentTarget, id)}><Share2 size={16} /><span>{L('مشاركة', 'Share')}</span></button>}
@@ -210,6 +215,7 @@ function pageMenu(a: Element, id: string, x: { ed: Ed | null; o: Open; setPanel:
       ...(may ? [{ text: L('استورد جوه الصفحة', 'Import into this page'), icon: <Upload />, f: () => { go('/import?to=' + id) } } as Item] : []),
       { sep: true },
       ...(can ? [{ text: L('النسخ القديمة', 'Version history'), icon: <FileClock />, f: () => { historyWin(id) } } as Item] : []),
+      ...(aiOn() ? [{ text: L('اسأل المساعد', 'Ask the assistant'), icon: <Sparkles />, hint: keys('Mod+J'), f: () => { x.setPanel('ai') } } as Item] : []),
       ...(S.me?.id ? [{ text: L('النشاط ومين شافها', 'Activity and views'), icon: <Activity />, f: () => { x.setPanel('news') } } as Item, { text: L('يوصلني إيه', 'Notify me'), icon: <BellRing />, sub: () => <MenuOf items={followItems(id)} />, subW: 280 } as Item] : []),
       ...(full && !isDb ? [{ text: p.verify ? L('التوثيق', 'Verification') : L('وثّق الصفحة', 'Verify page'), icon: <BadgeCheck />, desc: p.verify ? L('من ', 'By ') + nameOf(p.verify.by) : undefined, sub: () => <MenuOf items={verifyItems(p)} />, subW: 230 } as Item] : []),
       ...(can && !bin ? [{ sep: true } as Item, { text: L('انقل للمهملات', 'Move to trash'), icon: <Trash2 />, danger: true, f: () => { trash([id]) } } as Item] : []),
@@ -332,7 +338,7 @@ function Starters({ ed, p, db }: { ed: Ed; p: PageMeta; db: string | null }) {
   return <div className="starts nomarq">
     {!!tpls.length && <><small>{L('ابدأ من قالب الجدول', 'Start from a template of this database')}</small><div>{tpls.map((t) => <button key={t.id} onClick={() => tryIt(call('row.applyTpl', { id: p.id, tpl: t.id }))}><PIcon icon={t.icon} s={17} /><span dir="auto">{t.title || UNTITLED()}</span></button>)}</div></>}
     <small>{L('اكتب على طول، أو ابدأ بـ', 'Just start writing, or begin with')}</small>
-    <div>{list.map(([i, t, f]) => <button key={t} onClick={f}>{i}<span>{t}</span></button>)}{S.ws?.settings.aiOn && <button onClick={() => import('./ai.tsx').then((m) => m.askInPage(ed, 'write'))}><Sparkles />{L('المساعد', 'AI')}</button>}</div>
+    <div>{list.map(([i, t, f]) => <button key={t} onClick={f}>{i}<span>{t}</span></button>)}{aiOn() && <button onClick={() => askInPage(ed, 'write')}><Sparkles />{L('المساعد', 'AI')}</button>}</div>
   </div>
 }
 /** Pages that live inside this one without a line in its text. */

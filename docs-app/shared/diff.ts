@@ -21,7 +21,7 @@ function common<T>(a: T[], b: T[], same: (x: T, y: T) => boolean): [number, numb
 /* ---------- words ---------- */
 interface Tok { k: string; n: J }
 const WORD = /[\p{L}\p{N}\p{M}_]+|\s+|[^\p{L}\p{N}\p{M}_\s]/gu
-const toks = (c: J[] = []): Tok[] => c.flatMap((n): Tok[] => (n.type === 'text' ? [...(n.text!.match(WORD) || [])].map((w) => ({ k: w, n: { ...n, text: w } })) : [{ k: n.type + JSON.stringify(n.attrs || {}), n }]))
+const toks = (c: J[] = []): Tok[] => c.flatMap((n): Tok[] => (n.type === 'text' ? [...(n.text!.match(WORD) || [])].map((w) => ({ k: w, n: { ...n, text: w } })) : [{ k: n.type + JSON.stringify(n.type === 'mention' ? { ...n.attrs, text: '', uid: null } : n.attrs || {}), n }]))
 const mark = (n: J, m: 'ins' | 'del'): J => ({ ...n, marks: [...(n.marks || []).filter((x) => x.type !== 'ins' && x.type !== 'del'), { type: m, attrs: { by: null, at: 0, id: null } }] })
 function glue(l: J[]): J[] {
   const out: J[] = []

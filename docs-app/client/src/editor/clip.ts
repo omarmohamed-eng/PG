@@ -87,6 +87,16 @@ export function htmlBlocks(html: string): J[] {
   return cleanDoc(blocksOf(fromDom(dom.body), { page, user: (n) => [...S.people.values()].find((p) => p.name === n)?.id })).content || []
 }
 export async function mdBlocks(md: string): Promise<J[]> { const { mdHtml } = await import('../../../shared/md.ts'); return htmlBlocks(mdHtml(md, { breaks: true })) }
+/** Blocks as text that can be read back into the same blocks, for the assistant to work on. */
+export const richMd = (bs: J[]) => toMd(bs, { ...outside(), rich: true })
+/** What the assistant wrote, as blocks. Things it was only shown a sign for are put back as they were. */
+export async function richBlocks(md: string, hold?: (id: string) => J | null): Promise<J[]> {
+  const { mdHtml } = await import('../../../shared/md.ts')
+  const dom = new DOMParser().parseFromString(mdHtml(md.replace(/\r\n?/g, '\n'), { html: true, breaks: true, rich: true }), 'text/html')
+  const page = (href: string) => { const m = /^(https?:\/\/[^/]+)?\/p\/([\w-]{6,40})(?:[?#].*)?$/.exec(href.trim()); if (!m || (m[1] && m[1] !== location.origin)) return null; const r = refOf(m[2]); return { id: m[2], title: r?.title || '', kind: r?.kind === 'db' ? 'db' : 'page' } }
+  const user = (x: string) => (S.people.has(x) ? x : [...S.people.values()].find((p) => p.name === x || p.email === x)?.id)
+  return cleanDoc(blocksOf(fromDom(dom.body), { rich: true, page, user, hold })).content || []
+}
 const looksMd = (t: string) => /^(#{1,4} \S|[-*+] \S|\d+[.)] \S|> \S|```|\|.+\|\s*$|- \[[ xX]\] )/m.test(t) || /\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:/.test(t)
 /** Puts blocks at the cursor, sending any picture that came inside the text to our own server. */
 export function pasteBlocks(ed: Ed, js: J[], o: { keep?: boolean } = {}) {

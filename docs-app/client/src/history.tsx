@@ -8,7 +8,7 @@ import { ago, count, L, when } from './i18n.ts'
 import { nameOf, oops, S, toast, tryIt, UNTITLED, useT } from './store.ts'
 import { ask, cx, Face, Ib, Loading, menu, modal, PIcon, Sw } from './ui.tsx'
 import { coverStyle } from './pickers.tsx'
-import { auditText } from './settings.tsx'
+import { auditText, viaName } from './settings.tsx'
 import { levelName } from './spaces.tsx'
 import { Body } from './editor/body.tsx'
 import { newPage } from './actions.tsx'
@@ -73,5 +73,5 @@ export function Updates({ id }: { id: string }) {
   }, [id])
   const f = FOLLOW.find((x) => x[0] === (followOf.get(id) || 'replies'))!
   return <><div className="pad-s"><button className="btn sm wide" onClick={(e) => menu(e.currentTarget, followItems(id, () => re((n) => n + 1)), { w: 280 })}>{(() => { const I = f[1]; return <I size={15} /> })()}{L('يوصلني: ', 'Notify me: ') + L(f[2], f[3])}</button></div>
-    <div className="side-l">{!l ? <Loading /> : !l.length ? <div className="empty"><History size={26} /><h3>{L('مفيش نشاط لسه', 'Nothing yet')}</h3></div> : l.map((x) => <div className="act" key={x.id}><Face id={x.user} s={26} /><div className="sp"><b dir="auto">{x.user ? nameOf(x.user) : L('تلقائي', 'Automatic')}</b><p>{x.kind === 'text' ? L('عدّل محتوى الصفحة', 'Edited the page') : auditText(x.kind)}{detail(x.kind, x.data) && <span className="mut" dir="auto"> · {detail(x.kind, x.data)}</span>}</p><small className="dim" title={when(x.ct)}>{ago(x.ct)}{x.via && <> · {L('عن طريق ', 'through ')}<bdi>{x.via}</bdi></>}</small></div></div>)}</div></>
+    <div className="side-l">{!l ? <Loading /> : !l.length ? <div className="empty"><History size={26} /><h3>{L('مفيش نشاط لسه', 'Nothing yet')}</h3></div> : l.map((x) => <div className="act" key={x.id}><Face id={x.user} s={26} /><div className="sp"><b dir="auto">{x.user ? nameOf(x.user) : L('تلقائي', 'Automatic')}</b><p>{x.kind === 'text' ? L('عدّل محتوى الصفحة', 'Edited the page') : auditText(x.kind)}{detail(x.kind, x.data) && <span className="mut" dir="auto"> · {detail(x.kind, x.data)}</span>}</p><small className="dim" title={when(x.ct)}>{ago(x.ct)}{x.via && <> · {L('عن طريق ', 'through ')}<bdi>{viaName(x.via)}</bdi></>}</small></div></div>)}</div></>
 }
