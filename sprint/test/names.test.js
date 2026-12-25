@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { nameHit, whoIs } from '../shared/names.js';
 
 const TEAM = [
-  'Omar Mohamed',
-  'Marwa Abdelrehim',
+  'Omar Mahmoud',
+  'Marwa Abdelaziz',
   'Islam Fathy',
   'Ahmed Khaled',
   'Mostafa Reda',
@@ -22,16 +22,16 @@ const find = (q) => whoIs(TEAM, q)?.name;
 
 test('a name typed in Arabic finds the same name written in English', () => {
   const want = {
-    عمر: 'Omar Mohamed',
-    مروة: 'Marwa Abdelrehim',
-    مروه: 'Marwa Abdelrehim',
-    عبدالرحيم: 'Marwa Abdelrehim',
+    عمر: 'Omar Mahmoud',
+    مروة: 'Marwa Abdelaziz',
+    مروه: 'Marwa Abdelaziz',
+    عبدالعزيز: 'Marwa Abdelaziz',
     إسلام: 'Islam Fathy',
     اسلام: 'Islam Fathy',
     فتحي: 'Islam Fathy',
     أحمد: 'Ahmed Khaled',
     خالد: 'Ahmed Khaled',
-    محمد: 'Omar Mohamed',
+    محمود: 'Omar Mahmoud',
     مصطفى: 'Mostafa Reda',
     نور: 'Nour Hassan',
     ليلى: 'Laila Mansour',
@@ -51,7 +51,7 @@ test('a name typed in Arabic finds the same name written in English', () => {
   for (const [q, name] of Object.entries(want)) assert.equal(find(q), name, q);
 });
 test('the start of a name is enough while typing, and a stranger finds nobody', () => {
-  assert.equal(find('مرو'), 'Marwa Abdelrehim');
+  assert.equal(find('مرو'), 'Marwa Abdelaziz');
   assert.equal(find('مصط'), 'Mostafa Reda');
   assert.equal(find('Youss'), 'Youssef Nabil');
   assert.equal(find('زينب'), undefined);
@@ -59,9 +59,9 @@ test('the start of a name is enough while typing, and a stranger finds nobody', 
   assert.equal(find(''), undefined);
 });
 test('a name typed in English finds a name written in Arabic', () => {
-  const team = ['عمر محمد', 'مروة عبدالرحيم', 'نور الشريف'].map((name, id) => ({ id, name }));
-  assert.equal(whoIs(team, 'omar').name, 'عمر محمد');
-  assert.equal(whoIs(team, 'Marwa').name, 'مروة عبدالرحيم');
+  const team = ['عمر محمود', 'مروة عبدالعزيز', 'نور الشريف'].map((name, id) => ({ id, name }));
+  assert.equal(whoIs(team, 'omar').name, 'عمر محمود');
+  assert.equal(whoIs(team, 'Marwa').name, 'مروة عبدالعزيز');
   assert.equal(whoIs(team, 'nour').name, 'نور الشريف');
   assert.equal(whoIs(team, 'ahmed'), undefined);
 });
