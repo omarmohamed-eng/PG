@@ -53,8 +53,9 @@ module.exports = (app, ctx) => {
     res.json(all(`${PICK} WHERE p.company_id = ? AND (? IS NULL OR p.client_id = ?) ORDER BY CASE p.status WHEN 'new' THEN 0 WHEN 'assigned' THEN 1 ELSE 2 END, p.day, p.id DESC LIMIT 100`, req.co.id, m, m));
   });
   app.post('/api/pickups', auth(...STAFF, 'client'), (req, res) => {
-    const b = req.body || {}, c = own(req, 'clients', req.user.role === 'client' ? req.user.client_id : b.client_id), d = day(b.day) || today(req.co);
+    const b = req.body || {}, c = own(req, 'clients', req.user.role === 'client' ? req.user.client_id : b.client_id), d = day(b.day) || C.workday(req.co, today(req.co));
     if (d < today(req.co)) throw bad('اختر يوم من النهارده وبعده');
+    if (req.user.role === 'client') C.notOff(req.co, d);
     res.json({ id: id(q('INSERT INTO pickups (company_id, client_id, day, count, place, note, at) VALUES (?,?,?,?,?,?,?)').run(req.co.id, c.id, d, num(b.count, { min: 1, max: 100000, int: true, name: 'عدد الشحنات' }), need(b.place, 'اكتب مكان الاستلام', 160), text(b.note, 200), now())) });
   });
   app.post('/api/pickups/:id/assign', auth(...STAFF), (req, res) => {
@@ -118,8 +119,8 @@ module.exports = (app, ctx) => {
   });
   app.get('/api/papers', auth('driver'), (req, res) => {
     const t = one("SELECT t.*, w.name warehouse FROM trips t LEFT JOIN warehouses w ON w.id = t.warehouse_id WHERE driver_id = ? AND status IN ('road','planned') ORDER BY status = 'road' DESC, id DESC LIMIT 1", req.user.id) || one('SELECT * FROM trips WHERE driver_id = ? ORDER BY id DESC LIMIT 1', req.user.id);
-    const v = t && one('SELECT plate, type, max_kg, license_exp, insurance_exp, inspection_exp FROM vehicles WHERE id = ?', t.vehicle_id);
-    res.json({ driver: { name: req.user.name, phone: req.user.phone, license_exp: req.user.license_exp }, vehicle: v || null, company: { name: req.co.name, phone: req.co.phone, vat_no: req.co.vat_no },
+    const v = t && one('SELECT plate, type, max_kg, license_exp, insurance_exp, inspection_exp, card_exp FROM vehicles WHERE id = ?', t.vehicle_id);
+    res.json({ driver: { name: req.user.name, phone: req.user.phone, license_exp: req.user.license_exp }, vehicle: v || null, company: { name: req.co.name, phone: req.co.phone, vat_no: req.co.vat_no, lic_no: req.co.lic_no, lic_exp: req.co.lic_exp },
       trip: t && ['road', 'planned'].includes(t.status) ? { code: t.code, from: t.from_city, to: t.to_city, waybill_no: t.waybill_no, loads: all('SELECT code, content, pieces, weight, container_no FROM shipments WHERE trip_id = ?', t.id) } : null });
   });
 
@@ -332,7 +333,7 @@ module.exports = (app, ctx) => {
       const km = one("SELECT COALESCE(SUM(km),0) v FROM trips WHERE vehicle_id = ? AND status IN ('done','road') AND departed_at >= ?", v.id, from).v, sum = (k) => one(`SELECT COALESCE(SUM(e.amount),0) v FROM trip_expenses e JOIN trips t ON t.id = e.trip_id WHERE t.vehicle_id = ? AND e.at >= ? ${k}`, v.id, from).v, fix = one("SELECT COALESCE(SUM(cost),0) v FROM repairs WHERE vehicle_id = ? AND status = 'done' AND done_at >= ?", v.id, from).v;
       const trip = one("SELECT id, code, from_city, to_city, status FROM trips WHERE vehicle_id = ? AND status IN ('road','planned') ORDER BY status = 'road' DESC LIMIT 1", v.id), chk = one('SELECT bad, stop, at FROM checks WHERE vehicle_id = ? ORDER BY id DESC LIMIT 1', v.id);
       return { id: v.id, plate: v.plate, type: v.type, owner: v.owner, odometer: v.odometer, to_service: v.service_km ? v.service_km - v.odometer : null, km, fuel100: km ? Math.round(sum("AND e.kind = 'fuel'") / km * 100) : null, perkm: km ? Math.round((sum('') + fix) / km) : null, trip: trip || null, check: chk || null, open: one("SELECT COUNT(*) n FROM repairs WHERE vehicle_id = ? AND status = 'open'", v.id).n,
-        docs: [['license_exp', 'رخصة الشاحنة'], ['insurance_exp', 'تأمين الشاحنة'], ['inspection_exp', 'فحص الشاحنة']].filter(([k]) => v[k] && v[k] <= soon).map(([k, name]) => ({ name, day: v[k], late: v[k] < t })) };
+        docs: [['license_exp', 'رخصة الشاحنة'], ['insurance_exp', 'تأمين الشاحنة'], ['inspection_exp', 'فحص الشاحنة'], ['card_exp', 'بطاقة التشغيل']].filter(([k]) => v[k] && v[k] <= soon).map(([k, name]) => ({ name, day: v[k], late: v[k] < t })) };
     });
     res.json({ vehicles, repairs: all("SELECT r.*, v.plate FROM repairs r JOIN vehicles v ON v.id = r.vehicle_id WHERE r.company_id = ? AND r.status = 'open' ORDER BY r.id DESC", co.id), licenses: all("SELECT id, name, phone, license_exp FROM users WHERE company_id = ? AND role = 'driver' AND active = 1 ORDER BY license_exp IS NULL DESC, license_exp", co.id) });
   });
@@ -372,7 +373,7 @@ module.exports = (app, ctx) => {
     if (!s.flag || !['courier', 'warehouse'].includes(s.stage)) throw bad('الشحنة مش محتاجة قرار');
     if (b.do === 'return') { q("UPDATE shipments SET flag = 'toreturn', decision = 'return' WHERE id = ?").run(s.id); event(s, 'decided', 'return', req.user.id); return res.json({ ok: true }); }
     if (b.do !== 'retry') throw bad('اختر قرارك');
-    const d = day(b.promised) || t, ph = b.to_phone ? phone(b.to_phone) : s.to_phone; if (d < t || d > addDays(t, 14)) throw bad('اختر يوم من النهارده وحتى أسبوعين'); if (ph.length < 8) throw bad('رقم جوال المستلم غير صحيح');
+    const d = day(b.promised) || C.workday(req.co, t), ph = b.to_phone ? phone(b.to_phone) : s.to_phone; if (d < t || d > addDays(t, 14)) throw bad('اختر يوم من النهارده وحتى أسبوعين'); if (req.user.role === 'client') C.notOff(req.co, d); if (ph.length < 8) throw bad('رقم جوال المستلم غير صحيح');
     // محاولة أخيرة زيادة بقرار التاجر
     q("UPDATE shipments SET decision = 'retry', attempts = MIN(attempts, ?), flag = CASE WHEN stage = 'courier' AND ? > ? THEN 'failed' ELSE NULL END, promised = ?, to_phone = ?, landmark = ? WHERE id = ?").run(req.co.max_attempts - 1, d, t, d, ph, text(b.landmark, 160) || s.landmark, s.id); event(s, 'decided', 'retry', req.user.id); res.json({ ok: true });
   });

@@ -33,7 +33,7 @@ ACT.lang = () => { setLang(LANG === 'ar' ? 'en' : 'ar'); draw(); };
 ACT.confirm = () => send('confirm', {}, 'تم تأكيد الطلب');
 ACT.dispute = () => send('dispute', {}, 'وصلنا اعتراضك وهنراجعه');
 ACT.rate = ({ n }) => ask({ title: 'تقييمك', ok: 'إرسال', fields: [{ k: 'note', l: 'تحب تقول حاجة؟', type: 'area', w: 1 }], send: (v) => post(`/track/${token}/rate`, { rating: n, note: v.note }) });
-ACT.reschedule = () => ask({ title: 'اختار موعد تاني', fields: [{ k: 'date', l: 'اليوم', type: 'date', v: plus(T.today, 1), min: plus(T.today, 1), w: 1, req: 1 }], send: (v) => post(`/track/${token}/reschedule`, v) });
+ACT.reschedule = () => ask({ title: 'اختار موعد تاني', fields: [{ k: 'date', l: 'اليوم', type: 'date', v: T.next, min: plus(T.today, 1), w: 1, req: 1 }], send: (v) => post(`/track/${token}/reschedule`, v) });
 ACT.address = () => ask({ title: 'وضّح عنوانك', fields: [...(T.country === 'SA' ? [{ k: 'nat_address', l: 'العنوان الوطني المختصر', v: T.nat_address, ph: 'RQMA4821', w: 1 }] : []), { k: 'landmark', l: 'علامة مميزة', v: T.landmark, ph: 'بجوار أو أمام', w: 1 }, { k: 'here', l: 'الموقع', type: 'check', text: 'أنا في مكان التسليم دلوقتي، استخدم موقعي', w: 1 }], send: async (v) => post(`/track/${token}/address`, { ...v, ...(v.here ? await where() : {}) }) });
 ACT.complain = () => ask({ title: 'إرسال شكوى', ok: 'إرسال', fields: [{ k: 'text', l: 'اكتب المشكلة', type: 'area', w: 1, req: 1 }], send: (v) => post(`/track/${token}/complain`, v), done: () => toast('وصلتنا الشكوى وهنرد خلال 7 أيام') });
 draw();

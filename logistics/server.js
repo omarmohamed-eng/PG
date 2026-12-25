@@ -138,11 +138,11 @@ function createApp(db = open(), opts = {}) {
     q('UPDATE companies SET seq = seq + 1 WHERE id = ?').run(co.id);
     const code = `SH-${q('SELECT seq FROM companies WHERE id = ?').get(co.id).seq}`;
     const sid = id(q(`INSERT INTO shipments (company_id, code, client_id, service, stage, from_city, to_city, to_name, to_phone, to_phone2, to_area, to_street, landmark, nat_address,
-      lat, lng, pieces, weight, content, acid_no, container_no, free_until, cod, price, cod_fee, return_fee, promised, otp, track, warehouse_id, notes, created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      lat, lng, pieces, weight, content, acid_no, container_no, free_until, cod, price, cod_fee, return_fee, promised, otp, track, warehouse_id, notes, tax_free, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       co.id, code, client.id, service, stage, from_city, to_city, to_name, ph, phone(b.to_phone2) || null, text(b.to_area, 80), text(b.to_street, 160), text(b.landmark, 160), nat,
       loc.lat, loc.lng, num(b.pieces || 1, { min: 1, max: 100000, name: 'عدد القطع', int: true }), weight, text(b.content, 160), acid, text(b.container_no, 20) || null, day(b.free_until),
-      cod, custom ? money(b.price, { name: 'السعر' }) : p.price, cod ? p.cod_fee : 0, p.return_fee, day(b.promised), String(crypto.randomInt(1000, 10000)), crypto.randomBytes(9).toString('base64url'), warehouseId, text(b.notes, 300), now()));
+      cod, custom ? money(b.price, { name: 'السعر' }) : p.price, cod ? p.cod_fee : 0, p.return_fee, day(b.promised), String(crypto.randomInt(1000, 10000)), crypto.randomBytes(9).toString('base64url'), warehouseId, text(b.notes, 300), STAFF.includes(req.user.role) && service !== 'parcel' && b.tax_free ? 1 : 0, now()));
     const s = own(req, 'shipments', sid);
     event(s, 'created', null, req.user.id);
     return s;
@@ -155,13 +155,13 @@ function createApp(db = open(), opts = {}) {
     const b = req.body || {}, c = C.COUNTRIES[b.country];
     if (!c) throw bad('اختر البلد');
     const company = need(b.company, 'اكتب اسم الشركة', 80), name = need(b.name, 'اكتب اسمك', 80), ph = phone(b.phone);
-    if (ph.length < 8) throw bad('رقم الجوال غير صحيح');
+    if (!U.isMobile(ph)) throw bad('اكتب رقم جوال مصري أو سعودي صحيح');
     if (String(b.password || '').length < 8) throw bad('كلمة السر 8 أحرف على الأقل');
     if (q('SELECT 1 FROM users WHERE phone = ?').get(ph)) throw bad('رقم الجوال مسجل من قبل');
     const kinds = W.KINDS.filter((k) => !Array.isArray(b.kinds) || !b.kinds.length || b.kinds.includes(k));
     if (!kinds.length) throw bad('اختر نوع شغل واحد على الأقل');
     const uid = tx(() => {
-      const cid = id(q('INSERT INTO companies (name, country, phone, vat_rate, cod_limit, kinds, created_at) VALUES (?,?,?,?,?,?,?)').run(company, b.country, ph, c.vat, c.codLimit, kinds.join(','), now()));
+      const cid = id(q('INSERT INTO companies (name, country, phone, vat_rate, cod_limit, off_days, kinds, created_at) VALUES (?,?,?,?,?,?,?,?)').run(company, b.country, ph, c.vat, c.codLimit, c.off, kinds.join(','), now()));
       const city = Object.keys(c.cities)[0], [lat, lng] = c.cities[city];
       q('INSERT INTO warehouses (company_id, name, city, lat, lng) VALUES (?,?,?,?,?)').run(cid, `مستودع ${city}`, city, lat, lng);
       // بداية جاهزة: أسعار مبدئية وعميل عام، عشان أول شحنة تتسجل على طول
@@ -196,8 +196,8 @@ function createApp(db = open(), opts = {}) {
     const { id: uid, name, role, job, phone: ph, client_id, warehouse_id } = req.user, c = C.COUNTRIES[req.co.country];
     res.json({
       user: { id: uid, name, role, job, phone: ph, client_id, warehouse_id },
-      company: { name: req.co.name, country: req.co.country, demo: req.co.demo, kinds: req.co.kinds.split(','), phone: req.co.phone, require_otp: req.co.require_otp, vat_rate: req.co.vat_rate },
-      currency: c.currency, dial: c.dial, payments: c.payments, cities: c.cities, today: today(req.co), reasons: REASONS,
+      company: { name: req.co.name, country: req.co.country, demo: req.co.demo, kinds: req.co.kinds.split(','), phone: req.co.phone, require_otp: req.co.require_otp, vat_rate: req.co.vat_rate, off: req.co.off_days },
+      way: c.way, free: c.free, currency: c.currency, dial: c.dial, payments: c.payments, cities: c.cities, today: today(req.co), open: C.workday(req.co, today(req.co)), next: C.workday(req.co, addDays(today(req.co), 1)), reasons: REASONS,
     });
   });
   app.post('/api/me/password', auth(), (req, res) => {
@@ -286,10 +286,11 @@ function createApp(db = open(), opts = {}) {
     for (const s of q("SELECT id, code, container_no, free_until FROM shipments WHERE company_id = ? AND service = 'container' AND stage = 'source' AND free_until <= ? ORDER BY free_until LIMIT 5").all(co.id, addDays(t, 3)))
       push('mid', 'free', 'أيام السماح للحاوية قربت تنتهي', `${s.code} · ${s.free_until}`, `#/shipments/${s.id}`);
     for (const v of q('SELECT * FROM vehicles WHERE company_id = ? AND active = 1').all(co.id)) {
-      for (const [k, n] of [['license_exp', 'رخصة الشاحنة'], ['insurance_exp', 'تأمين الشاحنة'], ['inspection_exp', 'فحص الشاحنة']])
+      for (const [k, n] of [['license_exp', 'رخصة الشاحنة'], ['insurance_exp', 'تأمين الشاحنة'], ['inspection_exp', 'فحص الشاحنة'], ['card_exp', 'بطاقة التشغيل']])
         if (v[k] && v[k] <= soon) push(v[k] < t ? 'high' : 'low', 'vehicle', v[k] < t ? 'مستند شاحنة منتهي' : 'مستند شاحنة قرب ينتهي', `${n} ${v.plate} · ${v[k]}`, '#/fleet');
       if (v.service_km && v.odometer >= v.service_km - 500) push('low', 'service', 'موعد صيانة شاحنة', v.plate, '#/fleet');
     }
+    if (co.lic_exp && co.lic_exp <= soon) push(co.lic_exp < t ? 'high' : 'mid', 'vehicle', co.lic_exp < t ? 'ترخيص شركة النقل منتهي' : 'ترخيص شركة النقل قرب ينتهي', co.lic_exp, '#/settings');
     for (const k of q("SELECT t.*, s.code FROM tickets t LEFT JOIN shipments s ON s.id = t.shipment_id WHERE t.company_id = ? AND t.status = 'open' AND t.due <= ? ORDER BY t.due LIMIT 5").all(co.id, addDays(t, 2)))
       push(k.due < t ? 'high' : 'mid', 'ticket', 'شكوى لازم ترد عليها', `${k.code || ''} · ${k.due}`, '#/tickets');
     const order = { high: 0, mid: 1, low: 2 };
@@ -385,6 +386,7 @@ function createApp(db = open(), opts = {}) {
     if (b.promised !== undefined) v.promised = day(b.promised);
     if (b.cod !== undefined) v.cod = money(b.cod, { name: 'مبلغ التحصيل' });
     if (v.cod !== s.cod) v.cod_fee = v.cod ? (priceFor(req.co, s.client_id, s.service, s.to_city, s.weight)?.cod_fee ?? s.cod_fee) : 0;
+    if (b.tax_free !== undefined && STAFF.includes(req.user.role) && s.service !== 'parcel' && !s.invoice_id) q('UPDATE shipments SET tax_free = ? WHERE id = ?').run(b.tax_free ? 1 : 0, s.id);
     if (b.lat !== undefined) Object.assign(v, coords(b));
     tx(() => {
       q('UPDATE shipments SET to_name=?, to_phone=?, to_phone2=?, to_area=?, to_street=?, landmark=?, notes=?, nat_address=?, acid_no=?, container_no=?, free_until=?, promised=?, cod=?, cod_fee=?, lat=?, lng=? WHERE id=?')
@@ -606,7 +608,7 @@ function createApp(db = open(), opts = {}) {
     const driver = person(req, b.driver_id, 'driver'), vehicle = own(req, 'vehicles', b.vehicle_id);
     if (!vehicle.active) throw bad('الشاحنة موقوفة');
     const t0 = today(co);
-    for (const [k, n] of [['license_exp', 'رخصة الشاحنة'], ['insurance_exp', 'تأمين الشاحنة']]) if (vehicle[k] && vehicle[k] < t0) throw bad(`${n} منتهية، جددها قبل الرحلة`);
+    for (const [k, n] of [['license_exp', 'رخصة الشاحنة'], ['insurance_exp', 'تأمين الشاحنة'], ['card_exp', 'بطاقة التشغيل']]) if (vehicle[k] && vehicle[k] < t0) throw bad(`${n} منتهية، جددها قبل الرحلة`);
     if (q("SELECT 1 FROM trips WHERE vehicle_id = ? AND status = 'road'").get(vehicle.id)) throw bad('الشاحنة في رحلة أخرى الآن');
     const from = C.checkCity(co.country, b.from_city, 'مدينة التحميل'), to = C.checkCity(co.country, b.to_city, 'مدينة الوصول');
     if (from === to) throw bad('مدينة الوصول لازم تختلف عن مدينة التحميل');
@@ -800,6 +802,7 @@ function createApp(db = open(), opts = {}) {
     if (!REASONS.includes(b.reason)) throw bad('اختر سبب عدم التسليم');
     const promised = b.reason === 'postponed' ? day(b.promised) : null;
     if (b.reason === 'postponed' && (!promised || promised <= today(req.co))) throw bad('اختر الموعد الجديد');
+    if (promised) C.notOff(req.co, promised);
     const dist = distance(l, s);
     // مشكوك فيها: المندوب بعيد عن العنوان، أو لم يرسل مكانه
     const suspicious = l.lat === null || (dist !== null && dist > req.co.fake_radius) ? 1 : 0;
@@ -835,8 +838,10 @@ function createApp(db = open(), opts = {}) {
   const SETTLE = "company_id = ? AND client_id = ? AND stage = 'delivered' AND cod > 0 AND settlement_id IS NULL AND invoice_id IS NULL AND (paid_by <> 'cash' OR handover_id IS NOT NULL)";
   const BILL = "company_id = ? AND client_id = ? AND invoice_id IS NULL AND ((stage = 'delivered' AND cod = 0) OR stage = 'returned')";
   const feeOf = (s) => (s.stage === 'returned' ? s.return_fee : s.price + s.cod_fee);
+  // الشحنة المعفاة (ترانزيت في مصر، أو نقل دولي في السعودية) تدخل الفاتورة من غير ضريبة
+  const vatOf = (co, rows) => Math.round(rows.reduce((a, s) => a + (s.tax_free ? 0 : feeOf(s)), 0) * co.vat_rate / 100);
   function balance(co, clientId) {
-    const ready = q(`SELECT * FROM shipments WHERE ${SETTLE}`).all(co.id, clientId), fees = ready.reduce((a, s) => a + feeOf(s), 0), vat = Math.round(fees * co.vat_rate / 100), cod = ready.reduce((a, s) => a + s.collected, 0);
+    const ready = q(`SELECT * FROM shipments WHERE ${SETTLE}`).all(co.id, clientId), fees = ready.reduce((a, s) => a + feeOf(s), 0), vat = vatOf(co, ready), cod = ready.reduce((a, s) => a + s.collected, 0);
     const wait = q("SELECT COALESCE(SUM(collected),0) v FROM shipments WHERE company_id = ? AND client_id = ? AND stage = 'delivered' AND paid_by = 'cash' AND handover_id IS NULL").get(co.id, clientId).v;
     const out = q("SELECT COALESCE(SUM(cod),0) v FROM shipments WHERE company_id = ? AND client_id = ? AND stage IN ('source','road','warehouse','courier')").get(co.id, clientId).v;
     const bill = q(`SELECT * FROM shipments WHERE ${BILL}`).all(co.id, clientId);
@@ -844,8 +849,8 @@ function createApp(db = open(), opts = {}) {
     const oldest = ready.reduce((a, s) => (!a || s.closed_at < a ? s.closed_at : a), null);
     return { ready: cod - fees - vat, count: ready.length, cod, fees, vat, with_couriers: wait, on_the_way: out, bill_count: bill.length, bill: bill.reduce((a, s) => a + feeOf(s), 0), last, oldest };
   }
-  function makeInvoice(req, clientId, subtotal, kind) {
-    const co = req.co, vat = Math.round(subtotal * co.vat_rate / 100), at = now();
+  function makeInvoice(req, clientId, rows, kind) {
+    const co = req.co, subtotal = rows.reduce((a, s) => a + feeOf(s), 0), vat = vatOf(co, rows), at = now();
     q('UPDATE companies SET inv_seq = inv_seq + 1 WHERE id = ?').run(co.id);
     const no = `INV-${String(q('SELECT inv_seq FROM companies WHERE id = ?').get(co.id).inv_seq).padStart(5, '0')}`;
     const paid = kind === 'settlement';
@@ -866,8 +871,8 @@ function createApp(db = open(), opts = {}) {
       const rows = q(`SELECT * FROM shipments WHERE ${SETTLE}`).all(req.co.id, c.id);
       if (!rows.length) throw bad('لا توجد شحنات جاهزة للتسوية');
       const cod = rows.reduce((a, s) => a + s.collected, 0), fees = rows.reduce((a, s) => a + feeOf(s), 0);
-      if (cod < fees + Math.round(fees * req.co.vat_rate / 100)) throw bad('رسوم الشحن أكبر من التحصيل، انتظر شحنات أكثر');
-      const inv = makeInvoice(req, c.id, fees, 'settlement');
+      if (cod < fees + vatOf(req.co, rows)) throw bad('رسوم الشحن أكبر من التحصيل، انتظر شحنات أكثر');
+      const inv = makeInvoice(req, c.id, rows, 'settlement');
       const x = id(q("INSERT INTO settlements (company_id, client_id, invoice_id, cod, fees, net, count, status, created_at) VALUES (?,?,?,?,?,?,?,'due',?)").run(req.co.id, c.id, inv.id, cod, fees + inv.vat, cod - fees - inv.vat, rows.length, now()));
       for (const s of rows) q('UPDATE shipments SET settlement_id = ?, invoice_id = ? WHERE id = ?').run(x, inv.id, s.id);
       return x;
@@ -895,7 +900,7 @@ function createApp(db = open(), opts = {}) {
     const x = tx(() => {
       const rows = q(`SELECT * FROM shipments WHERE ${BILL}`).all(req.co.id, c.id);
       if (!rows.length) throw bad('لا توجد شحنات تحتاج فاتورة');
-      const inv = makeInvoice(req, c.id, rows.reduce((a, s) => a + feeOf(s), 0), 'invoice');
+      const inv = makeInvoice(req, c.id, rows, 'invoice');
       for (const s of rows) q('UPDATE shipments SET invoice_id = ? WHERE id = ?').run(inv.id, s.id);
       return inv.id;
     });
@@ -906,9 +911,11 @@ function createApp(db = open(), opts = {}) {
       const i = mineOnly(req, own(req, 'invoices', req.params.id), 'الفاتورة'), c = own(req, 'clients', i.client_id), co = req.co;
       const qr = co.country === 'SA' && co.vat_no ? await QRCode.toString(C.zatcaQr({ seller: co.name, vatNo: co.vat_no, at: i.issued_at, total: i.total, vat: i.vat }), { type: 'svg', margin: 0 }) : null;
       res.json({ ...i, client: c.name, client_vat: c.vat_no, client_city: c.city, company: co.name, company_vat: co.vat_no, company_address: co.address, qr,
-        rows: q("SELECT code, to_city, service, stage, CASE stage WHEN 'returned' THEN return_fee ELSE price + cod_fee END fee FROM shipments WHERE invoice_id = ? ORDER BY id").all(i.id) });
+        rows: q("SELECT code, to_city, service, stage, tax_free, CASE stage WHEN 'returned' THEN return_fee ELSE price + cod_fee END fee FROM shipments WHERE invoice_id = ? ORDER BY id").all(i.id) });
     } catch (e) { next(e); }
   });
+  // رقم الفاتورة الرسمي بعد تسجيلها على منظومة الضرائب في مصر أو منصة فاتورة في السعودية
+  app.post('/api/invoices/:id/tax-ref', auth(...STAFF), (req, res) => { const i = own(req, 'invoices', req.params.id); q('UPDATE invoices SET tax_ref = ? WHERE id = ?').run(need(req.body?.tax_ref, 'اكتب الرقم الرسمي', 100), i.id); res.json({ ok: true }); });
   app.post('/api/invoices/:id/pay', auth('admin'), (req, res) => {
     const i = own(req, 'invoices', req.params.id);
     if (i.status === 'paid') throw bad('الفاتورة مدفوعة من قبل');
@@ -1050,9 +1057,9 @@ function createApp(db = open(), opts = {}) {
   });
   app.get('/api/vehicles', auth(...STAFF), (req, res) => res.json(q(`SELECT v.*, (SELECT code FROM trips t WHERE t.vehicle_id = v.id AND t.status = 'road' LIMIT 1) trip,
     (SELECT COALESCE(SUM(e.amount),0) FROM trip_expenses e JOIN trips t ON t.id = e.trip_id WHERE t.vehicle_id = v.id) spent FROM vehicles v WHERE v.company_id = ? ORDER BY v.id`).all(req.co.id).map((v) => { const g = G.pub(v); delete v.gps_key; return { ...v, gps: g }; })));
-  const vehicleValues = (b) => [need(b.plate, 'اكتب رقم اللوحة', 20), need(b.type, 'اكتب نوع الشاحنة', 40), num(b.max_kg, { min: 1, max: 100000, int: true, name: 'الحمولة' }), b.owner === 'partner' ? 'partner' : 'own', text(b.partner_name, 80), day(b.license_exp), day(b.insurance_exp), day(b.inspection_exp), num(b.odometer || 0, { max: 1e7, int: true, name: 'العداد' }), b.service_km ? num(b.service_km, { max: 1e7, int: true, name: 'موعد الصيانة' }) : null];
-  app.post('/api/vehicles', auth(...STAFF), (req, res) => { q('INSERT INTO vehicles (plate, type, max_kg, owner, partner_name, license_exp, insurance_exp, inspection_exp, odometer, service_km, company_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(...vehicleValues(req.body || {}), req.co.id); res.json({ ok: true }); });
-  app.put('/api/vehicles/:id', auth(...STAFF), (req, res) => { const v = own(req, 'vehicles', req.params.id); q('UPDATE vehicles SET plate=?, type=?, max_kg=?, owner=?, partner_name=?, license_exp=?, insurance_exp=?, inspection_exp=?, odometer=?, service_km=? WHERE id=?').run(...vehicleValues(req.body || {}), v.id); res.json({ ok: true }); });
+  const vehicleValues = (b) => [need(b.plate, 'اكتب رقم اللوحة', 20), need(b.type, 'اكتب نوع الشاحنة', 40), num(b.max_kg, { min: 1, max: 100000, int: true, name: 'الحمولة' }), b.owner === 'partner' ? 'partner' : 'own', text(b.partner_name, 80), day(b.license_exp), day(b.insurance_exp), day(b.inspection_exp), day(b.card_exp), num(b.odometer || 0, { max: 1e7, int: true, name: 'العداد' }), b.service_km ? num(b.service_km, { max: 1e7, int: true, name: 'موعد الصيانة' }) : null];
+  app.post('/api/vehicles', auth(...STAFF), (req, res) => { q('INSERT INTO vehicles (plate, type, max_kg, owner, partner_name, license_exp, insurance_exp, inspection_exp, card_exp, odometer, service_km, company_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(...vehicleValues(req.body || {}), req.co.id); res.json({ ok: true }); });
+  app.put('/api/vehicles/:id', auth(...STAFF), (req, res) => { const v = own(req, 'vehicles', req.params.id); q('UPDATE vehicles SET plate=?, type=?, max_kg=?, owner=?, partner_name=?, license_exp=?, insurance_exp=?, inspection_exp=?, card_exp=?, odometer=?, service_km=? WHERE id=?').run(...vehicleValues(req.body || {}), v.id); res.json({ ok: true }); });
   // بيانات ربط GPS: المفتاح يظهر للمدير والعمليات فقط ويتغير عند الحاجة
   app.get('/api/vehicles/:id/gps', auth(...STAFF), async (req, res, next) => {
     try {
@@ -1075,14 +1082,14 @@ function createApp(db = open(), opts = {}) {
     res.json({ ok: true });
   });
   app.get('/api/clients', auth(...STAFF), (req, res) => res.json(q("SELECT c.*, (SELECT COUNT(*) FROM shipments s WHERE s.client_id = c.id) shipments, (SELECT COUNT(*) FROM shipments s WHERE s.client_id = c.id AND s.stage = 'delivered') delivered, (SELECT COUNT(*) FROM shipments s WHERE s.client_id = c.id AND s.stage = 'returned') returned FROM clients c WHERE c.company_id = ? ORDER BY c.id DESC").all(req.co.id)));
-  const clientValues = (req) => { const b = req.body || {}; return [need(b.name, 'اكتب اسم العميل', 80), text(b.contact, 80), phone(b.phone), text(b.city, 40), text(b.vat_no, 20), num(b.settle_days || 7, { min: 1, max: 60, int: true, name: 'أيام التسوية' })]; };
+  const clientValues = (req) => { const b = req.body || {}; return [need(b.name, 'اكتب اسم العميل', 80), text(b.contact, 80), phone(b.phone), text(b.city, 40), C.taxNo(req.co.country, b.vat_no), num(b.settle_days || 7, { min: 1, max: 60, int: true, name: 'أيام التسوية' })]; };
   app.post('/api/clients', auth(...STAFF), (req, res) => res.json({ id: id(q('INSERT INTO clients (name, contact, phone, city, vat_no, settle_days, company_id, created_at) VALUES (?,?,?,?,?,?,?,?)').run(...clientValues(req), req.co.id, now())) }));
   app.put('/api/clients/:id', auth(...STAFF), (req, res) => { const c = own(req, 'clients', req.params.id); q('UPDATE clients SET name=?, contact=?, phone=?, city=?, vat_no=?, settle_days=? WHERE id=?').run(...clientValues(req), c.id); res.json({ ok: true }); });
   app.get('/api/users', auth('admin'), (req, res) => res.json(q('SELECT u.id, u.name, u.phone, u.role, u.job, u.fee, u.license_exp, u.areas, u.active, u.client_id, u.warehouse_id, c.name client, w.name warehouse FROM users u LEFT JOIN clients c ON c.id = u.client_id LEFT JOIN warehouses w ON w.id = u.warehouse_id WHERE u.company_id = ? ORDER BY u.active DESC, u.id').all(req.co.id)));
   app.post('/api/users', auth('admin'), (req, res) => {
     const b = req.body || {}, ph = phone(b.phone);
     if (!['admin', 'ops', 'warehouse', 'driver', 'courier', 'client'].includes(b.role)) throw bad('اختر الوظيفة');
-    if (ph.length < 8) throw bad('رقم الجوال غير صحيح');
+    if (!U.isMobile(ph)) throw bad('اكتب رقم جوال مصري أو سعودي صحيح');
     // السائق والمندوب بيدخلوا برابط من واتساب، فكلمة السر اختيارية ليهم
     if (!b.password && ['driver', 'courier'].includes(b.role)) b.password = crypto.randomBytes(18).toString('hex');
     if (String(b.password || '').length < 8) throw bad('كلمة السر 8 أحرف على الأقل');
@@ -1105,14 +1112,15 @@ function createApp(db = open(), opts = {}) {
     res.json({ ok: true });
   });
   app.get('/api/settings', auth(...STAFF), (req, res) => {
-    const { name, country, phone: ph, vat_no, address, vat_rate, cod_limit, fake_radius, max_attempts, require_otp, kinds } = req.co;
-    res.json({ company: { kinds: kinds.split(','), name, country, phone: ph, vat_no, address, vat_rate, cod_limit, fake_radius, max_attempts, require_otp },
+    const { name, country, phone: ph, vat_no, address, vat_rate, cod_limit, fake_radius, max_attempts, require_otp, kinds, off_days, lic_no, lic_exp } = req.co;
+    res.json({ company: { kinds: kinds.split(','), name, country, phone: ph, vat_no, address, vat_rate, cod_limit, fake_radius, max_attempts, require_otp, off: off_days, lic_no, lic_exp },
       rates: q('SELECT r.*, c.name client FROM rates r LEFT JOIN clients c ON c.id = r.client_id WHERE r.company_id = ? ORDER BY r.client_id IS NOT NULL, r.service, r.city').all(req.co.id),
       warehouses: q('SELECT * FROM warehouses WHERE company_id = ?').all(req.co.id) });
   });
   app.put('/api/settings', auth('admin'), (req, res) => {
-    const b = req.body || {};
-    q('UPDATE companies SET name=?, phone=?, vat_no=?, address=?, vat_rate=?, cod_limit=?, fake_radius=?, max_attempts=?, require_otp=? WHERE id=?').run(need(b.name, 'اكتب اسم الشركة', 80), phone(b.phone), text(U.digits(b.vat_no), 20), text(b.address, 160), num(b.vat_rate, { max: 50, name: 'نسبة الضريبة' }), money(b.cod_limit, { min: 1, name: 'حد العهدة' }), num(b.fake_radius, { min: 50, max: 10000, int: true, name: 'مسافة التحقق' }), num(b.max_attempts, { min: 1, max: 10, int: true, name: 'عدد المحاولات' }), b.require_otp ? 1 : 0, req.co.id);
+    const b = req.body || {}, off = b.off === undefined ? req.co.off_days : [...new Set([].concat(b.off).map(Number))].filter((n) => n >= 0 && n <= 6).sort().join(',');
+    if (off.split(',').length > 6) throw bad('لازم يوم عمل واحد على الأقل');
+    q('UPDATE companies SET name=?, phone=?, vat_no=?, address=?, vat_rate=?, cod_limit=?, fake_radius=?, max_attempts=?, require_otp=?, off_days=?, lic_no=?, lic_exp=? WHERE id=?').run(need(b.name, 'اكتب اسم الشركة', 80), phone(b.phone), C.taxNo(req.co.country, b.vat_no), text(b.address, 160), num(b.vat_rate, { max: 50, name: 'نسبة الضريبة' }), money(b.cod_limit, { min: 1, name: 'حد العهدة' }), num(b.fake_radius, { min: 50, max: 10000, int: true, name: 'مسافة التحقق' }), num(b.max_attempts, { min: 1, max: 10, int: true, name: 'عدد المحاولات' }), b.require_otp ? 1 : 0, off, text(b.lic_no, 40), day(b.lic_exp), req.co.id);
     res.json({ ok: true });
   });
   app.post('/api/rates', auth('admin'), (req, res) => {
@@ -1167,7 +1175,7 @@ function createApp(db = open(), opts = {}) {
     const lv = liveOf(co, s), live = lv && lv.state !== 'none' && lv.state !== 'offline' && (lv.kind === 'truck' || ahead <= 3) ? { kind: lv.kind, lat: lv.lat, lng: lv.lng, loc_at: lv.loc_at, dest: lv.dest, left: lv.left || null } : null;
     const last = q('SELECT id, reason, at, disputed FROM attempts WHERE shipment_id = ? ORDER BY id DESC LIMIT 1').get(s.id);
     res.json({
-      company: co.name, company_phone: co.phone, country: co.country, currency: C.COUNTRIES[co.country].currency, today: today(co), code: s.code, stage: s.stage, flag: s.flag, client: s.client, name: s.to_name.split(' ')[0],
+      company: co.name, company_phone: co.phone, country: co.country, currency: C.COUNTRIES[co.country].currency, today: today(co), next: C.workday(co, addDays(today(co), 1)), code: s.code, stage: s.stage, flag: s.flag, client: s.client, name: s.to_name.split(' ')[0],
       from_city: s.from_city, to_city: s.to_city, cod: s.cod, confirmed: s.confirmed, promised: s.promised, eta: s.stage === 'road' ? s.eta : null, live, city: cityXY(co, s.to_city), at: s.lat != null ? [s.lat, s.lng] : null, landmark: s.landmark, nat_address: s.nat_address, has_location: s.lat != null,
       otp: s.stage === 'courier' && co.require_otp ? s.otp : null, courier: u && { name: u.name.split(' ')[0], phone: u.phone, ahead }, attempt: last || null, rating: s.rating,
       events: q("SELECT kind, at FROM events WHERE shipment_id = ? AND kind IN ('created','confirmed','departed','arrived','received','assigned','failed','delivered','returned','rescheduled') ORDER BY id").all(s.id),
@@ -1190,7 +1198,7 @@ function createApp(db = open(), opts = {}) {
       if (!s.confirmed) { q('UPDATE shipments SET confirmed = 1 WHERE id = ?').run(s.id); event(s, 'confirmed'); }
     } else if (act === 'reschedule') {
       const d = day(b.date), t = today(co);
-      if (!d || d <= t || d > addDays(t, 14)) throw bad('اختر يوم من بكرة وحتى أسبوعين');
+      if (!d || d <= t || d > addDays(t, 14)) throw bad('اختر يوم من بكرة وحتى أسبوعين'); C.notOff(co, d);
       q('UPDATE shipments SET promised = ? WHERE id = ?').run(d, s.id); event(s, 'rescheduled', d);
     } else if (act === 'address') {
       const l = coords(b), nat = co.country === 'SA' && b.nat_address ? C.natAddress(b.nat_address) : s.nat_address;

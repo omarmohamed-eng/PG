@@ -6,7 +6,12 @@ const text = (s, max = 200) => String(s ?? '').trim().slice(0, max);
 const need = (s, msg, max) => { const v = text(s, max); if (!v) throw bad(msg); return v; };
 // الأرقام العربية تتحول لأرقام إنجليزية قبل أي فحص
 const digits = (s) => String(s ?? '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.').replace(/[,٬\s]/g, '');
-const phone = (s) => digits(s).replace(/[^\d+]/g, '').slice(0, 16);
+// رقم مصري أو سعودي بأي شكل (‎+20، 0020، 966، أو من غير الصفر) يتحفظ بشكل واحد: 01xxxxxxxxx أو 05xxxxxxxx. وأي رقم تاني يفضل زي ما هو
+const phone = (s) => {
+  const p = digits(s).replace(/[^\d+]/g, '').slice(0, 16), m = /^(?:\+|00)?(?:20|0)?0?(1[0125]\d{8})$/.exec(p) || /^(?:\+|00)?(?:966|0)?0?(5\d{8})$/.exec(p);
+  return m ? '0' + m[1] : p;
+};
+const isMobile = (p) => /^(01[0125]\d{8}|05\d{8})$/.test(p);
 // تحويل مبلغ مكتوب إلى قرش أو هللة
 function money(v, { min = 0, name = 'المبلغ' } = {}) {
   const n = Number(digits(v === undefined || v === null || v === '' ? 0 : v));
@@ -44,4 +49,4 @@ function checkPassword(p, stored) {
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const now = () => new Date().toISOString();
 const addDays = (d, n) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-module.exports = { HttpError, bad, text, need, digits, phone, money, num, isDay, day, coords, distance, hashPassword, checkPassword, sha, now, addDays, crypto };
+module.exports = { HttpError, bad, text, need, digits, phone, isMobile, money, num, isDay, day, coords, distance, hashPassword, checkPassword, sha, now, addDays, crypto };

@@ -91,6 +91,7 @@ test('المحاسب: مكسب الشهر = الإيراد ناقص كل الم�
 
 test('خدمة العملاء والتاجر: مكالمة ورفض، وقرار التاجر في اللي ما اتسلمش', () => boot(async ({ agent }) => {
   const c = await company(agent), k = await person(c, agent, 'courier'), m = await person(c, agent, 'client', { client_id: c.client }), s0 = await c.a.post('/shipments', P(c));
+  const co = (await c.a.get('/settings')).company; await c.a.any(200, 'PUT', '/settings', { ...co, cod_limit: co.cod_limit / 100, off: [] }); // نتيجة الاختبار ما تعتمدش على يوم تشغيله
   assert.equal((await c.a.get('/desk?q=01012345678')).length, 1); assert.equal((await c.a.get('/calls')).confirm.length, 1);
   await c.a.post('/calls', { shipment_id: s0.id, result: 'refused' }); assert.equal((await c.a.get('/shipments/' + s0.id)).stage, 'cancelled');
   const [a, b] = await out(c, k, [{}, {}]); for (const x of [a, b]) await k.post(`/shipments/${x.id}/fail`, { reason: 'noanswer' });

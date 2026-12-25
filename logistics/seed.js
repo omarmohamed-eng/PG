@@ -52,7 +52,7 @@ function seed(db, G = require('./lib/gps').gps((sql) => db.prepare(sql))) {
   const pw = hashPassword(crypto.randomBytes(18).toString('hex'));
   const makeCompany = (cc) => {
     const d = DATA[cc], C = COUNTRIES[cc], [clat, clng] = C.cities[d.city], today = new Intl.DateTimeFormat('en-CA', { timeZone: C.tz }).format(new Date());
-    const co = run('INSERT INTO companies (name, country, phone, vat_no, address, vat_rate, cod_limit, demo, created_at) VALUES (?,?,?,?,?,?,?,1,?)', d.company, cc, d.phone + '0000', d.vat, d.city, C.vat, C.codLimit, ago(2000));
+    const co = run('INSERT INTO companies (name, country, phone, vat_no, address, vat_rate, cod_limit, off_days, demo, created_at) VALUES (?,?,?,?,?,?,?,?,1,?)', d.company, cc, d.phone + '0000', d.vat, d.city, C.vat, C.codLimit, C.off, ago(2000));
     const wh = run('INSERT INTO warehouses (company_id, name, city, lat, lng) VALUES (?,?,?,?,?)', co, `مستودع ${d.city}`, d.city, clat, clng);
     const wh2 = run('INSERT INTO warehouses (company_id, name, city, lat, lng) VALUES (?,?,?,?,?)', co, `مستودع ${d.city2}`, d.city2, ...C.cities[d.city2]);
     const clients = d.clients.map(([n, city], i) => run('INSERT INTO clients (company_id, name, contact, phone, city, settle_days, created_at) VALUES (?,?,?,?,?,?,?)', co, n, pick(d.names), d.phone + (2000 + i), city, [7, 3, 7, 14, 3, 7][i], ago(1500)));
@@ -201,6 +201,9 @@ function seed(db, G = require('./lib/gps').gps((sql) => db.prepare(sql))) {
     const docs = eg ? ['bl', 'invoice', 'packing', 'origin', 'form4'] : ['bl', 'invoice', 'packing', 'origin', 'saber'];
     db.prepare("SELECT id, acid_no FROM shipments WHERE company_id = ? AND service = 'container' AND stage = 'source' ORDER BY free_until").all(co).forEach((s, i) => { const full = i % 3 !== 0 && (s.acid_no || !eg); run('INSERT INTO clearance (shipment_id, company_id, step, docs, duties, day_fee, at) VALUES (?,?,?,?,?,?,?)', s.id, co, !full ? 'arrived' : ['docs', 'inspection', 'duties'][i % 3], (full ? docs : docs.slice(0, 2 + i % 2)).join(','), full && i % 3 === 2 ? M(480) : 0, M(eg ? 25 : 30), ago(20)); });
     up("UPDATE shipments SET free_until = ? WHERE id = (SELECT id FROM shipments WHERE company_id = ? AND service = 'container' AND stage = 'source' ORDER BY free_until LIMIT 1)", addDays(today, -2), co);
+    // أوراق النقل: ترخيص الشركة وبطاقات تشغيل الشاحنات
+    db.prepare('UPDATE companies SET lic_no = ?, lic_exp = ? WHERE id = ?').run(cc === 'EG' ? '104-2219' : '70-88214', addDays(today, 240), co);
+    db.prepare('SELECT id FROM vehicles WHERE company_id = ? ORDER BY id').all(co).forEach((v, i) => db.prepare('UPDATE vehicles SET card_exp = ? WHERE id = ?').run(addDays(today, [190, 22, 260, 140, 300][i]), v.id));
     // ترتيب المحطات
     for (const c of couriers) db.prepare("SELECT id FROM shipments WHERE courier_id = ? AND stage = 'courier' ORDER BY to_area, lat").all(c).forEach((s, i) => db.prepare('UPDATE shipments SET stop_no = ? WHERE id = ?').run(i + 1, s.id));
     // مسار المناديب اليوم بين العناوين اللي سلّموها

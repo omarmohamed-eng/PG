@@ -90,8 +90,8 @@ module.exports = (app, ctx) => {
   const freeTeam = (req) => {
     const t = today(req.co);
     return {
-      vehicles: q(`SELECT id, plate, type, max_kg, lat, lng FROM vehicles v WHERE company_id = ? AND active = 1 AND (license_exp IS NULL OR license_exp >= ?) AND (insurance_exp IS NULL OR insurance_exp >= ?)
-        AND NOT EXISTS (SELECT 1 FROM trips t WHERE t.vehicle_id = v.id AND t.status IN ('planned','road')) ORDER BY max_kg, id`).all(req.co.id, t, t),
+      vehicles: q(`SELECT id, plate, type, max_kg, lat, lng FROM vehicles v WHERE company_id = ? AND active = 1 AND (license_exp IS NULL OR license_exp >= ?) AND (insurance_exp IS NULL OR insurance_exp >= ?) AND (card_exp IS NULL OR card_exp >= ?)
+        AND NOT EXISTS (SELECT 1 FROM trips t WHERE t.vehicle_id = v.id AND t.status IN ('planned','road')) ORDER BY max_kg, id`).all(req.co.id, t, t, t),
       drivers: q(`SELECT id, name, phone FROM users u WHERE company_id = ? AND role = 'driver' AND active = 1 AND NOT EXISTS (SELECT 1 FROM trips t WHERE t.driver_id = u.id AND t.status IN ('planned','road')) ORDER BY id`).all(req.co.id),
     };
   };

@@ -218,10 +218,12 @@ CREATE TABLE IF NOT EXISTS calls (id INTEGER PRIMARY KEY, company_id INTEGER NOT
 CREATE INDEX IF NOT EXISTS ix_calls ON calls (shipment_id);`;
 // أعمدة اتضافت بعد أول نسخة. تتضاف لقاعدة البيانات القديمة من غير ما تلمس بياناتها
 const COLUMNS = {
-  companies: ["kinds TEXT NOT NULL DEFAULT 'courier,freight,warehouse,customs'"],
+  companies: ["off_days TEXT NOT NULL DEFAULT '5'", 'lic_no TEXT', 'lic_exp TEXT', "kinds TEXT NOT NULL DEFAULT 'courier,freight,warehouse,customs'"],
   users: ['job TEXT', 'fee INTEGER NOT NULL DEFAULT 0', 'license_exp TEXT'],
   warehouses: ['shelves INTEGER'],
-  shipments: ['accepted INTEGER NOT NULL DEFAULT 0', 'decision TEXT'],
+  shipments: ['accepted INTEGER NOT NULL DEFAULT 0', 'decision TEXT', 'tax_free INTEGER NOT NULL DEFAULT 0'],
+  vehicles: ['card_exp TEXT'],
+  invoices: ['tax_ref TEXT'],
   trips: ['load_in TEXT', 'unload_in TEXT', 'partner_paid TEXT'],
   trip_expenses: ['file_id INTEGER'],
 };
@@ -235,6 +237,8 @@ function open(file) {
   for (const [t, cols] of Object.entries(COLUMNS)) {
     const have = db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
     for (const c of cols) if (!have.includes(c.split(' ')[0])) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`);
+    // شركات السعودية المسجلة قبل خانة الإجازة
+    if (t === 'companies' && have.length && !have.includes('off_days')) db.exec("UPDATE companies SET off_days = '5,6' WHERE country = 'SA'");
   }
   return db;
 }
