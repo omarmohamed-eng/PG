@@ -19,7 +19,8 @@ export class Api {
   stopped: () => boolean
   calls = 0
   private next = 0
-  private gap = 110
+  private low = +(process.env.NOTION_GAP || 100)
+  private gap = this.low
   constructor(token: string, stopped: () => boolean = () => false) { this.token = token; this.stopped = stopped }
   async call(path: string, body?: any): Promise<any> {
     for (let i = 0; ; i++) {
@@ -33,9 +34,9 @@ export class Api {
       try { r = await safeFetch(BASE() + path, { method: body ? 'POST' : 'GET', headers: { authorization: 'Bearer ' + this.token, 'notion-version': VERSION, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, max: 5e7, ms: 60000 }) } catch (e: any) { if (e.status || i >= 4) throw e.status ? e : new Error('notion_down'); await sleep(800 * 2 ** i); continue }
       let j: any = null
       try { j = JSON.parse(r.body.toString('utf8')) } catch { /* not JSON: an error page */ }
-      if (r.status === 200 && j) return j
+      if (r.status === 200 && j) { this.gap = Math.max(this.low, this.gap - 1); return j }
       if ((r.status === 429 || r.status >= 500) && i < 8) {
-        if (r.status === 429) this.gap = Math.min(1000, Math.max(340, this.gap * 1.5))
+        if (r.status === 429) this.gap = Math.min(1000, Math.max(this.low * 3.4, this.gap * 1.5))
         const s = +(j?.additional_data?.retry_after ?? r.headers.get('retry-after') ?? NaN)
         const ms = Math.min(120, Math.max(0.3, Number.isFinite(s) ? s : 0.6 * 2 ** i)) * 1000
         this.next = Math.max(this.next, Date.now() + ms)
@@ -58,8 +59,9 @@ export class Api {
 }
 const each = async <X>(list: X[], n: number, f: (x: X) => Promise<any>) => { let i = 0; await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => { while (i < list.length) await f(list[i++]) })) }
 
-const words = (rt: any[] | undefined) => (rt || []).map((x) => x.plain_text ?? x.text?.content ?? '').join('')
-const titleOf = (p: any) => (p.properties ? words((Object.values(p.properties) as any[]).find((x) => x.type === 'title')?.title) : words(p.title) || p.name || '').replace(/\s*\n\s*/g, ' ').trim()
+const words = (rt: any) => (Array.isArray(rt) ? rt : []).map((x) => x.plain_text ?? x.text?.content ?? '').join('')
+/** Databases carry their name themselves; a page keeps it in whichever of its columns is the title. */
+const titleOf = (p: any) => (Array.isArray(p.title) ? words(p.title) : words((Object.values(p.properties || {}) as any[]).find((x) => x.type === 'title')?.title) || p.name || '').replace(/\s*\n\s*/g, ' ').trim()
 const plainIcon = (i: any): any => (!i ? null : i.type === 'emoji' ? { t: 'emoji', v: i.emoji } : i.type === 'icon' ? notionIcon(i.icon?.name || '', i.icon?.color) : i.type === 'external' ? iconOf(i.external?.url || '') : null)
 
 /** What the key can open, as a list the person picks from. */

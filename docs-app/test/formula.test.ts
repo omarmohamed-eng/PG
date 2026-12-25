@@ -56,3 +56,8 @@ test('saving by id survives a rename', () => {
   assert.equal(st, 'prop("#x1") * 2 + prop("#x2").map(current.prop("Price")).sum()')
   assert.equal(toShown(st, [{ id: 'x1', name: 'Cost' }, { id: 'x2', name: 'Tasks' }]), 'prop("Cost") * 2 + prop("Tasks").map(current.prop("Price")).sum()')
 })
+test('the older function spellings Notion still accepts', () => {
+  eq('and(true, 1 < 2)', true); eq('or(false, false)', false); eq('not(empty(""))', false); eq('larger(3, 2)', true); eq('smallerEq(3, 2)', false); eq('unaryMinus(4)', -4)
+  eq('[1, 2, 3, 4].splice(1, 2)', [1, 4]); eq('[1, 2].count()', 2)
+  assert.throws(() => compile('if(false, nope(1), 2)'), /no_function:nope/)
+})

@@ -338,6 +338,17 @@ const FNS: Record<string, Fn> = {
     return { k: 'rich', parts: parts(a[0], c).map((p) => { const q: any = { ...p }; for (const d of drop) { delete q[d]; if (q.col === d) delete q.col; if (q.bg + '_background' === d) delete q.bg } return q }) }
   },
 
+  and: (a) => a.every(truthy),
+  or: (a) => a.some(truthy),
+  not: (a) => !truthy(a[0] ?? null),
+  larger: (a, c) => a[0] != null && a[1] != null && cmp(a[0], a[1], c) > 0,
+  largerEq: (a, c) => a[0] != null && a[1] != null && cmp(a[0], a[1], c) >= 0,
+  smaller: (a, c) => a[0] != null && a[1] != null && cmp(a[0], a[1], c) < 0,
+  smallerEq: (a, c) => a[0] != null && a[1] != null && cmp(a[0], a[1], c) <= 0,
+  unaryMinus: (a, _c, at) => (a[0] == null ? null : -toNum(a[0], at)),
+  unaryPlus: (a, _c, at) => (a[0] == null ? null : toNum(a[0], at)),
+  splice: (a, _c, at) => { const l = [...list(a[0] ?? [])]; l.splice(toNum(a[1], at), a[2] == null ? l.length : toNum(a[2], at), ...a.slice(3)); return l },
+  count: (a) => (Array.isArray(a[0]) ? a[0].length : a[0] == null ? 0 : 1),
   add: (a, c, at) => plus(a[0], a[1], c, at),
   subtract: (a, _c, at) => toNum(a[0], at) - toNum(a[1], at),
   multiply: (a, _c, at) => toNum(a[0], at) * toNum(a[1], at),
@@ -437,7 +448,9 @@ function plus(a: FV, b: FV, c: FCtx, at: number): FV {
 }
 
 const LAZY = new Set(['if', 'ifs', 'let', 'lets', 'map', 'filter', 'find', 'findIndex', 'some', 'every', 'sort', 'sum_by', 'ifEmpty'])
-export const FN_NAMES = [...Object.keys(FNS), 'if', 'ifs', 'let', 'lets', 'map', 'filter', 'find', 'findIndex', 'some', 'every', 'ifEmpty', 'prop']
+/** Older spellings are understood but not offered. */
+const OLD = new Set(['larger', 'largerEq', 'smaller', 'smallerEq', 'unaryMinus', 'unaryPlus', 'and', 'or', 'not', 'count'])
+export const FN_NAMES = [...Object.keys(FNS).filter((k) => !OLD.has(k)), 'if', 'ifs', 'let', 'lets', 'map', 'filter', 'find', 'findIndex', 'some', 'every', 'ifEmpty', 'prop']
 
 export function runFormula(ast: Node, c: FCtx): FV {
   let steps = 0
@@ -535,11 +548,18 @@ export function runFormula(ast: Node, c: FCtx): FV {
   return typeof out === 'number' && !Number.isFinite(out) ? null : out
 }
 
+/** A name nobody taught the language is an error right away, not only when a row reaches it. */
+function known(n: any) {
+  if (!n || typeof n !== 'object') return
+  if (Array.isArray(n)) { n.forEach(known); return }
+  if (n.n === 'call' && !FNS[n.f] && !LAZY.has(n.f)) throw new FErr('no_function:' + n.f, n.at)
+  for (const k in n) if (typeof n[k] === 'object') known(n[k])
+}
 const cache = new Map<string, Node | FErr>()
 export function compile(src: string): Node {
   let a = cache.get(src)
   if (!a) {
-    try { a = parseFormula(src) } catch (e) { a = e instanceof FErr ? e : new FErr('error') }
+    try { a = parseFormula(src); known(a) } catch (e) { a = e instanceof FErr ? e : new FErr('error') }
     if (cache.size > 2000) cache.clear()
     cache.set(src, a)
   }
