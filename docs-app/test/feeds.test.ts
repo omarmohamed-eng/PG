@@ -308,6 +308,25 @@ test('a Notion database, DigiTell Sprint and DigiTell Tasks', async () => {
   const t = await make('tasks', {}, { token: KEYS.tasks })
   assert.deepEqual(rows(t.id).map((r) => r.title), ['Send report', 'Call Nas']); assert.equal(cell(t.id, 'Call Nas', 'العميل'), 'Nas'); assert.equal(row(t.id, 'Send report').props[prop(t.id, 'اللينك').id], 'https://tasks.example/#/t/7'); assert.equal(cell(t.id, 'Call Nas', 'خلصت'), true)
 })
+test('a line of a page becomes a task in DigiTell Tasks, or points to one that is there', async () => {
+  await refused(() => dana.call('tasks.new', { title: 'Call the printer' }), 'tasks_no_key')
+  await refused(() => dana.call('tasks.key', { key: 'wrong' }), 'tasks_bad_key')
+  await refused(() => dana.call('tasks.new', { title: 'Call the printer' }), 'tasks_no_key')
+  await dana.call('tasks.key', { key: KEYS.tasks })
+  const prefs = (await dana.start()).me.prefs; assert.equal(prefs.tasks, true); assert.equal(JSON.stringify(prefs).includes(KEYS.tasks), false)
+  const page = (await dana.call('page.create', { ws: dana.ws, title: 'Launch' })).id
+  world.tasks = [{ id: 7, title: 'Send report', assignee: 'Dana', due_on: '2027-01-04' }, { id: 8, title: 'Call Nas', assignee: { name: 'Omar' }, due_on: null, completed: true }]; world.asked = []
+  const t = await dana.call('tasks.new', { title: ' Call the printer ', assignee: 'Dana R.', due_on: '2026-12-30', page })
+  assert.deepEqual([t.title, t.url, t.who, t.due], ['Call the printer', 'https://tasks.example/#/t/' + t.id, 'Dana R.', '2026-12-30'])
+  assert.deepEqual(world.asked.at(-1)!.body, { title: 'Call the printer', assignee: 'Dana R.', due_on: '2026-12-30', description: `${app.base}/p/${page}` })
+  assert.deepEqual((await dana.call('tasks.find', { q: 'call' })).map((x: any) => [x.id, x.title, x.who, x.due, x.done, x.url]), [['8', 'Call Nas', 'Omar', '', true, 'https://tasks.example/#/t/8'], [String(t.id), 'Call the printer', 'Dana R.', '2026-12-30', false, t.url]])
+  await refused(() => dana.call('tasks.new', { title: 'Paint', assignee: 'Nobody' }), 'tasks_refused')
+  await refused(() => dana.call('tasks.new', { title: 'Paint', due_on: 'soon' }), 'bad_value')
+  // A page the person cannot open is not named in the task.
+  const mine = (await me.call('page.create', { ws: me.ws, title: 'Private' })).id
+  await refused(() => dana.call('tasks.new', { title: 'Paint', page: mine }))
+  await dana.call('tasks.key', {}); assert.equal((await dana.start()).me.prefs.tasks, false)
+})
 test('removing the table forgets the source', async () => {
   world.files['/x.csv'] = csv([HEAD, ...DATA])
   const { id } = await make('sheet', { url: away + '/x.csv' }), f = get('SELECT id FROM feeds WHERE db=?', id)!.id

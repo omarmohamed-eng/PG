@@ -115,7 +115,8 @@ export function readDate(s: string, now: number): string | null {
   if (d == null && !t && time) d = day
   return d == null || Number.isNaN(d) ? null : wallDay(d) + (time ? 'T' + time : '')
 }
-export function DatePick({ value, set, close, range = true, reminder = true, clear = true }: { value: DateVal | null | undefined; set: (v: DateVal | null) => void; close?: () => void; range?: boolean; reminder?: boolean; clear?: boolean }) {
+/** `day` is for places that only want a day: no time, no end, no reminder, and it closes once a day is picked. */
+export function DatePick({ value, set, close, day = false, range = !day, reminder = !day, clear = true }: { value: DateVal | null | undefined; set: (v: DateVal | null) => void; close?: () => void; day?: boolean; range?: boolean; reminder?: boolean; clear?: boolean }) {
   const e = env()
   const [v, setV] = useState<DateVal | null>(value || null)
   const [end, setEnd] = useState(!!value?.e)
@@ -128,24 +129,25 @@ export function DatePick({ value, set, close, range = true, reminder = true, cle
   const days = Array.from({ length: 42 }, (_, i) => start + i * DAY)
   const s = v ? startOfDay(parseWall(v.s)!) : null, x = v?.e ? startOfDay(parseWall(v.e)!) : null
   const pick = (d: number) => {
+    if (day) { put({ s: wallDay(d) }); close?.(); return }
     const t = (o?: string) => (o && o.length > 10 ? o.slice(10) : time ? 'T09:00' : '')
     if (!end) { put({ ...(v || {}), s: wallDay(d) + t(v?.s), e: undefined }); return }
     if (next === 'e' && s != null && d >= s) { put({ ...v!, e: wallDay(d) + t(v?.e) }); setNext('s') } else { put({ ...(v || {}), s: wallDay(d) + t(v?.s), e: undefined }); setNext('e') }
   }
   const Prev = lang === 'ar' ? ChevronRight : ChevronLeft, Next = lang === 'ar' ? ChevronLeft : ChevronRight, PP = lang === 'ar' ? ChevronsRight : ChevronsLeft, NN = lang === 'ar' ? ChevronsLeft : ChevronsRight
   return <div className="dpick">
-    <form onSubmit={(ev) => { ev.preventDefault(); const d = readDate(txt || '', e.now); if (d) { put({ ...(v || {}), s: d }); setMon(startOfMonth(parseWall(d)!)); setTxt(null) } }}>
-      <input className="inp" value={txt ?? (v ? fmtDate({ s: v.s, e: v.e }, e.now, lang, { fmt: 'full' }) : '')} placeholder={L('اكتب تاريخ: 15/1 أو بكرة 3 م', 'Type a date: 15/1, tomorrow 3pm')} onFocus={(ev) => { setTxt(''); ev.target.placeholder = L('مثلا: 15/1 أو بكرة 3:00 م', 'For example 15/1 or tomorrow 3:00 pm') }} onBlur={() => setTxt(null)} onChange={(ev) => setTxt(ev.target.value)} />
+    <form onSubmit={(ev) => { ev.preventDefault(); const d = readDate(txt || '', e.now); if (d && day) { put({ s: d.slice(0, 10) }); close?.() } else if (d) { put({ ...(v || {}), s: d }); setMon(startOfMonth(parseWall(d)!)); setTxt(null) } }}>
+      <input className="inp" value={txt ?? (v ? fmtDate({ s: v.s, e: v.e }, e.now, lang, { fmt: 'full' }) : '')} placeholder={day ? L('اكتب تاريخ: 15/1 أو بكرة', 'Type a date: 15/1 or tomorrow') : L('اكتب تاريخ: 15/1 أو بكرة 3 م', 'Type a date: 15/1, tomorrow 3pm')} onFocus={() => setTxt('')} onBlur={() => setTxt(null)} onChange={(ev) => setTxt(ev.target.value)} />
     </form>
     <div className="row dnav"><button className="ib" onClick={() => setMon(addMonths(mon, -12))} aria-label={L('السنة اللي فاتت', 'Previous year')}><PP size={15} /></button><button className="ib" onClick={() => setMon(addMonths(mon, -1))} aria-label={L('الشهر اللي فات', 'Previous month')}><Prev size={16} /></button><b className="sp ctr">{monthName(new Date(mon).getUTCMonth(), lang)} {new Date(mon).getUTCFullYear()}</b><button className="ib" onClick={() => setMon(addMonths(mon, 1))} aria-label={L('الشهر الجاي', 'Next month')}><Next size={16} /></button><button className="ib" onClick={() => setMon(addMonths(mon, 12))} aria-label={L('السنة الجاية', 'Next year')}><NN size={15} /></button></div>
     <div className="dgrid"><>{Array.from({ length: 7 }, (_, i) => <span key={i} className="dh">{dayName((e.weekStart + i) % 7, lang, true)}</span>)}</>
       {days.map((d) => <button key={d} type="button" className={cx(startOfMonth(d) !== mon && 'out', d === startOfDay(e.now) && 'today', (d === s || d === x) && 'on', s != null && x != null && d > s && d < x && 'mid')} onClick={() => pick(d)}>{new Date(d).getUTCDate()}</button>)}</div>
     {time && <div className="row times"><input type="time" className="inp" dir="ltr" value={v!.s.slice(11)} onChange={(ev) => ev.target.value && put({ ...v!, s: v!.s.slice(0, 11) + ev.target.value })} />{v!.e && <input type="time" className="inp" dir="ltr" value={v!.e.slice(11) || '10:00'} onChange={(ev) => ev.target.value && put({ ...v!, e: v!.e!.slice(0, 10) + 'T' + ev.target.value })} />}</div>}
-    <div className="dopts">
+    {!day && <div className="dopts">
       {range && <label className="mi">{L('تاريخ نهاية', 'End date')}<span className="sp" /><span className={cx('sw', end && 'on')} onClick={() => { const n = !end; setEnd(n); if (!n && v) put({ ...v, e: undefined }); else if (n) setNext(v ? 'e' : 's') }}><i /></span></label>}
       <label className="mi">{L('بالساعة', 'Include time')}<span className="sp" /><span className={cx('sw', time && 'on')} onClick={() => { const now = wallTime(e.now).slice(10); const base = v || { s: wallDay(e.now) }; put(time ? { ...base, s: base.s.slice(0, 10), ...(base.e ? { e: base.e.slice(0, 10) } : {}), rem: undefined } : { ...base, s: base.s + now.slice(0, 4) + '00', ...(base.e ? { e: base.e + now.slice(0, 4) + '00' } : {}), rem: undefined }) }}><i /></span></label>
       {reminder && <label className="mi"><Bell size={15} />{L('تذكير', 'Remind')}<span className="sp" /><select className="sel" value={v?.rem || 'none'} onChange={(ev) => put({ ...(v || { s: wallDay(e.now) }), rem: ev.target.value === 'none' ? undefined : ev.target.value })}>{REMS(time).map(([k, t]) => <option key={k} value={k}>{t}</option>)}{v?.rem && !REMS(time).some(([k]) => k === v.rem) && <option value={v.rem}>{v.rem}</option>}</select></label>}
-    </div>
+    </div>}
     <div className="row"><button className="btn sm ghost" onClick={() => { pick(startOfDay(e.now)); setMon(startOfMonth(e.now)) }}>{L('النهارده', 'Today')}</button><span className="sp" />{clear && <button className="btn sm ghost" onClick={() => { put(null); close?.() }}>{L('امسح', 'Clear')}</button>}</div>
   </div>
 }

@@ -69,7 +69,18 @@ export function outside(port: number): Promise<http.Server> {
       r.writeHead(200, { 'content-type': 'text/csv; charset=utf-8' })
       return r.end('\ufeff' + world.sprint)
     }
-    if (p === '/tasks/api/v1/search_tasks') return auth === 'Bearer ' + KEYS.tasks ? say(200, { tasks: world.tasks, total: world.tasks.length }) : say(401, { error: 'token' })
+    if (p.startsWith('/tasks/api/v1/')) {
+      if (auth !== 'Bearer ' + KEYS.tasks) return say(401, { error: 'token' })
+      const words = (u.searchParams.get('query') || '').toLowerCase(), l = world.tasks.filter((x) => x.title.toLowerCase().includes(words))
+      if (p.endsWith('/search_tasks')) return say(200, { tasks: l, total: l.length })
+      if (p.endsWith('/get_task')) { const t = world.tasks.find((x) => String(x.id) === u.searchParams.get('id')); return t ? say(200, t) : say(404, { error: 'not_found' }) }
+      if (p.endsWith('/create_task') && q.method === 'POST') {
+        if (!body?.title) return say(400, { error: 'title is required' })
+        if (/nobody/i.test(body.assignee || '')) return say(400, { error: 'No person called ' + body.assignee })
+        const t = { id: 900 + world.tasks.length, title: body.title, assignee: body.assignee || null, due_on: body.due_on || null, description: body.description || '', completed: false }
+        world.tasks.push(t); return say(200, t)
+      }
+    }
     if (p === '/list') {
       if (h['x-api-key'] !== KEYS.list) return say(403, { message: 'no key' })
       const n = Number(u.searchParams.get('page') || 1), size = 3

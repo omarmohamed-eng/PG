@@ -1,0 +1,6 @@
+/* The box that makes a DigiTell Tasks task from a page, or finds one. */
+.tk { display: flex; flex-direction: column; gap: 12px } .tk-e { color: var(--bad); font-size: 13px; line-height: 1.6 } .pform > .msearch { flex: none }
+.tk-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px } .tk-2 > * { min-width: 0 }
+.tk-b { display: flex; align-items: center; gap: 8px; text-align: start; min-width: 0; width: 100% } .tk-b > svg { flex: none } .tk-x { margin-inline-start: auto; border-radius: 5px } .tk-x:hover { color: var(--ink) }
+.tk-f { display: flex; align-items: center; justify-content: flex-end; gap: 10px } .tk-f small { line-height: 1.5 }
+.tk-l { max-height: 290px; overflow: auto; margin: -4px -8px -8px; padding: 0 2px 2px } .tk-l .mi { width: 100%; text-align: start }
