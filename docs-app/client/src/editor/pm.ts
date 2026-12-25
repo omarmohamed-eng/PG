@@ -6,6 +6,22 @@ import type { EditorView } from 'prosemirror-view'
 import { LISTY, bid, schema, type J, type TextType } from '../../../shared/schema.ts'
 
 const { blk, line: lineT, kids: kidsT, pre, cols: colsT, col: colT } = schema.nodes
+/** Turns an address that ends at the caret into a link. Punctuation after it stays out. */
+export function linkUrl(s: EditorState): Transaction | null {
+  const { $from, empty } = s.selection
+  if (!empty || $from.parent.type !== lineT) return null
+  const m = /(?:^|[\s(\ufffc])((?:https?:\/\/|www\.)[^\s\ufffc]{3,})$/i.exec($from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc'))
+  if (!m) return null
+  let t = m[1].replace(/[.,،؛;:!?؟'"”»]+$/, '')
+  // A closing bracket is part of the address only when it was opened inside it.
+  while (t.endsWith(')') && t.split(')').length > t.split('(').length) t = t.slice(0, -1).replace(/[.,،؛;:!?؟'"”»]+$/, '')
+  if (!/^(https?:\/\/|www\.)[^/]{2,}/i.test(t)) return null
+  const a = $from.pos - m[1].length, z = a + t.length
+  if (s.doc.rangeHasMark(a, z, schema.marks.link) || s.doc.rangeHasMark(a, z, schema.marks.code)) return null
+  return s.tr.addMark(a, z, schema.marks.link.create({ href: /^www/i.test(t) ? 'https://' + t : t }))
+}
+/** Ties words to a comment and leaves the caret after them. */
+export const markWords = (s: EditorState, from: number, to: number, id: string): Transaction => { const tr = s.tr.addMark(from, to, schema.marks.cm.create({ id })); return tr.setSelection(TextSelection.create(tr.doc, to)) }
 /** A text block. The extra mark in the type only helps the compiler tell the two kinds apart. */
 export type TextBlock = Node & { readonly __text?: true; readonly attrs: any }
 export const isText = (n?: Node | null): n is TextBlock => n?.type === blk

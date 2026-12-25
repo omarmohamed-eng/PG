@@ -181,6 +181,22 @@ test('sub-pages follow their block: delete, copy, move', async () => {
   await boss.call('page.restore', { id: c.id })
   assert.equal((await boss.call('page.open', { id: k.id })).binned, false)
 })
+test('a sub-page whose line was written a moment ago is not listed a second time', async () => {
+  const { openRoom, readDoc, settle } = await import('../server/docs.ts')
+  const { prosemirrorToYXmlFragment } = await import('y-prosemirror')
+  const { schema } = await import('../shared/schema.ts')
+  const a = await boss.call('page.create', { ws: boss.ws, title: 'Fast hands' })
+  const k = await boss.call('page.create', { parent: a.id, title: 'Quick kid', block: false })
+  assert.deepEqual((await boss.call('page.open', { id: a.id })).loose.map((x: any) => x.id), [k.id])
+  // What another screen sends: the text changes, and the server has not had time to read it yet.
+  const r = openRoom(a.id)
+  prosemirrorToYXmlFragment(schema.nodeFromJSON({ type: 'doc', content: [B('p', 'first'), N('page', { pid: k.id, link: false })] }), r.doc.getXmlFragment('body'))
+  assert.deepEqual((await boss.call('page.open', { id: a.id })).loose, [])
+  const { addChildBlock } = await import('../server/docs.ts'), { pages } = await import('../server/store.ts')
+  addChildBlock(a.id, pages.get(k.id)!, boss.id)
+  assert.equal(readDoc(a.id).content!.filter((b) => b.type === 'page').length, 1)
+  settle(r)
+})
 test('copying a database keeps its rows, views and relations inside the copy', async () => {
   const c = await boss.call('page.dup', { id: db.id })
   const o = await boss.call('db.open', { id: c.id })

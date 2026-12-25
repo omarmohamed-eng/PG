@@ -95,6 +95,8 @@ export function settle(r: Room) {
   r.fresh = false
   try { index(r.id, nodeOf(r).toJSON(), by, fresh) } catch (e) { console.error('index', r.id, e) }
 }
+/** Reads the page now if someone wrote in it a moment ago, for questions about what it holds. */
+const upToDate = (id: string) => { const r = rooms.get(id); if (r?.timer) settle(r) }
 export function closeIfIdle(r: Room) {
   if (r.conns.size || r.idle) return
   r.idle = setTimeout(() => {
@@ -249,6 +251,7 @@ function place(p: PRec, now: Set<string>, before: Set<string>, by: string) {
     setTimeout(() => {
       const x = pages.get(id)
       if (!x || x.parent !== p.id || x.trashed) return
+      upToDate(p.id)
       if (get("SELECT 1 x FROM links WHERE src=? AND dst=? AND kind='child'", p.id, id)) return
       x.trashed = Date.now(); x.tby = by
       savePage(x); indexTitle(x); touch(x.id)
@@ -256,6 +259,7 @@ function place(p: PRec, now: Set<string>, before: Set<string>, by: string) {
   }
 }
 export function removeChildBlock(host: string, child: string, uid: string | null) {
+  upToDate(host)
   if (!get("SELECT 1 x FROM links WHERE src=? AND dst=? AND kind='child'", host, child)) return
   editDoc(host, uid, (tr) => {
     const at: [number, number][] = []
@@ -268,11 +272,12 @@ export function removeChildBlock(host: string, child: string, uid: string | null
 }
 /** Adds the block for a sub-page that was made or moved from outside the page body. */
 export function addChildBlock(host: string, c: PRec, uid: string | null, inline = false) {
+  upToDate(host)
   if (get("SELECT 1 x FROM links WHERE src=? AND dst=? AND kind='child'", host, c.id)) return
   appendBlocks(host, [c.kind === 'db' && inline ? N('db', { db: c.id, link: false }) : N('page', { pid: c.id, link: false })], uid)
 }
 /** Sub-pages with no block in the body, such as imported ones. */
-export const loose = (id: string) => { const have = new Set(all("SELECT dst FROM links WHERE src=? AND kind='child'", id).map((x) => x.dst)); return kids(id).filter((k) => k.kind !== 'sync' && !have.has(k.id)) }
+export const loose = (id: string) => { upToDate(id); const have = new Set(all("SELECT dst FROM links WHERE src=? AND kind='child'", id).map((x) => x.dst)); return kids(id).filter((k) => k.kind !== 'sync' && !have.has(k.id)) }
 
 /* ---------- reminders ---------- */
 export function remindAt(d: { s: string; rem?: string }, tz: string): number | null {

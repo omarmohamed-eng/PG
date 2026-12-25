@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { EditorState, TextSelection } from 'prosemirror-state'
 import type { Command } from 'prosemirror-state'
 import { B, cleanDoc, cols, schema, type J } from '../shared/schema.ts'
-import { backspace, between, blockSelection, cutSel, del, duplicate, enter, find, folds, idKeeper, indentCmd, insertBlocks, move, outdentCmd, outline, picked, pickBlocks, removeIds, swap, turn, fromJ } from '../client/src/editor/pm.ts'
+import { backspace, between, blockSelection, cutSel, del, duplicate, enter, find, folds, idKeeper, indentCmd, insertBlocks, linkUrl, markWords, move, outdentCmd, outline, picked, pickBlocks, removeIds, swap, turn, fromJ } from '../client/src/editor/pm.ts'
 
 // "bullet:text" lines, two spaces per level. "|" is the caret, "[" and "]" a selection.
 function doc(src: string): EditorState {
@@ -232,4 +232,24 @@ test('two blocks never keep the same id', () => {
   s = s.apply(s.tr.insert(s.doc.content.size, s.doc.firstChild!))
   const ids = outline(s.doc, true).map((x) => x.node.attrs.id)
   assert.equal(ids.length, 3); assert.equal(new Set(ids).size, 3); assert.equal(ids[0], 'a')
+})
+
+test('a comment on some words marks them, and the caret stays after them', () => {
+  const s = doc('p:one [two] three')
+  const n = s.apply(markWords(s, s.selection.from, s.selection.to, 'c1'))
+  const marked: string[] = []
+  n.doc.descendants((x) => { if (x.marks.some((m) => m.type.name === 'cm' && m.attrs.id === 'c1')) marked.push(x.text!) })
+  assert.deepEqual(marked, ['two'])
+  assert.equal(n.selection.empty, true)
+  assert.equal(n.selection.from, s.selection.to)
+})
+
+test('an address that was just typed becomes a link, without the punctuation after it', () => {
+  const said = (src: string) => { const s = doc('p:' + src + '|'); const t = linkUrl(s); if (!t) return null; const out: string[] = []; s.apply(t).doc.descendants((n) => { const m = n.marks.find((x) => x.type.name === 'link'); if (m) out.push(n.text + ' > ' + m.attrs.href) }); return out }
+  assert.deepEqual(said('see https://example.com/a?b=1'), ['https://example.com/a?b=1 > https://example.com/a?b=1'])
+  assert.deepEqual(said('www.example.com.'), ['www.example.com > https://www.example.com'])
+  assert.deepEqual(said('(https://example.com/x)'), ['https://example.com/x > https://example.com/x'])
+  assert.deepEqual(said('https://example.com/a_(b)'), ['https://example.com/a_(b) > https://example.com/a_(b)'])
+  assert.deepEqual(said('شوف https://example.com/a،'), ['https://example.com/a > https://example.com/a'])
+  assert.equal(said('no address here'), null); assert.equal(said('https://'), null); assert.equal(said('https://example.com and more'), null)
 })

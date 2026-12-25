@@ -1,8 +1,6 @@
 // Comments: threads on words, blocks, columns and whole pages, with mentions, files, reactions and resolving.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp, AtSign, Check, CornerDownLeft, Link2, MessageSquare, MessageSquareText, MoreHorizontal, Paperclip, PencilLine, RotateCcw, SmilePlus, Trash2, X } from 'lucide-react'
-import { TextSelection } from 'prosemirror-state'
-import { schema } from '../../shared/schema.ts'
 import { fold } from '../../shared/engine.ts'
 import { fmtDate } from '../../shared/dates.ts'
 import type { FileVal } from '../../shared/types.ts'
@@ -13,7 +11,7 @@ import { ask, cx, Face, Grow, Ib, menu, people, PIcon, pop, Seg, Spin, touch, ty
 import { news } from './live.ts'
 import { pickIcon } from './pickers.tsx'
 import { pagePath } from './route.ts'
-import { blockAt, find, isText, outline } from './editor/pm.ts'
+import { blockAt, find, isText, markWords, outline } from './editor/pm.ts'
 import type { Ed } from './editor/ed.ts'
 import { jump, lightbox, PageM, PersonCard, useEd } from './editor/blocks.tsx'
 
@@ -158,7 +156,7 @@ export function newThread(ed: Ed, o: { sel?: boolean; block?: string }) {
       const at = h && oneBlock ? find(ed.state.doc, a.node.attrs.id) : null
       const t = await call('thread.add', { page, block: a.node.attrs.id, quote, body, files, ...(!mine && h && at ? { from: h[0] - at.pos - 2, to: h[1] - at.pos - 2 } : {}) })
       const n = ed.held()
-      if (mine && n && !ed.dead && ed.o.edit) { ed.stop(); ed.view.dispatch(ed.state.tr.addMark(n[0], n[1], schema.marks.cm.create({ id: t.id })).setSelection(TextSelection.create(ed.state.doc, n[1]))) }
+      if (mine && n && !ed.dead && ed.o.edit) { ed.stop(); ed.view.dispatch(markWords(ed.state, n[0], n[1], t.id)) }
       put(t)
     }} />, { w: 360, cls: 'cm-pop', onClose: () => ed.release() })
     return

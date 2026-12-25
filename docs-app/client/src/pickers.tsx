@@ -20,7 +20,25 @@ const EGROUP: [number, string, string][] = [[0, 'وشوش', 'Smileys'], [1, 'ن�
 const EAR: Record<string, string> = {
   '🚀': 'صاروخ إطلاق', '🎯': 'هدف', '📚': 'كتب مكتبة', '📖': 'كتاب', '📝': 'ملاحظات كتابة', '✍️': 'كتابة قلم', '📅': 'تقويم موعد', '🗓️': 'تقويم', '📆': 'تقويم', '💡': 'فكرة لمبة', '🔥': 'نار', '✅': 'تمام صح', '❌': 'غلط', '⚠️': 'تحذير', '📣': 'إعلان ميكروفون حملة', '📢': 'إعلان', '📊': 'تقرير رسم بياني', '📈': 'نمو صاعد', '📉': 'نازل', '💰': 'فلوس', '💸': 'فلوس مصاريف', '💳': 'بطاقة', '🧾': 'فاتورة', '🏢': 'شركة مبنى', '🏠': 'بيت', '🏪': 'محل', '🛒': 'سلة تسوق', '📦': 'شحنة طرد', '🚚': 'توصيل شاحنة', '✈️': 'سفر طيارة', '🚗': 'عربية', '🌍': 'عالم', '⭐': 'نجمة', '🌟': 'نجمة', '❤️': 'قلب حب', '👋': 'سلام', '👍': 'لايك تمام', '👎': 'لا', '🙏': 'شكرا', '👏': 'تصفيق', '💪': 'قوة', '🤝': 'اتفاق', '👥': 'فريق ناس', '👤': 'شخص', '😀': 'ضحك', '😂': 'ضحك', '😍': 'حب', '😎': 'نضارة', '🤔': 'تفكير', '😢': 'زعلان', '😡': 'غضب', '🎉': 'احتفال', '🎁': 'هدية', '🎂': 'عيد ميلاد تورتة', '🏆': 'كاس فوز', '🥇': 'ميدالية', '⚽': 'كورة', '🎮': 'لعبة', '🎵': 'موسيقى', '🎬': 'فيديو فيلم', '📷': 'كاميرا', '🖼️': 'صورة', '🎨': 'تصميم ألوان', '💻': 'لابتوب', '📱': 'موبايل', '⌨️': 'كيبورد', '🖥️': 'كمبيوتر', '⚙️': 'إعدادات', '🔧': 'صيانة', '🛠️': 'أدوات تقنية', '🔒': 'قفل', '🔑': 'مفتاح', '🔍': 'بحث', '🔔': 'تنبيه جرس', '📌': 'تثبيت', '📎': 'مرفق', '🔗': 'لينك', '📁': 'فولدر', '📂': 'فولدر', '🗂️': 'ملفات', '📄': 'صفحة', '✉️': 'إيميل', '📧': 'إيميل', '📥': 'وارد', '📤': 'صادر', '📞': 'تليفون', '💬': 'رسالة كلام', '🗣️': 'كلام', '🧠': 'مخ', '🤖': 'روبوت ذكاء', '🧪': 'تجربة معمل', '🔬': 'ميكروسكوب', '🩺': 'دكتور', '💊': 'دوا', '🏥': 'مستشفى', '🏋️': 'جيم رياضة', '🏃': 'جري', '🧘': 'يوجا', '🍎': 'تفاح', '🥗': 'سلطة أكل', '🍕': 'بيتزا', '☕': 'قهوة', '🍽️': 'أكل مطعم', '🥬': 'خضار', '🌱': 'زرع نمو', '🌳': 'شجر', '🌸': 'ورد', '☀️': 'شمس', '🌙': 'قمر هلال رمضان', '🕌': 'جامع مسجد', '🕋': 'الكعبة', '📿': 'سبحة', '🐪': 'جمل', '🌴': 'نخلة', '🏜️': 'صحرا', '🎓': 'تخرج تعليم', '🏫': 'مدرسة', '✏️': 'قلم', '📐': 'مسطرة', '🧹': 'تنضيف', '🧽': 'تنضيف', '🟣': 'بنفسجي', '🟢': 'أخضر', '🔵': 'أزرق', '🔴': 'أحمر', '🟠': 'برتقالي', '🟡': 'أصفر', '⚫': 'أسود', '⚪': 'أبيض', '💼': 'شغل شنطة', '📋': 'قائمة', '⏰': 'منبه وقت', '⏳': 'وقت انتظار', '🧭': 'بوصلة', '🗺️': 'خريطة', '📍': 'مكان', '🚩': 'علم', '🇸🇦': 'السعودية', '🇪🇬': 'مصر', '🇦🇪': 'الإمارات', '🇰🇼': 'الكويت', '🇶🇦': 'قطر', '🇧🇭': 'البحرين', '🇴🇲': 'عمان', '🇯🇴': 'الأردن',
 }
-export async function loadEmos(): Promise<Emo[]> { if (!emos) emos = ((await import('emojibase-data/en/compact.json')).default as any[]).filter((e) => e.group != null && e.group !== 2); return emos! }
+/** Leaves out the newest emojis on a device whose font does not have them yet: they would show as empty boxes, or as two pictures side by side. */
+function drawable(l: any[]): any[] {
+  const c = document.createElement('canvas'); c.width = c.height = 20
+  const g = c.getContext('2d', { willReadFrequently: true })
+  if (!g) return l
+  g.font = '15px sans-serif'; g.textBaseline = 'top'; g.fillStyle = '#f00'
+  const one = g.measureText('😀').width
+  return l.filter((e) => {
+    if (e.unicode.includes('\u200d')) return g.measureText(e.unicode).width < one * 1.5
+    const p = e.unicode.codePointAt(0)
+    if (p < 0x1fa70 && !(p >= 0x1f6d5 && p <= 0x1f6df) && !(p >= 0x1f6fa && p <= 0x1f6ff) && ![0x1f90c, 0x1f972, 0x1f977, 0x1f978, 0x1f979, 0x1f9a3, 0x1f9a4, 0x1f9ab, 0x1f9ac, 0x1f9ad, 0x1f9cb, 0x1f9cc].includes(p)) return true
+    // A picture brings its own colours; an empty box takes the red it is drawn with.
+    g.clearRect(0, 0, 20, 20); g.fillText(e.unicode, 0, 1)
+    const d = g.getImageData(0, 0, 20, 20).data
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] && (d[i + 1] > 9 || d[i + 2] > 9)) return true
+    return false
+  })
+}
+export async function loadEmos(): Promise<Emo[]> { if (!emos) emos = drawable(((await import('emojibase-data/en/compact.json')).default as any[]).filter((e) => e.group != null && e.group !== 2)); return emos! }
 export const findEmos = (l: Emo[], q: string) => { const f = fold(q.trim()); return !f ? l : l.filter((e) => e.label.includes(f) || e.tags?.some((t) => t.includes(f)) || fold(EAR[e.unicode] || EAR[e.unicode + '\ufe0f'] || '').includes(f)) }
 
 export function IconPick({ set, close, page, none = true, emojiOnly }: { set: (i: Icon) => void; close: () => void; page?: string | null; none?: boolean; emojiOnly?: boolean }) {

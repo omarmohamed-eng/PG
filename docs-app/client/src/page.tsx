@@ -125,7 +125,7 @@ function View({ id, peek, thread, hash, view, bar }: { id: string; peek?: boolea
             <Body id={id} edit={may} comment={talkOk} dir={dir} onEd={setEd} />
             {ed && !SITE && <Marks ed={ed} off={p.opt.comments === 'off'} />}
             {ed && may && <Starters ed={ed} p={p} db={db} />}
-            <Loose o={o} id={id} />
+            {ed && <Loose o={o} id={id} ed={ed} />}
             <div className="tail" onPointerDown={(e) => { if (touch && e.target === e.currentTarget) { e.preventDefault(); tail() } }} />
           </div>}
         </article>
@@ -346,9 +346,14 @@ function Starters({ ed, p, db }: { ed: Ed; p: PageMeta; db: string | null }) {
   </div>
 }
 /** Pages that live inside this one without a line in its text. */
-function Loose({ o, id }: { o: Open; id: string }) {
-  useT('tree')
-  const l = o.loose.map((x) => S.pages.get(x.id) || x).filter((x) => x.parent === id && !x.trashed)
+function Loose({ o, id, ed }: { o: Open; id: string; ed: Ed }) {
+  useT('tree'); useEd(ed, 'doc')
+  const all = o.loose.map((x) => S.pages.get(x.id) || x).filter((x) => x.parent === id && !x.trashed)
+  if (!all.length) return null
+  // Someone may have given one a line since the page was opened.
+  const have = new Set<string>()
+  ed.state.doc.descendants((n) => { if (n.attrs.pid || n.attrs.db) have.add(n.attrs.pid || n.attrs.db) })
+  const l = all.filter((x) => !have.has(x.id))
   if (!l.length) return null
   return <nav className="loose">{l.map((x) => <button key={x.id} onClick={(e) => openPage(x.id, e)} onAuxClick={(e) => openPage(x.id, e)}><PIcon icon={x.icon} kind={x.kind} s={19} /><span className="ell" dir="auto">{x.title || UNTITLED()}</span></button>)}</nav>
 }

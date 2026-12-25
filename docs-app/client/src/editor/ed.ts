@@ -14,7 +14,7 @@ import type { Doc } from '../live.ts'
 import { S } from '../store.ts'
 import { L, rtl } from '../i18n.ts'
 import { aiOn, askInPage } from '../aistore.ts'
-import { backspace, between, blockAt, blockSelection, caret, caretIn, childrenOf, del, duplicate, enter, find, folds, idKeeper, inCell, indent, indentCmd, isOpen, isText, isToggle, kidsOf, lineBreak, lineOf, newBlk, outdent, outdentCmd, outline, pickBlocks, picked, removeIds, roots, selKey, swap, toggleMark, turn, type Into } from './pm.ts'
+import { backspace, between, blockAt, blockSelection, caret, caretIn, childrenOf, del, duplicate, enter, find, folds, idKeeper, inCell, indent, indentCmd, isOpen, isText, isToggle, kidsOf, lineBreak, lineOf, linkUrl, newBlk, outdent, outdentCmd, outline, pickBlocks, picked, removeIds, roots, selKey, swap, toggleMark, turn, type Into } from './pm.ts'
 import { hljsPlugin } from './code.ts'
 
 export interface BP { ed: Ed; node: Node; id: string; pos: () => number; set: (a: Record<string, any>) => void; sel: boolean }
@@ -51,6 +51,8 @@ export class Ed {
   /** Lists that open while typing take the arrow keys and Enter first. */
   keyer: null | ((e: KeyboardEvent) => boolean) = null
   dead = false
+  /** Where the space that came with a mention ends. */
+  spaced = -1
   /** Words kept lit while a box about them (a comment, a link, the assistant) has the keyboard. */
   private lit: { a: any; b: any; from: number; to: number } | null = null
   private subs = new Map<string, Set<() => void>>()
@@ -346,7 +348,7 @@ export class Ed {
     }
     const k: Record<string, Command> = {
       'Ctrl-Home': edge(false), 'Ctrl-End': edge(true), 'Ctrl-Shift-Home': edge(false, true), 'Ctrl-Shift-End': edge(true, true), 'Cmd-ArrowUp': edge(false), 'Cmd-ArrowDown': edge(true),
-      Enter: chainCommands(inPre('\n'), enter), 'Shift-Enter': chainCommands(inPre('\n'), lineBreak),
+      Enter: chainCommands(inPre('\n'), (s, d, v) => { const l = d && v && linkUrl(s); if (!l) return enter(s, d, v); ed.stop(); v.dispatch(l); return enter(v.state, v.dispatch, v) }), 'Shift-Enter': chainCommands(inPre('\n'), lineBreak),
       Backspace: chainCommands(backspace, selectNodeBackward), 'Mod-Backspace': chainCommands(emptyOnly(backspace)), Delete: chainCommands(del, selectNodeForward),
       Tab: chainCommands(inPre('  '), goToNextCell(1), tableEnd, indentCmd), 'Shift-Tab': chainCommands(unPre, goToNextCell(-1), outdentCmd),
       'Mod-z': (s, _d, v) => undo(s) || !!v, 'Mod-Shift-z': (s, _d, v) => redo(s) || !!v, 'Mod-y': (s, _d, v) => redo(s) || !!v,
@@ -470,7 +472,7 @@ class TextView implements NodeView {
       b.onclick = () => { if (this.ed.o.edit) this.ed.attrs(this.node.attrs.id, { chk: !this.node.attrs.chk }) }; mk.append(b)
     } else if (t === 'bullet') mk.append(h('i', 'dot')); else if (t === 'number') mk.append(h('i', 'no')); else if (t === 'callout') {
       const ic = n.attrs.icon
-      const b = h('button', 'ci'); b.setAttribute('aria-label', L('غيّر الأيقونة', 'Change icon')); b.dataset.act = 'icon'
+      const b = h('button', 'ci'); b.setAttribute('aria-label', L('غيّر الأيقونة', 'Change icon')); b.dataset.act = 'icon'; b.onclick = (e) => { hooks.click?.(this.ed, e) }
       if (ic?.t === 'img') { const i = document.createElement('img'); i.src = ic.v; b.append(i) } else if (ic?.t === 'icon' && VIEWS.calloutIcon) this.ed.portals.set('ci' + this.key, { key: 'ci' + this.key, dom: b, C: VIEWS.calloutIcon, node: n, pos: () => this.gp() ?? -1, sel: false, v: 0 }), this.ed.emit('ports')
       else b.textContent = typeof ic === 'string' ? ic : ic?.v || ''
       if (ic !== 'none') mk.append(b)
@@ -686,8 +688,10 @@ function rules(ed: Ed): Plugin {
       mark(/(^|[\s([{"'«،.])~~?([^~\s](?:[^~]*[^~\s])?)~~?$/, 's'), mark(/(^|[\s([{"'«،.\p{L}])`([^`]+)`$/u, 'code'),
       new InputRule(/(^|\s)\$\$([^$]+)\$\$$/, (state, m, from, to) => { ed.stop(); return state.tr.replaceWith(from + m[1].length, to, schema.nodes.imath.create({ tex: m[2].trim() })) }),
       text(/->$/, '→'), text(/<-$/, '←'), text(/=>$/, '⇒'), text(/(^|[^.])\.\.\.$/, '$1…'), text(/<=$/, '≤'), text(/>=$/, '≥'), text(/!=$/, '≠'),
-      // A pasted or typed address becomes a link at the next space.
-      new InputRule(/(^|\s)((?:https?:\/\/|www\.)[^\s]{3,})\s$/, (state, m, from, to) => { const a = from + m[1].length; if (state.doc.rangeHasMark(a, to, schema.marks.link)) return null; ed.stop(); return state.tr.addMark(a, to, schema.marks.link.create({ href: m[2].startsWith('www.') ? 'https://' + m[2] : m[2] })).insertText(' ', to) }),
+      // An address becomes a link at the next space, or at Enter.
+      new InputRule(/(?:https?:\/\/|www\.)\S{3,}\s$/i, (state, _m, _from, to) => { const tr = linkUrl(state); if (!tr) return null; ed.stop(); return tr.insertText(' ', to) }),
+      // The space after a mention is already there, so typing one more changes nothing.
+      new InputRule(/\ufffc {2}$/, (state, _m, _from, to) => (ed.spaced === to ? state.tr : null)),
     ],
   })
 }

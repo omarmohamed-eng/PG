@@ -81,7 +81,7 @@ export async function copySynced(sid: string) {
   toast(L('اتنسخ. الصقه في أي صفحة وهيفضل متزامن.', 'Copied. Paste it on any page and it stays in sync.'))
 }
 const mentionDate = (d: DateVal) => schema.nodes.mention.create({ k: 'date', d, text: fmtDate(d, env().now, lang), uid: bid() })
-export const putInline = (ed: Ed, n: any) => { ed.stop(); ed.view.dispatch(ed.state.tr.replaceSelectionWith(n, false).insertText(' ').scrollIntoView()); ed.view.focus() }
+export const putInline = (ed: Ed, n: any) => { ed.stop(); ed.view.dispatch(ed.state.tr.replaceSelectionWith(n, false).insertText(' ').scrollIntoView()); ed.spaced = ed.state.selection.from; ed.view.focus() }
 const today = (n = 0) => wallDay(startOfDay(env().now) + n * DAY)
 const at = (ed: Ed): Anchor => { const c = ed.view.coordsAtPos(ed.state.selection.head); return new DOMRect(c.left, c.top, 0, c.bottom - c.top) }
 
@@ -228,8 +228,15 @@ function slashRows(ed: Ed, q: string): Row[] {
   let sec = ''
   return l.map((c) => { const head = f && !c.id.startsWith('t') ? undefined : c.sec !== sec ? L(...SEC[c.sec]) : undefined; sec = c.sec; return { id: c.id, icon: c.icon, text: L(c.ar, c.en), desc: c.d && f ? undefined : c.d ? L(...c.d) : undefined, hint: c.hint, head, run: () => { ed.eat(); c.run(ed) } } })
 }
-const hay = (c: Cmd) => fold(c.ar + ' ' + c.en + ' ' + (c.k || ''))
-function score(c: Cmd, f: string): number { const n = fold(L(c.ar, c.en)), o = fold(L(c.en, c.ar)), k = fold(c.k || ''); const base = c.sec === 'color' ? -1.5 : c.sec === 'act' ? -0.5 : 0; for (const [t, w] of [[n, 10], [o, 9], [k, 7]] as [string, number][]) { if (t === f) return w + 3 + base; if (t.startsWith(f)) return w + 1 + base; if (t.split(' ').some((x) => x.startsWith(f) || x.startsWith('ال' + f))) return w + base } return f.length > 2 && hay(c).includes(f) ? 3 + base : 0 }
+/** Other words people try for a block, mostly Arabic. */
+const SAY: Record<string, string> = {
+  p: 'فقرة كلام عادي', h1: 'هيدينج عنوان كبير تايتل title', h2: 'هيدينج عنوان متوسط', h3: 'هيدينج عنوان صغير', h4: 'هيدينج عنوان صغير', todo: 'تودو تشيك ليست مهمة مهام علامة صح checklist task', bullet: 'بوليت نقط نقاط قائمة list', number: 'ترقيم ارقام مرقم قائمة ordered list',
+  toggle: 'توجل قفل يتقفل بيتقفل مقفول طي مطوي اخفي collapse accordion', th1: 'توجل قفل يتقفل بيتقفل طي collapse', th2: 'توجل قفل يتقفل بيتقفل طي collapse', th3: 'توجل قفل يتقفل بيتقفل طي collapse', page: 'صفحه جديدة subpage new page', callout: 'كول اوت مهم برواز ملحوظة note info', quote: 'كوت مقولة',
+  grid: 'تيبل table grid', divider: 'فاصل خط separator', plink: 'صفحة موجودة', image: 'صور فوتو سكرين شوت img', video: 'يوتيوب', audio: 'تسجيل صوتي', code: 'برمجة سكريبت script', file: 'مرفق مرفقات رفع', bookmark: 'بوك مارك موقع رابط link', toc: 'فهرس عناوين index', math: 'رياضة لاتكس equation', button: 'بوتن زر', crumbs: 'مكان الصفحة',
+  synced: 'سينك مكرر', c2: 'كولوم جنب بعض columns', c3: 'كولوم جنب بعض', c4: 'كولوم جنب بعض', c5: 'كولوم جنب بعض', tabs: 'تاب تبويب', mermaid: 'رسمة مخطط فلوتشارت flow chart', embed: 'امبد موقع', gmaps: 'لوكيشن مكان ماب', mperson: 'تاج شخص حد person', mpage: 'لينك صفحة', date: 'النهارده يوم ميعاد', remind: 'فكرني ريمايندر منبه', emoji: 'ايموشن وش سمايل', dbpage: 'داتا بيز قاعدة بيانات', vtable: 'داتا بيز قاعدة بيانات شيت اكسل', vboard: 'لوحة كانبان بورد kanban', vcalendar: 'كاليندر نتيجة', vtimeline: 'جانت تايم لاين gantt', vchart: 'جراف شارت graph', vform: 'استبيان استمارة survey', vgallery: 'جاليري صور', meet: 'اجتماع', task: 'تاسك',
+}
+const hay = (c: Cmd) => fold(c.ar + ' ' + c.en + ' ' + (c.k || '') + ' ' + (SAY[c.id] || ''))
+function score(c: Cmd, f: string): number { const n = fold(L(c.ar, c.en)), o = fold(L(c.en, c.ar)), k = fold((c.k || '') + ' ' + (SAY[c.id] || '')); const base = c.sec === 'color' ? -1.5 : c.sec === 'act' ? -0.5 : 0; for (const [t, w] of [[n, 10], [o, 9], [k, 7]] as [string, number][]) { if (t === f) return w + 3 + base; if (t.startsWith(f)) return w + 1 + base; if (t.split(' ').some((x) => x.startsWith(f) || x.startsWith('ال' + f))) return w + base } return f.length > 2 && hay(c).includes(f) ? 3 + base : 0 }
 
 async function atRows(ed: Ed, q: string, k: '@' | '['): Promise<Row[]> {
   const f = fold(q.trim()), e = env()

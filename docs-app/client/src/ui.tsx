@@ -21,7 +21,7 @@ export const Fwd = (p: { size?: number }) => (rtl() ? <ChevronLeft {...p} size={
 
 /* ---------- floating things ---------- */
 export type Anchor = Element | { x: number; y: number } | DOMRect | null
-export interface PopO { side?: Placement; cls?: string; w?: number | string; onClose?: () => void; gap?: number; match?: boolean; quiet?: boolean; bare?: boolean; fixed?: boolean; id?: string; over?: boolean }
+export interface PopO { side?: Placement; cls?: string; w?: number | string; onClose?: () => void; gap?: number; match?: boolean; quiet?: boolean; bare?: boolean; fixed?: boolean; id?: string; over?: boolean; soft?: boolean }
 interface PopE { n: number; anchor: Anchor; render: (close: () => void) => ReactNode; o: PopO; under?: number }
 let pops: PopE[] = []
 let pn = 0
@@ -44,6 +44,15 @@ function shutPop(n: number) {
   bump('pops')
   e.o.onClose?.()
 }
+/** Puts the keyboard inside a floating box: in its search field, its first field, or the list itself. */
+function enterPop(n?: number) {
+  const el = n && document.querySelector<HTMLElement>(`[data-pop="${n}"]`)
+  if (!el) return
+  delete el.dataset.soft
+  if (!el.contains(document.activeElement)) el.querySelector<HTMLElement>('.msearch input, input.inp, .menu')?.focus({ preventScroll: true })
+}
+/** Closes a box and gives the keyboard back to the one it came from. */
+function stepBack(n: number) { const u = pops.find((p) => p.n === n)?.under; shutPop(n); enterPop(u) }
 export const closePops = () => { for (const p of [...pops]) shutPop(p.n) }
 export const popOpen = () => pops.length > 0
 const rectOf = (a: Anchor): DOMRect => (a instanceof Element ? a.getBoundingClientRect() : a instanceof DOMRect ? a : a ? new DOMRect(a.x, a.y, 0, 0) : new DOMRect(innerWidth / 2, innerHeight / 3, 0, 0))
@@ -51,6 +60,9 @@ const rectOf = (a: Anchor): DOMRect => (a instanceof Element ? a.getBoundingClie
 function PopBox({ e }: { e: PopE }) {
   const ref = useRef<HTMLDivElement>(null)
   const close = useCallback(() => shutPop(e.n), [e.n])
+  // One that opened because the mouse rested on a row leaves the keyboard where it was, until the mouse goes in.
+  const [was] = useState(() => (e.o.soft ? (document.activeElement as HTMLElement | null) : null))
+  useLayoutEffect(() => { if (was?.isConnected && document.activeElement !== was) was.focus({ preventScroll: true }) }, [])
   useLayoutEffect(() => {
     const el = ref.current!
     const v = { getBoundingClientRect: () => rectOf(e.anchor), ...(e.anchor instanceof Element ? { contextElement: e.anchor } : {}) }
@@ -63,7 +75,7 @@ function PopBox({ e }: { e: PopE }) {
     }
     return e.o.fixed ? (put(), undefined) : autoUpdate(v as any, el, put, { ancestorScroll: e.anchor instanceof Element })
   }, [e])
-  return <div ref={ref} className={cx('pop', e.o.cls, e.o.bare && 'bare')} data-pop={e.n} style={{ width: e.o.w, opacity: 0 }}>{e.render(close)}</div>
+  return <div ref={ref} className={cx('pop', e.o.cls, e.o.bare && 'bare')} data-pop={e.n} data-soft={e.o.soft ? '' : undefined} onPointerEnter={e.o.soft ? (ev) => { if (ref.current!.contains(ev.target as Node) && 'soft' in ref.current!.dataset) enterPop(e.n) } : undefined} style={{ width: e.o.w, opacity: 0 }}>{e.render(close)}</div>
 }
 export function PopLayer() {
   useT('pops')
@@ -76,7 +88,7 @@ export function PopLayer() {
       for (let u = inside ? +inside.dataset.pop! : 0; u; u = pops.find((p) => p.n === u)?.under || 0) keep.add(u)
       for (const p of [...pops].reverse()) if (!keep.has(p.n) && !(p.anchor instanceof Element && p.anchor.contains(t) && p.o.id)) shutPop(p.n)
     }
-    const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && pops.length && !pops[pops.length - 1].o.quiet) { ev.stopPropagation(); ev.preventDefault(); shutPop(pops[pops.length - 1].n) } }
+    const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && pops.length && !pops[pops.length - 1].o.quiet) { ev.stopPropagation(); ev.preventDefault(); stepBack(pops[pops.length - 1].n) } }
     addEventListener('pointerdown', down, true)
     addEventListener('keydown', key, true)
     return () => { removeEventListener('pointerdown', down, true); removeEventListener('keydown', key, true) }
@@ -103,11 +115,34 @@ export function Menu({ items, search, close, empty, foot, top, onPick }: { items
   const [at, setAt] = useState(search ? first : -1)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => { if (q) setAt(list.findIndex(can)) }, [q])
-  useEffect(() => { if (!search) box.current?.focus({ preventScroll: true }) }, [])
+  useEffect(() => { if (!search && !box.current?.closest('[data-soft]')) box.current?.focus({ preventScroll: true }) }, [])
   useEffect(() => { box.current?.querySelector('.mi.at')?.scrollIntoView({ block: 'nearest' }) }, [at])
+  // A side menu opens when the mouse rests on its row, and gives way when it rests on another. On the way to it the mouse may cross other rows.
+  const side = useRef<{ el: Element; n: number } | null>(null), over = useRef<Element | null>(null), soon = useRef(0)
+  useEffect(() => () => clearTimeout(soon.current), [])
+  const openSub = (i: Item, el: Element, soft = false) => {
+    clearTimeout(soon.current)
+    if (side.current?.el === el && pops.some((p) => p.n === side.current!.n)) { if (!soft) enterPop(side.current.n); return }
+    pop(el, () => i.sub!(), { side: rtl() ? 'left-start' : 'right-start', gap: 4, w: i.subW, soft })
+    side.current = { el, n: pn }
+  }
+  const rest = (e: React.PointerEvent, i: Item, n: number) => {
+    if (at !== n) setAt(n)
+    const el = e.currentTarget, s = side.current
+    if (e.pointerType !== 'mouse' || over.current === el) return
+    over.current = el
+    clearTimeout(soon.current)
+    if (i.sub && !i.off) soon.current = window.setTimeout(() => openSub(i, el, true), s ? 200 : 110)
+    else if (s) soon.current = window.setTimeout(() => {
+      const a = document.activeElement as HTMLInputElement | null
+      if (a?.value && a.closest(`[data-pop="${s.n}"]`)) return
+      side.current = null; shutPop(s.n)
+    }, 280)
+  }
+  const away = () => { over.current = null; clearTimeout(soon.current) }
   const run = (i: Item, el: Element) => {
     if (i.off) return
-    if (i.sub) { pop(el, () => i.sub!(), { side: rtl() ? 'left-start' : 'right-start', gap: 4, w: i.subW }); return }
+    if (i.sub) { openSub(i, el); return }
     i.f?.(el)
     onPick?.()
     if (!i.keep && i.sw === undefined) close()
@@ -117,14 +152,15 @@ export function Menu({ items, search, close, empty, foot, top, onPick }: { items
     if (e.key === 'ArrowDown') step(1)
     else if (e.key === 'ArrowUp') step(at < 0 ? 0 : -1)
     else if (e.key === 'Enter' || (e.key === (rtl() ? 'ArrowLeft' : 'ArrowRight') && list[at]?.sub)) { const i = list[at]; if (can(i)) { e.preventDefault(); e.stopPropagation(); run(i, box.current!.querySelector('.mi.at')!) } }
+    else if (e.key === (rtl() ? 'ArrowRight' : 'ArrowLeft') && !q) { const n = +(box.current!.closest<HTMLElement>('[data-pop]')?.dataset.pop || 0); if (pops.find((p) => p.n === n)?.under && !(e.target as HTMLInputElement).value) { e.preventDefault(); e.stopPropagation(); stepBack(n) } }
   }
   return (
     <div className="menu" ref={box} tabIndex={-1} onKeyDown={key} role="menu">
       {top}
       {search && <div className="msearch"><Search size={15} /><input autoFocus={!touch} value={q} onChange={(e) => setQ(e.target.value)} placeholder={typeof search === 'string' ? search : L('ابحث', 'Search')} /></div>}
-      <div className="mlist">
+      <div className="mlist" onPointerLeave={away}>
         {list.map((i, n) => i.node ? <Fragment key={i.id || n}>{i.node}</Fragment> : i.head ? <div className="mhead" key={'h' + n}>{i.head}</div> : i.sep ? <div className="msep" key={'s' + n} /> : (
-          <div key={i.id || n} role="menuitem" className={cx('mi', n === at && 'at', i.danger && 'danger', i.off && 'off', !!i.desc && 'tall')} onPointerMove={() => at !== n && setAt(n)} onClick={(e) => run(i, e.currentTarget)}>
+          <div key={i.id || n} role="menuitem" className={cx('mi', n === at && 'at', i.danger && 'danger', i.off && 'off', !!i.desc && 'tall')} onPointerMove={(e) => rest(e, i, n)} onClick={(e) => run(i, e.currentTarget)}>
             {i.drag}
             {i.icon !== undefined && <span className="mic">{i.icon}</span>}
             <span className="mtx"><span>{i.text}</span>{i.desc && <small>{i.desc}</small>}</span>

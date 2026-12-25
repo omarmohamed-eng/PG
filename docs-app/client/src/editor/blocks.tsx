@@ -355,6 +355,14 @@ function Grid({ ed, node, id, set, pos }: BP) {
     g.addEventListener('pointermove', mv); g.addEventListener('pointerleave', out)
     return () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerleave', out) }
   }, [edit])
+  // The strips that add a row or a column follow the table's own size, which may be less than the page's.
+  useEffect(() => {
+    const g = r.current!.closest('.gridb') as HTMLElement, t = g.querySelector('table')
+    if (!edit || !t) return
+    const o = new ResizeObserver(() => g.style.setProperty('--tw', t.offsetWidth + 2 + 'px'))
+    o.observe(t)
+    return () => o.disconnect()
+  }, [edit])
   if (!edit) return <div ref={r} />
   const n = () => ed.state.doc.nodeAt(pos())!
   const cellPos = (row: number, col: number) => { const m = TableMap.get(n()); return pos() + 1 + m.map[Math.min(row, m.height - 1) * m.width + Math.min(col, m.width - 1)] }
