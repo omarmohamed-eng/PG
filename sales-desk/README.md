@@ -31,10 +31,14 @@ Uploaded files are in `data/files` and are not part of that copy.
 
 Settings > الربط makes a key for reading and adding companies, deals, tasks, quotes, payments and contracts under `/api/`, sent as `Authorization: Bearer <key>`.
 
+## Countries
+
+Works for clients in Egypt, Saudi Arabia and the other Gulf states. Settings > الدول والعملات holds, per client country, the currency, tax and tax number, plus where the team works (clock) and the exchange rates used for totals. Rates are typed in, not updated from the internet. Tax starts at 0: check with an accountant before adding it. Quotes are not tax invoices (no ETA or ZATCA link).
+
 ## Rules worth knowing
 
 - One company belongs to one person, so two people never call the same company.
-- The list skips countries on their weekend and 800 numbers, which cannot be dialled from Egypt.
+- The list skips countries on their weekend and numbers that only work inside the client's country (800).
 - No answer: tries again the same day, then after 2 and 4 working days, then rests for 60 days.
 - The app never sends messages by itself. WhatsApp and email open on the person's device with the text ready.
 - "طلبوا محدش يكلمهم" blocks every kind of contact for that company.

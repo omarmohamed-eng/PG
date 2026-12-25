@@ -32,7 +32,7 @@ function paint() {
 A.pickQ = async (el) => { sel = Number(el.dataset.id); open = false; await Co.load(sel); paint(); if (innerWidth < 860) scrollTo(0, 0); };
 A.openQ = () => { open = !open; paint(); };
 const more = async (force) => { const n = q.rows.length; q = await post('/queue/more', { n: force ? S.user.daily : 10, force }); const add = q.rows.length - n; toast(add ? `اتضاف ${companies(add).replace(/<\/?bdi>/g, '')}` : 'مفيش شركات جديدة تناسب اختياراتك'); if (!sel && add) { sel = q.rows.find((r) => !r.done)?.id; await Co.load(sel); } paint(); };
-A.more = () => more(q.off.length === 6); A.moreForce = () => more(true);
+A.more = () => more(q.allOff); A.moreForce = () => more(true);
 
 export async function companyPage(id) {
   const p = () => { const was = kept(); main().innerHTML = `<div class="page" style="max-width:1200px"><button class="lk" data-a="back" style="margin-bottom:8px">${ic('caret-right')} رجوع</button>${Co.view()}</div>`; keep(was); };

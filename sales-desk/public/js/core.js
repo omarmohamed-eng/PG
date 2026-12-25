@@ -8,8 +8,15 @@ export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document)
 export const e = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const ic = (n) => `<svg class="i" viewBox="0 0 256 256" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 export const num = (n) => `<bdi>${Math.round(Number(n) || 0).toLocaleString('en-US')}</bdi>`;
-export const money = (n) => `${num(n)} ${CUR[S.company.currency] || `<bdi>${e(S.company.currency)}</bdi>`}`;
-export const CUR = { SAR: 'ريال', AED: 'درهم', EGP: 'جنيه', USD: 'دولار', KWD: 'دينار', QAR: 'ريال قطري' };
+export const curName = (c) => CUR[c] || `<bdi>${e(c)}</bdi>`;
+export const money = (n, c = S.company.currency) => `${num(n)} ${curName(c)}`;
+/** Short amount for lists: the currency shows only when it is not the main one. */
+export const amount = (d) => num(d.value) + (d.currency && d.currency !== S.company.currency ? ` <small>${curName(d.currency)}</small>` : '');
+export const market = (country) => S.markets.countries[country] || { currency: S.company.currency, vat: S.company.vat };
+export const curs = (v) => opts(S.markets.currencies.map((x) => [x, `${CUR[x]} (${x})`]), v || S.company.currency);
+/** One currency into another with the rates from Settings. */
+export const convert = (n, from, to) => (from === to ? n : Math.round(n / S.markets.rates[from] * S.markets.rates[to]));
+export const CUR = { SAR: 'ريال', AED: 'درهم', EGP: 'جنيه', USD: 'دولار', KWD: 'دينار كويتي', QAR: 'ريال قطري', BHD: 'دينار بحريني', OMR: 'ريال عماني' };
 
 export async function api(method, path, body, type) {
   let r;
@@ -71,9 +78,10 @@ export const OUT = new Proxy({}, { get: (_, k) => ({ sent: 'اتبعت', held: '
 const PIC = [[/أسنان/, 'dental2'], [/صيدل/, 'pharm2'], [/جيم|رياض|بيلاتس|يوغا|فنون قتال|ملاكمة/, 'gym'], [/عيادة|عيادات|صحة|عيون|ولادة|تأهيل|طبي/, 'health'], [/كافيه|حلويات|قهوة/, 'cafe'], [/مطعم|مطاعم/, 'food'], [/سيارات|نقليات/, 'cars'], [/عقار/, 'estate2'], [/تجميل|عطور|جلدية/, 'beauty'], [/شاليه|فندق|سكن/, 'hotel'], [/سفر|سياحة|طيران/, 'travel'], [/أثاث|مفروشات|منزلي?ة?$/, 'furn'], [/تعليم|تدريب|دروس/, 'edu'], [/أزياء|مجوهرات/, 'fashion'], [/مغاسل|خدمات منزلية/, 'laundry'], [/إلكترون|موبايل|أجهزة|اتصالات|بث/, 'elec'], [/سوبر ماركت|بقالة/, 'groc'], [/شحن|لوجست|نقل|طرود|توصيل|تخليص|مستودع/, 'ship2'], [/بنوك|بنك|تمويل|تأمين|صرافة|مدفوعات|تقسيط/, 'fin'], [/ترفيه|سينما/, 'fun'], [/أونلاين|متجر/, 'online'], [/تجزئة|تسوق|هدايا|ورد/, 'retail']];
 export const pic = (ind, small) => `/img/${(PIC.find((p) => p[0].test(ind || '')) || [0, 'office'])[1]}${small ? '-s' : ''}.jpg`;
 
-const fmt = (o) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', ...o });
+const zone = () => S.markets?.tz || 'Africa/Cairo';
+const fmt = (o) => { const made = {}; return { format: (d) => (made[zone()] ||= new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: zone(), ...o })).format(d) }; };
 const DF = fmt({ weekday: 'long', day: 'numeric', month: 'long' }), DS = fmt({ day: 'numeric', month: 'long' }), TF = fmt({ hour: 'numeric', minute: '2-digit' });
-export const dayOf = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date(d));
+export const dayOf = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: zone() }).format(new Date(d));
 export const shift = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 export const today = () => dayOf(new Date());
 export const time = (d) => TF.format(new Date(d));

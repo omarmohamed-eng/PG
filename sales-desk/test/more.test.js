@@ -17,7 +17,7 @@ const co = (a, name, o = {}) => a.ok('POST', '/api/companies', { name, phones: '
 test('an old database opens with its data and gains the new parts once', () => {
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sd-')), 'x.db'), { open } = require('../db');
   let d = open(f); const u = d.insert('users', { name: 'x', email: 'x@x.co', created_at: 'n' }); d.set('schema', 1); d.raw.exec('DROP TABLE pipelines; DROP TABLE tags; ALTER TABLE users DROP COLUMN prefs'); d.raw.close();
-  d = open(f); assert.equal(d.get('SELECT prefs p FROM users WHERE id=?', u).p, '{}'); assert.equal(d.get('SELECT COUNT(*) n FROM pipelines').n, 1); assert.equal(d.setting('schema'), 2); d.raw.close();
+  d = open(f); assert.equal(d.get('SELECT prefs p FROM users WHERE id=?', u).p, '{}'); assert.equal(d.get('SELECT COUNT(*) n FROM pipelines').n, 1); assert.equal(d.setting('schema'), 3); d.raw.close();
   d = open(f); assert.equal(d.get('SELECT COUNT(*) n FROM scripts').n, 2); d.raw.close();
 });
 test('own fields: types are checked, filtered on, exported, and removed cleanly', async (t) => {
@@ -119,4 +119,27 @@ test('dashboards, race, calendar feed and mentions', async (t) => {
   assert.equal((await a.ok('GET', '/api/race'))[0].calls, 1); await a.ok('POST', `/api/companies/${id}/log`, { type: 'note', note: 'شوفي دي يا @Sara' }); assert.equal(db.get('SELECT COUNT(*) n FROM notices WHERE user_id=?', s.id).n, 1);
   const p = (await a.ok('POST', '/api/calendar/link')).path, r = await client()('GET', p); assert.match(r.j, /BEGIN:VEVENT/); assert.equal((await client()('GET', '/cal/' + 'x'.repeat(32) + '.ics')).s, 404); assert.ok((await a.ok('GET', `/api/calendar?from=${U.day()}&to=${U.addDays(U.day(), 30)}`)).length >= 2);
   await a.ok('GET', '/api/insights'); await a.ok('GET', '/api/coverage'); await a.ok('GET', '/api/duplicates');
+});
+test('numbers written the local way get their country code', () => {
+  const p = (n, c) => U.splitPhones(n, c).join(' / ');
+  assert.equal(p('010 1234 5678', 'مصر'), '+201012345678'); assert.equal(p('٠١٠١٢٣٤٥٦٧٨', 'مصر'), '+201012345678'); assert.equal(p('01012345678', 'السعودية'), '+201012345678'); assert.equal(p('+20 01012345678'), '+201012345678');
+  assert.equal(p('0223456789', 'مصر'), '+20223456789'); assert.equal(p('19123', 'مصر'), '19123'); assert.equal(p('19123', 'السعودية'), ''); assert.equal(p('19123'), '19123');
+  assert.equal(p('0551234567', 'السعودية'), '+966551234567'); assert.equal(p('0501234567', 'الإمارات'), '+971501234567'); assert.equal(p('00966551234567'), '+966551234567'); assert.equal(p('8001234567', 'السعودية'), '8001234567');
+  assert.ok(U.isMobile('+201012345678')); assert.equal(U.localOnly('19123'), false); assert.equal(U.localOnly('+9668001234567'), true);
+  U.setHome('السعودية'); assert.equal(U.localOnly('19123'), true); assert.equal(U.localOnly('+9668001234567'), false); assert.equal(U.TZ, 'Asia/Riyadh'); U.setHome('مصر');
+});
+test('an Egyptian and a Saudi client each get their own currency, and totals never mix them', async (t) => {
+  const { a, db, client } = await start(t); t.after(() => U.setHome('مصر'));
+  const eg = (await a.ok('POST', '/api/companies', { name: 'Nile Foods', phones: '01012345678' })).id, sa = (await a.ok('POST', '/api/companies', { name: 'Najd Foods', phones: '0551234567' })).id;
+  assert.deepEqual(db.all('SELECT main_country c,phones p FROM companies ORDER BY id DESC LIMIT 2').map((x) => [x.c, x.p]).reverse(), [['مصر', '+201012345678'], ['السعودية', '+966551234567']]);
+  await a.ok('PUT', '/api/settings', { markets: { home: 'مصر', rates: { EGP: 10 }, countries: { 'مصر': { currency: 'EGP', vat: 14, taxNo: 'EG-1' }, 'السعودية': { currency: 'SAR', vat: 15, taxNo: 'SA-1' } } } });
+  await a.ok('POST', '/api/deals', { company_id: eg, title: 'x', value: 50000 }); await a.ok('POST', '/api/deals', { company_id: sa, title: 'y', value: 1000 });
+  const d = await a.ok('GET', '/api/deals'); assert.deepEqual(d.map((x) => [x.currency, x.base]).sort(), [['EGP', 5000], ['SAR', 1000]]);
+  assert.equal((await a.ok('GET', '/api/widget?metric=open_value')).total, 6000);
+  assert.equal((await a.ok('GET', '/api/companies?adv=' + encodeURIComponent(JSON.stringify({ m: 'all', r: [{ f: 'value', o: 'gt', v: 2000 }] })))).total, 1);
+  const q = await a.ok('POST', '/api/quotes', { company_id: eg, items: [{ name: 'A', qty: 1, price: 1000 }] }), row = db.get('SELECT * FROM quotes WHERE id=?', q.id);
+  assert.deepEqual([row.currency, row.vat], ['EGP', 14]); assert.match((await client()('GET', '/q/' + q.token)).j, /EG-1/);
+  const e = d.find((x) => x.currency === 'EGP'); assert.deepEqual({ ...db.get('SELECT value,currency FROM deals WHERE id=?', e.id) }, { value: 1140, currency: 'EGP' });
+  await a.ok('PATCH', '/api/deals/' + e.id, { stage_id: 5 }); assert.equal((await a.ok('GET', '/api/reports')).won, 114); assert.equal((await a.ok('GET', '/api/race'))[0].won ?? 114, 114);
+  assert.equal((await a('PUT', '/api/settings', { markets: { rates: { EGP: 0 } } })).s, 400);
 });

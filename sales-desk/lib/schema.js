@@ -25,7 +25,8 @@ const COLS = {
   users: { prefs: "TEXT NOT NULL DEFAULT '{}'", goals: "TEXT NOT NULL DEFAULT '{}'", ics: 'TEXT' },
   companies: { social: 'TEXT', branches: 'INTEGER', tool: 'TEXT', platform: 'TEXT', site_note: 'TEXT', x: "TEXT NOT NULL DEFAULT '{}'", tags: "TEXT NOT NULL DEFAULT ''", parent_id: 'INTEGER', import_id: 'INTEGER' },
   contacts: { x: "TEXT NOT NULL DEFAULT '{}'" },
-  deals: { x: "TEXT NOT NULL DEFAULT '{}'", items: "TEXT NOT NULL DEFAULT '[]'", checks: "TEXT NOT NULL DEFAULT '[]'", prob: 'INTEGER', notes: 'TEXT' },
+  deals: { x: "TEXT NOT NULL DEFAULT '{}'", items: "TEXT NOT NULL DEFAULT '[]'", checks: "TEXT NOT NULL DEFAULT '[]'", prob: 'INTEGER', notes: 'TEXT', currency: 'TEXT' },
+  products: { prices: "TEXT NOT NULL DEFAULT '{}'" },
   stages: { pipeline_id: 'INTEGER NOT NULL DEFAULT 1', checklist: "TEXT NOT NULL DEFAULT '[]'" },
   activities: { secs: 'INTEGER', template_id: 'INTEGER', pinned: 'INTEGER NOT NULL DEFAULT 0' },
   views: { shared: 'INTEGER NOT NULL DEFAULT 0' },
@@ -56,7 +57,7 @@ function upgrade(db) {
   const { raw } = db;
   raw.exec(TABLES);
   for (const t in COLS) { const have = new Set(raw.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name)); for (const c in COLS[t]) if (!have.has(c)) raw.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${COLS[t][c]}`); }
-  if (db.setting('schema', 1) >= 2) return;
+  if (db.setting('schema', 1) >= 2) return twoCountries(db);
   db.tx(() => {
     if (!db.get('SELECT 1 x FROM pipelines')) db.insert('pipelines', { id: 1, name: 'خدمات DigiTell', pos: 0 });
     raw.exec('INSERT INTO stage_log(deal_id,stage_id,at) SELECT id,stage_id,stage_at FROM deals');
@@ -64,6 +65,21 @@ function upgrade(db) {
     db.insert('scripts', { name: 'مكالمة خدمات DigiTell', offer: '', steps: JSON.stringify(['عرف نفسك واسأل: وقتك يسمح بدقيقتين؟', 'مين المسؤول عن رسايل العملاء والعروض عندكم؟', 'بتبعتوا إيه للعميل بعد أول طلب؟', 'قول له مثال واحد يناسب مجاله، من غير تفاصيل كتير', 'اطلب ميعاد 20 دقيقة، واقترح يومين']), objections: JSON.stringify([{ q: 'عندنا فريق بيعمل ده', a: 'ممتاز. إحنا بنشتغل جنب الفريق على جزء واحد، ونقيس النتيجة شهر، وهو يقرر يكمل ولا لأ.' }, { q: 'السعر غالي', a: 'نبدأ بأصغر جزء بيرجع فلوس، زي العملاء اللي بطلوا يطلبوا، ونكبر بعد ما تشوف رقم.' }, { q: 'ابعت إيميل وخلاص', a: 'هبعته حالا. عشان أبعت حاجة تفيدك: أهم عندك عميل جديد، ولا عميل يرجع تاني؟' }, { q: 'مش وقته', a: 'مفهوم. أكلمك أول الشهر ولا بعد الموسم؟' }]) });
     const sc = db.setting('score', null); if (sc && sc.chain === undefined) db.set('score', { ...sc, chain: 10 });
     db.set('schema', 2);
+  });
+  twoCountries(db);
+}
+/** Third version: a currency on each deal, and saved numbers get their country code. */
+function twoCountries(db) {
+  if (db.setting('schema', 1) >= 3) return;
+  const U = require('./util');
+  db.tx(() => {
+    db.run('UPDATE deals SET currency=? WHERE currency IS NULL', db.setting('company', {}).currency || 'SAR');
+    const some = db.raw.prepare('SELECT id,phones,bad_phones,wa_phones,main_country FROM companies WHERE id>? ORDER BY id LIMIT 2000');
+    for (let last = 0, part; (part = some.all(last)).length; last = part.at(-1).id) for (const c of part) {
+      const ch = {}; for (const k of ['phones', 'bad_phones', 'wa_phones']) if (c[k]) { const v = U.splitPhones(c[k], c.main_country).join(' / '); if (v && v !== c[k]) ch[k] = v; }
+      if (Object.keys(ch).length) db.update('companies', c.id, ch);
+    }
+    db.set('schema', 3);
   });
 }
 module.exports = { upgrade, OUTCOMES, LISTS, STATUSES, QUEUE, PERMS, ROLES };

@@ -13,9 +13,10 @@ const DEFAULT_PITCH = [
 module.exports = function core(db, opts = {}) {
   const fetcher = opts.fetch || fetch;
   /* ---------- what the team can change ---------- */
+  const markets = require('./market')(db);
   const outcomes = () => db.setting('outcomes', OUTCOMES), lists = () => ({ ...LISTS, ...db.setting('lists', {}) }), statuses = () => ({ ...STATUSES, ...db.setting('statuses', {}) }), queueCfg = () => ({ ...QUEUE, ...db.setting('queue', {}) }), roles = () => db.setting('roles', ROLES);
   const can = (u, perm) => !!u && (u.role === 'admin' || !!roles().find((r) => r.key === u.role)?.perms.includes(perm));
-  const filter = require('./filters')(db);
+  const filter = require('./filters')(db, markets);
   const matches = (id, spec) => { const f = filter(spec); return !f.sql || !!db.raw.prepare(`SELECT 1 x FROM companies WHERE id=? AND ${f.sql}`).get(id, ...f.args); };
   function applyDays() { const off = db.setting('offDays', {}); for (const c in off) if (U.COUNTRIES[c]) U.COUNTRIES[c].off = off[c]; }
   applyDays();
@@ -60,14 +61,14 @@ module.exports = function core(db, opts = {}) {
     const g = (...k) => { for (const x of k) if (r[x]) return String(r[x]).trim(); return ''; };
     const name = g('name', 'الشركة', 'اسم الشركة', 'Company', 'Name');
     if (!name) return null;
-    const country = g('country', 'الدولة', 'Country') || 'السعودية';
+    const country = g('country', 'الدولة', 'Country') || U.phoneCountry(g('phones', 'تليفون', 'Phone')) || 'السعودية', home = U.mainCountry(country);
     const pr = g('priority', 'الترشيح', 'الأولوية');
-    const phones = U.splitPhones([g('phones', 'تليفون', 'Phone'), r['جوال'], r['هاتف أرضي'], r['رقم موحد']].filter(Boolean).join('/'));
+    const phones = U.splitPhones([g('phones', 'تليفون', 'Phone'), r['جوال'], r['هاتف أرضي'], r['رقم موحد']].filter(Boolean).join('/'), home);
     const offer = g('offer') || 'خدمات DigiTell';
     const d = DEFAULT_PITCH.find((x) => offer.includes(x[0]));
     return {
       name, country, main_country: U.mainCountry(country), city: g('city', 'المدينة'), industry: g('industry', 'المجال', 'النوع'), segment: g('segment', 'الفئة'), offer,
-      tier: g('start', 'نبدأ بيهم') === 'نعم' ? 1 : TIER[pr] || 3, phones: phones.join(' / '), wa_phones: g('wa_phones') || (/واتساب/.test(r['تليفون'] || '') ? U.splitPhones(r['تليفون'].split(/[\/،,]/).filter((x) => /واتساب/.test(x)).join('/')).join(' / ') : ''), email: g('email', 'إيميل', 'الإيميل', 'Email'), domain: U.domainOf(g('domain', 'الموقع', 'Website')),
+      tier: g('start', 'نبدأ بيهم') === 'نعم' ? 1 : TIER[pr] || 3, phones: phones.join(' / '), wa_phones: g('wa_phones') || (/واتساب/.test(r['تليفون'] || '') ? U.splitPhones(r['تليفون'].split(/[\/،,]/).filter((x) => /واتساب/.test(x)).join('/'), home).join(' / ') : ''), email: g('email', 'إيميل', 'الإيميل', 'Email'), domain: U.domainOf(g('domain', 'الموقع', 'Website')),
       why: g('why', 'ليه عميل محتمل'), pitch: g('pitch', 'نعرض عليهم إيه') || (d ? d[1] : ''), contact_role: g('contact_role', 'نكلم مين'),
       first_message: g('first_message', 'الرسالة الأولى') || (d ? d[2].replace('{company}', name) : ''), evidence: g('evidence', 'رابط الدليل'),
       egypt: g('egypt', 'الشغل مع مصر / ريموت').replace('غير معروف', ''), egypt_note: g('egypt_note', 'الدليل'), source: g('source', 'المصدر'), map: g('map', 'الخريطة'),
@@ -246,7 +247,7 @@ module.exports = function core(db, opts = {}) {
     if (!s) throw bad('المرحلة مش موجودة');
     const items = cleanItems(o.items), value = Number(o.value) || items.reduce((a, i) => a + i.qty * i.price, 0); if (value < 0) throw bad('القيمة لازم تكون رقم موجب');
     const c = db.get('SELECT * FROM companies WHERE id=?', o.company_id); if (!c) throw bad('الشركة مش موجودة', 404);
-    const id = db.insert('deals', { company_id: c.id, title: o.title || c.pitch || 'صفقة', value, stage_id: s.id, owner_id: o.owner_id || c.owner_id || user?.id, close_date: o.close_date || U.addDays(U.day(), 30), stage_at: now(), created_at: now(), items: JSON.stringify(items), x: JSON.stringify(o.x || {}) });
+    const id = db.insert('deals', { company_id: c.id, currency: markets.known(o.currency) ? o.currency : markets.market(c.main_country).currency, title: o.title || c.pitch || 'صفقة', value, stage_id: s.id, owner_id: o.owner_id || c.owner_id || user?.id, close_date: o.close_date || U.addDays(U.day(), 30), stage_at: now(), created_at: now(), items: JSON.stringify(items), x: JSON.stringify(o.x || {}) });
     db.insert('stage_log', { deal_id: id, stage_id: s.id, at: now() });
     act(c.id, user?.id, 'deal', `صفقة جديدة: ${o.title || c.pitch || 'صفقة'}`, { deal_id: id });
     if (s.kind !== 'open') { const first = line(s.pipeline_id)[0].id; db.update('deals', id, { stage_id: first }); moveDeal(user, id, s.id, o.lost_reason); }
@@ -284,7 +285,7 @@ module.exports = function core(db, opts = {}) {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.token }, signal: AbortSignal.timeout(10000),
       body: JSON.stringify({
         name: earlier ? `${d.cname} - ${d.title}` : d.cname, team: cfg.team || undefined, private: false,
-        description: [d.title, `القيمة: ${d.value} ${db.setting('company', {}).currency}`, d.phones, d.email].filter(Boolean).join('\n'),
+        description: [d.title, `القيمة: ${d.value} ${d.currency}`, d.phones, d.email].filter(Boolean).join('\n'),
         tasks: (cfg.tasks || []).map((t) => ({ title: t.title, assignee: t.assignee || owner?.name, due_in_days: Number(t.days) || 0 })),
       }),
     });
@@ -399,7 +400,7 @@ module.exports = function core(db, opts = {}) {
     else if (a.type === 'stage' && d) moveDeal(null, d.id, sameLine(d, a.stage), a.reason || 'قاعدة تلقائية', depth + 1);
     else if (a.type === 'owner') db.update('companies', c.id, { owner_id: a.user });
     else if (a.type === 'sequence') enrol(c.id, a.sequence, who);
-    else if (a.type === 'webhook' && /^https?:\/\//.test(a.url || '')) fetcher(a.url, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(10000), body: JSON.stringify({ rule: r.name, trigger: r.trigger, company: { id: c.id, name: c.name, country: c.country, phones: c.phones, email: c.email }, deal: d ? { id: d.id, title: d.title, value: d.value } : null }) }).catch(() => {});
+    else if (a.type === 'webhook' && /^https?:\/\//.test(a.url || '')) fetcher(a.url, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(10000), body: JSON.stringify({ rule: r.name, trigger: r.trigger, company: { id: c.id, name: c.name, country: c.country, phones: c.phones, email: c.email }, deal: d ? { id: d.id, title: d.title, value: d.value, currency: d.currency } : null }) }).catch(() => {});
     else if (a.type === 'tag') { if (setTag(c.id, a.tag)) fire('tag_added', { company_id: c.id, tag: Number(a.tag) }, depth + 1); }
     else if (a.type === 'untag') setTag(c.id, a.tag, false);
     else if (a.type === 'status') { if (c.status !== a.status) { db.update('companies', c.id, { status: a.status }); if (['dnc', 'rejected'].includes(a.status)) { stopSequences(c.id); db.run('DELETE FROM tasks WHERE company_id=? AND done_at IS NULL', c.id); } fire('status_changed', { company_id: c.id, status: a.status }, depth + 1); } }
@@ -464,7 +465,8 @@ module.exports = function core(db, opts = {}) {
     if (!items.length) throw bad('ضيف بند واحد على الأقل');
     if (items.some((i) => !(i.qty > 0) || !(i.price >= 0))) throw bad('راجع الكمية والسعر');
     const pc = (x) => { const n = Number(x) || 0; if (n < 0 || n > 100) throw bad('النسبة لازم تكون من 0 لـ 100'); return n; };
-    const s = db.setting('company', {}), v = { lang: o.lang === 'en' ? 'en' : 'ar', items: JSON.stringify(items), discount: pc(o.discount), vat: pc(o.vat ?? s.vat), currency: /^[A-Z]{3}$/.test(o.currency) ? o.currency : s.currency, notes: String(o.notes || '').slice(0, 2000), valid_until: /^\d{4}-\d\d-\d\d$/.test(o.valid_until) ? o.valid_until : U.addDays(U.day(), s.quoteDays || 14) };
+    const to = db.get('SELECT main_country FROM companies WHERE id=?', o.id ? db.get('SELECT company_id FROM quotes WHERE id=?', o.id)?.company_id : o.company_id), mk = markets.market(to?.main_country);
+    const s = db.setting('company', {}), v = { lang: o.lang === 'en' ? 'en' : 'ar', items: JSON.stringify(items), discount: pc(o.discount), vat: pc(o.vat ?? mk.vat), currency: markets.known(o.currency) ? o.currency : mk.currency, notes: String(o.notes || '').slice(0, 2000), valid_until: /^\d{4}-\d\d-\d\d$/.test(o.valid_until) ? o.valid_until : U.addDays(U.day(), s.quoteDays || 14) };
     v.approval = s.maxDiscount > 0 && v.discount > s.maxDiscount && !can(user, 'approve') ? 1 : 0;
     const askOk = (n, cid) => { if (v.approval) for (const u of db.all('SELECT * FROM users WHERE active=1')) if (can(u, 'approve')) notify(u.id, `${user.name.split(' ')[0]} محتاج موافقة على خصم ${v.discount}% في ${n}`, '#/deals/quotes'); };
     return db.tx(() => {
@@ -479,8 +481,8 @@ module.exports = function core(db, opts = {}) {
       if (o.deal_id) d = db.get('SELECT * FROM deals WHERE id=? AND company_id=?', Number(o.deal_id), c.id) || d;
       const st = line(d ? stages().find((x) => x.id === d.stage_id).pipeline_id : o.pipeline_id).filter((x) => x.kind === 'open'), quoteStage = st.find((x) => /عرض/.test(x.name)) || st[0];
       const total = totals({ ...v, items }).total;
-      if (!d) d = { id: addDeal(user, { company_id: c.id, stage_id: quoteStage.id, title: items[0].name, value: total }) };
-      else { db.update('deals', d.id, { value: total }); if ((st.find((x) => x.id === d.stage_id)?.pos ?? 99) < quoteStage.pos) moveDeal(null, d.id, quoteStage.id); }
+      if (!d) d = { id: addDeal(user, { company_id: c.id, stage_id: quoteStage.id, title: items[0].name, value: total, currency: v.currency }) };
+      else { db.update('deals', d.id, { value: total, currency: v.currency }); if ((st.find((x) => x.id === d.stage_id)?.pos ?? 99) < quoteStage.pos) moveDeal(null, d.id, quoteStage.id); }
       const id = db.insert('quotes', { ...v, number: `Q-${y}-${String(n).padStart(4, '0')}`, company_id: c.id, deal_id: d.id, user_id: user.id, token: U.token(), created_at: now() });
       act(c.id, user.id, 'quote', `عرض سعر Q-${y}-${String(n).padStart(4, '0')}`, { deal_id: d.id });
       askOk(`Q-${y}-${String(n).padStart(4, '0')}`, c.id);
@@ -507,5 +509,5 @@ module.exports = function core(db, opts = {}) {
     });
   }
 
-  return { outcomes, lists, statuses, queueCfg, roles, can, filter, matches, applyDays, scoreRules, assignee, setTag, mention, line, cleanItems, tasksApp, now, goodPhones, callable, onWhatsapp, act, notify, audit, score, rescore, rescoreAll, importRows, refreshRows, fill, addTask, stopSequences, enrol, finishTask, buildQueue, stages, addDeal, moveDeal, openProject, log, fire, tick, totals, saveQuote, viewQuote, acceptQuote };
+  return { markets, outcomes, lists, statuses, queueCfg, roles, can, filter, matches, applyDays, scoreRules, assignee, setTag, mention, line, cleanItems, tasksApp, now, goodPhones, callable, onWhatsapp, act, notify, audit, score, rescore, rescoreAll, importRows, refreshRows, fill, addTask, stopSequences, enrol, finishTask, buildQueue, stages, addDeal, moveDeal, openProject, log, fire, tick, totals, saveQuote, viewQuote, acceptQuote };
 };

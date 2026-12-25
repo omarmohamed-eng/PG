@@ -8,15 +8,17 @@ const COL = {
   tag: ['tags', 'tag'],
   calls: ["(SELECT COUNT(*) FROM activities z WHERE z.company_id=companies.id AND z.type='call')", 'number'],
   open: ["(SELECT COUNT(*) FROM deals z JOIN stages y ON y.id=z.stage_id WHERE z.company_id=companies.id AND y.kind='open')", 'number'],
-  value: ["(SELECT COALESCE(SUM(z.value),0) FROM deals z JOIN stages y ON y.id=z.stage_id WHERE z.company_id=companies.id AND y.kind='open')", 'number'],
+  value: ['value', 'number'],
   tasks: ['(SELECT COUNT(*) FROM tasks z WHERE z.company_id=companies.id AND z.done_at IS NULL)', 'number'],
 };
+const VALUE = (sql) => `(SELECT COALESCE(SUM(${sql}),0) FROM deals z JOIN stages y ON y.id=z.stage_id WHERE z.company_id=companies.id AND y.kind='open')`;
 const like = (v) => `%${String(v).replace(/[%_\\]/g, '\\$&')}%`;
 
-module.exports = (db) => function build(spec, user) {
+module.exports = (db, markets) => function build(spec, user) {
   const rules = Array.isArray(spec?.r) ? spec.r.slice(0, 20) : [], out = [], args = [];
   for (const r of rules) {
     let [col, type] = COL[r.f] || [];
+    if (r.f === 'value') col = VALUE(markets.sql('z.value', 'z.currency'));
     if (!col) {
       const f = /^x\d+$/.test(r.f || '') && db.get("SELECT * FROM fields WHERE id=? AND entity='company'", Number(r.f.slice(1)));
       if (!f) continue; // The field was deleted after the list was saved.

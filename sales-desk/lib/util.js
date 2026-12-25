@@ -1,16 +1,19 @@
 'use strict';
 const crypto = require('crypto');
 
+/** code: phone code. tz: clock. off: weekend, changed from Settings. */
 const COUNTRIES = {
-  'السعودية': { tz: 'Asia/Riyadh', off: [5, 6] },
-  'الإمارات': { tz: 'Asia/Dubai', off: [6, 0] },
-  'الكويت': { tz: 'Asia/Kuwait', off: [5, 6] },
-  'قطر': { tz: 'Asia/Qatar', off: [5, 6] },
-  'البحرين': { tz: 'Asia/Bahrain', off: [5, 6] },
-  'عمان': { tz: 'Asia/Muscat', off: [5, 6] },
-  'مصر': { tz: 'Africa/Cairo', off: [5, 6] },
+  'السعودية': { code: '966', tz: 'Asia/Riyadh', off: [5, 6] },
+  'الإمارات': { code: '971', tz: 'Asia/Dubai', off: [6, 0] },
+  'الكويت': { code: '965', tz: 'Asia/Kuwait', off: [5, 6] },
+  'قطر': { code: '974', tz: 'Asia/Qatar', off: [5, 6] },
+  'البحرين': { code: '973', tz: 'Asia/Bahrain', off: [5, 6] },
+  'عمان': { code: '968', tz: 'Asia/Muscat', off: [5, 6] },
+  'مصر': { code: '20', tz: 'Africa/Cairo', off: [5, 6] },
 };
-const TZ = 'Africa/Cairo';
+/** Where our own team works. Its clock decides days and appointment times. */
+let HOME = 'مصر', TZ = COUNTRIES[HOME].tz;
+const setHome = (c) => { if (COUNTRIES[c]) { HOME = c; TZ = COUNTRIES[c].tz; } };
 
 const mainCountry = (s) => {
   const t = String(s || '');
@@ -59,20 +62,42 @@ function verify(pw, stored) {
   return crypto.timingSafeEqual(want, crypto.scryptSync(pw, Buffer.from(s, 'base64'), want.length));
 }
 
-const splitPhones = (s) => {
+const HOTLINE = /^1[5-9]\d{3}$/; // Egyptian five-digit company numbers, such as 19123
+/** A number as people write it at home -> with its country code. Unknown shapes stay as they are. */
+function intl(q, country) {
+  if (q[0] === '+') return q.replace(/^\+(20|966|971)0(?!800)/, '+$1');
+  if (q.startsWith('00')) return intl('+' + q.slice(2), country);
+  if (/^01[0125]\d{8}$/.test(q)) return '+2' + q; // 11 digits: an Egyptian mobile, wherever the company is
+  if (/^9200\d{5}$/.test(q)) return '+966' + q; // Saudi unified numbers are often printed without the country code
+  if (/^(20|966|971|965|974|973|968)\d{7,10}$/.test(q) && q.length > 10) return '+' + q;
+  const code = COUNTRIES[country]?.code;
+  if (code === '20') return /^1[0125]\d{8}$/.test(q) ? '+20' + q : /^0\d{8,10}$/.test(q) ? '+20' + (q.startsWith('0800') ? q : q.slice(1)) : q;
+  if (code === '966') return /^0?(5\d{8}|1[1-7]\d{7})$/.test(q) ? '+966' + q.replace(/^0/, '') : q;
+  if (code === '971') return /^0([2-4679]\d{7}|5\d{8})$/.test(q) ? '+971' + q.slice(1) : q;
+  return code && /^[2-9]\d{7}$/.test(q) && !q.startsWith('800') ? '+' + code + q : q;
+}
+/** country is given when someone enters numbers. Without it, saved numbers are only read back. */
+const splitPhones = (s, country) => {
   const out = [];
   for (const p of String(s || '').split(/[\/،,]/)) {
-    let q = p.replace(/[^\d+]/g, '');
-    if (/^9200\d{5}$/.test(q)) q = '+966' + q; // Saudi unified numbers are often printed without the country code
-    if (q.length >= 8 && !out.includes(q)) out.push(q);
+    let q = p.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^\d+]/g, '');
+    const hot = HOTLINE.test(q) && (country === undefined || country === 'مصر');
+    q = intl(q, country);
+    if ((q.length >= 8 || hot) && !out.includes(q)) out.push(q);
   }
   return out;
 };
 /** WhatsApp needs a mobile number. Landlines and 9200 / 800 numbers are left out. */
 const MOBILE = [/^\+?9665\d{8}$/, /^\+?9715\d{8}$/, /^\+?965[569]\d{7}$/, /^\+?974[3567]\d{7}$/, /^\+?973[36]\d{7}$/, /^\+?968[79]\d{7}$/, /^\+?201\d{9}$/];
 const isMobile = (p) => MOBILE.some((r) => r.test(p));
-/** 800 numbers only work inside their own country, so a team in Egypt cannot dial them. */
-const localOnly = (p) => /^(\+?(966|971|965|974|973|968))?0?800\d{4,}$/.test(p);
+/** 800 numbers and five-digit numbers only work inside their own country. */
+const localOnly = (p) => {
+  if (HOTLINE.test(p) || /^\+200800\d+$/.test(p)) return HOME !== 'مصر';
+  const m = /^(?:\+?(966|971|965|974|973|968))?0?800\d{4,}$/.exec(p);
+  return !!m && (!m[1] || m[1] !== COUNTRIES[HOME].code);
+};
+/** The country a number belongs to, for people who did not say. */
+const phoneCountry = (s) => { const p = splitPhones(s)[0] || ''; if (HOTLINE.test(p)) return 'مصر'; return Object.keys(COUNTRIES).find((c) => p.startsWith('+' + COUNTRIES[c].code)) || (/^05\d{8}$/.test(p) ? 'السعودية' : null); };
 
 function domainOf(u) {
   const d = String(u || '').trim().toLowerCase().replace(/^https?:\/\//, '').split(/[/?#]/)[0].replace(/^www\./, '');
@@ -114,4 +139,4 @@ const cell = (v) => {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-module.exports = { COUNTRIES, TZ, mainCountry, day, clock, at, addDays, weekday, isOff, workday, bad, token, sha, hash, verify, splitPhones, isMobile, localOnly, domainOf, SHARED, nameKey, words, parseCSV, cell };
+module.exports = { COUNTRIES, get TZ() { return TZ; }, get HOME() { return HOME; }, setHome, phoneCountry, intl, mainCountry, day, clock, at, addDays, weekday, isOff, workday, bad, token, sha, hash, verify, splitPhones, isMobile, localOnly, domainOf, SHARED, nameKey, words, parseCSV, cell };

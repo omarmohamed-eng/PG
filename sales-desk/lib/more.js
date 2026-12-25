@@ -58,7 +58,7 @@ module.exports = ({ on, db, core, env, need, admin, company, deal, mine, custom,
     on('DELETE', `/${t}/:id`, ({ p, user }) => { need(user, 'settings'); db.run(`DELETE FROM ${t} WHERE id=?`, Number(p.id)); return { ok: 1 }; });
   };
   const PERIOD = ['once', 'month', 'quarter', 'year'];
-  thing('products', (b) => { const price = Number(b.price); if (!(price >= 0)) throw bad('السعر لازم يكون رقم'); return { name: must(b.name, 'اكتب اسم المنتج'), descr: str(b.descr, 1000), price, period: PERIOD.includes(b.period) ? b.period : 'once', active: b.active === false || b.active === 0 || b.active === '' ? 0 : 1 }; });
+  thing('products', (b) => { const price = Number(b.price); if (!(price >= 0)) throw bad('السعر لازم يكون رقم'); return { name: must(b.name, 'اكتب اسم المنتج'), descr: str(b.descr, 1000), price, prices: JSON.stringify(Object.fromEntries(Object.entries(b.prices || {}).filter(([k, v]) => core.markets.known(k) && Number(v) > 0).map(([k, v]) => [k, Number(v)]))), period: PERIOD.includes(b.period) ? b.period : 'once', active: b.active === false || b.active === 0 || b.active === '' ? 0 : 1 }; });
   thing('scripts', (b) => ({ name: must(b.name, 'اكتب اسم السكريبت'), offer: str(b.offer), steps: JSON.stringify((b.steps || []).map((s) => str(s, 500)).filter(Boolean).slice(0, 20)), objections: JSON.stringify((b.objections || []).map((o) => ({ q: str(o.q), a: str(o.a, 1000) })).filter((o) => o.q && o.a).slice(0, 30)) }));
 
   function saveSettings(b, user) {
@@ -75,6 +75,7 @@ module.exports = ({ on, db, core, env, need, admin, company, deal, mine, custom,
     if (b.queue) { const q = b.queue, t = (x, d) => (/^\d\d:\d\d$/.test(x || '') ? x : d); db.set('queue', { gap: Math.min(120, Math.max(5, Number(q.gap) || 15)), end: t(q.end, '18:00'), sameDay: !!q.sameDay, retry: (q.retry || []).slice(0, 10).map((r) => ({ d: Math.min(90, Math.max(1, Number(r.d) || 1)), t: t(r.t, '11:00') })), rest: Math.min(365, Math.max(1, Number(q.rest) || 60)), minScore: Math.min(100, Math.max(0, Number(q.minScore) || 0)) }); }
     if (b.offDays) { const v = {}; for (const c in U.COUNTRIES) if (Array.isArray(b.offDays[c])) { v[c] = b.offDays[c].map(Number).filter((d) => d >= 0 && d < 7); if (v[c].length > 5) throw bad('لازم يومين شغل على الأقل في الأسبوع'); } db.set('offDays', { ...db.setting('offDays', {}), ...v }); core.applyDays(); }
     if (b.scoreRules) { db.set('scoreRules', b.scoreRules.slice(0, 30).map((r) => ({ f: str(r.f, 30), o: str(r.o, 10), v: Array.isArray(r.v) ? r.v.slice(0, 40) : r.v, label: must(r.label, 'اكتب اسم القاعدة', 80), points: Math.max(-100, Math.min(100, Number(r.points) || 0)) }))); core.rescoreAll(); }
+    if (b.markets) { core.markets.save(b.markets); core.rescoreAll(); }
     if (b.assign) db.set('assign', { rules: b.assign.slice(0, 30).map((r) => ({ countries: (r.countries || []).filter((c) => U.COUNTRIES[c]), industry: str(r.industry, 80), users: (r.users || []).map(userId).filter(Boolean) })) });
     if (b.layout) db.set('layout', { main: (b.layout.main || []).map(String).slice(0, 20), side: (b.layout.side || []).map(String).slice(0, 20), hide: (b.layout.hide || []).map(String).slice(0, 20) });
     if (b.roles) {
@@ -164,7 +165,7 @@ module.exports = ({ on, db, core, env, need, admin, company, deal, mine, custom,
 
   /* ---------- a deal's own page ---------- */
   on('GET', '/deals/:id', ({ p, user }) => {
-    const d = deal(p.id, user), full = db.get(DEALS + ' WHERE d.id=?', d.id);
+    const d = deal(p.id, user), full = db.get(DEALS() + ' WHERE d.id=?', d.id);
     return { ...full, items: JSON.parse(d.items), checks: JSON.parse(d.checks), x: JSON.parse(d.x), phones: db.get('SELECT phones,email FROM companies WHERE id=?', d.company_id), log: db.all('SELECT stage_id,at FROM stage_log WHERE deal_id=? ORDER BY id', d.id), contacts: db.all('SELECT * FROM contacts WHERE company_id=? ORDER BY id', d.company_id), tasks: db.all('SELECT * FROM tasks WHERE company_id=? AND done_at IS NULL ORDER BY due LIMIT 8', d.company_id), activities: db.all('SELECT * FROM activities WHERE company_id=? AND (deal_id=? OR deal_id IS NULL) ORDER BY id DESC LIMIT 40', d.company_id, d.id), quotes: db.all('SELECT * FROM quotes WHERE deal_id=? ORDER BY id DESC', d.id).map((q) => ({ ...q, items: JSON.parse(q.items), ...core.totals(q) })), contracts: core.can(user, 'money') ? db.all('SELECT * FROM contracts WHERE deal_id=?', d.id) : [], money: core.can(user, 'money') };
   });
 
@@ -216,7 +217,7 @@ module.exports = ({ on, db, core, env, need, admin, company, deal, mine, custom,
   const COUNTS = (from, to) => { const m = core.outcomes().filter((o) => o.base === 'meeting').map((o) => `'${o.key}'`).join(','); return query(`SELECT user_id,SUM(type='call') calls,SUM(type IN('whatsapp','email')) messages,SUM(outcome IN(${m})) meetings,SUM(COALESCE(secs,0)) secs FROM activities WHERE user_id IS NOT NULL AND at>=? AND at<? GROUP BY user_id`, [from, to]); };
   const today = (user) => { const d = U.day(), r = COUNTS(dayStart(d), dayStart(U.addDays(d, 1))).find((x) => x.user_id === user.id) || {}; return { calls: r.calls || 0, messages: r.messages || 0, meetings: r.meetings || 0 }; };
   on('GET', '/race', ({ q, user }) => {
-    need(user, 'reports'); const days = [1, 7, 30, 90].includes(Number(q.days)) ? Number(q.days) : 7, d = U.day(), from = dayStart(U.addDays(d, 1 - days)), rows = Object.fromEntries(COUNTS(from, dayStart(U.addDays(d, 1))).map((r) => [r.user_id, r])), won = Object.fromEntries(query("SELECT d.owner_id k,SUM(d.value) v,COUNT(*) n FROM deals d JOIN stages s ON s.id=d.stage_id WHERE s.kind='won' AND d.closed_at>=? GROUP BY 1", [from]).map((r) => [r.k, r]));
+    need(user, 'reports'); const days = [1, 7, 30, 90].includes(Number(q.days)) ? Number(q.days) : 7, d = U.day(), from = dayStart(U.addDays(d, 1 - days)), rows = Object.fromEntries(COUNTS(from, dayStart(U.addDays(d, 1))).map((r) => [r.user_id, r])), won = Object.fromEntries(query(`SELECT d.owner_id k,SUM(${core.markets.sql('d.value', 'd.currency')}) v,COUNT(*) n FROM deals d JOIN stages s ON s.id=d.stage_id WHERE s.kind='won' AND d.closed_at>=? GROUP BY 1`, [from]).map((r) => [r.k, r]));
     const active = {}; for (const a of query("SELECT user_id u,at FROM activities WHERE type='call' AND at>=? AND user_id IS NOT NULL", [dayStart(U.addDays(d, -60))])) (active[a.u] ||= new Set()).add(U.day(new Date(a.at)));
     return db.all('SELECT * FROM users WHERE active=1').map((u) => { const r = rows[u.id] || {}, w = won[u.id] || {}, set = active[u.id] || new Set(); let streak = set.has(d) ? 1 : 0; for (let x = U.addDays(d, -1); x > U.addDays(d, -60); x = U.addDays(x, -1)) { if (set.has(x)) streak++; else if (![5, 6].includes(U.weekday(x))) break; } return { id: u.id, calls: r.calls || 0, messages: r.messages || 0, meetings: r.meetings || 0, minutes: Math.round((r.secs || 0) / 60), won: w.v || 0, deals: w.n || 0, streak, goals: JSON.parse(u.goals), points: (r.calls || 0) + (r.messages || 0) + (r.meetings || 0) * 10 + (w.n || 0) * 50 }; }).sort((a, b) => b.points - a.points);
   });
@@ -227,7 +228,7 @@ module.exports = ({ on, db, core, env, need, admin, company, deal, mine, custom,
     const a = dayStart(from), b = dayStart(U.addDays(to, 1)), w = all ? '' : ` AND t.user_id=${Number(user.id)}`;
     return [
       ...query(`SELECT t.id,t.kind,t.title,t.due,t.done_at,t.user_id,t.company_id,c.name cname FROM tasks t LEFT JOIN companies c ON c.id=t.company_id WHERE t.due>=? AND t.due<?${w} ORDER BY t.due LIMIT 1500`, [a, b]).map((t) => ({ type: 'task', ...t, day: U.day(new Date(t.due)), time: U.clock(new Date(t.due)) })),
-      ...query(`SELECT d.id,d.title,d.close_date day,d.owner_id user_id,d.company_id,c.name cname,d.value FROM deals d JOIN stages s ON s.id=d.stage_id JOIN companies c ON c.id=d.company_id WHERE s.kind='open' AND d.close_date BETWEEN ? AND ?${all ? '' : ` AND d.owner_id=${Number(user.id)}`}`, [from, to]).map((d) => ({ type: 'deal', ...d })),
+      ...query(`SELECT d.id,d.title,d.close_date day,d.owner_id user_id,d.company_id,c.name cname,d.value,d.currency FROM deals d JOIN stages s ON s.id=d.stage_id JOIN companies c ON c.id=d.company_id WHERE s.kind='open' AND d.close_date BETWEEN ? AND ?${all ? '' : ` AND d.owner_id=${Number(user.id)}`}`, [from, to]).map((d) => ({ type: 'deal', ...d })),
       ...(core.can(user, 'money') ? [...query(`SELECT p.id,p.title,p.due day,p.amount,p.currency,p.paid_at done_at,p.company_id,c.name cname FROM payments p JOIN companies c ON c.id=p.company_id WHERE p.due BETWEEN ? AND ?${mine(user, 'c.owner_id')}`, [from, to]).map((d) => ({ type: 'payment', ...d })), ...query(`SELECT k.id,k.title,k.ends day,k.company_id,c.name cname FROM contracts k JOIN companies c ON c.id=k.company_id WHERE k.status='active' AND k.ends BETWEEN ? AND ?${mine(user, 'c.owner_id')}`, [from, to]).map((d) => ({ type: 'contract', ...d }))] : []),
     ];
   }
@@ -258,7 +259,7 @@ module.exports = ({ on, db, core, env, need, admin, company, deal, mine, custom,
     const c = JSON.parse(f.config), v = {}; for (const x of c.fields) { v[x.k] = str(b.get(x.k), x.k === 'message' ? 3000 : 300); if (x.req && !v[x.k]) throw bad(c.lang === 'en' ? `Please fill in: ${x.label}` : `اكتب: ${x.label}`); }
     if (!v.phone && !v.email) throw bad(c.lang === 'en' ? 'Leave a phone number or an email' : 'اكتب تليفون أو إيميل');
     if (v.email && !/^\S+@\S+\.\S+$/.test(v.email)) throw bad(c.lang === 'en' ? 'Check the email address' : 'راجع الإيميل');
-    const name = v.name || v.person, phones = U.splitPhones(v.phone).join(' / '), country = U.mainCountry(v.country) || (/^\+?20/.test(phones) ? 'مصر' : 'السعودية'), key = U.nameKey(name);
+    const name = v.name || v.person, country = U.mainCountry(v.country) || U.phoneCountry(v.phone) || U.HOME, phones = U.splitPhones(v.phone, country).join(' / '), key = U.nameKey(name);
     db.tx(() => {
       // Someone typing a known name on a public page adds a note to that company, and never changes its data.
       const twin = db.get("SELECT * FROM companies WHERE (name_key=? AND main_country IS ?) OR (email<>'' AND email=? COLLATE NOCASE)", key, country, v.email || '-'); let id = twin?.id;

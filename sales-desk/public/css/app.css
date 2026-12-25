@@ -68,3 +68,5 @@ html[data-photos=off] .hero{height:auto;background:var(--side);color:var(--ink)}
 .setm{display:none}.stg input[type=color]{min-height:46px}input[type=radio]{accent-color:var(--acc)}.set .tb td,.set .tb th{padding-inline:8px}
 @media(max-width:860px){.setm{display:block;margin-bottom:18px}.set nav{display:none!important}.set{display:block}.kv{grid-template-columns:1fr}.path{margin-inline:-14px;padding-inline:14px}}
 @media(min-width:861px){.b.fb{display:none}}
+.mk [data-w=vat]{width:90px}
+@media(max-width:860px){.tb.mk tr{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;padding:12px 0}.tb.mk td{display:block;padding:0;border:0}.tb.mk td:first-child,.tb.mk td:last-child{grid-column:1/-1}.tb.mk td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(--mut)}.tb.mk td input,.tb.mk td select{width:100%}}

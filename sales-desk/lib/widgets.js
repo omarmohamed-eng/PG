@@ -4,6 +4,7 @@ const { bad } = U;
 /** Numbers behind dashboards and reports: one metric, split by one thing, over one period. */
 const ACT = "FROM activities b JOIN companies c ON c.id=b.company_id", DEAL = 'FROM deals b JOIN companies c ON c.id=b.company_id JOIN stages s ON s.id=b.stage_id', QUO = 'FROM quotes b JOIN companies c ON c.id=b.company_id', PAY = 'FROM payments b JOIN companies c ON c.id=b.company_id';
 module.exports = (db, core) => {
+  const SUM_D = () => core.markets.sql('b.value', 'b.currency');
   const good = (base) => core.outcomes().filter((o) => base.includes(o.base)).map((o) => `'${o.key}'`).join(',') || "''";
   const M = {
     calls: ['مكالمات', () => [ACT + " WHERE b.type='call'", 'b.at', 'b.user_id']],
@@ -14,19 +15,19 @@ module.exports = (db, core) => {
     talk: ['دقايق كلام', () => [ACT + " WHERE b.type='call' AND b.secs>0", 'b.at', 'b.user_id', 'b.secs/60.0']],
     companies: ['شركات عندنا', () => ['FROM companies c JOIN companies b ON b.id=c.id WHERE 1=1', null, 'c.owner_id']],
     new_companies: ['شركات جديدة', () => ['FROM companies c JOIN companies b ON b.id=c.id WHERE 1=1', 'c.created_at', 'c.owner_id']],
-    open_value: ['قيمة الصفقات المفتوحة', () => [DEAL + " WHERE s.kind='open'", null, 'b.owner_id', 'b.value'], 1],
+    open_value: ['قيمة الصفقات المفتوحة', () => [DEAL + " WHERE s.kind='open'", null, 'b.owner_id', SUM_D()], 1],
     open_count: ['صفقات مفتوحة', () => [DEAL + " WHERE s.kind='open'", null, 'b.owner_id']],
-    expected: ['المتوقع من المفتوح', () => [DEAL + " WHERE s.kind='open'", null, 'b.owner_id', 'b.value*COALESCE(b.prob,s.prob)/100.0'], 1],
-    won_value: ['مبيعات اتقفلت', () => [DEAL + " WHERE s.kind='won'", 'b.closed_at', 'b.owner_id', 'b.value'], 1],
+    expected: ['المتوقع من المفتوح', () => [DEAL + " WHERE s.kind='open'", null, 'b.owner_id', SUM_D() + '*COALESCE(b.prob,s.prob)/100.0'], 1],
+    won_value: ['مبيعات اتقفلت', () => [DEAL + " WHERE s.kind='won'", 'b.closed_at', 'b.owner_id', SUM_D()], 1],
     won_count: ['صفقات اتقفلت', () => [DEAL + " WHERE s.kind='won'", 'b.closed_at', 'b.owner_id']],
     lost_count: ['صفقات مكملتش', () => [DEAL + " WHERE s.kind='lost'", 'b.closed_at', 'b.owner_id']],
     win_rate: ['نسبة القفل', () => [DEAL + " WHERE s.kind<>'open'", 'b.closed_at', 'b.owner_id', "CASE WHEN s.kind='won' THEN 100 ELSE 0 END", 'avg'], 2],
-    avg_deal: ['متوسط الصفقة', () => [DEAL + " WHERE s.kind='won'", 'b.closed_at', 'b.owner_id', 'b.value', 'avg'], 1],
+    avg_deal: ['متوسط الصفقة', () => [DEAL + " WHERE s.kind='won'", 'b.closed_at', 'b.owner_id', SUM_D(), 'avg'], 1],
     cycle: ['أيام لحد القفل', () => [DEAL + " WHERE s.kind='won'", 'b.closed_at', 'b.owner_id', 'julianday(b.closed_at)-julianday(b.created_at)', 'avg']],
     quotes: ['عروض أسعار', () => [QUO + ' WHERE 1=1', 'b.created_at', 'b.user_id']],
     quotes_ok: ['عروض اتوافق عليها', () => [QUO + " WHERE b.status='accepted'", 'b.accepted_at', 'b.user_id']],
-    paid: ['فلوس اتحصلت', () => [PAY + ' WHERE b.paid_at IS NOT NULL', 'b.paid_at', 'c.owner_id', 'b.amount'], 1],
-    due: ['فلوس لسه متحصلتش', () => [PAY + ' WHERE b.paid_at IS NULL', null, 'c.owner_id', 'b.amount'], 1],
+    paid: ['فلوس اتحصلت', () => [PAY + ' WHERE b.paid_at IS NOT NULL', 'b.paid_at', 'c.owner_id', core.markets.sql('b.amount', 'b.currency')], 1],
+    due: ['فلوس لسه متحصلتش', () => [PAY + ' WHERE b.paid_at IS NULL', null, 'c.owner_id', core.markets.sql('b.amount', 'b.currency')], 1],
     late_tasks: ['مهام متأخرة', () => [`FROM tasks b JOIN companies c ON c.id=b.company_id WHERE b.done_at IS NULL AND b.due<'${new Date().toISOString()}'`, null, 'b.user_id']],
   };
   const D = {

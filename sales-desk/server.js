@@ -75,7 +75,7 @@ function createApp(opts = {}) {
   const SORT = { score: 'score DESC,id', name: 'name COLLATE NOCASE,id', last: 'last_contact IS NULL,last_contact DESC,id', old: 'last_contact IS NULL DESC,last_contact,id', added: 'id DESC', country: 'main_country,score DESC,id', industry: 'industry,score DESC,id', low: 'score,id' };
   const query = (sql, args) => db.raw.prepare(sql).all(...args);
 
-  const DEALS = 'SELECT d.*,c.name cname,c.industry,c.main_country,s.name sname,s.kind,d.prob own_prob,COALESCE(d.prob,s.prob) prob,s.pos,s.pipeline_id FROM deals d JOIN companies c ON c.id=d.company_id JOIN stages s ON s.id=d.stage_id';
+  const DEALS = () => `SELECT d.*,${core.markets.sql('d.value', 'd.currency')} base,c.name cname,c.industry,c.main_country,s.name sname,s.kind,d.prob own_prob,COALESCE(d.prob,s.prob) prob,s.pos,s.pipeline_id FROM deals d JOIN companies c ON c.id=d.company_id JOIN stages s ON s.id=d.stage_id`;
 
   function report(from, to, uid) {
     const a = U.at(from, '00:00').toISOString(), b = U.at(U.addDays(to, 1), '00:00').toISOString();
@@ -89,20 +89,20 @@ function createApp(opts = {}) {
       if (x.type === 'call') { const d = U.day(new Date(x.at)); if (d in days) days[d]++; out[x.outcome] = (out[x.outcome] || 0) + 1; p.calls++; } else if (x.type !== 'meeting') p.messages++;
       if (isMeeting.has(x.outcome)) p.meetings++;
     }
-    const won = db.raw.prepare(`${DEALS} WHERE s.kind='won' AND d.closed_at>=? AND d.closed_at<?${du}`).all(a, b), lost = db.raw.prepare(`${DEALS} WHERE s.kind='lost' AND d.closed_at>=? AND d.closed_at<?${du}`).all(a, b);
-    for (const d of won) { const p = people[d.owner_id] ||= { calls: 0, messages: 0, meetings: 0 }; p.won = (p.won || 0) + d.value; p.deals = (p.deals || 0) + 1; }
+    const won = db.raw.prepare(`${DEALS()} WHERE s.kind='won' AND d.closed_at>=? AND d.closed_at<?${du}`).all(a, b), lost = db.raw.prepare(`${DEALS()} WHERE s.kind='lost' AND d.closed_at>=? AND d.closed_at<?${du}`).all(a, b);
+    for (const d of won) { const p = people[d.owner_id] ||= { calls: 0, messages: 0, meetings: 0 }; p.won = (p.won || 0) + d.base; p.deals = (p.deals || 0) + 1; }
     const group = (rows, k) => Object.entries(rows.reduce((o, r) => { const x = r[k] || 'غير محدد'; o[x] = (o[x] || 0) + 1; return o; }, {})).sort((x, y) => y[1] - x[1]);
     const touched = db.raw.prepare(`SELECT c.industry,c.main_country,COUNT(DISTINCT c.id) n,COUNT(DISTINCT CASE WHEN c.status IN('interested','customer') THEN c.id END) good FROM companies c JOIN activities a ON a.company_id=c.id WHERE a.at>=? AND a.at<? AND a.type IN('call','whatsapp','email')${u} GROUP BY c.industry,c.main_country`).all(a, b);
     const roll = (k) => Object.values(touched.reduce((o, r) => { const x = o[r[k]] ||= { name: r[k] || 'غير محدد', n: 0, good: 0 }; x.n += r.n; x.good += r.good; return o; }, {})).sort((x, y) => y.good - x.good || y.n - x.n).slice(0, 8);
     const contacted = db.raw.prepare(`SELECT COUNT(DISTINCT a.company_id) n FROM activities a WHERE a.at>=? AND a.at<? AND a.type IN('call','whatsapp','email')${u}`).get(a, b).n;
     const answered = db.raw.prepare(`SELECT COUNT(DISTINCT a.company_id) n FROM activities a WHERE a.at>=? AND a.at<? AND a.type='call' AND a.outcome IN(${base('meeting', 'interested', 'later', 'not_fit', 'done')})${u}`).get(a, b).n;
     const good = db.raw.prepare(`SELECT COUNT(DISTINCT a.company_id) n FROM activities a WHERE a.at>=? AND a.at<? AND a.outcome IN(${base('meeting', 'interested')})${u}`).get(a, b).n;
-    return { days: Object.entries(days), out, types, people, won: won.reduce((s, d) => s + d.value, 0), wonCount: won.length, lostCount: lost.length, lostWhy: group(lost, 'lost_reason'), industries: roll('industry'), countries: roll('main_country'), funnel: [['اتكلمنا معاهم', contacted], ['ردوا', answered], ['مهتمين أو ميعاد', good], ['اتفقنا', won.length]] };
+    return { days: Object.entries(days), out, types, people, won: won.reduce((s, d) => s + d.base, 0), wonCount: won.length, lostCount: lost.length, lostWhy: group(lost, 'lost_reason'), industries: roll('industry'), countries: roll('main_country'), funnel: [['اتكلمنا معاهم', contacted], ['ردوا', answered], ['مهتمين أو ميعاد', good], ['اتفقنا', won.length]] };
   }
   function forecast() {
     const m = U.day().slice(0, 7), months = [0, 1, 2].map((i) => { const [y, mo] = m.split('-').map(Number), d = new Date(Date.UTC(y, mo - 1 + i, 1)); return d.toISOString().slice(0, 7); });
-    const all = db.all(DEALS), users = db.all('SELECT id,name,color,target FROM users WHERE active=1'), team = db.setting('company', {}).target || users.reduce((a, u) => a + u.target, 0);
-    const calc = (rows, mo) => ({ won: rows.filter((d) => d.kind === 'won' && U.day(new Date(d.closed_at)).startsWith(mo)).reduce((a, d) => a + d.value, 0), open: rows.filter((d) => d.kind === 'open' && ((d.close_date || '').slice(0, 7) === mo || (mo === m && (d.close_date || '') < m))).reduce((a, d) => { a.sum += d.value; a.weighted += d.value * d.prob / 100; a.n++; return a; }, { sum: 0, weighted: 0, n: 0 }) });
+    const all = db.all(DEALS()), users = db.all('SELECT id,name,color,target FROM users WHERE active=1'), team = db.setting('company', {}).target || users.reduce((a, u) => a + u.target, 0);
+    const calc = (rows, mo) => ({ won: rows.filter((d) => d.kind === 'won' && U.day(new Date(d.closed_at)).startsWith(mo)).reduce((a, d) => a + d.base, 0), open: rows.filter((d) => d.kind === 'open' && ((d.close_date || '').slice(0, 7) === mo || (mo === m && (d.close_date || '') < m))).reduce((a, d) => { a.sum += d.base; a.weighted += d.base * d.prob / 100; a.n++; return a; }, { sum: 0, weighted: 0, n: 0 }) });
     return { target: team, months: months.map((mo) => ({ month: mo, ...calc(all, mo) })), people: users.map((u) => ({ ...u, ...calc(all.filter((d) => d.owner_id === u.id), m) })) };
   }
 
@@ -130,14 +130,16 @@ function createApp(opts = {}) {
   on('GET', '/boot', ({ user }) => ({
     user: me(user), today: U.day(), users: db.all('SELECT * FROM users ORDER BY id').map((u) => ({ id: u.id, name: u.name, color: u.color, active: u.active })),
     stages: core.stages(), sequences: db.all('SELECT * FROM sequences').map((s) => ({ ...s, steps: JSON.parse(s.steps) })), templates: db.all('SELECT * FROM templates'), company: db.setting('company', {}),
-    pipelines: db.all('SELECT * FROM pipelines ORDER BY pos,id'), fields: db.all('SELECT * FROM fields ORDER BY pos,id').map((f) => ({ ...f, options: JSON.parse(f.options) })), tags: db.all('SELECT * FROM tags ORDER BY id'), products: db.all('SELECT * FROM products ORDER BY name'), scripts: db.all('SELECT * FROM scripts').map((s) => ({ ...s, steps: JSON.parse(s.steps), objections: JSON.parse(s.objections) })),
+    pipelines: db.all('SELECT * FROM pipelines ORDER BY pos,id'), fields: db.all('SELECT * FROM fields ORDER BY pos,id').map((f) => ({ ...f, options: JSON.parse(f.options) })), tags: db.all('SELECT * FROM tags ORDER BY id'), products: db.all('SELECT * FROM products ORDER BY name').map((p) => ({ ...p, prices: JSON.parse(p.prices) })), markets: core.markets.all(), scripts: db.all('SELECT * FROM scripts').map((s) => ({ ...s, steps: JSON.parse(s.steps), objections: JSON.parse(s.objections) })),
     outcomes: core.outcomes(), lists: core.lists(), statuses: core.statuses(), queue: core.queueCfg(), roles: core.roles().map((r) => ({ key: r.key, name: r.name })), forms: db.all('SELECT id,name FROM forms'), docs: db.all('SELECT id,name FROM docs'), layout: db.setting('layout', {}),
     total: db.raw.prepare('SELECT COUNT(*) n FROM companies' + where({}, user).sql).get(...where({}, user).args).n,
-    facets: { industry: db.all("SELECT industry v,COUNT(*) n FROM companies WHERE industry<>'' GROUP BY 1 ORDER BY 2 DESC LIMIT 60"), country: db.all("SELECT main_country v,COUNT(*) n FROM companies WHERE main_country IS NOT NULL GROUP BY 1 ORDER BY 2 DESC"), segment: db.all("SELECT segment v,COUNT(*) n FROM companies WHERE segment<>'' GROUP BY 1 ORDER BY 2 DESC") },
+    facets: { industry: db.all("SELECT industry v,COUNT(*) n FROM companies WHERE industry<>'' GROUP BY 1 ORDER BY 2 DESC LIMIT 60"), country: db.all("SELECT main_country v,COUNT(*) n FROM companies WHERE main_country IS NOT NULL GROUP BY 1 ORDER BY 2 DESC").concat(Object.keys(U.COUNTRIES).map((v) => ({ v, n: 0 }))).filter((x, i, a) => a.findIndex((y) => y.v === x.v) === i), segment: db.all("SELECT segment v,COUNT(*) n FROM companies WHERE segment<>'' GROUP BY 1 ORDER BY 2 DESC") },
     views: db.all('SELECT * FROM views WHERE user_id=? OR shared=1', user.id), unseen: db.get('SELECT COUNT(*) n FROM notices WHERE user_id=? AND seen=0', user.id).n,
   }));
 
-  const queueInfo = (user, o) => { const rows = core.buildQueue(user, o), today = U.day(); return { rows, did: more.today(user), off: Object.keys(U.COUNTRIES).filter((c) => c !== 'مصر' && U.isOff(today, c)), messages: db.get("SELECT COUNT(*) n FROM tasks WHERE user_id=? AND done_at IS NULL AND kind IN('whatsapp','email','todo') AND due<?", user.id, U.at(U.addDays(today, 1), '00:00').toISOString()).n }; };
+  /** Countries we have companies in that are on their weekend today. */
+  const closed = (today) => { const all = db.all('SELECT DISTINCT main_country c FROM companies WHERE main_country IS NOT NULL').map((x) => x.c), off = all.filter((c) => U.isOff(today, c)); return { off, allOff: all.length > 0 && off.length === all.length }; };
+  const queueInfo = (user, o) => { const rows = core.buildQueue(user, o), today = U.day(); return { rows, did: more.today(user), ...closed(today), messages: db.get("SELECT COUNT(*) n FROM tasks WHERE user_id=? AND done_at IS NULL AND kind IN('whatsapp','email','todo') AND due<?", user.id, U.at(U.addDays(today, 1), '00:00').toISOString()).n }; };
   on('GET', '/queue', ({ user }) => queueInfo(user));
   on('POST', '/queue/more', ({ user, body }) => queueInfo(user, { more: Math.min(50, Math.max(1, Number(body.n) || 10)), force: !!body.force }));
 
@@ -146,17 +148,17 @@ function createApp(opts = {}) {
     return { total: db.raw.prepare('SELECT COUNT(*) n FROM companies' + sql).get(...args).n, size, rows: query(`SELECT id,name,country,main_country,city,industry,segment,offer,tier,phones,email,domain,status,owner_id,score,last_contact,created_at,misses,source,agency,tags,branches,tool,platform,x FROM companies${sql} ORDER BY ${SORT[q.sort] || SORT.score} LIMIT ${size} OFFSET ${page * size}`, args) };
   });
   const EDIT = ['name', 'country', 'city', 'industry', 'segment', 'phones', 'email', 'domain', 'why', 'pitch', 'contact_role', 'first_message', 'notes', 'consent', 'source', 'agency'];
-  function clean(b) {
+  function clean(b, was) {
     const o = text(pick(b, EDIT));
     if (o.name !== undefined) { if (!o.name) throw bad('اكتب اسم الشركة'); o.name_key = U.nameKey(o.name); }
-    if (o.phones !== undefined) o.phones = U.splitPhones(o.phones).join(' / ');
+    if (o.phones !== undefined) o.phones = U.splitPhones(o.phones, U.mainCountry(o.country ?? was?.country)).join(' / ');
     if (o.domain !== undefined) o.domain = U.domainOf(o.domain);
     if (o.email && !/^\S+@\S+\.\S+$/.test(o.email)) throw bad('الإيميل مش مكتوب صح');
     if (o.country !== undefined) o.main_country = U.mainCountry(o.country);
     return o;
   }
   on('POST', '/companies', ({ body, user }) => {
-    const o = clean({ country: 'السعودية', ...body, name: body.name || '' }); o.x = custom('company', body.x || {});
+    const o = clean({ ...body, country: body.country || U.phoneCountry(body.phones) || 'السعودية', name: body.name || '' }); o.x = custom('company', body.x || {});
     const twin = db.get('SELECT id,name FROM companies WHERE (name_key=? AND main_country IS ?) OR (domain<>\'\' AND domain=?)', o.name_key, o.main_country, U.SHARED.has(o.domain) ? '-' : o.domain || '-');
     if (twin) throw Object.assign(bad(`الشركة دي موجودة: ${twin.name}`, 409), { extra: { id: twin.id } });
     const id = db.insert('companies', { offer: 'خدمات DigiTell', ...o, source: o.source || 'إضافة يدوي', owner_id: user.id, created_at: now(), updated_at: now() });
@@ -166,7 +168,7 @@ function createApp(opts = {}) {
     const c = company(p.id, user), cty = U.COUNTRIES[c.main_country] || U.COUNTRIES['السعودية'];
     return {
       ...c, phones: core.goodPhones(c).map((n) => ({ n, wa: U.isMobile(n) || core.onWhatsapp(c, n), local: U.localOnly(n) })), bad: U.splitPhones(c.bad_phones), scoreWhy: core.score(c).why, theirTime: U.clock(new Date(), cty.tz), nextWork: U.workday(U.day(), 1, c.country), theirOff: U.isOff(U.day(new Date(), cty.tz), c.country),
-      message: core.fill('{message}', c, user), contacts: db.all('SELECT * FROM contacts WHERE company_id=? ORDER BY id', c.id), deals: db.all(DEALS + ' WHERE d.company_id=? ORDER BY d.id DESC', c.id),
+      message: core.fill('{message}', c, user), contacts: db.all('SELECT * FROM contacts WHERE company_id=? ORDER BY id', c.id), deals: db.all(DEALS() + ' WHERE d.company_id=? ORDER BY d.id DESC', c.id),
       activities: db.all('SELECT * FROM activities WHERE company_id=? ORDER BY pinned DESC,at DESC,id DESC LIMIT 150', c.id), tasks: db.all('SELECT * FROM tasks WHERE company_id=? AND done_at IS NULL ORDER BY due', c.id),
       quotes: db.all('SELECT * FROM quotes WHERE company_id=? ORDER BY id DESC', c.id).map((x) => ({ ...x, items: JSON.parse(x.items), ...core.totals(x) })),
       sequence: db.get("SELECT e.id,e.step,s.name,s.steps FROM enrolments e JOIN sequences s ON s.id=e.sequence_id WHERE e.company_id=? AND e.status='active'", c.id) || null,
@@ -174,7 +176,7 @@ function createApp(opts = {}) {
     };
   });
   on('PATCH', '/companies/:id', ({ p, body, user }) => {
-    const c = company(p.id, user), o = clean(body); if (body.x) o.x = custom('company', body.x, c.x);
+    const c = company(p.id, user), o = clean(body, c); if (body.x) o.x = custom('company', body.x, c.x);
     if (body.owner_id !== undefined) { o.owner_id = userId(body.owner_id); if (o.owner_id !== c.owner_id) { core.act(c.id, user.id, 'system', 'المسؤول بقى ' + (o.owner_id ? db.get('SELECT name FROM users WHERE id=?', o.owner_id).name : 'محدش')); if (o.owner_id !== user.id) core.notify(o.owner_id, `${c.name} بقت معاك`, `#/c/${c.id}`); db.run('UPDATE tasks SET user_id=? WHERE company_id=? AND done_at IS NULL', o.owner_id, c.id); db.run('DELETE FROM queue WHERE company_id=? AND day=? AND done IS NULL', c.id, U.day()); } }
     if (body.status !== undefined) { if (!STATUS.includes(body.status)) throw bad('الحالة غير معروفة'); o.status = body.status; if (['dnc', 'rejected'].includes(o.status)) { core.stopSequences(c.id); db.run('DELETE FROM tasks WHERE company_id=? AND done_at IS NULL', c.id); } if (o.status !== c.status) core.act(c.id, user.id, 'system', `الحالة بقت: ${core.statuses()[o.status][0]}`); }
     if (body.parent_id !== undefined) { o.parent_id = body.parent_id ? company(body.parent_id, user).id : null; if (o.parent_id === c.id) throw bad('الشركة مينفعش تتبع نفسها'); }
@@ -184,8 +186,9 @@ function createApp(opts = {}) {
   });
   on('DELETE', '/companies/:id', ({ p, user }) => { need(user, 'delete'); const c = company(p.id, user); core.audit(user.id, `مسح شركة ${c.name}`); more.toTrash(c.id, user.id); return { ok: 1 }; });
   on('POST', '/companies/:id/log', ({ p, body, user }) => core.log(user, company(p.id, user).id, body));
-  on('POST', '/companies/:id/contacts', ({ p, body, user }) => { const o = text(pick(body, ['name', 'role', 'phone', 'email'])); if (!o.name) throw bad('اكتب الاسم'); return { id: db.insert('contacts', { company_id: company(p.id, user).id, ...o, x: custom('contact', body.x || {}), created_at: now() }) }; });
-  on('PATCH', '/contacts/:id', ({ p, body, user }) => { const k = db.get('SELECT * FROM contacts WHERE id=?', Number(p.id)); if (!k) throw bad('الشخص مش موجود', 404); company(k.company_id, user); const o = text(pick(body, ['name', 'role', 'phone', 'email'])); if (o.name === '') throw bad('اكتب الاسم'); db.update('contacts', k.id, { ...o, x: custom('contact', body.x, k.x) }); return { ok: 1 }; });
+  const PHONE = (o, c) => { if (o.phone) o.phone = U.splitPhones(o.phone, c.main_country)[0] || o.phone; };
+  on('POST', '/companies/:id/contacts', ({ p, body, user }) => { const o = text(pick(body, ['name', 'role', 'phone', 'email']));  PHONE(o, company(p.id, user)); if (!o.name) throw bad('اكتب الاسم'); return { id: db.insert('contacts', { company_id: company(p.id, user).id, ...o, x: custom('contact', body.x || {}), created_at: now() }) }; });
+  on('PATCH', '/contacts/:id', ({ p, body, user }) => { const k = db.get('SELECT * FROM contacts WHERE id=?', Number(p.id)); if (!k) throw bad('الشخص مش موجود', 404); const own = company(k.company_id, user); const o = text(pick(body, ['name', 'role', 'phone', 'email'])); PHONE(o, own); if (o.name === '') throw bad('اكتب الاسم'); db.update('contacts', k.id, { ...o, x: custom('contact', body.x, k.x) }); return { ok: 1 }; });
   on('DELETE', '/contacts/:id', ({ p, user }) => { const k = db.get('SELECT * FROM contacts WHERE id=?', Number(p.id)); if (k) company(k.company_id, user); db.run('DELETE FROM contacts WHERE id=?', Number(p.id)); return { ok: 1 }; });
   on('POST', '/companies/:id/sequence', ({ p, body, user }) => { if (!core.enrol(company(p.id, user).id, Number(body.sequence_id), user.id)) throw bad('الشركة في متابعة تانية، أو مش مناسبة'); return { ok: 1 }; });
   on('DELETE', '/companies/:id/sequence', ({ p, user }) => { const c = company(p.id, user); core.stopSequences(c.id); core.act(c.id, user.id, 'system', 'المتابعة وقفت'); return { ok: 1 }; });
@@ -214,13 +217,14 @@ function createApp(opts = {}) {
     return { done, skipped: ids.length - done };
   });
 
-  on('GET', '/deals', ({ user }) => db.all(DEALS + ` WHERE (s.kind='open' OR d.closed_at>?)${mine(user, 'd.owner_id')} ORDER BY d.stage_at DESC`, new Date(Date.now() - 60 * 864e5).toISOString()));
+  on('GET', '/deals', ({ user }) => db.all(DEALS() + ` WHERE (s.kind='open' OR d.closed_at>?)${mine(user, 'd.owner_id')} ORDER BY d.stage_at DESC`, new Date(Date.now() - 60 * 864e5).toISOString()));
   on('POST', '/deals', ({ body, user }) => ({ id: db.tx(() => core.addDeal(user, { ...body, company_id: company(body.company_id, user).id, x: JSON.parse(custom('deal', body.x || {})), owner_id: body.owner_id ? userId(body.owner_id) : null, title: String(body.title || '').slice(0, 200) })) }));
   on('PATCH', '/deals/:id', ({ p, body, user }) => {
     const id = Number(p.id), d = deal(id, user);
     db.tx(() => {
       const o = {}; if (body.title) o.title = String(body.title).slice(0, 200);
       if (body.value !== undefined) { o.value = Number(body.value); if (!(o.value >= 0)) throw bad('القيمة لازم تكون رقم'); }
+      if (body.currency !== undefined) { if (!core.markets.known(body.currency)) throw bad('اختار العملة'); o.currency = body.currency; }
       if (body.close_date) { if (!/^\d{4}-\d\d-\d\d$/.test(body.close_date)) throw bad('التاريخ مش صحيح'); o.close_date = body.close_date; }
       if (body.owner_id !== undefined) o.owner_id = userId(body.owner_id);
       if (body.x) o.x = custom('deal', body.x, d.x);
@@ -242,7 +246,7 @@ function createApp(opts = {}) {
   on('PATCH', '/tasks/:id', ({ p, body, user }) => { const t = db.get('SELECT * FROM tasks WHERE id=?', Number(p.id)); if (!t) throw bad('المهمة مش موجودة', 404); if (!core.can(user, 'team') && t.user_id !== user.id) throw bad('المهمة مع حد تاني', 403); db.tx(() => { if (body.done) core.finishTask(t); if (body.date) db.update('tasks', t.id, { due: U.at(body.date, body.time || U.clock(new Date(t.due))).toISOString() }); }); return { ok: 1 }; });
   on('DELETE', '/tasks/:id', ({ p, user }) => { const t = db.get('SELECT * FROM tasks WHERE id=?', Number(p.id)); if (t && !core.can(user, 'team') && t.user_id !== user.id) throw bad('المهمة مع حد تاني', 403); if (t?.enrolment_id) throw bad('دي من متابعة متسلسلة. وقف المتابعة من ملف الشركة'); db.run('DELETE FROM tasks WHERE id=?', Number(p.id)); return { ok: 1 }; });
 
-  on('GET', '/quotes', ({ user }) => db.all(`SELECT q.*,c.name cname FROM quotes q JOIN companies c ON c.id=q.company_id WHERE 1=1${mine(user, 'c.owner_id')} ORDER BY q.id DESC LIMIT 300`).map((x) => ({ ...x, items: JSON.parse(x.items), ...core.totals(x) })));
+  on('GET', '/quotes', ({ user }) => db.all(`SELECT q.*,c.name cname,c.main_country FROM quotes q JOIN companies c ON c.id=q.company_id WHERE 1=1${mine(user, 'c.owner_id')} ORDER BY q.id DESC LIMIT 300`).map((x) => ({ ...x, items: JSON.parse(x.items), ...core.totals(x) })));
   on('POST', '/quotes', ({ body, user }) => { need(user, 'quotes'); if (body.company_id) company(body.company_id, user); const q = db.get('SELECT * FROM quotes WHERE id=?', core.saveQuote(user, body)); return { id: q.id, token: q.token, number: q.number }; });
   on('POST', '/quotes/:id/approve', ({ p, user }) => { need(user, 'approve'); const q = db.get('SELECT * FROM quotes WHERE id=?', Number(p.id)); if (!q) throw bad('العرض مش موجود', 404); db.update('quotes', q.id, { approval: 0 }); core.notify(q.user_id, `الخصم في ${q.number} اتوافق عليه. ابعته للعميل`, `#/c/${q.company_id}`); core.act(q.company_id, user.id, 'quote', `وافق على خصم ${q.discount}% في ${q.number}`, { deal_id: q.deal_id }); return { ok: 1 }; });
   on('POST', '/quotes/:id/sent', ({ p, user }) => { const q = db.get('SELECT * FROM quotes WHERE id=?', Number(p.id)); if (!q) throw bad('العرض مش موجود', 404); if (q.approval) throw bad('العرض مستني موافقة على الخصم'); if (q.status === 'draft') { db.update('quotes', q.id, { status: 'sent' }); core.act(q.company_id, user.id, 'quote', `العرض ${q.number} اتبعت`, { deal_id: q.deal_id }); } return { ok: 1 }; });
@@ -393,7 +397,7 @@ function createApp(opts = {}) {
     if (req.headers['if-none-match'] === tag) { res.writeHead(304); return res.end(); }
     res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res);
   }
-  const page = (q, err) => quotePage.render(q, core.totals(q), db.get('SELECT * FROM companies WHERE id=?', q.company_id), db.get('SELECT * FROM users WHERE id=?', q.user_id), db.setting('company', {}), U.day(), err);
+  const page = (q, err) => quotePage.render(q, core.totals(q), db.get('SELECT * FROM companies WHERE id=?', q.company_id), db.get('SELECT * FROM users WHERE id=?', q.user_id), { ...db.setting('company', {}), taxNo: core.markets.market(db.get('SELECT main_country m FROM companies WHERE id=?', q.company_id)?.m).taxNo }, U.day(), err);
 
   const server = http.createServer((req, res) => handle(req, res).catch((e) => {
     if (!e.status) console.error(new Date().toISOString(), req.method, req.url.split('?')[0], e);
