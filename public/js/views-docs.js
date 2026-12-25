@@ -143,7 +143,7 @@ function invoicePageData(i) {
     <table style="width: 340px; margin-inline-start: auto"><tbody>${tr('المجموع', fmtNum(i.subtotal))}${i.discount ? tr('الخصم', fmtNum(i.discount)) : ''}${tr(`ضريبة القيمة المضافة ${i.vat_rate}%`, fmtNum(i.vat))}
       ${tr('الإجمالي شامل الضريبة', fmtNum(i.total) + ' ر.س', true)}${i.insurance_share ? tr('حصة التأمين', fmtNum(i.insurance_share)) + tr('حصة المريض', fmtNum(i.patient_share)) : ''}${credit ? '' : tr('المدفوع', fmtNum(i.paid)) + (due > 0.005 ? tr('المتبقي', fmtNum(due), true) : '')}</tbody></table>
     <p><small>المبلغ كتابة: ${esc(i.total_words || '')}</small></p>`;
-  return { title: credit ? 'إشعار دائن' : 'فاتورة ضريبية مبسطة', doc_no: i.invoice_no, created_at: i.issued_at, body, qr: i.qr_image, status: i.status === 'void' && !credit ? 'cancelled' : 'active',
+  return { title: credit ? 'إشعار دائن' : ctry().code === 'EG' ? 'فاتورة' : 'فاتورة ضريبية مبسطة', doc_no: i.invoice_no, created_at: i.issued_at, body, qr: ctry().code === 'EG' ? null : i.qr_image, status: i.status === 'void' && !credit ? 'cancelled' : 'active',
     clinic: { ...state.clinic, ...i.clinic, doc_qr: 1 } };
 }
 window.invoicePdf = async (id, btn) => {

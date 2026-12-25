@@ -70,7 +70,7 @@ const MESSAGE_DEFAULTS = {
   noshow: { name: 'فاتك الموعد', body: 'مرحباً {name}، افتقدناك في موعد اليوم. تحب نحجزلك موعد تاني يناسبك؟' },
   birthday: { name: 'عيد ميلاد', body: 'كل عام وأنت بخير يا {name} 🎉 فريق {clinic} يتمنى لك سنة كلها صحة.' },
   recall: { name: 'رجوع بعد غياب', body: 'مرحباً {name}، مرّت فترة من آخر زيارة. صحتك تهمنا، تحب نحجزلك فحص متابعة؟' },
-  payment: { name: 'تذكير بمبلغ مستحق', body: 'مرحباً {name}، عليك مبلغ {amount} ريال في {clinic}. تقدر تدفع في زيارتك الجاية أو تكلمنا.' },
+  payment: { name: 'تذكير بمبلغ مستحق', body: 'مرحباً {name}، عليك مبلغ {amount} {currency} في {clinic}. تقدر تدفع في زيارتك الجاية أو تكلمنا.' },
 };
 
 // Ready visit forms per specialty; a clinic can copy one and change it.

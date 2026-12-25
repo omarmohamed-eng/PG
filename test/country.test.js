@@ -1,0 +1,73 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const os = require('os');
+const fs = require('fs');
+const path = require('path');
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'clinic-country-'));
+process.env.FATOORA_AUTO = '0';
+process.env.RULES_AUTO = '0';
+const C = require('../src/country');
+
+test('country: phones, time zones, Egyptian clinic end to end', async (t) => {
+  assert.equal(C.intlPhone('0501234567'), '966501234567');
+  assert.equal(C.intlPhone('+20 101 234 5678'), '201012345678');
+  assert.equal(C.intlPhone('٠١١٢٣٤٥٦٧٨٩'), '201123456789');
+  assert.equal(C.intlPhone('0131234567'), null);
+  assert.equal(C.localPhone('00966501234567'), '0501234567');
+  assert.equal(C.localPhone('201512345678'), '01512345678');
+  assert.equal(C.countryOfPhone('01012345678'), 'EG');
+  // Winter: Riyadh is UTC+3, Cairo UTC+2. Summer: Cairo moves to UTC+3.
+  const jan = Date.UTC(2027, 0, 10, 12, 0, 0);
+  assert.equal(C.nowIn('Asia/Riyadh', jan).slice(11, 16), '15:00');
+  assert.equal(C.nowIn('Africa/Cairo', jan).slice(11, 16), '14:00');
+  assert.equal(C.offsetHours('Africa/Cairo', Date.UTC(2027, 6, 10, 12)), 3);
+  assert.equal(C.withCountry('EG', () => C.current()), 'EG');
+  assert.equal(C.current(), 'SA');
+
+  const { app } = require('../src/server');
+  const srv = app.listen(0);
+  t.after(() => srv.close());
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const call = async (_s, method, p, body, token) => {
+    const r = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    return r.json().catch(() => null);
+  };
+  const su = await call(srv, 'POST', '/api/signup', { clinicName: 'عيادة القاهرة', adminName: 'د. هالة', email: 'hala@test.eg', password: 'password1', country: 'EG' });
+  assert.ok(su.token, JSON.stringify(su));
+  const tok = su.token;
+  const me = await call(srv, 'GET', '/api/me', null, tok);
+  assert.equal(me.clinic.country, 'EG');
+  assert.equal(Number(me.clinic.vat_rate), 0);
+  assert.ok(!me.clinic.zero_vat_citizens);
+  // A visitor's Saudi mobile is still accepted in an Egyptian clinic (WhatsApp links follow the number's own country).
+  const visitor = await call(srv, 'POST', '/api/patients', { name: 'زائر سعودي', phone: '+966501234567', gender: 'ذكر' }, tok);
+  assert.ok(visitor.id, JSON.stringify(visitor));
+  const bad = await call(srv, 'POST', '/api/patients', { name: 'محمد علي', phone: '0131234567', gender: 'ذكر' }, tok);
+  assert.ok(bad.error, 'not a mobile number');
+  const badId = await call(srv, 'POST', '/api/patients', { name: 'محمد علي', phone: '01012345678', national_id: '1234567890', gender: 'ذكر' }, tok);
+  assert.ok(badId.error, '10-digit ID refused in Egypt');
+  const p = await call(srv, 'POST', '/api/patients', { name: 'محمد علي', phone: '+201012345678', national_id: '29001011234567', gender: 'ذكر' }, tok);
+  assert.ok(p.id, JSON.stringify(p));
+  const pat = await call(srv, 'GET', '/api/patients/' + p.id, null, tok);
+  assert.equal(pat.patient.phone, '01012345678');
+  const svc = (await call(srv, 'GET', '/api/services', null, tok));
+  const list = Array.isArray(svc) ? svc : svc.services;
+  const inv = await call(srv, 'POST', '/api/invoices', { patient_id: p.id, items: [{ service_id: list[0].id }], paid: 0 }, tok);
+  assert.ok(inv.id, JSON.stringify(inv));
+  const full = await call(srv, 'GET', '/api/invoices/' + inv.id, null, tok);
+  assert.equal(Number(full.vat), 0);
+  assert.equal(full.qr_image, null);
+  assert.match(full.total_words, /جنيه/);
+  const z = await call(srv, 'POST', '/api/fatoora/onboard', { env: 'sandbox' }, tok);
+  assert.ok(z.error, 'ZATCA link refused for Egypt');
+  const vat = await call(srv, 'PUT', '/api/clinic', { vat_number: '123456789' }, tok);
+  assert.ok(!vat.error, JSON.stringify(vat));
+  const vatBad = await call(srv, 'PUT', '/api/clinic', { vat_number: '300000000000003' }, tok);
+  assert.ok(vatBad.error, 'Saudi VAT number refused in Egypt');
+  const sw = await call(srv, 'PUT', '/api/clinic', { country: 'SA' }, tok);
+  assert.ok(!sw.error, JSON.stringify(sw));
+  const me2 = await call(srv, 'GET', '/api/me', null, tok);
+  assert.equal(Number(me2.clinic.vat_rate), 15);
+  const opts = await call(srv, 'GET', '/api/login/options?country=EG');
+  assert.ok(opts && !opts.error);
+});

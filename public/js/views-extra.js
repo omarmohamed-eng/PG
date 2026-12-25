@@ -193,7 +193,7 @@ async function backupHtml() {
     <div class="card"><div class="card-h"><h2>${ic('shield')}النسخ الاحتياطي التلقائي</h2>${fresh ? '<span class="badge b-ok">يعمل</span>' : '<span class="badge b-warn">لا توجد نسخة حديثة</span>'}</div>
       <p class="muted small">يحفظ النظام نسخة كاملة من قاعدة البيانات كل يوم الساعة <span class="num">${String(b.hour).padStart(2, '0')}:00</span> بتوقيت الرياض، ويحتفظ بآخر <span class="num">${b.keep}</span> نسخة. يتم فحص كل نسخة بعد حفظها للتأكد من سلامتها.</p>
       <div class="grid g2" style="gap:10px;margin-top:12px">
-        <div><div class="xs muted">آخر نسخة</div><b>${last ? fmtDate(b.last.at) + ' · <span class="num">' + last.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' }) + '</span>' : 'لم تُحفظ بعد'}</b></div>
+        <div><div class="xs muted">آخر نسخة</div><b>${last ? fmtDate(b.last.at) + ' · <span class="num">' + last.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', timeZone: ctry().tz }) + '</span>' : 'لم تُحفظ بعد'}</b></div>
         <div><div class="xs muted">النسخ المحفوظة</div><b class="num">${b.count}</b></div>
       </div>${b.error ? `<div class="badge b-bad" style="margin-top:10px">فشلت آخر محاولة: ${esc(b.error.message)}</div>` : ''}</div>
     <div class="card"><div class="card-h"><h2>${ic('download')}تنزيل بيانات العيادة</h2></div>
@@ -217,6 +217,7 @@ window.downloadClinicData = async (btn) => {
 const EINV_FIELDS = { vat_number: 'الرقم الضريبي (15 رقماً)', cr_number: 'السجل التجاري (10 أرقام)', street: 'الشارع', building_no: 'رقم المبنى (4 أرقام)', district: 'الحي', city: 'المدينة', postal_code: 'الرمز البريدي (5 أرقام)' };
 const FATOORA_ENVS = { sandbox: 'بيئة التجارب (بيانات وهمية)', simulation: 'بيئة المحاكاة (قبل التشغيل)', production: 'التشغيل الفعلي' };
 async function einvoiceHtml() {
+  if (ctry().code === 'EG') return etaHtml();
   const s = await api('/fatoora');
   const ready = s.readiness.every((r) => r.ok);
   const e = s.egs;
@@ -290,3 +291,22 @@ window.downloadInvoiceXml = async (id, no) => {
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
   } catch (e) { fail(e); }
 };
+
+/* Egypt: the tax authority's e-receipt (B2C) and e-invoice (B2B) systems. The link itself needs the clinic's
+   own ETA registration (client ID and secret for e-receipts, a signing token for e-invoices), so this page
+   shows where the clinic stands and what to prepare. */
+function etaHtml() {
+  const c = state.clinic;
+  const row = (ok, t, sub) => `<div class="einv-step ${ok ? 'ok' : ''}"><span class="einv-ic">${ic(ok ? 'check' : 'clock')}</span><div><b>${t}</b>${sub ? `<div class="xs muted">${sub}</div>` : ''}</div></div>`;
+  return `<div class="grid g2"><div class="card"><div class="card-h"><h2>الإيصال والفاتورة الإلكترونية (مصلحة الضرائب المصرية)</h2></div>
+    <div class="einv-steps">
+      ${row(!!c.vat_number, 'رقم التسجيل الضريبي', c.vat_number ? `<span class="num">${esc(c.vat_number)}</span>` : 'اكتبه في بيانات العيادة')}
+      ${row(!!c.eta_activity, 'كود النشاط', c.eta_activity ? `<span class="num">${esc(c.eta_activity)}</span>` : 'من شهادة التسجيل، مثلاً 8620 للعيادات')}
+      ${row(false, 'التسجيل على منظومة الإيصال الإلكتروني', 'من بوابة مصلحة الضرائب، وبعدها بتاخد رقم تعريف الجهاز وكلمة السر بتاعته')}
+      ${row(false, 'ربط البرنامج بالمنظومة', 'أول ما تبعتلنا بيانات الربط، كل فاتورة هتتبعت لوحدها وهيتطبع عليها كود المصلحة')}
+    </div></div>
+    <div class="card"><div class="card-h"><h2>الضريبة على خدمات العيادة</h2></div>
+      <p class="small"><span>الخدمات الطبية في مصر معفاة من ضريبة القيمة المضافة.</span> <span>نسبة العيادة دلوقتي</span> <b class="num">${Number(c.vat_rate || 0)}%</b></p>
+      <p class="small"><span>لو بتبيع منتجات أو خدمات تجميل خاضعة للضريبة، النسبة العامة</span> <b class="num">14%</b><span>، وتقدر تغيّرها من بيانات العيادة.</span></p>
+      <div class="note amber small">${ic('info')}<div>راجع النسبة ونوع الإيصال مع محاسب العيادة قبل التشغيل الفعلي.</div></div></div></div>`;
+}

@@ -8,10 +8,24 @@
   document.documentElement.dir = LANG === 'en' ? 'ltr' : 'rtl';
   window.setLang = (l) => { localStorage.setItem('lang', l); location.reload(); };
   window.langSwitch = () => `<div class="langsw" data-noi18n><button type="button" class="${LANG === 'ar' ? 'on' : ''}" onclick="setLang('ar')">العربية</button><button type="button" class="${LANG === 'en' ? 'on' : ''}" onclick="setLang('en')">English</button></div>`;
-  if (LANG !== 'en') { window.tr = (s) => s; return; }
+  // Country words: a clinic in Egypt sees its own currency and local words (موبايل، الرقم القومي) on every
+  // screen, in both languages, without each screen knowing about countries.
+  const COUNTRY = ['SA', 'EG'].includes(localStorage.getItem('country')) ? localStorage.getItem('country') : 'SA';
+  window.COUNTRY = COUNTRY;
+  const LOCAL = {
+    EG: {
+      ar: [['ريال سعودي', 'جنيه مصري'], ['رقم الهوية/الإقامة', 'الرقم القومي'], ['الهوية/الإقامة', 'الرقم القومي'], ['هيئة الزكاة والضريبة والجمارك', 'مصلحة الضرائب'], ['هيئة الزكاة', 'مصلحة الضرائب'],
+        ['رقم الجوال', 'رقم الموبايل'], ['الجوال', 'الموبايل'], ['جوال', 'موبايل'], ['ر.س', 'ج.م'], ['ريال', 'جنيه'], ['الهوية', 'الرقم القومي']],
+      en: [['SAR', 'EGP'], ['Saudi riyal', 'Egyptian pound'], ['National ID / Iqama', 'National ID']],
+    },
+  };
+  const local = (LOCAL[COUNTRY] || {})[LANG] || [];
+  const localize = (t) => { if (!t) return t; for (const [a, b] of local) if (t.includes(a)) t = t.split(a).join(b); return t; };
+  window.localize = localize;
+  if (LANG !== 'en' && !local.length) { window.tr = (s) => s; return; }
 
-  const dict = window.I18N_EN || {};
-  const patterns = window.I18N_EN_PATTERNS || [];
+  const dict = LANG === 'en' ? (window.I18N_EN || {}) : {};
+  const patterns = LANG === 'en' ? (window.I18N_EN_PATTERNS || []) : [];
   const AR = /[\u0600-\u06FF]/;
   // Arabic letters and marks only: the Arabic comma and question mark end a run.
   const RUN = /[\u0621-\u065F\u0670-\u06D3]+(?:[\s\u0640]+[\u0621-\u065F\u0670-\u06D3]+)*/g;
@@ -35,6 +49,10 @@
     return out.join(' ');
   }
   function tr(text) {
+    if (LANG !== 'en') return localize(text);
+    return localize(trEn(text));
+  }
+  function trEn(text) {
     if (!text || !AR.test(text)) return text;
     const core = text.trim().replace(/\s+/g, ' ');
     const lead = text.match(/^\s*/)[0], tail = text.match(/\s*$/)[0];
@@ -61,7 +79,7 @@
     let seen = wrote.get(el);
     for (const a of ATTRS) {
       const v = el.getAttribute && el.getAttribute(a);
-      if (!v || !AR.test(v) || (seen && seen[a] === v)) continue;
+      if (!v || (LANG === 'en' && !AR.test(v)) || (seen && seen[a] === v)) continue;
       const t = tr(v);
       if (!seen) wrote.set(el, (seen = {}));
       seen[a] = t;

@@ -151,6 +151,7 @@ module.exports = function mount(app, { auth, role, wrap, HttpError, audit, nowLo
   }));
 
   app.post('/api/fatoora/onboard', auth, role('admin'), wrap(async (req) => {
+    if (require('./country').current() !== 'SA') throw new HttpError(400, 'الربط مع هيئة الزكاة للعيادات في السعودية فقط');
     const env = String(req.body?.env || 'sandbox');
     if (!f.ENVS[env]) throw new HttpError(400, 'بيئة غير معروفة');
     const otp = env === 'sandbox' ? f.SANDBOX_OTP : String(req.body?.otp || '').trim();

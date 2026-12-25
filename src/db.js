@@ -243,6 +243,8 @@ function addColumn(table, column, type) {
   if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 }
 addColumn('appointments', 'arrived_at', 'TEXT');
+addColumn('clinics', 'country', "TEXT NOT NULL DEFAULT 'SA'");
+addColumn('clinics', 'eta_activity', 'TEXT');
 addColumn('users', 'color', 'TEXT');
 addColumn('users', 'commission_pct', 'REAL NOT NULL DEFAULT 0');
 addColumn('users', 'photo', 'TEXT');

@@ -40,14 +40,8 @@ const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const nowIso = () => new Date().toISOString();
 const CODE_TTL = 5 * 60e3;
 
-// Saudi mobiles: 05XXXXXXXX, 5XXXXXXXX, 9665XXXXXXXX or +9665XXXXXXXX all become 9665XXXXXXXX.
-function normPhone(v) {
-  if (v === null || v === undefined || v === '') return null;
-  const d = String(v).replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/\D/g, '');
-  const m = /^(?:00966|966|0)?(5\d{8})$/.exec(d);
-  return m ? '966' + m[1] : null;
-}
-const maskPhone = (p) => `+966 ${p.slice(3, 5)} ••• ${p.slice(-4)}`;
+// Saudi (05XXXXXXXX) and Egyptian (01XXXXXXXXX) mobiles in any common shape become international digits.
+const { intlPhone: normPhone, maskPhone } = require('./country');
 const weakPin = (p) => /^(\d)\1{3}$/.test(p) || '0123456789'.includes(p) || '9876543210'.includes(p);
 
 // Message provider. Set SMS_PROVIDER=unifonic with UNIFONIC_APP_SID (and optional UNIFONIC_SENDER),
@@ -84,13 +78,19 @@ module.exports = function mount(app, { auth, role, wrap, HttpError, newSession, 
     return token;
   };
 
-  app.get('/api/login/options', wrap(() => {
-    const demo = process.env.DEMO_LOGIN !== '0' && db.prepare(`SELECT u.phone FROM users u JOIN clinics c ON c.id=u.clinic_id WHERE c.is_demo=1 AND u.role='admin' AND u.active=1 ORDER BY u.id LIMIT 1`).get();
-    const out = { sms: !!provider(), demo: !!demo, demoPhone: demo && demo.phone ? '0' + demo.phone.slice(3) : null };
+  // Each country can have its own demo clinic (Saudi riyals, or Egyptian pounds and 01 mobiles).
+  const demoAdmin = (cc) => db.prepare(`SELECT u.id, u.phone, c.id clinic_id, c.country FROM users u JOIN clinics c ON c.id=u.clinic_id WHERE c.is_demo=1 AND u.role='admin' AND u.active=1
+    ORDER BY (c.country = ?) DESC, c.id, u.id LIMIT 1`).get(cc === 'EG' ? 'EG' : 'SA');
+  app.get('/api/login/options', wrap((req) => {
+    const cc = req.query.country === 'EG' ? 'EG' : 'SA';
+    const demo = process.env.DEMO_LOGIN !== '0' && demoAdmin(cc);
+    const local = (p) => (p ? require('./country').localPhone(p) : null);
+    const out = { sms: !!provider(), demo: !!demo, demoPhone: demo ? local(demo.phone) : null, demoCountry: demo ? demo.country : null };
     // The demo clinic's own numbers decorate the sign-in page; real clinics never show theirs here.
     if (demo) {
-      const c = db.prepare('SELECT id FROM clinics WHERE is_demo=1 ORDER BY id LIMIT 1').get();
-      const day = (k) => new Date(Date.now() + 3 * 3600e3 + k * 864e5).toISOString().slice(0, 10);
+      const c = { id: demo.clinic_id };
+      const tz = require('./country').of(demo.country).tz;
+      const day = (k) => require('./country').nowIn(tz, Date.now() + k * 864e5).slice(0, 10);
       const q = (sql, ...a) => { try { return db.prepare(sql).get(c.id, ...a); } catch { return null; } };
       out.stats = {
         confirmed: (q("SELECT COUNT(*) n FROM appointments WHERE clinic_id=? AND substr(start_at,1,10)=? AND status IN ('confirmed','arrived','done')", day(0)) || {}).n || 0,
@@ -105,7 +105,7 @@ module.exports = function mount(app, { auth, role, wrap, HttpError, newSession, 
 
   app.post('/api/login/code', wrap(async (req) => {
     const phone = normPhone(req.body && req.body.phone);
-    if (!phone) throw new HttpError(400, 'اكتب رقم جوال سعودي صحيح يبدأ بـ 05');
+    if (!phone) throw new HttpError(400, 'اكتب رقم موبايل صحيح: سعودي يبدأ بـ 05 أو مصري يبدأ بـ 01');
     const channel = ['whatsapp', 'sms'].includes(req.body.channel) ? req.body.channel : 'whatsapp';
     if (limited('ip|' + req.ip, 10, 60 * 60e3) || limited('ph|' + phone, 3, 10 * 60e3)) throw new HttpError(429, 'طلبت رموز كثيرة، حاول بعد شوية');
     const users = usersByPhone(phone);
@@ -148,7 +148,7 @@ module.exports = function mount(app, { auth, role, wrap, HttpError, newSession, 
   app.post('/api/login/demo', wrap((req) => {
     if (process.env.DEMO_LOGIN === '0') throw new HttpError(404, 'غير متاح');
     if (limited('demo|' + req.ip, 20, 60 * 60e3)) throw new HttpError(429, 'حاول بعد شوية');
-    const u = db.prepare(`SELECT u.id FROM users u JOIN clinics c ON c.id=u.clinic_id WHERE c.is_demo=1 AND u.role='admin' AND u.active=1 ORDER BY u.id LIMIT 1`).get();
+    const u = demoAdmin(req.body && req.body.country);
     if (!u) throw new HttpError(404, 'لا توجد عيادة تجريبية');
     return { token: sessionFor(u.id, 1) };
   }));

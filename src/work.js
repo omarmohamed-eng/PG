@@ -67,8 +67,10 @@ const json = (s, d) => { try { return JSON.parse(s || ''); } catch { return d; }
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 const pad = (n) => String(n).padStart(2, '0');
-function nowLocal() { const d = new Date(Date.now() + 3 * 3600e3); return d.toISOString().slice(0, 19).replace('T', ' '); }
-const today = () => nowLocal().slice(0, 10);
+const country = require('./country');
+const nowLocal = country.nowLocal;
+const today = country.today;
+const curWord = () => (country.current() === 'EG' ? 'جنيه' : 'ريال');
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const STANDING = "i.doc_type='invoice' AND i.status<>'void'";
 
@@ -125,7 +127,7 @@ function runRule(cid, rule, opts = {}) {
   }
   const log = db.prepare('INSERT OR IGNORE INTO auto_log (clinic_id, rule_id, patient_id, ref, result) VALUES (?,?,?,?,?)');
   for (const m of todo) {
-    const vars = { name: (m.name || '').split(' ')[0], fullname: m.name, clinic: clinic.name, phone: clinic.phone || '', address: clinic.address || '', doctor: m.doctor || '', amount: m.amount ? r2(m.amount) : '' };
+    const vars = { name: (m.name || '').split(' ')[0], fullname: m.name, clinic: clinic.name, phone: clinic.phone || '', address: clinic.address || '', doctor: m.doctor || '', amount: m.amount ? r2(m.amount) : '', currency: curWord() };
     let result = '';
     if (rule.action === 'message') {
       db.prepare('INSERT INTO outbox (clinic_id, patient_id, phone, body, source) VALUES (?,?,?,?,?)').run(cid, m.patient_id, m.phone, fill(tpl, vars), rule.name);
@@ -153,7 +155,8 @@ function runRule(cid, rule, opts = {}) {
 }
 function runAll() {
   for (const r of db.prepare('SELECT * FROM auto_rules WHERE active=1').all()) {
-    try { runRule(r.clinic_id, r); } catch (e) { console.error('rule', r.id, e.message); }
+    const cc = (db.prepare('SELECT country FROM clinics WHERE id=?').get(r.clinic_id) || {}).country;
+    country.withCountry(cc, () => { try { runRule(r.clinic_id, r); } catch (e) { console.error('rule', r.id, e.message); } });
   }
 }
 
@@ -242,11 +245,11 @@ function promoDiscount(cid, code, patientId, items) {
   const list = (Array.isArray(items) ? items : []).filter((i) => !only || !only.length || only.includes(Number(i.service_id)));
   const base = list.reduce((s, i) => s + (Number(i.unit_price) || 0) * (Number(i.qty) || 1), 0);
   if (!base) throw Object.assign(new Error('الكود مش على الخدمات دي'), { status: 400 });
-  if (p.min_total && base < p.min_total) throw Object.assign(new Error(`أقل مبلغ للكود ${p.min_total} ريال`), { status: 400 });
+  if (p.min_total && base < p.min_total) throw Object.assign(new Error(`أقل مبلغ للكود ${p.min_total} ${curWord()}`), { status: 400 });
   let amount = p.kind === 'pct' ? (base * p.value) / 100 : p.value;
   if (p.max_amount) amount = Math.min(amount, p.max_amount);
   amount = r2(Math.min(amount, base));
-  return { id: p.id, code: p.code, name: p.name, amount, label: p.kind === 'pct' ? `${p.value}%` : `${p.value} ريال` };
+  return { id: p.id, code: p.code, name: p.name, amount, label: p.kind === 'pct' ? `${p.value}%` : `${p.value} ${curWord()}` };
 }
 function usePromo(cid, promo, invoiceId, patientId) {
   if (!promo) return;

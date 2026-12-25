@@ -30,12 +30,10 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // ---------- helpers ----------
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
-const nowLocal = () => {
-  // Riyadh time (UTC+3, no DST) as 'YYYY-MM-DD HH:MM:SS'
-  const d = new Date(Date.now() + 3 * 3600 * 1000);
-  return d.toISOString().slice(0, 19).replace('T', ' ');
-};
-const today = () => nowLocal().slice(0, 10);
+const country = require('./country');
+// Wall-clock time of the clinic's country (Riyadh, or Cairo with its summer time) as 'YYYY-MM-DD HH:MM:SS'.
+const nowLocal = country.nowLocal;
+const today = country.today;
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -81,17 +79,25 @@ function auth(req, res, next) {
   const h = req.headers.authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : null;
   if (!token) return res.status(401).json({ error: 'يلزم تسجيل الدخول' });
-  const row = db.prepare(`SELECT u.*, s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id
-    WHERE s.token=? AND u.active=1`).get(token);
+  const row = db.prepare(`SELECT u.*, s.expires_at, c.country clinic_country FROM sessions s JOIN users u ON u.id=s.user_id
+    JOIN clinics c ON c.id=u.clinic_id WHERE s.token=? AND u.active=1`).get(token);
   if (!row || row.expires_at < new Date().toISOString()) return res.status(401).json({ error: 'انتهت الجلسة' });
   delete row.password_hash;
   req.user = row;
   req.token = token;
-  next();
+  country.withCountry(row.clinic_country, next);
 }
 const role = (...roles) => (req, res, next) =>
   roles.includes(req.user.role) ? next() : res.status(403).json({ error: 'ليس لديك صلاحية' });
 
+const DEFAULT_SERVICES_EG = [
+  ['كشف', 'CONS-GP', 400, 20],
+  ['كشف استشاري', 'CONS-SP', 700, 30],
+  ['استشارة (إعادة)', 'FU', 0, 15],
+  ['صورة دم كاملة CBC', 'LAB-CBC', 250, 10],
+  ['رسم قلب ECG', 'ECG', 300, 15],
+  ['غيار جرح', 'DRS', 150, 15],
+];
 const DEFAULT_SERVICES = [
   ['كشف عام', 'CONS-GP', 200, 20],
   ['كشف استشاري', 'CONS-SP', 350, 30],
@@ -103,18 +109,20 @@ const DEFAULT_SERVICES = [
 
 app.post('/api/signup', wrap((req) => {
   const { clinicName, city, phone, adminName, email, password } = req.body || {};
+  const cc = country.COUNTRIES[req.body && req.body.country] ? req.body.country : 'SA';
+  const C = country.of(cc);
   if (!clinicName || !adminName || !email || !password) throw new HttpError(400, 'أكمل جميع الحقول المطلوبة');
   if (String(password).length < 8) throw new HttpError(400, 'كلمة المرور 8 أحرف على الأقل');
   if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email.toLowerCase())) throw new HttpError(409, 'البريد مسجل مسبقاً');
   const tx = db.transaction(() => {
     const trialEnds = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
-    const c = db.prepare('INSERT INTO clinics (slug,name,city,phone,trial_ends) VALUES (?,?,?,?,?)')
-      .run(slugify(req.body.slug || ''), clinicName, city || null, phone || null, trialEnds);
+    const c = db.prepare('INSERT INTO clinics (slug,name,city,phone,trial_ends,country,vat_rate,zero_vat_citizens) VALUES (?,?,?,?,?,?,?,?)')
+      .run(slugify(req.body.slug || ''), clinicName, city || null, phone || null, trialEnds, cc, C.vat, cc === 'SA' ? 1 : 0);
     const cid = c.lastInsertRowid;
     const u = db.prepare('INSERT INTO users (clinic_id,name,email,password_hash,role) VALUES (?,?,?,?,?)')
       .run(cid, adminName, email.toLowerCase(), bcrypt.hashSync(password, 10), 'admin');
     const ins = db.prepare('INSERT INTO services (clinic_id,name,code,price,duration_min) VALUES (?,?,?,?,?)');
-    for (const s of DEFAULT_SERVICES) ins.run(cid, ...s);
+    for (const s of cc === 'EG' ? DEFAULT_SERVICES_EG : DEFAULT_SERVICES) ins.run(cid, ...s);
     return u.lastInsertRowid;
   });
   const userId = tx();
@@ -163,14 +171,24 @@ app.get('/api/me', auth, wrap((req) => {
 // ---------- clinic settings ----------
 const CLINIC_FIELDS = ['referral_reward', 'name', 'name_en', 'vat_number', 'cr_number', 'license_number', 'phone', 'city', 'address',
   'vat_rate', 'online_booking', 'open_time', 'close_time', 'slot_min', 'zero_vat_citizens', 'recall_msg',
-  'street', 'building_no', 'district', 'postal_code', 'logo', 'doc_color', 'doc_header', 'doc_footer', 'doc_qr'];
+  'street', 'building_no', 'district', 'postal_code', 'logo', 'doc_color', 'doc_header', 'doc_footer', 'doc_qr', 'eta_activity'];
 app.put('/api/clinic', auth, role('admin'), wrap((req) => {
   const f = pick(req.body, CLINIC_FIELDS);
   if (f.logo !== undefined && f.logo !== null && f.logo !== '' && !(typeof f.logo === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(f.logo) && f.logo.length < 400000)) throw new HttpError(400, 'الشعار يجب أن يكون صورة أصغر من 300 كيلوبايت');
   if (f.logo === '') f.logo = null;
   if (f.doc_color !== undefined && !/^#[0-9a-fA-F]{6}$/.test(f.doc_color)) throw new HttpError(400, 'اللون غير صحيح');
   for (const k of ['doc_header', 'doc_footer']) if (f[k] != null) f[k] = String(f[k]).slice(0, 300);
-  if (f.vat_number && !/^3\d{13}3$/.test(f.vat_number)) throw new HttpError(400, 'الرقم الضريبي يجب أن يكون 15 رقماً ويبدأ وينتهي بـ 3');
+  const cur = db.prepare('SELECT country FROM clinics WHERE id=?').get(req.user.clinic_id);
+  if (req.body.country !== undefined) {
+    if (!country.COUNTRIES[req.body.country]) throw new HttpError(400, 'الدولة غير معروفة');
+    f.country = req.body.country;
+    if (f.country !== cur.country) { if (f.vat_rate === undefined) f.vat_rate = country.of(f.country).vat; if (f.zero_vat_citizens === undefined) f.zero_vat_citizens = f.country === 'SA' ? 1 : 0; }
+  }
+  if (f.eta_activity != null) f.eta_activity = String(f.eta_activity).replace(/\D/g, '').slice(0, 4) || null;
+  const cc = f.country || cur.country;
+  if (f.vat_number && cc === 'SA' && !/^3\d{13}3$/.test(f.vat_number)) throw new HttpError(400, 'الرقم الضريبي يجب أن يكون 15 رقماً ويبدأ وينتهي بـ 3');
+  if (f.vat_number && cc === 'EG' && !/^\d{9}$/.test(String(f.vat_number).replace(/\D/g, ''))) throw new HttpError(400, 'رقم التسجيل الضريبي 9 أرقام');
+  if (f.vat_number && cc === 'EG') f.vat_number = String(f.vat_number).replace(/\D/g, '');
   const keys = Object.keys(f);
   if (keys.length) db.prepare(`UPDATE clinics SET ${keys.map((k) => `${k}=@${k}`).join(',')} WHERE id=@id`).run({ ...f, id: req.user.clinic_id });
   audit(req, 'update', 'clinic', req.user.clinic_id);
@@ -249,8 +267,9 @@ let plusMod = null; // wallet, memberships, payment plans and the rest of the Fe
 let fatooraMod = null; // Fatoora phase 2: signing and reporting to ZATCA
 
 function validatePatient(f) {
-  if (f.national_id && !/^[12]\d{9}$/.test(f.national_id)) throw new HttpError(400, 'رقم الهوية/الإقامة يجب أن يكون 10 أرقام ويبدأ بـ 1 أو 2');
-  if (f.phone && !/^(05\d{8}|\+9665\d{8}|9665\d{8})$/.test(f.phone)) throw new HttpError(400, 'رقم الجوال غير صحيح (مثال 05xxxxxxxx)');
+  const C = country.of(country.current());
+  if (f.national_id && f.id_type !== 'passport' && !/^[A-Za-z]/.test(f.national_id) && !C.idRe.test(f.national_id)) throw new HttpError(400, `${C.idLabel} غير صحيح (${C.idHint})`);
+  if (f.phone) { const lp = country.localPhone(f.phone); if (!lp) throw new HttpError(400, country.phoneError(C.code)); f.phone = lp; }
   if (f.source && growth && !growth.SOURCES.includes(f.source)) throw new HttpError(400, 'مصدر المريض غير صحيح');
 }
 function createPatient(clinicId, f) {
@@ -504,8 +523,9 @@ function issueInvoice(cid, body) {
   const year = issuedAt.slice(0, 4);
   const seq = db.prepare('SELECT COUNT(*) n FROM invoices WHERE clinic_id=? AND invoice_no LIKE ?').get(cid, `INV-${year}-%`).n + 1;
   const invoiceNo = `INV-${year}-${String(seq).padStart(5, '0')}`;
-  const isoTs = issuedAt.replace(' ', 'T') + '+03:00';
-  const qr = zatcaQr({ sellerName: clinic.name, vatNumber: clinic.vat_number, timestamp: isoTs, total: c.total, vat: c.vat });
+  const off = country.offsetHours(country.of(country.current()).tz);
+  const isoTs = issuedAt.replace(' ', 'T') + `+${String(off).padStart(2, '0')}:00`;
+  const qr = (clinic.country || 'SA') !== 'SA' ? null : zatcaQr({ sellerName: clinic.name, vatNumber: clinic.vat_number, timestamp: isoTs, total: c.total, vat: c.vat });
   const paidAmt = Math.min(round2(paid || 0), c.patientShare);
   const status = paidAmt >= c.patientShare ? 'paid' : paidAmt > 0 ? 'partial' : 'issued';
   const id = db.transaction(() => {
@@ -557,7 +577,7 @@ app.get('/api/invoices/:id', auth, wrap(async (req) => {
   delete inv.inv_xml;
   inv.items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id=?').all(inv.id);
   inv.clinic = db.prepare('SELECT name,name_en,vat_number,cr_number,phone,city,address FROM clinics WHERE id=?').get(cid);
-  inv.qr_image = await QRCode.toDataURL(inv.qr, { margin: 1, width: 180 });
+  inv.qr_image = inv.qr ? await QRCode.toDataURL(inv.qr, { margin: 1, width: 180 }) : null;
   inv.total_words = require('./docs').tafqit(inv.total);
   const ref = (id) => (id ? db.prepare('SELECT id, invoice_no, doc_type FROM invoices WHERE id=?').get(id) : null);
   inv.links = { ref: ref(inv.ref_invoice_id), replaces: ref(inv.replaces_id),
@@ -979,6 +999,7 @@ app.get('/api/reports', auth, role('admin', 'accountant'), wrap((req) => {
 function publicClinic(slug) {
   const c = db.prepare('SELECT * FROM clinics WHERE slug=? AND online_booking=1').get(slug);
   if (!c) throw new HttpError(404, 'العيادة غير موجودة');
+  country.enterCountry(c.country);
   return c;
 }
 function freeSlots(clinic, doctorId, date, duration) {
@@ -1002,7 +1023,7 @@ function freeSlots(clinic, doctorId, date, duration) {
 app.get('/api/public/:slug', wrap((req) => {
   const c = publicClinic(req.params.slug);
   return {
-    clinic: { name: c.name, city: c.city, phone: c.phone, address: c.address },
+    clinic: { name: c.name, city: c.city, phone: c.phone, address: c.address, country: c.country || 'SA' },
     look: (({ theme, brand, booking }) => ({ theme, brand, booking }))(customMod.json(c.prefs, {})),
     doctors: db.prepare("SELECT id,name,specialty,photo,bio FROM users WHERE clinic_id=? AND role='doctor' AND active=1").all(c.id),
     services: db.prepare('SELECT id,name,price,duration_min FROM services WHERE clinic_id=? AND active=1 AND price>0').all(c.id),
@@ -1026,8 +1047,10 @@ app.post('/api/public/:slug/book', wrap((req) => {
   const duration = svc?.duration_min || c.slot_min;
   if (!freeSlots(c, doctor_id, date, duration).includes(time)) throw new HttpError(409, 'هذا الوقت لم يعد متاحاً، اختر وقتاً آخر');
   const out = db.transaction(() => {
-    let p = db.prepare('SELECT id FROM patients WHERE clinic_id=? AND phone=?').get(c.id, phone);
-    if (!p) p = createPatient(c.id, { name, phone, national_id: national_id || null });
+    const lp = country.localPhone(phone);
+    if (!lp) throw new HttpError(400, country.phoneError(c.country));
+    let p = db.prepare('SELECT id FROM patients WHERE clinic_id=? AND phone=?').get(c.id, lp);
+    if (!p) p = createPatient(c.id, { name, phone: lp, national_id: national_id || null });
     const info = db.prepare(`INSERT INTO appointments (clinic_id,patient_id,doctor_id,service_id,start_at,duration_min,source)
       VALUES (?,?,?,?,?,?,'online')`).run(c.id, p.id, doctor_id, svc?.id || null, `${date} ${time}`, duration);
     return info.lastInsertRowid;

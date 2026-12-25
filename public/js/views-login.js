@@ -1,7 +1,10 @@
 /* Sign-in: mobile number + one-time code (WhatsApp or SMS), quick PIN on the reception computer,
    email and password as a fallback, a one-click demo and the free-trial sign-up. */
 const LOGIN = { phone: '', channel: 'whatsapp', opts: null, timer: null, kioskUser: null, pin: '' };
-const loginOpts = async () => { if (!LOGIN.opts) { try { LOGIN.opts = await api('/login/options'); } catch { LOGIN.opts = { demo: false, sms: false }; } } return LOGIN.opts; };
+// Saudi or Egyptian number: start from the clinic used last on this device, else guess from the device's time zone.
+LOGIN.cc = localStorage.getItem('loginCountry') || localStorage.getItem('country') || (/Cairo/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '') ? 'EG' : 'SA');
+const loginOpts = async () => { if (!LOGIN.opts) { try { LOGIN.opts = await api('/login/options?country=' + LOGIN.cc); } catch { LOGIN.opts = { demo: false, sms: false }; } } return LOGIN.opts; };
+const loginPhone = () => { const C = COUNTRIES[LOGIN.cc] || COUNTRIES.SA; const d = String(LOGIN.phone || '').replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/\D/g, ''); return d.startsWith(C.dial) || d.startsWith('00') ? d : '+' + C.dial + d.replace(/^0/, ''); };
 const kioskToken = () => localStorage.getItem('kiosk');
 async function signedIn(token, kiosk) {
   state.token = token; localStorage.setItem('token', token);
@@ -15,16 +18,16 @@ function loginPanel(o) {
   const up = s && s.week ? Math.round(((s.yesterday - s.week) / s.week) * 100) : null;
   const cards = s ? [
     ['wa', 'c-wa', `<b class="num">${s.confirmed}</b> مريض أكدوا موعد اليوم`, 'ردوا على تذكير واتساب'],
-    ['chart', 'c-up', `إيراد أمس <b class="num">${fmtNum(s.yesterday, 0)}</b> ر.س`, up === null ? 'من الفواتير الضريبية' : `${up >= 0 ? 'أعلى' : 'أقل'} من متوسط الأسبوع بـ <span class="num">${Math.abs(up)}%</span>`],
-    ['check', 'c-ok', `<b class="num">${s.reported || s.issued}</b> فاتورة ${s.reported ? 'اتبلغت للهيئة' : 'الشهر ده'}`, 'فاتورة، المرحلة الثانية'],
+    ['chart', 'c-up', `إيراد أمس <b class="num">${fmtNum(s.yesterday, 0)}</b> ${(COUNTRIES[o.demoCountry] || COUNTRIES.SA).cur}`, up === null ? 'من الفواتير الضريبية' : `${up >= 0 ? 'أعلى' : 'أقل'} من متوسط الأسبوع بـ <span class="num">${Math.abs(up)}%</span>`],
+    ['check', 'c-ok', `<b class="num">${s.reported || s.issued}</b> فاتورة ${s.reported && LOGIN.cc !== 'EG' ? 'اتبلغت للهيئة' : 'الشهر ده'}`, (LOGIN.cc === 'EG' ? 'إيصالات وفواتير بالجنيه' : 'فاتورة، المرحلة الثانية')],
   ] : [
     ['wa', 'c-wa', 'المواعيد بتتأكد لوحدها', 'تذكير واتساب قبل الموعد'],
     ['chart', 'c-up', 'ملخص يومك جاهز الصبح', 'الإيراد والمواعيد والمتأخرات'],
-    ['check', 'c-ok', 'الفواتير بتتبلغ للهيئة', 'فاتورة، المرحلة الثانية'],
+    ['check', 'c-ok', LOGIN.cc === 'EG' ? 'الفواتير والإيصالات جاهزة' : 'الفواتير بتتبلغ للهيئة', LOGIN.cc === 'EG' ? 'إيصالات وفواتير بالجنيه' : 'فاتورة، المرحلة الثانية'],
   ];
   return `<div class="auth2-panel">
     <h1>كل صباح، عيادتك جاهزة قبل ما توصل</h1>
-    <p>المواعيد اتأكدت، التذكيرات اتبعتت، والفواتير اتسجلت في فاتورة تلقائياً.</p>
+    <p>${LOGIN.cc === 'EG' ? 'المواعيد اتأكدت، التذكيرات اتبعتت، والفواتير طلعت بالجنيه لوحدها.' : 'المواعيد اتأكدت، التذكيرات اتبعتت، والفواتير اتسجلت في فاتورة تلقائياً.'}</p>
     <div class="auth2-stage"><img src="/img/doctor-f.jpg" alt="">
       ${cards.map((c, i) => `<div class="auth2-card k${i}"><span class="${c[1]}">${ic(c[0])}</span><div><b>${c[2]}</b><small>${c[3]}</small></div></div>`).join('')}
     </div></div>`;
@@ -38,7 +41,7 @@ function shellAuth(inner, o) {
 const newHere = (o) => `<div class="auth2-or"><span>جديد على عيادتي؟</span></div>
   <div class="grid g2" style="gap:10px">${o.demo ? `<button type="button" class="btn auth2-alt" id="demoBtn">${ic('star')}جرّب ببيانات وهمية</button>` : ''}<button type="button" class="btn auth2-soft" id="trialBtn" ${o.demo ? '' : 'style="grid-column:1/-1"'}>ابدأ تجربة 14 يوم</button></div>`;
 function bindCommon() {
-  const d = $('#demoBtn'); if (d) d.onclick = async () => { d.disabled = true; try { await signedIn((await api('/login/demo', { body: {} })).token); toast('أهلاً بيك في العيادة التجريبية. كل البيانات وهمية'); } catch (e) { d.disabled = false; fail(e); } };
+  const d = $('#demoBtn'); if (d) d.onclick = async () => { d.disabled = true; try { await signedIn((await api('/login/demo', { body: { country: LOGIN.cc } })).token); toast('أهلاً بيك في العيادة التجريبية. كل البيانات وهمية'); } catch (e) { d.disabled = false; fail(e); } };
   const t = $('#trialBtn'); if (t) t.onclick = () => renderAuth('signup');
   $$('[data-go]').forEach((a) => (a.onclick = () => renderAuth(a.dataset.go)));
 }
@@ -49,19 +52,20 @@ window.renderAuth = renderAuth = async function (mode) {
   const o = await loginOpts();
   if (mode === 'kiosk') return kioskView(o);
   if (mode === 'phone') {
-    shellAuth(`<h2>أهلاً بعودتك</h2><p class="muted">ادخل برقم جوالك، وهيوصلك رمز دخول من 6 أرقام.</p>
-      <form id="f"><div class="field"><label>رقم الجوال</label><div class="auth2-phone"><span class="num">+966</span><input name="phone" inputmode="tel" dir="ltr" autocomplete="tel" placeholder="5X XXX XXXX" value="${esc(LOGIN.phone)}" required></div></div>
+    shellAuth(`<h2>أهلاً بعودتك</h2><p class="muted">${LOGIN.cc === 'EG' ? 'ادخل برقم موبايلك' : 'ادخل برقم جوالك'}، وهيوصلك رمز دخول من 6 أرقام.</p>
+      <form id="f"><div class="field"><label>${LOGIN.cc === 'EG' ? 'رقم الموبايل' : 'رقم الجوال'}</label><div class="auth2-phone"><span class="auth2-cc" data-noi18n><select id="ccSel" aria-label="الدولة">${Object.values(COUNTRIES).map((c) => `<option value="${c.code}" ${LOGIN.cc === c.code ? 'selected' : ''}>${c.flag} +${c.dial}</option>`).join('')}</select></span><input name="phone" inputmode="tel" dir="ltr" autocomplete="tel" placeholder="${(COUNTRIES[LOGIN.cc] || COUNTRIES.SA).ph}" value="${esc(LOGIN.phone)}" required></div></div>
         <div class="auth2-ch">${[['whatsapp', 'wa', 'واتساب'], ['sms', 'msg', 'رسالة SMS']].map(([k, i, l]) => `<button type="button" data-ch="${k}" class="${LOGIN.channel === k ? 'on' : ''}">${ic(i)}${l}</button>`).join('')}</div>
         <button class="btn primary auth2-go">إرسال الرمز</button></form>
       <div class="row between auth2-links"><a data-go="email">الدخول بالبريد بدلاً من ذلك</a>${kioskToken() ? '<a data-go="kiosk">شاشة الموظفين</a>' : ''}</div>
       ${o.demo && o.demoPhone ? `<div class="auth2-hint">${ic('info')}<span>للتجربة: رقم المدير <b class="num">${o.demoPhone}</b>، والرمز هيظهر لك على الشاشة.</span></div>` : ''}
       ${newHere(o)}`, o);
     $$('[data-ch]').forEach((b) => (b.onclick = () => { LOGIN.channel = b.dataset.ch; $$('[data-ch]').forEach((x) => x.classList.toggle('on', x === b)); }));
+    $('#ccSel').onchange = (e) => { LOGIN.cc = e.target.value; localStorage.setItem('loginCountry', LOGIN.cc); LOGIN.opts = null; LOGIN.phone = $('#f [name=phone]').value.trim(); renderAuth('phone'); };
     $('#f').onsubmit = async (e) => {
       e.preventDefault();
       LOGIN.phone = e.target.phone.value.trim();
       const btn = $('.auth2-go'); btn.disabled = true;
-      try { LOGIN.sent = await api('/login/code', { body: { phone: LOGIN.phone, channel: LOGIN.channel } }); renderAuth('code'); } catch (err) { btn.disabled = false; fail(err); }
+      try { LOGIN.sent = await api('/login/code', { body: { phone: loginPhone(), channel: LOGIN.channel } }); renderAuth('code'); } catch (err) { btn.disabled = false; fail(err); }
     };
     bindCommon();
     setTimeout(() => $('#f [name=phone]') && $('#f [name=phone]').focus(), 50);
@@ -79,7 +83,8 @@ window.renderAuth = renderAuth = async function (mode) {
   }
   // sign-up
   shellAuth(`<h2>ابدأ تجربتك المجانية</h2><p class="muted">14 يوماً بدون بطاقة ائتمانية</p>
-    <form id="f"><div class="field"><label>اسم العيادة</label><input name="clinicName" required></div>
+    <form id="f"><div class="field"><label>دولة العيادة</label><div class="seg-pick" data-noi18n>${Object.values(COUNTRIES).map((c) => `<label><input type="radio" name="country" value="${c.code}" ${LOGIN.cc === c.code ? 'checked' : ''}><span>${c.flag} ${tr(c.name)}</span></label>`).join('')}</div></div>
+      <div class="field"><label>اسم العيادة</label><input name="clinicName" required></div>
       <div class="grid g2" style="gap:10px"><div class="field"><label>المدينة</label><input name="city"></div><div class="field"><label>هاتف العيادة</label><input name="phone" dir="ltr"></div></div>
       <div class="field"><label>اسمك</label><input name="adminName" required></div>
       <div class="field"><label>البريد الإلكتروني</label><input name="email" type="email" required dir="ltr"></div>
@@ -116,14 +121,14 @@ function codeView(o, choose) {
   let left = s.resendIn || 45;
   const tick = () => { const r = $('#resend'); if (!r) return clearInterval(LOGIN.timer); r.innerHTML = left > 0 ? `إعادة الإرسال بعد <b class="num">0:${String(left).padStart(2, '0')}</b>` : 'ما وصلكش الرمز؟ اختار طريقة وابعته تاني'; $$('[data-rs]').forEach((x) => (x.disabled = left > 0)); left--; };
   tick(); LOGIN.timer = setInterval(tick, 1000);
-  $$('[data-rs]').forEach((b) => (b.onclick = async () => { LOGIN.channel = b.dataset.rs; try { LOGIN.sent = await api('/login/code', { body: { phone: LOGIN.phone, channel: LOGIN.channel } }); toast('تم إرسال رمز جديد'); codeView(o, choose); } catch (e) { fail(e); } }));
+  $$('[data-rs]').forEach((b) => (b.onclick = async () => { LOGIN.channel = b.dataset.rs; try { LOGIN.sent = await api('/login/code', { body: { phone: loginPhone(), channel: LOGIN.channel } }); toast('تم إرسال رمز جديد'); codeView(o, choose); } catch (e) { fail(e); } }));
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
     if (code().length !== 6) return toast('اكتب الرمز كامل', true);
     const uid = $('[name=uid]:checked');
     if (choose && !uid) return toast('اختار الحساب', true);
     try {
-      const r = await api('/login/verify', { body: { phone: LOGIN.phone, code: code(), remember: e.target.remember.checked, user_id: uid ? uid.value : undefined } });
+      const r = await api('/login/verify', { body: { phone: loginPhone(), code: code(), remember: e.target.remember.checked, user_id: uid ? uid.value : undefined } });
       if (r.choose) return codeView(o, r.choose);
       await signedIn(r.token);
     } catch (err) { fail(err); boxes.forEach((b) => (b.value = '')); boxes[0].focus(); }
@@ -136,7 +141,7 @@ async function kioskView(o) {
   let d;
   try { d = await api('/kiosk/staff', { headers: { 'X-Kiosk': kioskToken() } }); } catch { localStorage.removeItem('kiosk'); return renderAuth('phone'); }
   const u = LOGIN.kioskUser && d.staff.find((x) => x.id === LOGIN.kioskUser);
-  const clock = () => new Date().toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' });
+  const clock = () => new Date().toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', timeZone: ctry().tz });
   $('#app').innerHTML = `<div class="kiosk">
     <div class="kiosk-top">${brandHtml(esc(d.clinic))}<div class="kiosk-clock num">${clock()}</div>${langSwitch()}</div>
     ${u ? `<div class="kiosk-pin"><button class="btn ghost sm" id="kback">${ic('back')}رجوع</button>

@@ -21,7 +21,8 @@ addColumn('users', 'branch_id', 'INTEGER');
 addColumn('expenses', 'branch_id', 'INTEGER');
 
 const monthKey = (d) => d.toISOString().slice(0, 7);
-const riyadhNow = () => new Date(Date.now() + 3 * 3600e3);
+// The clinic's local clock as a Date whose UTC fields read local time.
+const riyadhNow = () => new Date(require('./country').nowLocal().replace(' ', 'T') + 'Z');
 
 module.exports = function mount(app, { auth, role, wrap, HttpError, audit }) {
   const own = (cid, id) => {

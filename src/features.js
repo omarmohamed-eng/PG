@@ -186,10 +186,11 @@ module.exports = function features(app, h) {
     const tries = (checkinTries.get(key) || []).filter((t) => now - t < 10 * 60e3);
     if (tries.length >= 10) throw new HttpError(429, 'محاولات كثيرة، راجع الاستقبال');
     tries.push(now); checkinTries.set(key, tries);
-    const clinic = db.prepare('SELECT id FROM clinics WHERE slug=?').get(req.params.slug);
+    const clinic = db.prepare('SELECT id, country FROM clinics WHERE slug=?').get(req.params.slug);
     if (!clinic) throw new HttpError(404, 'العيادة غير موجودة');
-    const phone = String(req.body?.phone || '').replace(/\D/g, '').replace(/^966/, '0');
-    if (!/^05\d{8}$/.test(phone)) throw new HttpError(400, 'اكتب رقم الجوال 05xxxxxxxx');
+    const C = require('./country'); C.enterCountry(clinic.country);
+    const phone = C.localPhone(req.body?.phone);
+    if (!phone) throw new HttpError(400, C.phoneError(clinic.country));
     const list = db.prepare(`SELECT a.id, a.ptoken FROM appointments a JOIN patients p ON p.id=a.patient_id
       WHERE a.clinic_id=? AND p.phone=? AND substr(a.start_at,1,10)=? AND a.status IN ('booked','confirmed','arrived','in_visit') ORDER BY a.start_at`).all(clinic.id, phone, today());
     if (!list.length) throw new HttpError(404, 'لا يوجد موعد اليوم بهذا الرقم، راجع الاستقبال');
@@ -251,8 +252,9 @@ module.exports = function features(app, h) {
   }));
   // The TV shows numbers and rooms only, never patient names.
   app.get('/api/public/tv/:token', wrap((req) => {
-    const c = db.prepare('SELECT id, name, name_en FROM clinics WHERE tv_token=?').get(String(req.params.token));
+    const c = db.prepare('SELECT id, name, name_en, country FROM clinics WHERE tv_token=?').get(String(req.params.token));
     if (!c) throw new HttpError(404, 'الرابط غير صحيح');
+    require('./country').enterCountry(c.country);
     const d = today();
     const rows = db.prepare(`SELECT a.id, a.queue_no, a.called_at, a.status, u.name doctor_name, u.room doctor_room, r.name resource_name
       FROM appointments a JOIN users u ON u.id=a.doctor_id LEFT JOIN resources r ON r.id=a.resource_id
@@ -260,7 +262,7 @@ module.exports = function features(app, h) {
     const called = rows.filter((r) => r.called_at).sort((x, y) => y.called_at.localeCompare(x.called_at))
       .map((r) => ({ id: r.id, queue_no: r.queue_no, called_at: r.called_at, room: r.resource_name || r.doctor_room || '', doctor: r.doctor_name }));
     const waiting = rows.filter((r) => !r.called_at && r.status === 'arrived').sort((x, y) => x.queue_no - y.queue_no).map((r) => r.queue_no);
-    return { clinic: c.name, clinic_en: c.name_en, now: nowLocal(), called: called.slice(0, 6), waiting };
+    return { clinic: c.name, clinic_en: c.name_en, country: c.country, now: nowLocal(), called: called.slice(0, 6), waiting };
   }));
 
   /* ---------- 110 session packages ---------- */

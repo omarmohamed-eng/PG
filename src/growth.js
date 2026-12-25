@@ -11,14 +11,8 @@ const LICENSE_KINDS = ['doctor', 'clinic', 'device', 'other'];
 const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isMonth = (s) => typeof s === 'string' && /^\d{4}-\d{2}$/.test(s);
 
-// Old programs export phones and dates in many shapes. Bring them to 05xxxxxxxx and YYYY-MM-DD, or drop them.
-function normPhone(v) {
-  let d = String(v || '').replace(/[^\d+]/g, '').replace(/^\+/, '');
-  if (d.startsWith('00')) d = d.slice(2);
-  if (d.startsWith('966')) d = '0' + d.slice(3);
-  if (/^5\d{8}$/.test(d)) d = '0' + d;
-  return /^05\d{8}$/.test(d) ? d : null;
-}
+// Old programs export phones and dates in many shapes. Bring them to 05xxxxxxxx / 01xxxxxxxxx and YYYY-MM-DD, or drop them.
+function normPhone(v) { return require('./country').localPhone(v); }
 function normDate(v) {
   const s = String(v || '').trim();
   if (!s) return null;

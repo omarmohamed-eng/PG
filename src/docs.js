@@ -33,13 +33,16 @@ const DEFAULTS = {
   attendance: `${PATIENT_BOX}<p style="line-height: 2.2">تفيد العيادة بأن <b>{اسم_المريض}</b> هوية رقم {رقم_الهوية} حضر/ت إلى العيادة بتاريخ {تاريخ_الزيارة} لغرض المراجعة الطبية، من الساعة {وقت_الحضور} حتى الساعة {وقت_الانصراف}.</p><p>أعطيت له/ـا هذه الإفادة بناءً على طلبه/ـا دون أدنى مسؤولية على العيادة تجاه الغير.</p>`,
   fitness: `${PATIENT_BOX}<p style="line-height: 2.2">بعد إجراء الكشف الطبي على <b>{اسم_المريض}</b> هوية رقم {رقم_الهوية} بتاريخ {تاريخ_الزيارة}، تبيّن أنه/أنها <b>لائق/ة صحياً</b> ولا يعاني/تعاني من أمراض معدية ظاهرة تمنعه/ـا من العمل.</p><p>{العلامات_الحيوية}</p><p>فصيلة الدم: {فصيلة_الدم}</p>`,
   labreq: `${PATIENT_BOX}<p><b>التشخيص المبدئي:</b> {التشخيص}</p><h3>الفحوصات المطلوبة</h3><p>{قائمة_الفحوصات}</p><p><b>ملاحظات:</b> </p>`,
-  receipt: `<p style="line-height: 2.4">استلمنا من السيد/ة <b>{اسم_المريض}</b> ملف رقم {رقم_الملف} مبلغاً وقدره <b>{المبلغ} ريال</b> ({المبلغ_كتابة}) عن طريق <b>{طريقة_الدفع}</b>، وذلك عن الفاتورة رقم <b>{رقم_الفاتورة}</b> بتاريخ {تاريخ_الفاتورة}.</p><p>المتبقي على الفاتورة: {المتبقي} ريال</p><p>المستلم: {المستخدم}</p>`,
+  receipt: `<p style="line-height: 2.4">استلمنا من السيد/ة <b>{اسم_المريض}</b> ملف رقم {رقم_الملف} مبلغاً وقدره <b>{المبلغ} {العملة}</b> ({المبلغ_كتابة}) عن طريق <b>{طريقة_الدفع}</b>، وذلك عن الفاتورة رقم <b>{رقم_الفاتورة}</b> بتاريخ {تاريخ_الفاتورة}.</p><p>المتبقي على الفاتورة: {المتبقي} ريال</p><p>المستلم: {المستخدم}</p>`,
   statement: `${PATIENT_BOX}<p>كشف حساب المريض حتى تاريخ {التاريخ}.</p><p>{جدول_كشف_الحساب}</p>`,
   custom: `${PATIENT_BOX}<p>اكتب نص المستند هنا.</p>`,
 };
 
 /* ---------- small helpers ---------- */
-const riyadh = (utc) => (utc ? new Date(new Date(utc.replace(' ', 'T') + 'Z').getTime() + 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : '');
+const country = require('./country');
+// UTC 'YYYY-MM-DD HH:MM:SS' to the clinic's local time (Riyadh or Cairo, from the request's clinic).
+const riyadh = (utc) => (utc ? country.nowIn(country.of(country.current()).tz, new Date(utc.replace(' ', 'T') + 'Z').getTime()).slice(0, 16) : '');
+const EGP = () => country.current() === 'EG';
 const fmtDate = (d) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
 const hijri = (d) => { try { return new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(d.slice(0, 10) + 'T12:00:00Z')); } catch { return ''; } };
 const addDaysIso = (d, n) => new Date(new Date(d.slice(0, 10) + 'T12:00:00Z').getTime() + n * 864e5).toISOString().slice(0, 10);
@@ -67,15 +70,15 @@ function tafqit(amount) {
   const a = Math.round(Number(amount || 0) * 100);
   let n = Math.floor(a / 100);
   const h = a % 100;
-  if (!n && !h) return 'صفر ريال';
+  if (!n && !h) return EGP() ? 'صفر جنيه' : 'صفر ريال';
   const parts = [];
   const m = Math.floor(n / 1e6); n %= 1e6;
   const t = Math.floor(n / 1000); n %= 1000;
   if (m) parts.push(scale(m, 'مليون', 'مليونان', 'ملايين', 'مليون'));
   if (t) parts.push(scale(t, 'ألف', 'ألفان', 'آلاف', 'ألف'));
   if (n) parts.push(below1000(n));
-  let out = parts.length ? parts.join(' و') + ' ريال' : '';
-  if (h) out += (out ? ' و' : '') + below1000(h) + ' هللة';
+  let out = parts.length ? parts.join(' و') + (EGP() ? ' جنيه' : ' ريال') : '';
+  if (h) out += (out ? ' و' : '') + below1000(h) + (EGP() ? ' قرش' : ' هللة');
   return out + ' فقط لا غير';
 }
 
@@ -87,7 +90,7 @@ function context(cid, { patientId, visitId, invoiceId, userName }) {
   const p = patientId ? db.prepare('SELECT * FROM patients WHERE id=? AND clinic_id=?').get(patientId, cid) : null;
   const v = visitId ? db.prepare('SELECT v.*, u.name doctor_name, u.specialty FROM visits v JOIN users u ON u.id=v.doctor_id WHERE v.id=? AND v.clinic_id=?').get(visitId, cid) : null;
   const today = riyadh(new Date().toISOString().slice(0, 19).replace('T', ' ')).slice(0, 10);
-  const ctx = { 'اسم_العيادة': clinic.name, 'التاريخ': fmtDate(today), 'التاريخ_الهجري': hijri(today), 'المستخدم': userName || '' };
+  const ctx = { 'العملة': EGP() ? 'جنيه' : 'ريال', 'اسم_العيادة': clinic.name, 'التاريخ': fmtDate(today), 'التاريخ_الهجري': hijri(today), 'المستخدم': userName || '' };
   const blocks = {};
   if (p) {
     Object.assign(ctx, { 'اسم_المريض': p.name, 'رقم_الملف': String(p.file_no), 'رقم_الهوية': p.national_id || '', 'العمر': ageOf(p.birth_date), 'الجنس': p.gender || '',

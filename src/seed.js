@@ -590,4 +590,5 @@ db.transaction(() => {
   require('./seed-v12')({ db, cid, riyadh });
 })();
 
-console.log('Demo clinic created. Login: admin@demo.sa');
+require('./seed-eg')();
+console.log('Demo clinic created. Login: admin@demo.sa (Egypt demo: admin@demo.eg)');

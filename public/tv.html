@@ -46,12 +46,13 @@ function announce(c) {
   u.lang = 'ar-SA'; u.rate = 0.9; const v = voice(); if (v) u.voice = v;
   speechSynthesis.cancel(); speechSynthesis.speak(u); setTimeout(() => speechSynthesis.speak(u), 3500);
 }
+let tvTz = 'Asia/Riyadh';
 async function tick() {
   try {
     const r = await fetch('/api/public/tv/' + token, { cache: 'no-store' });
     const d = await r.json();
     if (!r.ok) { $('#cname').textContent = d.error; return; }
-    $('#cname').textContent = d.clinic;
+    $('#cname').textContent = d.clinic; tvTz = d.country === 'EG' ? 'Africa/Cairo' : 'Asia/Riyadh';
     const cur = d.called[0];
     $('#no').textContent = cur ? cur.queue_no : '-';
     $('#room').textContent = cur ? (cur.room || cur.doctor) : '';
@@ -60,7 +61,7 @@ async function tick() {
     if (cur && (cur.id !== lastId || cur.called_at !== lastAt)) { if (lastId !== null) announce(cur); lastId = cur.id; lastAt = cur.called_at; }
   } catch (e) { /* keep showing the last state */ }
 }
-setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Riyadh' }); }, 1000);
+setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tvTz }); }, 1000);
 $('#start').onclick = () => { sound = true; $('#start').remove(); if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); document.documentElement.requestFullscreen?.().catch(() => {}); };
 tick(); setInterval(tick, 3000);
 </script>

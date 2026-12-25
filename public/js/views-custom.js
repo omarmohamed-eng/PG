@@ -360,8 +360,8 @@ window.leaveForm = (id) => {
 window.delLeave = async (id) => { try { await api('/leaves/' + id, { method: 'DELETE' }); route(); } catch (e) { fail(e); } };
 
 /* 6. WhatsApp texts */
-const MSG_VARS = { name: 'اسم المريض', clinic: 'اسم العيادة', date: 'التاريخ', time: 'الوقت', doctor: 'الطبيب', address: 'العنوان', amount: 'المبلغ' };
-function fillMsg(body, v) { return String(body || '').replace(/\{(\w+)\}/g, (m, k) => (v[k] !== undefined && v[k] !== null && v[k] !== '' ? v[k] : m)); }
+const MSG_VARS = { name: 'اسم المريض', clinic: 'اسم العيادة', date: 'التاريخ', time: 'الوقت', doctor: 'الطبيب', address: 'العنوان', amount: 'المبلغ', currency: 'العملة' };
+function fillMsg(body, v) { v = { currency: ctry().code === 'EG' ? 'جنيه' : 'ريال', ...v }; return String(body || '').replace(/\{(\w+)\}/g, (m, k) => (v[k] !== undefined && v[k] !== null && v[k] !== '' ? v[k] : m)); }
 window.fillMsg = fillMsg;
 CUSTOM_RENDER.messages = async (box) => {
   const list = await api('/custom/messages');

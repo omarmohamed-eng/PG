@@ -624,3 +624,12 @@ td.num, th.num { display: table-cell; }
 .pl-name { font-size: 9pt; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .pl-meta { display: flex; gap: 2mm; font-size: 7pt; flex-wrap: wrap; } .pl-bar { flex: 1; min-height: 6mm; direction: ltr; }
 .label-prev { box-shadow: 0 8px 24px rgba(15,23,42,.15); border-radius: 4px; overflow: hidden; flex: none; zoom: 1.6; }
 @media (max-width: 900px) { .cr-grid, .rule-flow { grid-template-columns: 1fr; } .rf-arrow { transform: rotate(-90deg); } .fb-row, .faq-row { grid-template-columns: 1fr 1fr; } .perm-grid { grid-template-columns: 1fr; } .msg-pop { inset-inline: 12px; width: auto; bottom: 76px; } .msg-panel { width: calc(100vw - 24px); position: fixed; top: 60px; inset-inline: 12px; } }
+/* country pick: sign-in prefix and sign-up */
+.auth2-phone .auth2-cc { padding: 0; }
+.auth2-cc select { min-width: 96px; border: 0; background: transparent; font: inherit; font-weight: 600; color: #334155; padding: 0 10px 0 12px; height: 100%; cursor: pointer; direction: ltr; }
+.seg-pick { display: flex; gap: 8px; }
+.seg-pick label { flex: 1; cursor: pointer; }
+.seg-pick label { position: relative; }
+.seg-pick input { position: absolute; inset: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.seg-pick span { display: block; text-align: center; padding: 10px; border: 1px solid var(--line, #dbe3ec); border-radius: 12px; font-weight: 600; }
+.seg-pick input:checked + span { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); }

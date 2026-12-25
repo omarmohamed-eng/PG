@@ -3,7 +3,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtNum = (n, d = 2) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-const money = (n, d = 2) => `<span class="num">${fmtNum(n, d)}</span><span class="sar">ر.س</span>`;
+const money = (n, d = 2) => `<span class="num">${fmtNum(n, d)}</span><span class="sar">${ctry().cur}</span>`;
 const state = { token: localStorage.getItem('token'), me: null, clinic: null, cache: {}, alerts: null, photos: {} };
 
 const ICONS = {
@@ -96,8 +96,23 @@ function formData(form) {
   for (const el of form.elements) if (el.name) o[el.name] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value.trim();
   return o;
 }
-const todayStr = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
-const nowHM = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(11, 16);
+/* The clinic's country: phone code, local phone shape, time zone and currency. */
+const COUNTRIES = {
+  SA: { code: 'SA', name: 'السعودية', flag: '🇸🇦', dial: '966', ph: '5X XXX XXXX', local: '05XXXXXXXX', re: /^05\d{8}$/, tz: 'Asia/Riyadh', cur: 'ر.س', vat: 15, idLabel: 'رقم الهوية/الإقامة', taxLabel: 'الرقم الضريبي' },
+  EG: { code: 'EG', name: 'مصر', flag: '🇪🇬', dial: '20', ph: '1X XXXX XXXX', local: '01XXXXXXXXX', re: /^01[0125]\d{8}$/, tz: 'Africa/Cairo', cur: 'ج.م', vat: 0, idLabel: 'الرقم القومي', taxLabel: 'رقم التسجيل الضريبي' },
+};
+// International digits (9665..., 201...) back to the local form people type (05..., 01...).
+const localNum = (p) => { p = String(p || ''); return p.startsWith('966') ? '0' + p.slice(3) : p.startsWith('20') ? '0' + p.slice(2) : p; };
+const ctry = () => COUNTRIES[(state.clinic && state.clinic.country) || window.COUNTRY || 'SA'] || COUNTRIES.SA;
+// Remember the clinic's country for the language layer; reload once when it changes so every word follows.
+function syncCountry(c) {
+  const cc = (c && c.country) || 'SA';
+  if ((localStorage.getItem('country') || 'SA') === cc) return false;
+  localStorage.setItem('country', cc); location.reload(); return true;
+}
+const clinicNow = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: ctry().tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map((x) => [x.type, x.value])); return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`; };
+const todayStr = () => clinicNow().slice(0, 10);
+const nowHM = () => clinicNow().slice(11, 16);
 const addDays = (d, n) => new Date(new Date(d + 'T12:00:00Z').getTime() + n * 864e5).toISOString().slice(0, 10);
 const dObj = (d) => new Date(String(d).slice(0, 10) + 'T12:00:00');
 const EN = window.LANG === 'en';
@@ -115,6 +130,7 @@ const emptyBox = (text, icon = 'file') => `<div class="empty">${ic(icon)}<div>${
 function waLink(phone, text) {
   let p = String(phone || '').replace(/\D/g, '');
   if (p.startsWith('05')) p = '966' + p.slice(1);
+  else if (/^01[0125]\d{8}$/.test(p)) p = '20' + p.slice(1);
   return p ? `https://wa.me/${p}?text=${encodeURIComponent(text)}` : '';
 }
 const waBtn = (phone, text, label = 'واتساب', cls = 'sm') => {
@@ -302,7 +318,7 @@ routes.more = (view) => {
 };
 async function boot() {
   if (!state.token) return renderAuth();
-  try { const r = await api('/me'); state.me = r.user; state.clinic = r.clinic; state.androidApk = r.androidApk; state.cache = {}; await loadPhotos(); shell(); route(); } catch { renderAuth(); }
+  try { const r = await api('/me'); state.me = r.user; state.clinic = r.clinic; if (syncCountry(r.clinic)) return; state.androidApk = r.androidApk; state.cache = {}; await loadPhotos(); shell(); route(); } catch { renderAuth(); }
 }
 async function loadPhotos() {
   try { state.photos = Object.fromEntries((await api('/users')).filter((u) => u.photo).map((u) => [u.name, u.photo])); } catch { state.photos = {}; }
