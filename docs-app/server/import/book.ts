@@ -18,8 +18,8 @@ import { touch } from '../rt.ts'
 export interface NewV { type: ViewType; name?: string; icon?: Icon; cfg?: ViewCfg; dash?: string; key?: string; db?: string }
 export interface Item {
   key: string; id: string; kind: 'page' | 'db' | 'sync'; up: string | null; title: string
-  icon?: Icon; cover?: Cover; opt?: PageOpt; ct?: number; et?: number; by?: string | null; tpl?: boolean; num?: number | null
-  /** A row's values by column id. */
+  icon?: Icon | (() => Icon); cover?: Cover | (() => Cover); opt?: PageOpt; ct?: number; et?: number; by?: string | null; tpl?: boolean; num?: number | null; verify?: any
+  /** A row's values by column id. Files wait as functions, so nothing is saved before the person says go. */
   vals?: Record<string, any>
   /** Relations and people point at names in the book until it is written. */
   rel?: Record<string, string[]>
@@ -29,6 +29,7 @@ export interface Item {
 }
 export interface Person { key: string; name: string; email?: string; n: number; uid: string | null }
 export interface Dest { ws: string; parent: string | null; space: string | null }
+const now0 = (x: any) => (typeof x === 'function' ? x() : x)
 export const pause = () => new Promise<void>((ok) => setImmediate(ok))
 
 export class Book {
@@ -39,7 +40,7 @@ export class Book {
   linked: { block: string; db: string; views: NewV[] }[] = []
   notes = new Map<string, { n: number; of: string[] }>()
   people = new Map<string, Person>()
-  files = 0
+  files: string[] = []
   constructor(ws: string, uid: string) { this.ws = ws; this.uid = uid }
 
   add(x: Omit<Item, 'id'> & { id?: string }): Item { const i: Item = { ...x, id: x.id || newId() }; this.items.set(i.key, i); return i }
@@ -59,7 +60,7 @@ export class Book {
     return key
   }
   uidOf(key: string): string | null { return this.people.get(key)?.uid || null }
-  save(name: string, data: Uint8Array, page: string | null = null) { this.files++; return saveFile(this.ws, page, name, data, this.uid) }
+  save(name: string, data: Uint8Array, page: string | null = null) { const f = saveFile(this.ws, page, name, data, this.uid); this.files.push(f.id); return f }
 
   roots(): Item[] { return [...this.items.values()].filter((i) => !i.up || !this.items.has(i.up)) }
   count() { let p = 0, d = 0, r = 0; for (const i of this.items.values()) { if (i.kind === 'db') d++; else if (i.kind === 'page') { if (i.up && this.items.get(i.up)?.kind === 'db') r++; else p++ } } return { pages: p, dbs: d, rows: r } }
@@ -82,7 +83,8 @@ export class Book {
       const one = (i: Item, dest?: Dest & { pos: string }) => {
         const up = i.up ? this.items.get(i.up) : null
         const row = up?.kind === 'db'
-        const props: Record<string, any> = { ...(i.vals || {}) }
+        const props: Record<string, any> = {}
+        for (const k in i.vals || {}) props[k] = now0(i.vals![k])
         for (const k in i.rel || {}) { const l = [...new Set(i.rel![k].map(idOf).filter((x): x is string => !!x))]; if (l.length) props[k] = l }
         for (const k in i.who || {}) { const l = [...new Set(i.who![k].map((x) => this.uidOf(x)).filter((x): x is string => !!x))]; if (l.length) props[k] = l }
         for (const k in props) if (props[k] == null || props[k] === false || props[k] === '' || (Array.isArray(props[k]) && !props[k].length)) delete props[k]
@@ -90,8 +92,8 @@ export class Book {
         const blocks = i.kind === 'db' ? undefined : this.placed(i, i.body?.() || [], (under.get(i.key) || []).filter((k) => k.kind !== 'sync'))
         // Sub-pages found in a synced block's body belong to the page that holds the block.
         makePage(this.uid, {
-          id: i.id, ws: to.ws, kind: i.kind, parent: dest ? dest.parent : up!.id, space: dest && !dest.parent ? dest.space : null, owner: this.uid, title: i.title, icon: i.icon, cover: i.cover, opt: i.opt, props: row ? props : {}, tpl: !!i.tpl,
-          pos: dest ? dest.pos : pos.get(i.key), num: row && !i.tpl ? i.num ?? null : null, ct: i.ct || now, et: i.et || i.ct || now, cb: by, eb: by, blocks,
+          id: i.id, ws: to.ws, kind: i.kind, parent: dest ? dest.parent : up!.id, space: dest && !dest.parent ? dest.space : null, owner: this.uid, title: i.title, icon: now0(i.icon), cover: now0(i.cover), opt: i.opt, props: row ? props : {}, tpl: !!i.tpl,
+          pos: dest ? dest.pos : pos.get(i.key), num: row && !i.tpl ? i.num ?? null : null, verify: i.verify, ct: i.ct || now, et: i.et || i.ct || now, cb: by, eb: by, blocks,
         })
         made.push(i.id)
         if (i.db) {

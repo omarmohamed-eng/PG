@@ -6,7 +6,7 @@ import { fold } from '../../shared/engine.ts'
 import { guessColumn, readDate } from '../../shared/guess.ts'
 import { parseNumber } from '../../shared/numbers.ts'
 import { bid, N, type J } from '../../shared/schema.ts'
-import { bare, baseOf, coverOf, dirOf, hexOf, iconOf, type Files } from './files.ts'
+import { bare, baseOf, coverOf, dirOf, foldersOf, hexOf, iconOf, nest, type Files } from './files.ts'
 import { col, optIn, pause, type Book, type Item } from './book.ts'
 
 export const treeOf = (html: string): HEl => ({ tag: '#doc', at: {}, kids: fromParse5(parse(html)) })
@@ -106,8 +106,8 @@ export async function readHtml(b: Book, f: Files, step: (n: number, of: number) 
         case 'created_time': case 'edited_time': { const v = readDate(t, { now }); if (v) { const ms = Date.parse(v.s.length > 10 ? v.s + 'Z' : v.s); if (p.type === 'created_time') g.row.ct = ms; else g.row.et = ms } break }
         case 'files': {
           const l = findAll(el, (e) => e.tag === 'a' && !!e.at.href).map((a) => a.at.href), im = l.length ? [] : findAll(el, (e) => e.tag === 'img' && !!e.at.src).map((x) => x.at.src)
-          const fs = [...new Set([...l, ...im])].map((src) => { const q = f.find(g.dir, src); if (q) { const s = f.keep(q, g.row.id); return s && { url: s.url, name: s.name, size: s.size, mime: s.mime } } return /^https?:/.test(src) ? { url: src, name: decodeURIComponent(baseOf(src.split(/[?#]/)[0])) || src } : null }).filter(Boolean)
-          if (fs.length) vals[p.id] = fs
+          const src = [...new Set([...l, ...im])]
+          if (src.length) vals[p.id] = () => src.map((x) => f.val(g.dir, x, g.row.id)).filter(Boolean)
           break
         }
         case 'url': { const a = byTag(el, 'a')?.at.href; const u = a && !/^(mailto|tel):/.test(a) ? a : t; if (u) vals[p.id] = u; break }
@@ -156,8 +156,7 @@ export async function readHtml(b: Book, f: Files, step: (n: number, of: number) 
 
   /* ---------- databases ---------- */
   // The same database can be drawn on several pages. The page whose folder holds the rows owns it; the others show a view of it.
-  const folderOf = (p: string) => { const n = p.replace(/\.html?$/i, ''); return [n, (dirOf(n) ? dirOf(n) + '/' : '') + bare(baseOf(n))] }
-  const inFolder = (t: Table) => t.rows.some((r) => r.path && folderOf(t.doc.path).some((x) => r.path!.startsWith(x + '/')))
+  const inFolder = (t: Table) => t.rows.some((r) => r.path && foldersOf(t.doc.path).some((x) => r.path!.startsWith(x + '/')))
   const rank = (t: Table) => (t.doc.whole === t ? 0 : inFolder(t) ? 1 : 2)
   const owner = new Map<string, Db>()
   const dbs: Db[] = []
@@ -183,25 +182,10 @@ export async function readHtml(b: Book, f: Files, step: (n: number, of: number) 
   pairUp(b, dbs.map((d) => d.item))
 
   /* ---------- what sits under what ---------- */
-  const folders = new Map<string, string[]>()
-  const addF = (k: string, p: string) => { const l = folders.get(k); if (l) { if (!l.includes(p)) l.push(p) } else folders.set(k, [p]) }
-  for (const d of docs.values()) for (const x of folderOf(d.path)) addF(x, d.path)
-  const above = (i: Item, k: Item) => { for (let x: Item | undefined = i, n = 0; x && n < 200; n++, x = x.up ? b.items.get(x.up) : undefined) if (x === k) return true; return false }
-  for (const d of docs.values()) {
-    const it = itemAt(d.path)
-    if (!it || it.up || (d.whole && of.get(d.whole)!.db.first !== d.whole)) continue
-    let up: string | null = null
-    for (let dir = d.dir; dir && !up; dir = dirOf(dir)) {
-      const l = (folders.get(dir) || []).filter((p) => p !== d.path)
-      up = l.length > 1 ? l.find((p) => docs.get(p)!.links.has(d.path)) || l[0] : l[0] || null
-    }
-    // With every file in one folder, only the links between pages say how they nest.
-    if (!up) up = [...docs.values()].find((q) => q.path !== d.path && q.links.has(d.path))?.path || null
-    const u = up ? itemAt(up) : null
-    if (u && u.kind === 'page' && !above(u, it)) it.up = u.key
-  }
   // A database drawn inside a page belongs to that page.
-  for (const db of dbs) if (db.first !== db.first.doc.whole) { const u = itemAt(db.first.doc.path); if (u && !above(u, db.item)) db.item.up = u.key }
+  const hold = (db: Db) => { const u = itemAt(db.first.doc.path); for (let x: Item | undefined = u, n = 0; x && n < 200; n++, x = x.up ? b.items.get(x.up) : undefined) if (x === db.item) return; if (u) db.item.up = u.key }
+  for (const db of dbs) if (db.first !== db.first.doc.whole) hold(db)
+  nest(b, new Map([...docs].filter(([, d]) => !d.whole || of.get(d.whole)!.db.first === d.whole)), itemAt)
 
   /* ---------- reading one file ---------- */
   function readDoc(path: string): Doc {
