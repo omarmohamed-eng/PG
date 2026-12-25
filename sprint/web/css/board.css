@@ -176,7 +176,7 @@ header.under em {
 .cardepic .epic {
   min-width: 0;
 }
-.marks {
+.cardmarks {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;

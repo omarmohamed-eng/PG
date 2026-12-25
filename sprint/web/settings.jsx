@@ -23,6 +23,7 @@ import {
   useSlim,
   useProjectItems,
   user,
+  site,
 } from './lib.js';
 import {
   Area,
@@ -699,7 +700,7 @@ function Pages({ p }) {
 function Client({ p }) {
   const c = p.options.client || {},
     [note, setNote] = useState(c.note || ''),
-    url = p.shareToken && `${location.origin}/s/${p.shareToken}`;
+    url = p.shareToken && `${site()}/s/${p.shareToken}`;
   return (
     <>
       <Head

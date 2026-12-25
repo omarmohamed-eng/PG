@@ -543,6 +543,9 @@
   align-items: flex-start;
   padding: 5px 0;
 }
+.tchoose .check input {
+  margin-top: 2px;
+}
 .tchoose b {
   font-weight: 600;
 }
@@ -1068,6 +1071,21 @@
   .tdo li > .tres {
     grid-column: 2;
     justify-self: start;
+  }
+  /* more room for a finger, and nothing moves */
+  .trun .key,
+  .tcrow .key {
+    padding-block: 9px;
+    margin-block: -9px;
+  }
+  .trun > header .key {
+    padding-inline: 9px;
+    margin-inline: -9px;
+  }
+  .trow .tag_,
+  .tround .tag_,
+  .rfor .tag_ {
+    min-height: 28px;
   }
 }
 @media (max-width: 1000px) {

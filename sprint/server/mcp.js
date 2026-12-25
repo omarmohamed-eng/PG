@@ -1,6 +1,7 @@
 // Lets an assistant such as Claude or ChatGPT read and change items with a person's own API key (Model Context Protocol, plain HTTP).
 import { all, get, tx } from './db.js';
 import { visibleProjects } from './access.js';
+import { home } from './from.js';
 import * as items from './items.js';
 import * as quality from './quality.js';
 import { room } from './reports.js';
@@ -197,7 +198,7 @@ export function call(ctx, name, a = {}) {
     const i = items.full(u, a.key);
     return {
       ...short(i),
-      url: `${(process.env.PUBLIC_URL || '').replace(/\/$/, '')}/#/i/${i.key}`,
+      url: `${home()}/#/i/${i.key}`,
       description: plain(i.description),
       parent: i.parents.at(-1)?.key ?? null,
       children: i.children.map(short),

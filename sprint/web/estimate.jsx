@@ -20,6 +20,7 @@ import {
   useGet,
   useProjectItems,
   user,
+  site,
 } from './lib.js';
 import { Avatar, Bar, Bones, Btn, Dialog, Drop, Empty, Ib, Icon, Input, Menu, Oops, Switch, copy, show } from './ui.jsx';
 import { Epic, Key, PointsBox, Pri, TypeIcon, epicOf, noSize, unitOf } from './bits.jsx';
@@ -623,7 +624,7 @@ export function Estimate({ p }) {
             align="end"
             button={(b) => <Ib n="ellipsis" label={t('More actions')} {...b} />}
             items={[
-              { icon: 'link', label: t('Copy the link to join'), onClick: () => copy(`${location.origin}/#/p/${p.key}/estimate`) },
+              { icon: 'link', label: t('Copy the link to join'), onClick: () => copy(`${site()}/#/p/${p.key}/estimate`) },
               d.can && {
                 icon: d.watching ? 'hand' : 'eye',
                 label: d.watching ? t('Take part') : t('Only watch'),

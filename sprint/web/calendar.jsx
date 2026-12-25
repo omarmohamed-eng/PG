@@ -393,7 +393,7 @@ function Phone({ days, at, setAt, events, now, off, add, p, Ev }) {
           ))}
         </div>
       ) : (
-        <p class="mut center pad">{t('Nothing is due on this day.')}</p>
+        <p class="mut center dayfree">{t('Nothing is due on this day.')}</p>
       )}
     </div>
   );

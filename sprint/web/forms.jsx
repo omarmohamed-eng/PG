@@ -1,6 +1,6 @@
 // Forms: a few questions that turn into an item. For the team, or for anyone with the link.
 import { useState } from 'preact/hooks';
-import { S, T, api, attempt, cx, dirOf, go, openItem, plural, t, toast, ty, use, useGet, usePhone } from './lib.js';
+import { S, T, api, attempt, cx, dirOf, go, openItem, plural, t, toast, ty, use, useGet, usePhone, site } from './lib.js';
 import {
   Area,
   Bones,
@@ -69,7 +69,7 @@ const goesOpts = (p, kind) => [
     .filter((f) => fits(kind, f))
     .map((f) => ({ id: `field:${f.id}`, label: f.name, node: <Icon n={FKINDS[f.kind][1]} s={15} />, group: t('Fields') })),
 ];
-const link = (f) => `${location.origin}/f/${f.token}`;
+const link = (f) => `${site()}/f/${f.token}`;
 
 export function Forms({ p }) {
   const id = use(() => S.route.parts[3]),

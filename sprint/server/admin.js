@@ -6,6 +6,7 @@ import { isAdmin, need, visibleSql } from './access.js';
 import { audit } from './audit.js';
 import { sessionHours, setLength } from './auth.js';
 import { metaChanged } from './bus.js';
+import { home } from './from.js';
 import * as items from './items.js';
 import { shapeOf } from './projects.js';
 import { bad, csvCell, denied, missing, now, today } from './util.js';
@@ -37,6 +38,7 @@ export const publicSettings = () => ({
   weekend: setting('weekend', [5, 6]),
   welcome: setting('welcome', null),
   tasksUrl: process.env.TASKS_URL || null,
+  url: home() || null,
   digitell: !!process.env.DIGITELL_LOGIN_URL,
   live: setting('live', true),
 });

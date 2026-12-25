@@ -24,6 +24,7 @@ import {
   useChanges,
   useGet,
   user,
+  site,
 } from './lib.js';
 import {
   Area,
@@ -1176,7 +1177,7 @@ const menuOf = (d, inside) =>
     {
       icon: 'link',
       label: t('Copy link'),
-      onClick: () => copy(`${location.origin}/#/dashboards/${d.id}`).then(() => toast(t('Link copied'))),
+      onClick: () => copy(`${site()}/#/dashboards/${d.id}`).then(() => toast(t('Link copied'))),
     },
     d.mine && {
       icon: 'trash-2',

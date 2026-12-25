@@ -1,6 +1,6 @@
 // A search that Google Sheets or Excel reads by itself: making the link, how to use it, and the list of links.
 import { useState } from 'preact/hooks';
-import { ago, api, attempt, plural, t, toast, useGet, user } from './lib.js';
+import { ago, api, attempt, plural, t, toast, useGet, user, site } from './lib.js';
 import { Avatar, Btn, Dialog, Icon, Input, Note, Pick, Row, Seg, confirm, copy, show } from './ui.jsx';
 import { FIRST, columnOpts, columnTitle } from './table.jsx';
 
@@ -35,7 +35,7 @@ function Live({ l, start, done }) {
       setEdit(false);
     }
   };
-  const url = link && `${location.origin}/live/${link.token}.csv`;
+  const url = link && `${site()}/live/${link.token}.csv`;
   if (edit)
     return (
       <Dialog

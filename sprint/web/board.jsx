@@ -157,7 +157,7 @@ export const Card = memo(({ i, show: s, on, stripe, dense, onPointerDown, onPick
             </span>
           )}
           {(kids || boxes || tests || pr) && (
-            <span class="marks">
+            <span class="cardmarks">
               {kids}
               {boxes}
               {tests}

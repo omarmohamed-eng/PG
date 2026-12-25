@@ -26,6 +26,7 @@ import {
   useSlim,
   useTestNews,
   user,
+  site,
 } from './lib.js';
 import {
   Area,
@@ -193,7 +194,7 @@ const more = (p, lib, r, load, gone) => {
         if (x) copy(summary(p, x)).then(() => toast(t('Summary copied')));
       },
     },
-    { icon: 'link', label: t('Copy link'), onClick: () => copy(`${location.origin}/#${at(p, r.id)}`).then(() => toast(t('Link copied'))) },
+    { icon: 'link', label: t('Copy link'), onClick: () => copy(`${site()}/#${at(p, r.id)}`).then(() => toast(t('Link copied'))) },
     e && '-',
     e && !r.closedAt && { icon: 'pencil', label: t('Edit'), onClick: () => editRound(p, r).then((x) => x && load()) },
     e && !r.closedAt && { icon: 'list-plus', label: t('Add tests'), onClick: () => addTests(p, lib, r).then((x) => x && load()) },
@@ -232,7 +233,7 @@ function summary(p, r) {
       (x) =>
         `${x.result === 'fail' ? '✗' : '‖'} ${x.name}${x.bugs.length ? ` (${commas(x.bugs.map((i) => i.key))})` : ''}${x.note ? `: ${x.note.split('\n')[0]}` : ''}`,
     ),
-    `${location.origin}/#${at(p, r.id)}`,
+    `${site()}/#${at(p, r.id)}`,
   ].join('\n');
 }
 

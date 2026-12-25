@@ -1,6 +1,6 @@
 // A project: its title, its tabs, and the page under them.
 import { useEffect } from 'preact/hooks';
-import { S, api, attempt, bump, cx, go, guest, plural, project, t, toast, uniq, use, useTight, useTitle, user, view } from './lib.js';
+import { S, api, attempt, bump, cx, go, guest, plural, project, t, toast, uniq, use, useTight, useTitle, user, view, site } from './lib.js';
 import { Btn, Dialog, Empty, Faces, Ib, Icon, Menu, Note, Switch, copy, show } from './ui.jsx';
 import { Square } from './bits.jsx';
 import { TABS } from './panels.jsx';
@@ -143,7 +143,7 @@ export function Project({ k, tab }) {
               {
                 icon: 'link',
                 label: t('Copy link'),
-                onClick: () => copy(`${location.origin}/#/p/${p.key}/${at}`).then(() => toast(t('Link copied'))),
+                onClick: () => copy(`${site()}/#/p/${p.key}/${at}`).then(() => toast(t('Link copied'))),
               },
               p.welcome && {
                 icon: 'footprints',
@@ -250,7 +250,7 @@ addEventListener('keydown', (e) => {
 });
 function ClientLink({ id, done }) {
   const p = use(() => S.projects.get(id)),
-    url = p.shareToken && `${location.origin}/s/${p.shareToken}`;
+    url = p.shareToken && `${site()}/s/${p.shareToken}`;
   return (
     <Dialog
       title={t('Link for a client')}

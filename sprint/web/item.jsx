@@ -35,6 +35,7 @@ import {
   useTitle,
   user,
   useGet,
+  site,
 } from './lib.js';
 import {
   Area,
@@ -769,7 +770,7 @@ function Files({ d, i, load, send }) {
                   {
                     icon: 'link',
                     label: t('Copy link'),
-                    onClick: () => copy(location.origin + url(f)).then(() => toast(t('Link copied'))),
+                    onClick: () => copy(site() + url(f)).then(() => toast(t('Link copied'))),
                   },
                   mayDel(f) && { icon: 'trash-2', label: t('Delete'), bad: true, onClick: () => del(f) },
                 ]}

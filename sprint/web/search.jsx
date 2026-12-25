@@ -25,6 +25,7 @@ import {
   usePref,
   useProjectItems,
   user,
+  site,
 } from './lib.js';
 import {
   Avatar,
@@ -833,7 +834,7 @@ export function Filters() {
                         {
                           icon: 'link',
                           label: t('Copy link'),
-                          onClick: () => copy(`${location.origin}/#/search?filter=${f.id}`).then(() => toast(t('Link copied'))),
+                          onClick: () => copy(`${site()}/#/search?filter=${f.id}`).then(() => toast(t('Link copied'))),
                         },
                         mine && {
                           icon: 'trash-2',

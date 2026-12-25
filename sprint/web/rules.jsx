@@ -26,6 +26,7 @@ import {
   useGet,
   usePhone,
   user,
+  site,
 } from './lib.js';
 import {
   Area,
@@ -1229,8 +1230,8 @@ function TriggerForm({ t_: x, onChange, p, token, saved }) {
               help={t('Send a POST with JSON. Put "item": "CLN-12" in it to name the item. Everything you send can be used in the steps.')}
             >
               <div class="copyrow">
-                <Input readOnly dir="ltr" value={`${location.origin}/api/hooks/in/${token}`} />
-                <Copy text={`${location.origin}/api/hooks/in/${token}`} />
+                <Input readOnly dir="ltr" value={`${site()}/api/hooks/in/${token}`} />
+                <Copy text={`${site()}/api/hooks/in/${token}`} />
               </div>
             </Row>
           </>

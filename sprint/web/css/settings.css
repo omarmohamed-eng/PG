@@ -650,6 +650,10 @@
   .settable .end {
     width: 46%;
   }
+  .seth.flex > .link {
+    padding-block: 7px;
+    margin-block: -7px;
+  }
   .savebar {
     bottom: 8px;
     margin-inline: -4px;

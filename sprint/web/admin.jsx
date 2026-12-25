@@ -22,6 +22,7 @@ import {
   use,
   useGet,
   user,
+  site,
 } from './lib.js';
 import {
   Area,
@@ -243,7 +244,7 @@ const ROLES = [
 ];
 const roleOpts = () =>
   ROLES.filter(([id]) => id !== 'owner' || S.me.role === 'owner').map(([id, about]) => ({ id, label: roleName(id), about: t(about) }));
-const linkOf = (l) => `${location.origin}${l}`;
+const linkOf = (l) => `${site()}${l}`;
 const showLink = (name, link) =>
   show((done) => (
     <Dialog
@@ -924,7 +925,7 @@ const Steps = ({ r }) => (
     </li>
     <li>
       <p>{t('Payload URL')}</p>
-      <CopyLine v={`${location.origin}${r.hook}`} />
+      <CopyLine v={`${site()}${r.hook}`} />
     </li>
     <li>
       <p>{t('Content type: application/json. Secret:')}</p>

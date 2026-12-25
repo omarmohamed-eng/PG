@@ -22,6 +22,7 @@ import {
   use,
   useGet,
   view,
+  site,
 } from './lib.js';
 import {
   Avatar,
@@ -587,7 +588,7 @@ function Connect() {
 }
 function Made({ token, kind, done }) {
   const chat = kind === 'Claude' || kind === 'ChatGPT',
-    url = `${location.origin}/mcp/${token}`,
+    url = `${site()}/mcp/${token}`,
     box = (x) => (
       <div class="copyrow">
         <input class="inp" readOnly value={x} dir="ltr" onFocus={(e) => e.currentTarget.select()} aria-label={t('Copy')} />
@@ -631,7 +632,7 @@ function Made({ token, kind, done }) {
           <pre
             class="code"
             dir="ltr"
-          >{`curl ${location.origin}/api/search?jql=assignee%20%3D%20currentUser() \\\n  -H "Authorization: Bearer ${token.slice(0, 8)}..."`}</pre>
+          >{`curl ${site()}/api/search?jql=assignee%20%3D%20currentUser() \\\n  -H "Authorization: Bearer ${token.slice(0, 8)}..."`}</pre>
         </>
       )}
       <Note tone="warn">{t('Anyone who has it can act as you. If it leaks, remove the key here.')}</Note>

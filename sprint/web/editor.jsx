@@ -11,7 +11,7 @@ import Suggestion from '@tiptap/suggestion';
 import { PluginKey } from '@tiptap/pm/state';
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { S, api, attempt, cx, norm, req, t, toast } from './lib.js';
+import { S, api, attempt, cx, norm, req, t, toast, itemUrl } from './lib.js';
 import { nameHit } from '../shared/names.js';
 import { Avatar, Icon, chooseFiles, prompt } from './ui.jsx';
 import { TypeIcon, people } from './bits.jsx';
@@ -233,7 +233,7 @@ export function Editor({ value, onChange, placeholder, projectId, min = 60, api:
                       {
                         type: 'text',
                         text: props.i.key,
-                        marks: [{ type: 'link', attrs: { href: `${location.origin}/#/i/${props.i.key}` } }],
+                        marks: [{ type: 'link', attrs: { href: itemUrl(props.i.key) } }],
                       },
                       { type: 'text', text: ' ' },
                     ])

@@ -1,6 +1,6 @@
 // Settings of a project: the welcome for people who open it the first time.
 import { useState } from 'preact/hooks';
-import { api, attempt, t, useGet } from './lib.js';
+import { api, attempt, t, useGet, site } from './lib.js';
 import { Bones, Btn, Ib, Icon, Input, Oops, Pick, Row, Switch } from './ui.jsx';
 import { Head, SaveBar, Sorted } from './settings.jsx';
 import { PLACES, tryWelcome } from './welcome.jsx';
@@ -28,7 +28,10 @@ const ways = (p) => {
   ];
 };
 /** An address of this program, copied from the browser, without the name of the server. */
-const own = (x) => (x.startsWith(`${location.origin}/#/`) ? x.slice(location.origin.length + 1) : x);
+const own = (x) => {
+  const at = [location.origin, site()].find((o) => x.startsWith(`${o}/#/`));
+  return at ? x.slice(at.length + 1) : x;
+};
 
 export function Greeting({ p }) {
   const [d, err, again] = useGet(`/welcome/${p.id}`),

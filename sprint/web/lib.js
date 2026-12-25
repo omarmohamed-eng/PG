@@ -470,7 +470,9 @@ export function setQ(patch, replace = true) {
   go(S.route.path + (s ? `?${s}` : ''), replace);
 }
 export const openItem = (key) => setQ({ item: key }, false);
-export const itemUrl = (key) => `${location.origin}/#/i/${key}`;
+/** Where this program is, in links for other people: its public address, also when this page was opened with another one. */
+export const site = () => S.settings.url || location.origin;
+export const itemUrl = (key) => `${site()}/#/i/${key}`;
 
 // ---- look
 /** Whose program this is. Known before signing in too. */

@@ -822,7 +822,7 @@ export function itemMenu(i, { extra = [] } = {}) {
   const me = S.me.id;
   return [
     { icon: 'arrow-up-right', label: t('Open@do'), onClick: () => openItem(i.key) },
-    { icon: 'external-link', label: t('Open in a new tab'), onClick: () => window.open(itemUrl(i.key), '_blank') },
+    { icon: 'external-link', label: t('Open in a new tab'), onClick: () => window.open(`#/i/${i.key}`, '_blank') },
     { icon: 'link', label: t('Copy link'), onClick: () => copy(itemUrl(i.key)).then(() => toast(t('Link copied'))) },
     { icon: 'copy', label: t('Copy key'), hint: i.key, onClick: () => copy(i.key).then(() => toast(t('Key copied'))) },
     '-',

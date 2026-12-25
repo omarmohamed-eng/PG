@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, get, open } from './db.js';
+import { home } from './from.js';
 
 const file = process.env.DB_FILE || path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'data', 'sprint.db'),
   email = String(process.argv[2] || '').trim(),
@@ -22,5 +23,5 @@ const { invite } = await import('./auth.js'),
 if (!u) stop('Nobody here has this email.');
 if (!u.active) stop('This account is turned off. Turn it on in Admin, People.');
 audit(null, 'people', 'made a sign-in link', u.name);
-console.log(`${(process.env.PUBLIC_URL || '').replace(/\/$/, '')}${invite(u.id, 1 / 24)}`);
+console.log(`${home()}${invite(u.id, 1 / 24)}`);
 db.close();

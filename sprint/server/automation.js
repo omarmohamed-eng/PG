@@ -7,6 +7,7 @@ import { all, get, insert, J, run, setSetting, setting, tx, update, val } from '
 import { can, isAdmin, need, project, visibleSql } from './access.js';
 import { audit } from './audit.js';
 import { metaChanged, on } from './bus.js';
+import { home } from './from.js';
 import * as items from './items.js';
 import { compile } from './jql.js';
 import { roundScope } from './quality.js';
@@ -60,7 +61,6 @@ export const TRIGGERS = [
   'manual',
 ];
 export const ACTS = ['move', 'edit', 'assign', 'comment', 'create', 'subtasks', 'link', 'notify', 'request', 'archive', 'log'];
-const base = () => (process.env.PUBLIC_URL || '').replace(/\/$/, '');
 
 // ---- values that rules can use: {{item.key}}, {{today+3}}, {{change.to}}
 const person = (id) => {
@@ -87,7 +87,7 @@ function itemScope(id) {
     key: i.key,
     summary: i.summary,
     description: plain(i.description),
-    url: `${base()}/#/i/${i.key}`,
+    url: `${home()}/#/i/${i.key}`,
     type: name('types', i.type_id),
     status: name('statuses', i.status_id),
     priority: items.PRIORITIES[i.priority - 1],

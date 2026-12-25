@@ -13,6 +13,7 @@ import { audit } from './audit.js';
 import * as Rules from './automation.js';
 import { closeAll, online, subscribe, touched } from './bus.js';
 import * as Dev from './dev.js';
+import { person } from './from.js';
 import * as I from './items.js';
 import * as Live from './live.js';
 import { importCsv, preview } from './importer.js';
@@ -117,6 +118,7 @@ export function makeApp() {
   app.disable('x-powered-by');
   if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1);
   app.use((req, res, next) => {
+    if (process.env.TRUST_PROXY) Object.defineProperty(req, 'ip', { value: person(req) });
     res.set({
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'same-origin',

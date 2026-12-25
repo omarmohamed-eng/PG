@@ -29,6 +29,7 @@ import {
   useProjectItems,
   useSlim,
   useTestNews,
+  site,
 } from './lib.js';
 import {
   Area,
@@ -569,10 +570,10 @@ export function Steps({ value, onChange }) {
   return (
     <div class="tstepsheet" ref={box} role="table" aria-label={t('Steps')}>
       <div class="tshead" role="row">
-        <span role="columnheader" />
+        <span role="columnheader" aria-label={t('Step')} />
         <b role="columnheader">{t('What to do')}</b>
         <b role="columnheader">{t('What should happen')}</b>
-        <span role="columnheader" />
+        <span role="columnheader" aria-label={t('More actions')} />
       </div>
       {rows.map((x, n) => {
         const end = n === rows.length - 1;
@@ -871,7 +872,7 @@ function TestDialog({ p, num: n, close, over }) {
                 {
                   icon: 'link',
                   label: t('Copy link'),
-                  onClick: () => copy(`${location.origin}/#${linkTo(p, now)}`).then(() => toast(t('Link copied'))),
+                  onClick: () => copy(`${site()}/#${linkTo(p, now)}`).then(() => toast(t('Link copied'))),
                 },
                 p.can.edit && {
                   icon: 'copy',
