@@ -124,4 +124,5 @@ docker run --rm -v digitell-docs-data:/d:ro -v "$PWD":/out node:22-slim sh -c 'c
 - A database change goes in `MIGRATIONS` in `server/db.ts`, at the end. It only adds, so the version before keeps working on the same data.
 - Anything the server uses goes in `dependencies`. The image leaves `devDependencies` out.
 - No real names, emails, passwords or client data in this folder. The example data is invented.
+- The cover photos are from Unsplash, listed in `client/public/covers/SOURCES.md`. A new picture goes in only with its source next to it.
 - Everything here was written for DigiTell. Do not copy code, pictures or texts from Notion. Templates made by other people stay theirs.
