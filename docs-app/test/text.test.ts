@@ -73,5 +73,8 @@ test('what a program may write by hand', () => {
   assert.deepEqual(bs[2].content!.map((x) => x.type), ['line', 'kids'])
   assert.equal(bs[3].content![1].attrs!.w, 2)
   assert.equal(bs[6].content![0].content![0].attrs!.id, 'u1')
+  // A mention that was not closed keeps to itself, and an unknown person stays as a name.
+  const un = back('ask <mention user="u1">, before <mention date="2027-01-04"> or <mention user="Nobody Here">. <mention user="u1">Sara</mention> too')[0].content![0].content!
+  assert.deepEqual(un.map((x) => (x.type === 'text' ? x.text : x.attrs!.id || x.attrs!.d.s)), ['ask ', 'u1', ', before ', '2027-01-04', ' or @Nobody Here. ', 'u1', ' too'])
   assert.ok(bid())
 })

@@ -61,7 +61,9 @@ async function fillOne(set: AiSet, p: PRec, d: DbRec, x: Prop, stop?: AbortSigna
   if (Array.isArray(v)) v = [...new Set(v.map((s) => String(s).trim()).filter(Boolean))].slice(0, 6)
   if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return false
   // As an automation would do it, so filling a column does not start others.
-  return setVals(row, { [x.id]: v }, { uid: set.uid, ip: '', ua: '', via: 'auto', app: 'ai', origin: '' }, { make: x.type === 'multi' || !x.opts?.length, noShift: true })
+  const did = setVals(row, { [x.id]: v }, { uid: set.uid, ip: '', ua: '', via: 'auto', app: 'ai', origin: '' }, { make: x.type === 'multi' || !x.opts?.length, noShift: true })
+  // The same answer as before is an answer too.
+  return did || !blank(row.props[x.id])
 }
 
 /* ---------- a whole column ---------- */
