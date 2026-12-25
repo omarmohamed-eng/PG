@@ -7,7 +7,7 @@ import { errText } from './errors.js';
 import { daysBetween } from '../shared/dates.js';
 
 function Frame({ company, color, children, wide }) {
-  return <div class="pubpage" style={{ '--c': square(color ?? 1) }}><div class={cx('pubin', wide && 'wide')}><header><b>{company || ''}</b><span class="sp" /><button type="button" class="link" onClick={flipLang}>{L.lang === 'ar' ? 'English' : 'العربية'}</button></header>{children}</div></div>;
+  return <div class="pubpage" style={{ '--c': square(color ?? 1) }}><div class={cx('pubin', wide && 'wide')}><header><b>{company || ''}</b><span class="sp" /><button type="button" class="link lang" onClick={flipLang}>{L.lang === 'ar' ? 'English' : 'العربية'}</button></header>{children}</div></div>;
 }
 const useLoad = (url) => { const [d, set] = useState(null), [err, setErr] = useState(null); useEffect(() => { api.get(url).then(set, setErr); }, [url]); return [d, err]; };
 const Gone = ({ title, e }) => <Frame><div class="sheet_ center"><Icon n="unlink" s={36} w={1.5} /><h2>{title}</h2><p class="mut">{e.code === 'offline' ? errText(e, t) : t('Ask the person who sent it to you for a new one.')}</p></div></Frame>;

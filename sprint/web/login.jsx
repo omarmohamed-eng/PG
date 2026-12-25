@@ -9,7 +9,7 @@ import { addDays } from '../shared/dates.js';
 
 function Frame({ children, wide }) {
   const d = new Date().toISOString().slice(0, 10);
-  return <div class="gate"><div class="gatebox"><header><Logo h={34} /><span class="sp" /><button type="button" class="link" onClick={flipLang}>{L.lang === 'ar' ? 'English' : 'العربية'}</button></header><div class={cx('gatein', wide && 'wide')}>{children}</div></div><aside class="gateside" aria-hidden="true"><div><h2>{t('Plan the sprint. See what is stuck. Ship.')}</h2><Zig start={addDays(d, -6)} end={addDays(d, 7)} w={520} /></div></aside></div>;
+  return <div class="gate"><div class="gatebox"><header><Logo h={34} /><span class="sp" /><button type="button" class="link lang" onClick={flipLang}>{L.lang === 'ar' ? 'English' : 'العربية'}</button></header><div class={cx('gatein', wide && 'wide')}>{children}</div></div><aside class="gateside" aria-hidden="true"><div><h2>{t('Plan the sprint. See what is stuck. Ship.')}</h2><Zig start={addDays(d, -6)} end={addDays(d, 7)} w={520} /></div></aside></div>;
 }
 const useForm = (init) => { const [v, set] = useState(init), [err, setErr] = useState(''), [busy, setBusy] = useState(false); return { v, err, busy, put: (k) => (x) => { set((o) => ({ ...o, [k]: x })); setErr(''); }, run: async (f) => { setBusy(true); setErr(''); try { await f(v); } catch (e) { setErr(errText(e, t)); } setBusy(false); } }; };
 export function Login({ onIn }) { useLang();

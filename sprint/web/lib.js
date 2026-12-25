@@ -1,6 +1,7 @@
 // The page's memory: people, projects and items, kept fresh by live updates. Also the address bar, texts, dates and calls to the server.
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { errText } from './errors.js';
+import { nameHit } from '../shared/names.js';
 
 // ---- language
 const saved = () => { try { return JSON.parse(localStorage.getItem('sprint.look') || '{}'); } catch { return {}; } };
@@ -44,8 +45,10 @@ export const dayOfIso = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: S.
 export function ago(iso) { const s = (Date.now() - Date.parse(iso)) / 1000; const r = new Intl.RelativeTimeFormat(loc(), { numeric: 'auto', style: 'short' }); if (s < 50) return t('just now'); if (s < 3000) return r.format(-Math.round(s / 60), 'minute'); if (s < 72000) return r.format(-Math.round(s / 3600), 'hour'); if (s < 86400 * 12) return r.format(-Math.round(s / 86400), 'day'); return fmtDay(dayOfIso(iso)); }
 /** Minutes as 1d 4h 30m; a day is 8 working hours. */
 export function fmtMin(m) { if (m == null) return ''; if (!m) return '0'; let x = Math.round(m); const o = []; for (const [k, n] of [['w', 2400], ['d', 480], ['h', 60], ['m', 1]]) if (x >= n) { o.push(`${Math.floor(x / n)}${t(k)}`); x %= n; } return o.join(' '); }
-export const fmtSize = (n) => n > 1e6 ? `${num(n / 1048576)} MB` : n > 1000 ? `${num(n / 1024, 0)} KB` : `${n} B`;
+export const fmtSize = (n) => `\u2066${n > 1e6 ? `${num(n / 1048576)} MB` : n > 1000 ? `${num(n / 1024, 0)} KB` : `${n} B`}\u2069`;
 export const norm = (s) => String(s ?? '').toLowerCase().replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/\s+/g, ' ').trim();
+/** Whether a name fits what someone types, in either alphabet: "مروة" finds Marwa. */
+export const finds = (name, q) => norm(name).includes(norm(q)) || nameHit(name, q) > 0;
 export const cx = (...a) => a.filter(Boolean).join(' ');
 export const uniq = (a) => [...new Set(a)];
 /** Several names or keys in one line, with the comma of the language. */

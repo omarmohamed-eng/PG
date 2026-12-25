@@ -1,6 +1,6 @@
 // The list of projects, and starting a new one from a template.
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { S, ago, api, attempt, cx, go, norm, num, reboot, t, toast, use, useGet } from './lib.js';
+import { S, ago, api, attempt, cx, finds, go, num, reboot, t, toast, use, useGet } from './lib.js';
 import { Area, Bones, Btn, Colors, Empty, Ib, Icon, Input, Menu, Oops, Person, Pick, Pill, Row, Seg, confirm, userOpt } from './ui.jsx';
 import { Square, people } from './bits.jsx';
 import { AccessPick } from './settings.jsx';
@@ -11,7 +11,7 @@ import { leftOf } from './zig.jsx';
 
 export function Projects() {
   const [at, set] = useState('on'), [q, setQ] = useState(''), [n] = useGet('/projects/numbers'), all = use(() => [...S.projects.values()].sort((a, b) => a.name.localeCompare(b.name))), stars = use(() => S.me.stars.filter((s) => s.kind === 'project').map((s) => s.id));
-  const by = { on: all.filter((p) => !p.archivedAt && !p.sandboxOf), box: all.filter((p) => !p.archivedAt && p.sandboxOf), off: all.filter((p) => p.archivedAt) }, l = by[at].filter((p) => !q || norm(`${p.name} ${p.key}`).includes(norm(q))).sort((a, b) => stars.includes(b.id) - stars.includes(a.id)); const tabs = [['on', t('Active')], ...(by.box.length ? [['box', t('Sandboxes')]] : []), ...(by.off.length ? [['off', t('Archived')]] : [])];
+  const by = { on: all.filter((p) => !p.archivedAt && !p.sandboxOf), box: all.filter((p) => !p.archivedAt && p.sandboxOf), off: all.filter((p) => p.archivedAt) }, l = by[at].filter((p) => !q || finds(`${p.name} ${p.key}`, q)).sort((a, b) => stars.includes(b.id) - stars.includes(a.id)); const tabs = [['on', t('Active')], ...(by.box.length ? [['box', t('Sandboxes')]] : []), ...(by.off.length ? [['off', t('Archived')]] : [])];
   return <div class="page"><header class="phead"><h1>{t('Projects')}</h1><span class="sp" />{S.me.role !== 'guest' && <a class="btn hot" href="#/new"><Icon n="plus" s={16} />{t('New project')}</a>}</header>
     <div class="filters"><label class="find box wide"><Icon n="search" s={16} /><input value={q} onInput={(e) => setQ(e.currentTarget.value)} placeholder={t('Search projects')} aria-label={t('Search projects')} /></label>{tabs.length > 1 && <Seg value={at} onChange={set} label={t('Which projects')} options={tabs.map(([id, label]) => ({ id, label: <>{label}<span class="segn">{num(by[id].length)}</span></> }))} />}</div>
     {!l.length ? <Empty icon="folder-search" title={q ? t('No project matches') : t('No projects yet')}>{!q && S.me.role !== 'guest' && <a class="btn hot" href="#/new">{t('Start the first project')}</a>}</Empty> : <div class="tablebox"><table class="tbl projs"><thead><tr><th class="st"><span class="vh">{t('Starred')}</span></th><th>{t('Name')}</th><th>{t('Key')}</th><th>{t('Now')}</th><th class="n">{t('Open')}</th><th class="n">{t('Finished in 2 weeks')}</th><th>{t('Lead')}</th><th>{t('Last change')}</th><th /></tr></thead><tbody>{l.map((p) => <Line key={p.id} p={p} n={n?.[p.id]} star={stars.includes(p.id)} />)}</tbody></table></div>}</div>;
