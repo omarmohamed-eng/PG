@@ -613,3 +613,22 @@ test('v8: زميل التمرين والشات، الحجز، وتصريح ال�
   } else assert.equal(gp.status, 409);
   assert.equal((await owner('/checkin-code', 'POST', { code: 'GST:NOPE' })).status, 404);
 });
+
+test('مصر والسعودية: الدولة بتغيّر العملة والضريبة والفاتورة، والجوال يتقبل بالكود الدولي', async () => {
+  const sa = await client('+966500000001'); assert.equal((await sa('/me')).body.user.role, 'owner');
+  const anon = await client();
+  const r = await anon('/register-gym', 'POST', { gym_name: 'جيم القاهرة', name: 'أحمد', city: 'القاهرة', phone: '+20 101 234 5678', password: 'secret1', country: 'EG' });
+  assert.equal(r.status, 200);
+  const eg = await client('01012345678', 'secret1');
+  const g = (await eg('/me')).body.gym;
+  assert.equal(g.country, 'EG'); assert.equal(g.currency, 'ج.م'); assert.equal(g.vat_rate, 14);
+  assert.equal((await eg('/gym', 'PUT', { name: 'جيم القاهرة', country: 'EG', vat_number: '3000000000000003' })).status, 400);
+  assert.equal((await eg('/gym', 'PUT', { name: 'جيم القاهرة', country: 'EG', vat_number: '123456789' })).status, 200);
+  const m = await eg('/members', 'POST', { name: 'عضو مصري', phone: '01122233344', password: 'secret1' });
+  const plans = (await eg('/plans')).body;
+  const s = (await eg(`/members/${m.body.id}/subscriptions`, 'POST', { plan_id: plans[0].id, paid: plans[0].price })).body;
+  const pays = (await eg('/payments')).body; const pid = (pays.rows || pays).find((p) => p.member_id === m.body.id || p.name === 'عضو مصري')?.id;
+  assert.ok(pid); { const inv = (await eg('/invoices/' + pid)).body; assert.equal(inv.qr, ''); assert.equal(inv.rate, 14); assert.equal(inv.gym.country, 'EG'); }
+  assert.ok(s);
+  assert.equal((await sa('/me')).body.gym.currency, 'ر.س');
+});

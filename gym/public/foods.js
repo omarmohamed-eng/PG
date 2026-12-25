@@ -345,6 +345,14 @@ const FOODS = [
   ['r_frappe', 'فرابتشينو كراميل وسط', 'Caramel frappuccino, grande', 'rest', 80, 1.2, 13, 2.8, 'كوب وسط', 'grande', 470],
   ['r_donut', 'دونات جليز', 'Glazed doughnut', 'rest', 400, 5, 49, 20, 'حبة', 'doughnut', 50],
   ['r_icecream', 'آيس كريم سكوب', 'Ice cream scoop', 'rest', 230, 4, 27, 12, 'سكوب', 'scoop', 70],
+  ['r_koshary', 'كشري (علبة وسط)', 'Koshary, medium box', 'rest', 150, 5, 27, 2.5, 'علبة وسط', 'medium box', 500],
+  ['r_hawawshi', 'حواوشي', 'Hawawshi', 'rest', 270, 13, 22, 15, 'رغيف', 'loaf', 250],
+  ['r_kebda', 'ساندوتش كبدة إسكندراني', 'Alexandrian liver sandwich', 'rest', 210, 12, 22, 8, 'ساندوتش', 'sandwich', 200],
+  ['r_foul_sand', 'ساندوتش فول', 'Foul sandwich', 'rest', 180, 7, 28, 4.5, 'ساندوتش', 'sandwich', 170],
+  ['r_taameya_sand', 'ساندوتش طعمية', 'Taameya sandwich', 'rest', 250, 8, 30, 11, 'ساندوتش', 'sandwich', 170],
+  ['r_feteer', 'فطير مشلتت', 'Feteer meshaltet', 'rest', 400, 7, 40, 24, 'ربع فطيرة', 'quarter', 150],
+  ['r_hamam', 'حمام محشي', 'Stuffed pigeon', 'rest', 230, 15, 15, 12, 'حمامة', 'pigeon', 300],
+  ['r_shawarma_eg', 'ساندوتش شاورما سوري', 'Syrian shawarma sandwich', 'rest', 240, 13, 22, 11, 'ساندوتش', 'sandwich', 250],
   ['r_mandi', 'مندي دجاج (ربع)', 'Chicken mandi, quarter', 'rest', 190, 12, 20, 7, 'ربع دجاجة بالرز', 'quarter with rice', 450],
 ].map(([id, ar, en, cat, kcal, p, c, f, uAr, uEn, uG]) => ({ id, ar, en, cat, kcal, p, c, f, uAr, uEn, uG }));
 if (typeof module !== 'undefined') module.exports = { FOODS, FOOD_CATS };

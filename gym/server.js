@@ -4,11 +4,19 @@ const path = require('node:path');
 const QRCode = require('qrcode');
 const { open } = require('./db');
 
+const { AsyncLocalStorage } = require('node:async_hooks');
 const TZ = process.env.GYM_TZ || 'Asia/Riyadh';
+// كل صالة ليها دولة: كود الجوال، العملة، الضريبة، والتوقيت
+const COUNTRIES = {
+  SA: { tz: 'Asia/Riyadh', currency: 'ر.س', vat: 15, dial: '966', mobile: /^5\d{8}$/ },
+  EG: { tz: 'Africa/Cairo', currency: 'ج.م', vat: 14, dial: '20', mobile: /^1[0125]\d{8}$/ },
+};
+const tzStore = new AsyncLocalStorage();
+const curTZ = () => tzStore.getStore()?.tz || TZ;
 const SESSION_DAYS = 30;
 
 function today() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
+  return new Intl.DateTimeFormat('en-CA', { timeZone: curTZ() }).format(new Date());
 }
 function addDays(day, n) {
   const d = new Date(day + 'T00:00:00Z');
@@ -28,14 +36,20 @@ function checkPassword(password, stored) {
 }
 // اليوم والساعة الآن بتوقيت الصالة، ورقم اليوم في الأسبوع (0 = الأحد)
 function nowLocal() {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: curTZ(), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     .formatToParts(new Date()).map((x) => [x.type, x.value]));
   const day = today();
   return { day, weekday: new Date(day + 'T00:00:00Z').getUTCDay(), hm: `${p.hour}:${p.minute}` };
 }
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
-const cleanPhone = (s) => String(s || '').replace(/[^\d+]/g, '');
+// أرقام الجوال بتتخزن محلي: 05xxxxxxxx للسعودية و01xxxxxxxxx لمصر، وتتقبل بالكود الدولي كمان
+const cleanPhone = (s) => {
+  let d = String(s || '').replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[^\d+]/g, '').replace(/^\+/, '').replace(/^00/, '');
+  for (const c of Object.values(COUNTRIES)) if (d.startsWith(c.dial) && c.mobile.test(d.slice(c.dial.length))) return '0' + d.slice(c.dial.length);
+  if (/^5\d{8}$/.test(d)) return '0' + d;
+  return d;
+};
 const text = (s, max = 200) => String(s ?? '').trim().slice(0, max);
 
 class HttpError extends Error {
@@ -81,7 +95,7 @@ function createApp(db = open()) {
         req.gym = q('SELECT * FROM gyms WHERE id = ?').get(row.gym_id);
       }
     }
-    next();
+    tzStore.run({ tz: COUNTRIES[req.gym?.country]?.tz || TZ }, next);
   });
   const auth = (...roles) => (req, _res, next) => {
     if (!req.user) return next(new HttpError(401, 'سجّل الدخول أولاً'));
@@ -204,8 +218,9 @@ function createApp(db = open()) {
     if (q('SELECT 1 FROM users WHERE phone = ?').get(phone)) throw bad('رقم الجوال مسجل من قبل');
     db.exec('BEGIN');
     try {
-      const gymId = q('INSERT INTO gyms (name, city, phone) VALUES (?,?,?)')
-        .run(gymName, text(b.city, 60), phone).lastInsertRowid;
+      const cc = COUNTRIES[b.country] ? b.country : (phone.startsWith('01') ? 'EG' : 'SA'), C = COUNTRIES[cc];
+      const gymId = q('INSERT INTO gyms (name, city, phone, country, currency, vat_rate) VALUES (?,?,?,?,?,?)')
+        .run(gymName, text(b.city, 60), phone, cc, C.currency, C.vat).lastInsertRowid;
       const uid = q("INSERT INTO users (gym_id, role, name, phone, password_hash) VALUES (?,'owner',?,?,?)")
         .run(gymId, name, phone, hashPassword(b.password)).lastInsertRowid;
       const addPlan = q('INSERT INTO plans (gym_id, name, days, price) VALUES (?,?,?,?)');
@@ -976,7 +991,7 @@ function createApp(db = open()) {
   return app;
 }
 
-module.exports = { createApp, hashPassword, today, addDays, nowLocal };
+module.exports = { createApp, hashPassword, today, addDays, nowLocal, cleanPhone, COUNTRIES };
 
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;

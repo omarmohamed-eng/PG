@@ -5,7 +5,7 @@ const GENDERS = [['ذكر', 'قسم الرجال', 'mars'], ['أنثى', 'قسم
 const plusDays = (day, k) => { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + k); return d.toISOString().slice(0, 10); };
 const daysWord = (k) => L(`<span class="num">${k}</span> ${k > 2 && k < 11 ? 'أيام' : 'يوم'}`, `<span class="num">${k}</span> day${k === 1 ? '' : 's'}`);
 // رقم سعودي محلي 05xxxxxxxx يتحول لصيغة واتساب الدولية
-const waPhone = (p) => { const d = String(p || '').replace(/\D/g, ''); return d.startsWith('05') ? '966' + d.slice(1) : d.startsWith('5') && d.length === 9 ? '966' + d : d; };
+const waPhone = (p) => { const d = String(p || '').replace(/\D/g, ''); return /^05\d{8}$/.test(d) ? '966' + d.slice(1) : /^5\d{8}$/.test(d) ? '966' + d : /^01[0125]\d{8}$/.test(d) ? '20' + d.slice(1) : d; };
 const waLink = (phone, msg) => `https://wa.me/${waPhone(phone)}?text=${encodeURIComponent(msg)}`;
 const hoursText = (rows) => rows.map((r) => `${time12(r.start)} – ${time12(r.end)}`).join(L('، ', ', '));
 

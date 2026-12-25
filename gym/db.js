@@ -240,6 +240,7 @@ function open(file) {
   addColumn('users', 'health', "TEXT NOT NULL DEFAULT ''");
   addColumn('gyms', 'vat_number', "TEXT NOT NULL DEFAULT ''");
   addColumn('gyms', 'vat_rate', 'REAL NOT NULL DEFAULT 15');
+  addColumn('gyms', 'country', "TEXT NOT NULL DEFAULT 'SA'");
   db.exec(`
     CREATE TABLE IF NOT EXISTS equipment (
       id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), name TEXT NOT NULL, area TEXT NOT NULL DEFAULT '',

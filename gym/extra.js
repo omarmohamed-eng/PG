@@ -495,10 +495,12 @@ module.exports = function extra(app, ctx) {
     if (req.user.role === 'coach') throw new HttpError(403, 'غير مسموح');
     const g = req.gym, rate = g.vat_rate || 15, vat = Math.round(p.amount * rate / (100 + rate) * 100) / 100;
     const ts = `${p.paid_on}T12:00:00Z`;
-    const qr = await QRCode.toString(tlv([g.name, g.vat_number || '-', ts, p.amount.toFixed(2), vat.toFixed(2)]), { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+    // السعودية: QR الزكاة والضريبة (TLV). مصر: إيصال برقم التسجيل الضريبي (ربط الإيصال الإلكتروني مع مصلحة الضرائب لاحقاً)
+    const eg = g.country === 'EG';
+    const qr = eg ? '' : await QRCode.toString(tlv([g.name, g.vat_number || '-', ts, p.amount.toFixed(2), vat.toFixed(2)]), { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
     const desc = p.plan_name ? `${p.plan_name}${p.start_date ? ` (${p.start_date} – ${p.end_date})` : ''}` : (p.note || '');
     return { number: `INV-${String(p.id).padStart(6, '0')}`, date: p.paid_on, method: p.method, kind: p.kind, description: desc, member: { name: p.member_name, phone: p.member_phone },
-      gym: { name: g.name, city: g.city, phone: g.phone, vat_number: g.vat_number }, total: p.amount, vat, subtotal: Math.round((p.amount - vat) * 100) / 100, rate, qr };
+      gym: { name: g.name, city: g.city, phone: g.phone, vat_number: g.vat_number, country: g.country || 'SA', currency: g.currency }, total: p.amount, vat, subtotal: Math.round((p.amount - vat) * 100) / 100, rate, qr };
   }
   app.get('/api/invoices/:id', auth('owner', 'member'), async (req, res, next) => { try { res.json(await invoice(req, req.params.id)); } catch (e) { next(e); } });
   app.get('/api/member/payments', auth('member'), (req, res) => {
@@ -508,9 +510,13 @@ module.exports = function extra(app, ctx) {
   app.put('/api/gym', auth('owner'), (req, res) => {
     fullOwner(req);
     const b = req.body || {};
+    const country = ['SA', 'EG'].includes(b.country) ? b.country : req.gym.country || 'SA';
     const vat = String(b.vat_number ?? '').replace(/\D/g, '');
-    if (vat && !/^3\d{13}3$/.test(vat)) throw bad('الرقم الضريبي 15 رقم يبدأ وينتهي بـ 3');
-    q('UPDATE gyms SET name = ?, city = ?, phone = ?, vat_number = ? WHERE id = ?').run(text(b.name, 80) || req.gym.name, text(b.city, 60), text(b.phone, 20), vat, req.user.gym_id);
+    if (vat && country === 'SA' && !/^3\d{13}3$/.test(vat)) throw bad('الرقم الضريبي 15 رقم يبدأ وينتهي بـ 3');
+    if (vat && country === 'EG' && !/^\d{9}$/.test(vat)) throw bad('رقم التسجيل الضريبي المصري 9 أرقام');
+    const changed = country !== (req.gym.country || 'SA');
+    const D = { SA: ['ر.س', 15], EG: ['ج.م', 14] }[country];
+    q('UPDATE gyms SET name = ?, city = ?, phone = ?, vat_number = ?, country = ?, currency = ?, vat_rate = ? WHERE id = ?').run(text(b.name, 80) || req.gym.name, text(b.city, 60), text(b.phone, 20), changed ? '' : vat, country, changed ? D[0] : req.gym.currency, changed ? D[1] : req.gym.vat_rate, req.user.gym_id);
     res.json({ ok: true });
   });
 

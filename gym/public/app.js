@@ -214,9 +214,10 @@ function loginView(mode = 'login') {
     <div class="login-box"><div class="login-lang">${langBtn()}</div>${!NATIVE && state.apk ? `<a class="apk-chip" href="/download/gym.apk" download>${icon('smartphone', 16)} ${L('حمّل تطبيق أندرويد', 'Get the Android app')}</a>` : ''}<form id="lf">
       <h2>${reg ? 'سجّل صالتك' : 'أهلاً بعودتك'}</h2><p class="sub">${reg ? 'أنشئ حساب الصالة وابدأ في دقيقة' : 'سجّل دخولك برقم الجوال'}</p>
       <div class="err" hidden></div>
-      ${reg ? `<label>اسم الصالة<input name="gym_name" required></label>
+      ${reg ? `<div class="seg wide cpick">${[['SA', '🇸🇦 ' + L('السعودية', 'Saudi Arabia')], ['EG', '🇪🇬 ' + L('مصر', 'Egypt')]].map(([k, l], i) => `<label><input type="radio" name="country" value="${k}" ${i ? '' : 'checked'}><span>${l}</span></label>`).join('')}</div>
+        <label>اسم الصالة<input name="gym_name" required></label>
         <div class="two"><label>اسمك<input name="name" required></label><label>المدينة<input name="city"></label></div>` : ''}
-      <label>رقم الجوال<input name="phone" required inputmode="tel" dir="ltr" style="text-align:right" autocomplete="username"></label>
+      <label>رقم الجوال<input name="phone" required inputmode="tel" dir="ltr" style="text-align:right" autocomplete="username" placeholder="05xxxxxxxx / 01xxxxxxxxx"></label>
       <label>كلمة السر<input name="password" type="password" required minlength="6" autocomplete="${reg ? 'new-password' : 'current-password'}"></label>
       <button class="btn big">${reg ? 'إنشاء حساب الصالة' : 'دخول'}</button>
       <p class="small muted" style="text-align:center;margin-top:16px">${reg ? 'عندك حساب؟' : 'صاحب صالة جديد؟'} <button type="button" class="link" id="swap">${reg ? 'سجّل الدخول' : 'سجّل صالتك'}</button></p>
