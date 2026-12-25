@@ -57,7 +57,7 @@ export function newView(owner: string, db: string, type: ViewType, o: { name?: s
 /** The page whose rights decide who may change a view: the database for its own views, the page holding the block for linked ones. */
 export function viewHost(v: View): string { return viewHostOf(v.owner, v.db) }
 function viewHostOf(owner: string, db: string): string {
-  if (owner === db) return db
+  if (owner === db || pages.has(owner)) return owner
   const r = all('SELECT src FROM links WHERE block=? LIMIT 1', owner)[0]
   return r && pages.has(r.src) ? r.src : db
 }

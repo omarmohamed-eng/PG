@@ -85,9 +85,9 @@ export function chartData(x: Src, c: ChartCfg, name: string, h: number): ChartD 
 export const CHART_H = { s: 210, m: 300, l: 400, xl: 540 }
 export const chartOf = (x: Pick<Vw, 'cfg'>): ChartCfg => x.cfg.chart || { kind: 'column', x: { p: 'title' }, y: { fn: 'count_all' } }
 export const yName = (c: ChartCfg, props: Prop[]) => { const p = props.find((q) => q.id === c.y?.p); return p ? `${aggName(c.y!.fn)} · ${p.name}` : L('عدد الصفحات', 'Number of pages') }
-export function ChartV({ x, bare }: { x: Vw; bare?: boolean }) {
+export function ChartV({ x, bare, h }: { x: Vw; bare?: boolean; h?: number }) {
   const [box, w] = useSize<HTMLDivElement>(), [table, setTable] = useState(false)
-  const c = chartOf(x), name = x.v.name || c.caption || yName(c, x.props), H = CHART_H[c.height || 'm']
+  const c = chartOf(x), name = x.v.name || c.caption || yName(c, x.props), H = h ?? CHART_H[c.height || 'm']
   const d = useMemo(() => chartData(x, c, name, H), [x.rows, x.d.db, JSON.stringify(c), x.env, name])
   const list = (at: Anchor, title: string, rows: Row[]) => rows.length && pop(at, (close) => <RowsPop x={x} title={title} rows={rows} close={close} />, { w: 300 })
   const pick: PlotP['pick'] = (at, i, k) => { if (!d) return; const l = k == null ? [...new Set(d.cell.flatMap((q) => q[i]))] : d.cell[k][i]; list(at as Anchor, d.plot.cats[i].name + (k != null && d.plot.series.length > 1 ? ` · ${d.plot.series[k].name}` : ''), l) }

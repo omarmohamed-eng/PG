@@ -18,7 +18,7 @@ import { Board } from './board.tsx'
 import { Table } from './table.tsx'
 
 const later = (f: () => Promise<any>, k: string) => lazy(() => f().then((m) => ({ default: m[k] }))) as unknown as ComponentType<{ x: Vw }>
-const SHOW: Record<ViewType, ComponentType<{ x: Vw }>> = {
+export const SHOW: Record<ViewType, ComponentType<{ x: Vw }>> = {
   table: Table, board: Board,
   list: later(() => import('./list.tsx'), 'ListV'), gallery: later(() => import('./list.tsx'), 'Gallery'), feed: later(() => import('./list.tsx'), 'Feed'),
   calendar: later(() => import('./calendar.tsx'), 'Calendar'), timeline: later(() => import('./timeline.tsx'), 'Timeline'),
