@@ -182,14 +182,15 @@ export async function useLink(req: Request, res: Response) {
   audit({ uid: u.id, ip: req.ip }, wsOf(u.id)[0] || null, 'password', null, { by: 'link' })
   return { ok: true }
 }
-const mailWs = (ids: Iterable<string>) => [...ids].find((id) => { const s = wss.get(id)?.settings.smtp; return s?.host && s.from })
-export const mailOn = () => !!mailWs(wss.keys())
+// Only the company's own mail server: one set in a workspace that someone made for themselves would hand its owner everybody's links.
+const mailWs = () => { const w = mainWs(), s = w?.settings.smtp; return s?.host && s.from ? w!.id : undefined }
+export const mailOn = () => !!mailWs()
 /** Sends the link by email. The answer is always the same, so nobody learns who has an account. */
 export function forgot(req: Request, _res: Response, origin: string) {
   const mail = email(req.body?.email)
   limit('forgot:' + req.ip, 10, 3600000)
   limit('forgot:' + mail, 4, 3600000)
-  const u = byEmail(mail), ws = u && !u.off && mailWs(wsOf(u.id))
+  const u = byEmail(mail), ws = u && !u.off && mailWs()
   if (u && ws) {
     const en = (u.prefs.lang || wss.get(ws)!.settings.lang) === 'en', link = passLink(u.id, null, origin)
     sendMail(ws, mail, en ? 'Choose a new password for DigiTell Docs' : 'باسورد جديد لـ DigiTell Docs', en
@@ -208,7 +209,8 @@ export function logout(req: Request, res: Response) {
 
 /* ---------- single sign-on (OpenID Connect: Google, Microsoft Entra, Okta…) ---------- */
 const flows = new Map<string, { ws: string; at: number; nonce: string; back: string }>()
-const ssoWs = () => [...wss.values()].find((w) => w.settings.sso?.on && w.settings.sso.issuer && w.settings.sso.id)
+// Anyone can make a workspace of their own. Signing in belongs to the first one only, or its owner could name a provider that signs them in as somebody else.
+const ssoWs = () => { const w = mainWs(), s = w?.settings.sso; return s?.on && s.issuer && s.id ? w : undefined }
 export const ssoOn = () => !!ssoWs()
 const discover = async (iss: string) => { const r = await fetch(iss.replace(/\/$/, '') + '/.well-known/openid-configuration', { signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Deny('sso_failed', 502); return r.json() as any }
 export async function ssoStart(req: Request, res: Response, origin: string) {
@@ -227,7 +229,8 @@ export async function ssoBack(req: Request, res: Response, origin: string) {
   const f = flows.get(state)
   flows.delete(state)
   if (!f || cookieOf(req.headers.cookie, 'dtsso') !== state || Date.now() - f.at > 600000) throw new Deny('sso_failed', 400)
-  const w = wss.get(f.ws)!
+  const w = ssoWs()
+  if (!w || w.id !== f.ws) throw new Deny('no_sso', 404)
   const s = w.settings.sso!
   const c = await discover(s.issuer!)
   const r = await fetch(c.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'authorization_code', code: String(req.query.code || ''), redirect_uri: origin + '/api/sso/back', client_id: s.id!, client_secret: s.secret || '' }), signal: AbortSignal.timeout(10000) })

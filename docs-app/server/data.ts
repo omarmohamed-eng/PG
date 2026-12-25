@@ -4,8 +4,8 @@ import { cellText, fold, optOf } from '../shared/engine.ts'
 import { compile, propsUsed, toStored } from '../shared/formula.ts'
 import { parseWall, wallDay, wallTime, DAY } from '../shared/dates.ts'
 import { parseNumber } from '../shared/numbers.ts'
-import { all, newId, run, tx } from './db.ts'
-import { can, Deny, hiddenProps, levelFor, need } from './access.ts'
+import { newId, run, tx } from './db.ts'
+import { can, Deny, hiddenProps, holders, levelFor, need, reaches, seesViews } from './access.ts'
 import { dbs, dropView, isRow, kids, pages, propNew, relIn, saveDb, savePage, saveView, users, viewList, views, type DbRec, type PRec, wss } from './store.ts'
 import { copyTree, dbOut, hooks, makePage, metaOutOf, onNewDb, relRefs, slot, titleFed } from './pages.ts'
 import { audit, bad, def, obj, oneOf, str, arr, type Ctx } from './rpc.ts'
@@ -36,13 +36,13 @@ onNewDb((p, a) => {
 
 /* ---------- views ---------- */
 /** A new view, with the column it needs picked or made. */
-export function newView(owner: string, db: string, type: ViewType, o: { name?: string; cfg?: ViewCfg; icon?: any; by?: string; pos?: string; dash?: string | null; after?: string } = {}): View {
+export function newView(owner: string, db: string, type: ViewType, o: { name?: string; cfg?: ViewCfg; icon?: any; by?: string; pos?: string; dash?: string | null; after?: string; fixed?: boolean } = {}): View {
   const d = dbs.get(db)!
   const ws = pages.get(db)!.ws
   const cfg: ViewCfg = { ...(o.cfg || {}) }
   const has = (...t: PropType[]) => d.props.find((p) => t.includes(p.type))
   let added = false
-  const make = (p: Prop) => { d.props.push(p); added = true; return p }
+  const make = (p: Prop) => { if (o.fixed) return bad('need_col'); d.props.push(p); added = true; return p }
   if (type === 'board' && !cfg.group) cfg.group = { p: (has('status') || has('select') || has('person', 'multi') || make(propNew('status', L(ws, 'الحالة', 'Status'), { opts: statusOpts(envFor(ws).lang !== 'en') }))).id }
   if (['calendar', 'timeline'].includes(type) && !cfg.dateProp) cfg.dateProp = (has('date') || make(propNew('date', L(ws, 'التاريخ', 'Date')))).id
   if (type === 'map' && !cfg.place) cfg.place = (has('place') || make(propNew('place', L(ws, 'المكان', 'Place')))).id
@@ -55,13 +55,16 @@ export function newView(owner: string, db: string, type: ViewType, o: { name?: s
   saveView(v)
   return v
 }
-/** The page whose rights decide who may change a view: the database for its own views, the page holding the block for linked ones. */
-export function viewHost(v: View): string { return viewHostOf(v.owner, v.db) }
-function viewHostOf(owner: string, db: string): string {
-  if (owner === db || pages.has(owner)) return owner
-  const r = all('SELECT src FROM links WHERE block=? LIMIT 1', owner)[0]
-  return r && pages.has(r.src) ? r.src : db
+/** Changing the views of a database takes the right to edit it, and those of a linked block the right to write on the page holding it. */
+function ownerNeed(c: Ctx, owner: string, db: string, o: { page?: any; by?: string } = {}) {
+  if (dbs.has(owner)) { dbNeed(c, owner, 'edit'); return }
+  const on = holders(owner)
+  for (const p of on) need(c.uid, p, 'content')
+  if (!on.length && !(o.by && o.by === c.uid)) need(c.uid, o.page ? str(o.page, 40) : db, 'content')
 }
+const mayEditDb = (c: Ctx, db: string) => can(levelFor(c.uid, db), 'edit') && !dbs.get(db)!.settings.locked && !pages.get(db)!.opt.lock
+/** A form adds rows to its table, so only somebody who may edit the table opens one to others. */
+const shutForm = (cfg?: ViewCfg) => (cfg?.form?.who && cfg.form.who !== 'none' ? { ...cfg, form: { ...cfg.form, who: 'none' as const } } : cfg)
 
 /* ---------- values ---------- */
 export function cleanVal(x: Prop, v: any, d: DbRec, o: { make?: boolean } = {}): any {
@@ -280,9 +283,9 @@ def({
     if (!p || !dbs.has(id)) throw new Deny('not_found', 404)
     const l = levelFor(c.uid, id, { link: true })
     // Someone can be given single rows without the database itself.
-    if (!can(l, 'view') && !kids(id).some((r) => can(levelFor(c.uid, r.id, { link: true }), 'view'))) throw new Deny('no_access')
+    if (!can(l, 'view') && !reaches(c.uid, id)) throw new Deny('no_access')
     const owner = a.owner ? str(a.owner, 40) : id
-    return { ...openDb(id, c.uid), owner, views: viewList(owner).filter((v) => dbs.has(v.db)) }
+    return { ...openDb(id, c.uid), owner, views: owner === id || seesViews(c.uid, owner, id) ? viewList(owner).filter((v) => dbs.has(v.db)) : [] }
   },
   'db.set': (c, a) => {
     const id = str(a.id, 40)
@@ -467,8 +470,9 @@ def({
   'view.add': (c, a) => {
     const owner = str(a.owner, 40), db = str(a.db, 40)
     if (!dbs.has(db)) throw new Deny('not_found', 404)
-    if (owner === db) dbNeed(c, db, 'edit'); else { need(c.uid, a.page ? str(a.page, 40) : viewHostOf(owner, db), 'content'); need(c.uid, db, 'view') }
-    const v = newView(owner, db, oneOf(a.type, VIEW_TYPES), { name: a.name ? str(a.name, 200) : '', cfg: a.cfg ? cleanCfg(a.cfg) : undefined, icon: a.icon, by: c.uid, after: a.after, dash: a.dash })
+    ownerNeed(c, owner, db, a); if (owner !== db) need(c.uid, db, 'view')
+    const may = mayEditDb(c, db), cfg = a.cfg ? cleanCfg(a.cfg) : undefined
+    const v = newView(owner, db, oneOf(a.type, VIEW_TYPES), { fixed: !may, name: a.name ? str(a.name, 200) : '', cfg: may ? cfg : shutForm(cfg), icon: a.icon, by: c.uid, after: a.after, dash: a.dash })
     viewsChanged(owner, db)
     return v
   },
@@ -478,8 +482,9 @@ def({
     needView(c, v)
     if (a.name !== undefined) v.name = String(a.name || '').slice(0, 200)
     if (a.icon !== undefined) v.icon = a.icon
-    if (a.type && a.type !== v.type) { v.type = oneOf(a.type, VIEW_TYPES); const t = newView('tmp', v.db, v.type, { cfg: v.cfg }); v.cfg = t.cfg; dropView(t.id) }
+    if (a.type && a.type !== v.type) { const to = oneOf(a.type, VIEW_TYPES), t = newView('tmp', v.db, to, { cfg: v.cfg, fixed: !mayEditDb(c, v.db) }); v.type = to; v.cfg = t.cfg; dropView(t.id) }
     if (a.db && dbs.has(a.db)) { need(c.uid, a.db, 'view'); v.db = a.db }
+    if (a.cfg?.form && v.owner !== v.db) dbNeed(c, v.db, 'edit')
     if (a.cfg?.form && (a.cfg.form.who || 'none') !== (v.cfg.form?.who || 'none')) {
       if (a.cfg.form.who === 'web' && wss.get(pages.get(v.db)!.ws)?.settings.noPublic) throw new Deny('not_allowed')
       audit(c, pages.get(v.db)!.ws, 'form.share', v.db, { form: a.cfg.form.title, who: a.cfg.form.who || 'none' })
@@ -498,22 +503,22 @@ def({
     dropView(v.id); viewsChanged(v.owner, v.db)
     return { undo: v }
   },
-  'view.back': (c, a) => { const v = obj(a.view, 200000) as View; if (views.has(v.id) || !dbs.has(v.db)) return bad('bad_value'); needView(c, v); saveView({ ...v, id: str(v.id, 40), owner: str(v.owner, 40), type: oneOf(v.type, VIEW_TYPES) }); viewsChanged(v.owner, v.db); return v },
+  'view.back': (c, a) => { const v = obj(a.view, 200000) as View; if (views.has(v.id) || !dbs.has(v.db)) return bad('bad_value'); ownerNeed(c, str(v.owner, 40), v.db); if (v.owner !== v.db) need(c.uid, v.db, 'view'); const back: View = { ...v, id: str(v.id, 40), type: oneOf(v.type, VIEW_TYPES), cfg: (mayEditDb(c, v.db) ? v.cfg : shutForm(v.cfg)) || {} }; saveView(back); viewsChanged(v.owner, v.db); return back },
   'view.dup': (c, a) => {
     const v = views.get(str(a.id, 40))
     if (!v) throw new Deny('not_found', 404)
     needView(c, v)
-    const n = newView(v.owner, v.db, v.type, { name: v.name ? v.name + ' (1)' : '', cfg: structuredClone(v.cfg), icon: v.icon, by: c.uid, after: v.id })
-    if (v.type === 'dashboard') { const m = new Map<string, string>(); for (const x of viewList(v.owner)) if (x.dash === v.id) m.set(x.id, newView(x.owner, x.db, x.type, { name: x.name, cfg: structuredClone(x.cfg), icon: x.icon, by: c.uid, dash: n.id }).id); n.cfg.dash!.rows.forEach((r) => r.items.forEach((i) => { i.view = m.get(i.view) || i.view })); saveView(n) }
+    const n = newView(v.owner, v.db, v.type, { name: v.name ? v.name + ' (1)' : '', cfg: shutForm(structuredClone(v.cfg)), icon: v.icon, by: c.uid, after: v.id })
+    if (v.type === 'dashboard') { const m = new Map<string, string>(); for (const x of viewList(v.owner)) if (x.dash === v.id) m.set(x.id, newView(x.owner, x.db, x.type, { name: x.name, cfg: shutForm(structuredClone(x.cfg)), icon: x.icon, by: c.uid, dash: n.id }).id); n.cfg.dash!.rows.forEach((r) => r.items.forEach((i) => { i.view = m.get(i.view) || i.view })); saveView(n) }
     viewsChanged(v.owner, v.db)
     return n
   },
   /** Copies a view's columns, filters and look onto a linked block that shows the same database. */
   'view.link': (c, a) => {
     const owner = str(a.owner, 40), db = str(a.db, 40)
-    need(c.uid, str(a.page, 40), 'content'); need(c.uid, db, 'view')
-    const src = a.from ? views.get(a.from) : null
-    const v = newView(owner, db, src?.type || oneOf(a.type, VIEW_TYPES, 'table'), { name: a.name || src?.name || '', cfg: src ? structuredClone(src.cfg) : undefined, by: c.uid })
+    need(c.uid, str(a.page, 40), 'content'); ownerNeed(c, owner, db, a); need(c.uid, db, 'view')
+    const from = a.from ? views.get(a.from) : null, src = from && from.db === db && seesViews(c.uid, from.owner, db) ? from : null
+    const v = newView(owner, db, src?.type || oneOf(a.type, VIEW_TYPES, 'table'), { fixed: !mayEditDb(c, db), name: a.name || src?.name || '', cfg: src ? shutForm(structuredClone(src.cfg)) : undefined, by: c.uid })
     viewsChanged(owner, db)
     return v
   },
@@ -548,7 +553,7 @@ def({
 import { purge } from './pages.ts'
 const purgeQuiet = (id: string) => { const p = pages.get(id)!; p.trashed = 1; purge(id) }
 function needView(c: Ctx, v: View) {
-  if (v.owner === v.db) dbNeed(c, v.db, 'edit'); else need(c.uid, viewHost(v), 'content')
+  ownerNeed(c, v.owner, v.db, { by: v.by })
 }
 const uniq = (d: DbRec, name: string) => { let n = name; for (let i = 1; d.props.some((x) => x.name === n); i++) n = `${name} ${i}`; return n }
 const usesComputed = (d: DbRec) => d.props.some((x) => x.type === 'formula' || x.type === 'rollup')

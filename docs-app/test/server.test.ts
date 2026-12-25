@@ -376,3 +376,44 @@ test('forms: who may answer, conditions, limits and files', async () => {
   await refused(() => put({ who: 'web' }), 'not_allowed')
   await boss.call('ws.set', { id: boss.ws, settings: { noPublic: false } })
 })
+test('a linked view tells nobody about the page it is on, and gives no rights over the table it shows', async () => {
+  const text = [{ id: 'title', type: 'title', name: 'Name' }, { id: 'pay', type: 'number', name: 'Pay' }]
+  const team = await boss.call('page.create', { ws: boss.ws, space: (await boss.call('boot')).spaces[0].id, kind: 'db', title: 'People', props: text })
+  await boss.call('share.set', { id: team.id, kind: 'space', sid: (await boss.call('boot')).spaces[0].id, level: 'view' })
+  const secret = await boss.call('page.create', { ws: boss.ws, kind: 'db', title: 'Offers', props: text })
+  const hr = await boss.call('page.create', { ws: boss.ws, title: 'HR only', blocks: [{ type: 'db', attrs: { id: 'hrblock001', db: team.id } }] })
+  const heard: any[] = [], sock = await mona.live((m) => heard.push(m))
+  for (const id of [team.id, secret.id]) sock.send(JSON.stringify({ t: 'watch', db: id }))
+  await nap(60)
+  await boss.call('view.link', { owner: 'hrblock001', db: team.id, page: hr.id, type: 'table', name: 'Leaving soon' })
+  await boss.call('prop.add', { db: secret.id, type: 'text', name: 'Hidden column' })
+  await boss.call('prop.add', { db: team.id, type: 'text', name: 'Seen column' })
+  await nap(120)
+  const all = JSON.stringify(heard)
+  assert.match(all, /Seen column/); assert.doesNotMatch(all, /Leaving soon/); assert.doesNotMatch(all, /Hidden column/)
+  assert.deepEqual((await mona.call('db.open', { id: team.id, owner: 'hrblock001' })).views, [])
+  assert.deepEqual((await boss.call('db.open', { id: team.id, owner: 'hrblock001' })).views.map((v: any) => v.name), ['Leaving soon'])
+  sock.close()
+
+  // On a page of her own she may look at the table in any way, and change nothing about it.
+  const own = await mona.call('page.create', { ws: mona.ws, title: 'Mine' })
+  await refused(() => mona.call('view.add', { owner: team.id, db: team.id, page: own.id, type: 'table' }), 'need_edit')
+  await refused(() => mona.call('view.link', { owner: secret.id, db: team.id, page: own.id, type: 'table' }), 'no_access')
+  await refused(() => mona.call('view.add', { owner: 'hrblock001', db: team.id, page: own.id, type: 'table' }), 'no_access')
+  await refused(() => mona.call('view.add', { owner: 'monablock1', db: team.id, page: own.id, type: 'calendar' }), 'need_col')
+  assert.ok(!(await boss.call('db.open', { id: team.id })).db.props.some((p: any) => p.type === 'date'))
+  assert.equal((await mona.call('view.link', { owner: 'monablock1', db: team.id, page: own.id, type: 'table', name: 'By pay' })).name, 'By pay')
+
+  // A form adds rows, so opening one to others is for people who may edit the table.
+  const ask = { title: 'Join us', qs: [{ p: 'title' }] }, f = await mona.call('view.add', { owner: 'monablock1', db: team.id, page: own.id, type: 'form', cfg: { form: { ...ask, who: 'web' } } })
+  assert.equal(f.cfg.form.who, 'none')
+  await refused(() => mona.call('view.set', { id: f.id, cfg: { form: { ...ask, who: 'web' } } }), 'need_edit')
+  await refused(() => new Person(app.base).call('form.open', { id: f.id }), 'no_form')
+  const open = await boss.call('view.add', { owner: team.id, db: team.id, type: 'form', cfg: { form: { ...ask, who: 'web' } } })
+  assert.equal(open.cfg.form.who, 'web')
+  // A copy is a form of its own: it opens when somebody opens it.
+  assert.equal((await boss.call('view.dup', { id: open.id })).cfg.form.who, 'none')
+  const gone = (await boss.call('view.drop', { id: open.id })).undo
+  assert.equal((await boss.call('view.back', { view: gone })).cfg.form.who, 'web')
+  await refused(() => mona.call('view.back', { view: { ...gone, id: 'madeupview0001' } }), 'need_edit')
+})

@@ -65,6 +65,8 @@ const outside: LookupFunction = (host, opts, done) => {
     if (opts.all) (done as any)(null, list); else done(null, list[0].address, list[0].family)
   })
 }
+/** The address behind a name, or a refusal when it is one of ours. */
+export const outerIp = (host: string) => new Promise<string>((ok, no) => { if (process.env.ALLOW_LOCAL_FETCH) return ok(host); outside(host.replace(/^\[|\]$/g, ''), { all: false }, (e, a) => (e ? no(new Deny((e as any).code === 'blocked_address' ? 'blocked_address' : 'no_such_address', 400)) : ok(String(a)))) })
 type Got = { status: number; headers: Headers; body: Buffer; url: string }
 function once(u: URL, o: { method?: string; headers: Record<string, string>; body?: any; max: number; hard: boolean; ms: number }, safe: boolean): Promise<Got> {
   return new Promise((ok, no) => {

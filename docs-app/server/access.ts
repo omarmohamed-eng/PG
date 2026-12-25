@@ -1,6 +1,7 @@
 // Who can do what. The nearest rule for the same person, group or space wins, and someone who fits several rules gets the highest.
 import { LEVELS, type Level } from '../shared/types.ts'
-import { dbs, grants, groups, inTrash, isRow, pages, roles, spaces, wss, type PRec, type Role, type Space } from './store.ts'
+import { all } from './db.ts'
+import { dbs, grants, groups, inTrash, isRow, kids, pages, roles, spaces, wss, type PRec, type Role, type Space } from './store.ts'
 
 export class Deny extends Error {
   status: number
@@ -109,3 +110,11 @@ export function hiddenProps(uid: string | null, db: string, lvl: Level): { hide:
   }
   return { hide, fixed }
 }
+
+/* ---------- views ---------- */
+/** Someone can be given single rows without the database itself. */
+export const reaches = (uid: string | null, db: string) => can(levelFor(uid, db, { link: true }), 'view') || kids(db).some((r) => can(levelFor(uid, r.id, { link: true }), 'view'))
+/** The pages holding what these views belong to: the database itself, or the block that shows it. A block put in a moment ago is on no list yet. */
+export const holders = (owner: string): string[] => (pages.has(owner) ? [owner] : all('SELECT DISTINCT src FROM links WHERE block=?', owner).map((r) => r.src as string).filter((x) => pages.has(x)))
+/** The names and filters of a linked view say something about the page it is on. */
+export const seesViews = (uid: string | null, owner: string, db: string) => { if (owner === db) return reaches(uid, db); const h = holders(owner); return !h.length || h.some((x) => can(levelFor(uid, x, { link: true }), 'view')) }

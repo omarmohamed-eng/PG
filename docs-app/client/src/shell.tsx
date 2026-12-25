@@ -161,7 +161,7 @@ function wsItems(): Item[] {
     { text: L('إعدادات مساحة العمل', 'Workspace settings'), icon: <Settings />, f: () => openSettings('ws') },
     ...(isAdmin() || S.ws.settings.membersInvite !== false ? [{ text: L('ادعي ناس', 'Invite people'), icon: <UserPlus />, f: () => openSettings('people') } as Item] : []),
     { sep: true }, ...S.wss.map((w): Item => ({ id: w.id, text: w.name, icon: w.icon ? <PIcon icon={w.icon} /> : <Building2 />, on: w.id === S.ws.id, f: () => { if (w.id !== S.ws.id) switchWs(w.id) } })),
-    { text: L('مساحة عمل جديدة', 'New workspace'), icon: <Plus />, f: async () => { const { askText } = await import('./ui.tsx'); const n = await askText({ title: L('اسم مساحة العمل', 'Workspace name'), yes: L('اعملها', 'Create') }); if (n?.trim()) { const r = await tryIt(call('ws.new', { name: n.trim() })); if (r) switchWs(r.id) } } },
+    ...(isGuest() ? [] : [{ text: L('مساحة عمل جديدة', 'New workspace'), icon: <Plus />, f: async () => { const { askText } = await import('./ui.tsx'); const n = await askText({ title: L('اسم مساحة العمل', 'Workspace name'), yes: L('اعملها', 'Create') }); if (n?.trim()) { const r = await tryIt(call('ws.new', { name: n.trim() })); if (r) switchWs(r.id) } } } as Item]),
   ]
 }
 export function switchWs(id: string) { savePrefsWs(id).then(() => { setLocal('tabs', null); location.href = '/' }) }

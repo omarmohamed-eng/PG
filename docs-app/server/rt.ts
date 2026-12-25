@@ -2,7 +2,7 @@
 import type { WebSocket } from 'ws'
 import type { DbSettings, Level, PageMeta, Row } from '../shared/types.ts'
 import { dirOf } from '../shared/schema.ts'
-import { can, hiddenProps, levelFor, roleIn } from './access.ts'
+import { can, hiddenProps, levelFor, reaches, roleIn, seesViews } from './access.ts'
 import { Calc, envFor, readersOf } from './compute.ts'
 import { get } from './db.ts'
 import { dbs, grants, isRow, kidsOf, pages, viewList, type PRec } from './store.ts'
@@ -98,7 +98,7 @@ export function flush() {
 export function dbChanged(id: string) {
   const d = dbs.get(id)
   if (!d) return
-  for (const c of conns) if (c.watch.has(id)) {
+  for (const c of conns) if (c.watch.has(id) && reaches(c.uid, id)) {
     const l = levelFor(c.uid, id, { link: true })
     const { hide, fixed } = hiddenProps(c.uid, id, l)
     send(c, { t: 'db', db: { id, props: d.props.filter((p) => !hide.has(p.id)), settings: settingsOut(id), fixed: [...fixed] } })
@@ -111,5 +111,5 @@ export const settingsOut = (id: string): DbSettings => { const s = dbs.get(id)!.
 export const rowsStale = (id: string) => { for (const c of conns) if (c.watch.has(id)) send(c, { t: 'stale', db: id }) }
 export function viewsChanged(owner: string, db: string) {
   const vs = viewList(owner)
-  for (const c of conns) if (c.watch.has(db) || c.docs.has(owner)) send(c, { t: 'views', owner, db, views: vs })
+  for (const c of conns) if ((c.watch.has(db) || c.docs.has(owner)) && seesViews(c.uid, owner, db)) send(c, { t: 'views', owner, db, views: vs })
 }

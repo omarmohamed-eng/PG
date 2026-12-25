@@ -12,7 +12,7 @@ import { arr, audit, bad, def, email, limit, obj, oneOf, optStr, secret, sha, st
 import { conns, endSignIns, send, toUser, toWs } from './rt.ts'
 import { editDoc } from './docs.ts'
 import { noteOut, notify, unread } from './notify.ts'
-import { byEmail, join, newWs, wsOf } from './auth.ts'
+import { byEmail, join, mainWs, newWs, wsOf } from './auth.ts'
 import { sendMail } from './mail.ts'
 
 /* ---------- comments ---------- */
@@ -203,9 +203,10 @@ def({
   },
 
   /* ---------- workspace ---------- */
-  'ws.new': (c, a) => { limit('ws:' + c.uid, 10, 864e5); const w = newWs(str(a.name, 80, 'name').trim() || bad('need_name'), c.uid, { lang: users.get(c.uid)!.prefs.lang }); if (a.icon) { w.icon = a.icon; saveWs(w) } return { id: w.id } },
+  'ws.new': (c, a) => { if (!wsOf(c.uid).some((w) => roleIn(c.uid, w) !== 'guest')) throw new Deny('need_member'); limit('ws:' + c.uid, 10, 864e5); const w = newWs(str(a.name, 80, 'name').trim() || bad('need_name'), c.uid, { lang: users.get(c.uid)!.prefs.lang }); if (a.icon) { w.icon = a.icon; saveWs(w) } return { id: w.id } },
   'ws.set': (c, a) => {
     needRole(c.uid, a.id, a.settings?.sso || a.settings?.domains || a.settings?.autoJoin !== undefined ? 'owner' : 'admin')
+    if (a.settings?.sso && a.id !== mainWs()?.id) throw new Deny('main_only')
     const w = wss.get(a.id)!
     if (a.name != null) w.name = str(a.name, 80).trim() || w.name
     if (a.icon !== undefined) w.icon = a.icon
