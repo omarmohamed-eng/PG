@@ -60,4 +60,14 @@ export async function copyText(t: string, html?: string): Promise<boolean> {
     return ok
   }
 }
+/** Copies what is still being made or fetched. The copy is asked for at once, because some browsers refuse one that comes later than the press. */
+export async function copySoon(p: Promise<{ md: string; html: string }>): Promise<boolean> {
+  if ('ClipboardItem' in window && navigator.clipboard) try {
+    const as = (k: 'md' | 'html', type: string) => p.then((x) => new Blob([x[k]], { type }))
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': as('md', 'text/plain'), 'text/html': as('html', 'text/html') })])
+    return true
+  } catch { /* the plain way, below */ }
+  const x = await p
+  return copyText(x.md, x.html)
+}
 export const copied = () => L('اتنسخ', 'Copied')

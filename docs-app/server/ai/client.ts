@@ -106,6 +106,8 @@ export function aiError(e: any): Deny {
   if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return new Deny('ai_key', 502)
   if (e instanceof Anthropic.PaymentRequiredError) return new Deny('ai_credit', 502)
   if (e instanceof Anthropic.NotFoundError) return new Deny('ai_model', 502)
+  // The account's own limit for the month, which no waiting helps.
+  if (e instanceof Anthropic.RateLimitError && e.errorCode === 'enforced_spend_limit_reached') return new Deny('ai_spend', 502)
   if (e instanceof Anthropic.RateLimitError || e instanceof Anthropic.OverloadedError) return new Deny('ai_busy', 503)
   if (e instanceof Anthropic.ContentTooLargeError) return new Deny('ai_full', 413)
   if (e instanceof Anthropic.APIConnectionError) return new Deny('ai_net', 502)
@@ -113,6 +115,8 @@ export function aiError(e: any): Deny {
   console.error('ai', e instanceof Anthropic.APIError ? `${e.status} ${e.message}` : e)
   return new Deny('ai_failed', 502)
 }
+/** What the service itself said about a request it would not take, for an administrator to act on. */
+const itsWords = (e: any): string => (e instanceof Anthropic.APIError ? String((e.error as any)?.error?.message || e.message || '').slice(0, 500) : '')
 /** The SDK's word for an answer whose tool input could not be read. Asking again usually works. */
 export const badJson = (e: any) => e instanceof Anthropic.AnthropicError && !(e instanceof Anthropic.APIError) && /JSON/.test(e.message)
 
@@ -151,7 +155,11 @@ export async function askJson<T = any>(o: Ask, schema: Record<string, any>): Pro
     try { if (cut || last?.type !== 'text') throw new Error('no answer'); return JSON.parse(last.text) } catch { if (i >= 1) throw new Deny('ai_failed', 502) }
   }
 }
-/** Asks nothing, so it costs nothing: only whether the key works and may use the model. */
-export async function tryKey(key: string, model: string): Promise<{ ok: true; name: string }> {
-  try { const m = await clientOf(key).models.retrieve(model); return { ok: true, name: m.display_name } } catch (e) { throw aiError(e) }
+/** One word is asked of the model that will answer, for a fraction of a cent. An account without credit, or without the settings a model needs, is found here and not by the first person who has a question. */
+export async function tryKey(key: string, model: string): Promise<{ ok: true; name: string } | { ok: false; code: string; detail?: string }> {
+  try {
+    const m = await clientOf(key).models.retrieve(model)
+    await clientOf(key).beta.messages.stream({ ...base(model, 64), messages: [{ role: 'user', content: 'Say OK.' }], output_config: { effort: 'low' } }).finalMessage()
+    return { ok: true, name: m.display_name }
+  } catch (e) { const { code } = aiError(e), detail = code === 'ai_failed' ? itsWords(e) : ''; return { ok: false, code, ...(detail ? { detail } : {}) } }
 }

@@ -9,7 +9,7 @@ export type Piece =
   | { use: string; input: any; id?: string }
   | { search: string; found?: { url: string; title: string }[] }
   | { switch: string }
-export interface Reply { say?: Piece[]; stop?: string; status?: number; error?: string; message?: string; /** Milliseconds between pieces. */ slow?: number; /** Cuts the line after this many events. */ cut?: number; json?: any; usage?: any }
+export interface Reply { say?: Piece[]; stop?: string; status?: number; error?: string; message?: string; details?: any; /** Milliseconds between pieces. */ slow?: number; /** Cuts the line after this many events. */ cut?: number; json?: any; usage?: any }
 export interface Asked { body: any; headers: http.IncomingHttpHeaders; n: number; /** The last thing the person wrote, and the answers to the tools just called. */ text: string; results: { id: string; text: string; bad: boolean }[]; context: any; error?: Error }
 const sum = (v: any) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 24)
 const bare = (m: any) => ({ role: m.role, content: (typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content).map(({ cache_control: _c, ...b }: any) => b) })
@@ -61,7 +61,7 @@ export function claude(port: number, reply: (a: Asked) => Reply | Promise<Reply>
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const c of req) chunks.push(c as Buffer)
-    const fail = (status: number, type: string, message: string) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify({ type: 'error', error: { type, message } })) }
+    const fail = (status: number, type: string, message: string, details?: any) => { res.writeHead(status, { 'content-type': 'application/json', ...(details ? { 'x-should-retry': 'false' } : {}) }); res.end(JSON.stringify({ type: 'error', error: { type, message, ...(details ? { details } : {}) } })) }
     if (o.key && req.headers.authorization !== 'Bearer ' + o.key && req.headers['x-api-key'] !== o.key) return fail(401, 'authentication_error', 'invalid x-api-key')
     const path = (req.url || '').split('?')[0]
     if (req.method === 'GET' && path.startsWith('/v1/models/')) { const id = path.slice(11); return /opus|sonnet/.test(id) ? (res.writeHead(200, { 'content-type': 'application/json' }), void res.end(JSON.stringify({ type: 'model', id, display_name: 'Claude ' + id.split('-')[1][0].toUpperCase() + id.split('-')[1].slice(1) + ' ' + id.split('-').slice(2).join('.'), created_at: '2026-12-01T00:00:00Z' }))) : fail(404, 'not_found_error', 'model: ' + id) }
@@ -76,7 +76,7 @@ export function claude(port: number, reply: (a: Asked) => Reply | Promise<Reply>
     if (no) return fail(400, 'invalid_request_error', no)
     let r: Reply
     try { r = await reply(a) } catch (e: any) { a.error = e; return fail(400, 'invalid_request_error', 'the test did not expect this: ' + e.message) }
-    if (r.status) return fail(r.status, r.error || 'api_error', r.message || 'refused')
+    if (r.status) return fail(r.status, r.error || 'api_error', r.message || 'refused', r.details)
     const id = 'msg_' + sum([a.n, port]), usage = { input_tokens: 100, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, ...r.usage }
     let sent = 0, gone = false
     res.on('close', () => (gone = true))

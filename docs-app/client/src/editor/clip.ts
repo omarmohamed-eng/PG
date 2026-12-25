@@ -78,6 +78,12 @@ export async function copyBlocks(ed: Ed, ids: string[]) {
   const { copyText } = await import('../api.ts')
   return copyText(t.md, t.html)
 }
+/** Markdown as our blocks read when they are copied from a page. */
+export async function mdTexts(md: string): Promise<{ md: string; html: string }> {
+  const t = texts({ bs: fromJ(await mdBlocks(md)) })
+  last = { text: t.md, json: t.json }
+  return t
+}
 
 /* ---------- pasting ---------- */
 /** Blocks from HTML someone copied from a web page, Word, Google Docs, Notion or a sheet. */

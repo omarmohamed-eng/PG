@@ -7,7 +7,7 @@ import { bump, isAdmin, isGuest, on, oops, S, toast, tryIt, UNTITLED, useT } fro
 import { ask, askText, cx, Ib, Loading, menu, modal, Seg, type Item } from './ui.tsx'
 import { everyText, feedName, FeedTile, syncWin } from './feedkinds.tsx'
 
-const copy = (t: string) => copyText(t).then(() => toast(L('اتنسخ', 'Copied')))
+const copy = (t: string) => copyText(t).then((ok) => ok && toast(L('اتنسخ', 'Copied')))
 export const Line = ({ text, label }: { text: string; label?: string }) => <div className="codeline"><code className="ltr">{text}</code><Ib tip={label || L('انسخ', 'Copy')} onClick={() => copy(text)}><Copy size={15} /></Ib></div>
 const Key = ({ children }: { children: ReactNode }) => <span className="im-k">{children}</span>
 const Out = ({ to, children }: { to: string; children: ReactNode }) => <a className="lnk ext" href={to} target="_blank" rel="noreferrer"><bdi className="ltr">{children}</bdi><ExternalLink size={13} /></a>

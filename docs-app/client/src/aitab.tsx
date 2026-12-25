@@ -19,27 +19,30 @@ const money = (n: number) => (n > 0 && n < 0.01 ? '<$0.01' : '$' + n.toLocaleStr
 const Money = ({ n }: { n: number }) => <span className="num ltr">{money(n)}</span>
 const set = (ai: any) => wsSet({ settings: { ai } })
 
+/** What stands in the way. When it is something we have no words for, the service's own are shown. */
+interface Bad { code: string; detail?: string }
+const Why = ({ r }: { r: Bad }) => <div>{r.detail ? L('Claude رفض الطلب، وقال:', 'Claude refused the request and said:') : errText(r.code)}{r.detail && <small dir="auto">{r.detail}</small>}</div>
 /** Tries a key with the service before it is kept. */
 function KeyBox({ first, done }: { first?: boolean; done?: () => void }) {
-  const [k, setK] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('')
+  const [k, setK] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState<Bad | null>(null)
   const go = async () => {
     if (!k.trim() || busy) return
-    setBusy(true); setErr('')
+    setBusy(true); setErr(null)
     try {
       const r = await call('ai.test', { ws: S.ws.id, key: k.trim(), model: S.ws.settings.ai?.model })
-      if (!r.ok) setErr(errText(r.code))
+      if (!r.ok) setErr(r)
       else if (await set({ key: k.trim(), ...(first ? { on: true } : {}) })) done?.()
     } catch (e) { oops(e) }
     setBusy(false)
   }
   return <form className="aik" onSubmit={(e) => { e.preventDefault(); go() }}>
-    <div className="row"><input className="inp sp" type="password" dir="ltr" autoComplete="off" autoFocus={!first} placeholder="sk-ant-…" aria-label="Claude API key" value={k} onChange={(e) => { setK(e.target.value); setErr('') }} /><button className="btn main" disabled={!k.trim() || busy}>{busy && <Spin size={16} />}{first ? L('جرّبه وشغّل المساعد', 'Test and switch on') : L('جرّبه واحفظه', 'Test and save')}</button></div>
-    {err && <p className="err row"><CircleAlert size={15} />{err}</p>}</form>
+    <div className="row"><input className="inp sp" type="password" dir="ltr" autoComplete="off" autoFocus={!first} placeholder="sk-ant-…" aria-label="Claude API key" value={k} onChange={(e) => { setK(e.target.value); setErr(null) }} /><button className="btn main" disabled={!k.trim() || busy}>{busy && <Spin size={16} />}{first ? L('جرّبه وشغّل المساعد', 'Test and switch on') : L('جرّبه واحفظه', 'Test and save')}</button></div>
+    {err && <div className="err row aik-e"><CircleAlert size={15} /><Why r={err} /></div>}</form>
 }
 function Check1() {
   const [r, setR] = useState<any>(null), [busy, setBusy] = useState(false)
   const go = async () => { setBusy(true); setR(null); try { setR(await call('ai.test', { ws: S.ws.id, model: S.ws.settings.ai?.model })) } catch (e) { oops(e) } setBusy(false) }
-  return <>{r && (r.ok ? <span className="row" style={{ fontSize: 13.5, color: 'var(--ok)' }}><CircleCheck size={16} />{L('شغّال', 'Working')}</span> : <span className="row red" style={{ fontSize: 13.5, maxWidth: 250 }}>{errText(r.code)}</span>)}<button className="btn sm" disabled={busy} onClick={go}>{busy && <Spin size={14} />}{L('جرّبه', 'Test')}</button></>
+  return <>{r && (r.ok ? <span className="row" style={{ fontSize: 13.5, color: 'var(--ok)' }}><CircleCheck size={16} />{L('شغّال', 'Working')}</span> : <span className="row red aik-e"><Why r={r} /></span>)}<button className="btn sm" disabled={busy} onClick={go}>{busy && <Spin size={14} />}{L('جرّبه', 'Test')}</button></>
 }
 /** Amounts beside thin bars, longest first. */
 function Bars({ list }: { list: { k: string; t: ReactNode; n: number; d?: string }[] }) {

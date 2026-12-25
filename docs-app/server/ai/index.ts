@@ -9,13 +9,13 @@ import './fill.ts'
 export { aiBoot } from './chat.ts'
 
 def({
-  /** Tries the key without asking anything, so it costs nothing. */
+  /** Whether the key, the account behind it and the chosen model really answer. */
   'ai.test': async (c, a) => {
     needRole(c.uid, a.ws, 'admin')
     limit('aitest:' + c.uid, 20, 10 * 60_000)
     const key = a.key && a.key !== '•' ? String(a.key).trim() : aiKey(a.ws)
     if (!key) return { ok: false, code: 'ai_no_key' }
-    try { return await tryKey(key, MODELS[a.model] ? a.model : MODELS[wss.get(a.ws)?.settings.ai?.model || ''] ? wss.get(a.ws)!.settings.ai!.model! : MAIN) } catch (e: any) { return { ok: false, code: e.code || 'ai_failed' } }
+    return tryKey(key, MODELS[a.model] ? a.model : MODELS[wss.get(a.ws)?.settings.ai?.model || ''] ? wss.get(a.ws)!.settings.ai!.model! : MAIN)
   },
   'ai.use': (c, a) => { needRole(c.uid, a.ws, 'admin'); return usage(a.ws) },
 })

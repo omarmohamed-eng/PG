@@ -24,15 +24,28 @@ export const how = { get may(): boolean { return local('ai-may', true) }, set ma
 
 /* ---------- reading ---------- */
 const asking = new Map<string, Promise<void>>()
+// When the last answer of a conversation ended. What the server says over the live line can overtake its reply to a call,
+// so a reply that was asked for before the end may still call the answer unfinished, and nothing would ever correct it.
+const ended = new Map<string, number>()
+const since = (id: string, t: number) => (ended.get(id) || 0) >= t
 export function loadTalk(id: string): Promise<void> {
   const was = asking.get(id)
   if (was) return was
-  const p = call('ai.chat', { id }).then((r: any) => { talks.set(id, { ...r, ready: true }); bump('ai:' + id) }).finally(() => asking.delete(id))
+  const read = async (): Promise<void> => {
+    const t = performance.now(), r = await call('ai.chat', { id })
+    if (r.chat.live && since(id, t)) return read()
+    talks.set(id, { ...r, ready: true }); bump('ai:' + id)
+  }
+  const p = read().finally(() => asking.delete(id))
   asking.set(id, p)
   return p
 }
 let q0 = ''
-export async function loadList(q = q0) { q0 = q; const l = await call('ai.chats', { ws: S.ws.id, q }); if (q === q0) { list.v = l; bump('ais') } }
+export async function loadList(q = q0) {
+  q0 = q
+  const t = performance.now(), l: AiChat[] = await call('ai.chats', { ws: S.ws.id, q })
+  if (q === q0) { list.v = l.map((c) => (c.live && since(c.id, t) ? { ...c, live: false, ask: false } : c)); bump('ais') }
+}
 /** The conversation with this id, fetched if it is not here yet, and counted as being looked at. */
 export function useTalk(id: string, gone?: () => void): Talk | undefined {
   useT('ai:' + id)
@@ -53,6 +66,8 @@ const patch = (id: string, x: Partial<AiChat>) => {
 /** New questions and answers, however they got here first: from the call or over the live line. */
 export function put(chat: AiChat | null, id: string, turns: AiTurn[], gone?: string) {
   let t = talks.get(id)
+  // Told already, and maybe its end and its name too: the slower word changes nothing.
+  if (t && turns.every((x) => t!.turns.some((y) => y.id === x.id))) return
   if (!t && chat && turns[0]?.role === 'user') t = { chat, turns: [], ready: chat.ct === chat.et }
   if (chat) top(chat)
   if (!t) return
@@ -91,10 +106,12 @@ export function takeAi(m: any) {
   if (m.start) { put(m.info ? { ...m.info, live: true } : null, id, m.start, m.gone); patch(id, { live: true }); return }
   if (m.ask) { patch(id, { ask: true }); bump('ai:' + id); if (away(id)) toast(L(`المساعد مستني موافقتك: ${titleOf(id)}`, `The assistant is waiting for your yes: ${titleOf(id)}`), { ms: 12000, act: { label: L('شوف', 'Look'), f: () => openTalk(id) } }); return }
   if (m.end) {
+    ended.set(id, performance.now())
     set(id, m.turn, (t) => (bulk(t.parts) === m.len ? { ...t, live: false } : null))
     patch(id, { live: false, ask: false, size: m.size, ...(m.title ? { title: m.title } : {}) })
     bump('ai:' + id)
-    if (away(id) && m.end !== 'ai_stopped') toast(m.end === 'ok' ? L(`المساعد خلّص: ${titleOf(id)}`, `The assistant is done: ${titleOf(id)}`) : L(`المساعد وقف قبل ما يخلّص: ${titleOf(id)}`, `The assistant stopped before the end: ${titleOf(id)}`), { ms: 8000, act: { label: L('افتح', 'Open'), f: () => openTalk(id) } })
+    // A short answer can end before the screen that asked has opened its conversation, so it is looked at a moment later.
+    if (m.end !== 'ai_stopped') setTimeout(() => { if (away(id)) toast(m.end === 'ok' ? L(`المساعد خلّص: ${titleOf(id)}`, `The assistant is done: ${titleOf(id)}`) : L(`المساعد وقف قبل ما يخلّص: ${titleOf(id)}`, `The assistant stopped before the end: ${titleOf(id)}`), { ms: 8000, act: { label: L('افتح', 'Open'), f: () => openTalk(id) } }) }, 700)
     return
   }
   if (m.cut != null) { set(id, m.turn, (t) => ({ ...t, parts: t.parts.slice(0, m.cut) })); return }

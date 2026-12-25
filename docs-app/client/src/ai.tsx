@@ -9,7 +9,7 @@ import { bump, did, isAdmin, oops, putPage, refOf, S, toast, tryIt, UNTITLED, us
 import { ask, askText, cx, Grow, Ib, Loading, menu, PIcon, pop, Safe, Spin, touch, useSize, type Item } from './ui.tsx'
 import { go, openPage, pagePath, queryOf, setQuery, useRoute } from './route.ts'
 import { PagePick } from './pickers.tsx'
-import { copyAnswer, lean, TextV } from './aitext.tsx'
+import { apart, copyAnswer, lean, TextV } from './aitext.tsx'
 import { aiOn, beside, clearDraft, draftOf, how, list, loadList, put, useTalk, type Draft } from './aistore.ts'
 import { canHear, listen, type Ear } from './voice.ts'
 import type { Ed } from './editor/ed.ts'
@@ -132,7 +132,7 @@ function Act({ p, chat, turn }: { p: AiStep; chat: string; turn: string }) {
 }
 function End({ code, retry }: { code: string; retry?: () => void }) {
   if (code === 'ai_stopped') return <p className="ai-end mut">{L('وقّفتها هنا', 'Stopped here')}</p>
-  return <div className="ai-end warn"><TriangleAlert size={16} /><span className="sp">{errText(code)}</span>{['ai_key', 'ai_credit', 'ai_model'].includes(code) && isAdmin() ? <button className="btn sm" onClick={() => import('./settings.tsx').then((m) => m.openSettings('ai'))}>{L('الإعدادات', 'Settings')}</button> : retry && <button className="btn sm" onClick={retry}><RefreshCw size={14} />{L('جرب تاني', 'Try again')}</button>}</div>
+  return <div className="ai-end warn"><TriangleAlert size={16} /><span className="sp">{errText(code)}</span>{['ai_key', 'ai_credit', 'ai_spend', 'ai_model'].includes(code) && isAdmin() ? <button className="btn sm" onClick={() => import('./settings.tsx').then((m) => m.openSettings('ai'))}>{L('الإعدادات', 'Settings')}</button> : retry && <button className="btn sm" onClick={retry}><RefreshCw size={14} />{L('جرب تاني', 'Try again')}</button>}</div>
 }
 const words = (t: AiTurn) => t.parts.filter((p): p is Extract<AiPart, { k: 'text' }> => p.k === 'text').map((p) => p.s).join('\n\n')
 const Answer = memo(function Answer({ t, chat, last, title, page }: { t: AiTurn; chat: string; last: boolean; title: string; page?: string }) {
@@ -155,14 +155,13 @@ const Answer = memo(function Answer({ t, chat, last, title, page }: { t: AiTurn;
     </footer>}
   </article>
 })
-const bare = (s: string) => s.replace(/⟦\d+⟧/g, '')
 async function toEnd(page: string, s: string) {
   const { mdBlocks } = await import('./editor/clip.ts')
-  if (await tryIt(call('page.append', { id: page, blocks: await mdBlocks(bare(s)) }))) toast(L('اتضافت لآخر الصفحة', 'Added to the end of the page'))
+  if (await tryIt(call('page.append', { id: page, blocks: await mdBlocks(apart(s)) }))) toast(L('اتضافت لآخر الصفحة', 'Added to the end of the page'))
 }
 async function toNew(title: string, s: string) {
   const { mdBlocks } = await import('./editor/clip.ts')
-  const p = await tryIt(call('page.create', { ws: S.ws.id, title: title.slice(0, 200), blocks: await mdBlocks(bare(s)) }))
+  const p = await tryIt(call('page.create', { ws: S.ws.id, title: title.slice(0, 200), blocks: await mdBlocks(apart(s)) }))
   if (!p) return
   putPage(p); did({ undo: () => call('page.trash', { ids: [p.id] }), redo: () => call('page.restore', { ids: [p.id] }) } as any)
   openPage(p.id)

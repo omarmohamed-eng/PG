@@ -2,7 +2,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { MARK, type AiSrc } from '../../shared/ai.ts'
 import { mdMaker } from '../../shared/md.ts'
-import { copyText } from './api.ts'
+import { copySoon, copyText } from './api.ts'
 import { L } from './i18n.ts'
 import { refOf, toast } from './store.ts'
 import { openPage } from './route.ts'
@@ -86,7 +86,8 @@ function Maths({ box, html }: { box: React.RefObject<HTMLDivElement | null>; htm
   }, [kx, html])
   return null
 }
+/** An answer as it can stand elsewhere: without the numbers of its sources, and with the whole address of the pages it names. */
+export const apart = (s: string) => s.replace(MARK, '').replace(/(\]\(<?)(?=\/p\/[0-9a-z])/g, '$1' + location.origin)
 export async function copyAnswer(s: string) {
-  const plain = s.replace(MARK, '')
-  if (await copyText(plain, md.render(plain))) toast(L('اتنسخ', 'Copied'))
+  if (await copySoon(import('./editor/clip.ts').then((m) => m.mdTexts(apart(s))))) toast(L('اتنسخ', 'Copied'))
 }

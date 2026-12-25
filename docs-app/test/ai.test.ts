@@ -9,7 +9,7 @@ let answer: (a: Asked) => Reply | Promise<Reply> = () => ({ say: [{ text: 'ok' }
 const news: any[] = []
 const main = (a: Asked) => !!a.body.tools
 before(async () => {
-  ai = await claude(4392, (a) => (!main(a) && /^You name/.test(a.body.system[0].text) ? { say: [{ text: 'خطة رمضان' }] } : answer(a)), { key: 'sk-test' })
+  ai = await claude(4392, (a) => (!main(a) && /^You name/.test(a.body.system?.[0].text) ? { say: [{ text: 'خطة رمضان' }] } : answer(a)), { key: 'sk-test' })
   Object.assign(process.env, { ANTHROPIC_BASE_URL: ai.url, AI_QUIET: '150' })
   app = await boot(4391)
   boss = new Person(app.base)
@@ -47,6 +47,18 @@ test('nobody has the assistant until an administrator gives a key, and the key n
   assert.equal(mine.ai, undefined)
   guest = await invited(boss, 'Guest', 'guest').catch(() => null as any)
   if (guest) await refused(() => guest.call('ai.send', { ws: boss.ws, text: 'hi' }), 'ai_off')
+})
+
+test('testing a key asks one small question, so an account that cannot answer is found before anybody needs it', async () => {
+  const about = () => boss.call('ai.test', { ws: boss.ws }), words = 'In order to access this model, your organization or workspace must have data retention enabled.'
+  answer = () => ({ status: 402, error: 'billing_error' })
+  assert.deepEqual(await about(), { ok: false, code: 'ai_credit' })
+  answer = () => ({ status: 400, error: 'invalid_request_error', message: words })
+  assert.deepEqual(await about(), { ok: false, code: 'ai_failed', detail: words }, 'what the service said reaches the administrator')
+  answer = () => ({ say: [{ text: 'OK' }] })
+  assert.deepEqual(await about(), { ok: true, name: 'Claude Opus 5.6' })
+  assert.ok(ai.asked.at(-1)!.body.max_tokens <= 64)
+  await refused(() => mate.call('ai.test', { ws: boss.ws }))
 })
 
 test('an answer arrives piece by piece, is kept, and the next question carries the earlier ones unchanged', async () => {
@@ -233,6 +245,7 @@ test('when Claude cannot answer, the app says why, and nothing gets stuck', asyn
   const end = async (r: Reply | ((a: Asked) => Reply)) => { answer = typeof r === 'function' ? r : () => r; const x = await ask(boss, { text: 'س' }); return { code: x.turn.parts.at(-1).k === 'end' ? x.turn.parts.at(-1).code : 'ok', ...x } }
   assert.equal((await end({ status: 401, error: 'authentication_error' })).code, 'ai_key')
   assert.equal((await end({ status: 402, error: 'billing_error' })).code, 'ai_credit')
+  assert.equal((await end({ status: 429, error: 'rate_limit_error', details: { error_code: 'enforced_spend_limit_reached' } })).code, 'ai_spend', 'waiting a minute would not help')
   assert.equal((await end({ status: 404, error: 'not_found_error' })).code, 'ai_model')
   assert.equal((await end({ status: 400, error: 'invalid_request_error' })).code, 'ai_failed')
   // A line that drops is tried again, and what had arrived is not shown twice.

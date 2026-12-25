@@ -93,7 +93,7 @@ function Ws() {
 export function InviteForm({ close, done }: { close: () => void; done?: () => void }) {
   const [v, setV] = useState(''), [role, setRole] = useState('member'), [out, setOut] = useState<any[] | null>(null), [busy, setBusy] = useState(false), [link, setLink] = useState('')
   const mails = v.split(/[\s,;،]+/).filter((x) => /@/.test(x))
-  const copy = (t: string) => copyText(t).then(() => toast(L('لينك الدعوة اتنسخ', 'Invitation link copied')))
+  const copy = (t: string) => copyText(t).then((ok) => ok && toast(L('لينك الدعوة اتنسخ', 'Invitation link copied')))
   return <div className="ask"><h3>{L('ادعي ناس', 'Invite people')}</h3>
     {out ? <>{out.map((o) => <div className="set-row" key={o.email}><span className="ltr ell">{o.email}</span>{o.already ? <small className="dim">{L('موجود بالفعل', 'Already here')}</small> : o.ok ? <small className="dim">{L('اتضاف', 'Added')}</small> : <button className="btn sm" onClick={() => copy(o.link)}><Copy size={14} />{o.sent ? L('اتبعت، انسخ اللينك', 'Sent. Copy link') : L('انسخ لينك الدعوة', 'Copy invitation link')}</button>}</div>)}{out.some((o) => o.link && !o.sent) && <p>{L('الإيميل مش متظبط لسه، فابعت لكل واحد اللينك بتاعه.', 'Email is not set up yet, so send each person their own link.')}</p>}<div className="row end"><button className="btn main" onClick={close}>{L('تمام', 'Done')}</button></div></>
       : <><textarea className="inp" autoFocus rows={3} dir="ltr" placeholder={L('إيميلات، بينهم مسافة أو فاصلة', 'Emails, separated by spaces or commas')} value={v} onChange={(e) => setV(e.target.value)} />
@@ -106,7 +106,7 @@ async function passLink(p: any) {
   if (!(await ask({ title: L(`تعمل لينك باسورد لـ ${p.name}؟`, `Make a password link for ${p.name}?`), text: L('اللينك بيخليه يختار باسورد جديد ويدخل على حسابه. بيشتغل مرة واحدة ولمدة ساعة، وهيتسجل في سجل النشاط.', 'With it they choose a new password and come in to their account. It works once, for one hour, and it is written in the audit log.'), yes: L('اعمل اللينك', 'Make the link') }))) return
   const r = await tryIt(call('member.link', { ws: S.ws.id, id: p.id }))
   if (r) modal((close) => <div className="ask"><h3>{L('لينك باسورد جديد', 'Link for a new password')}</h3><p className="mut">{L(`ابعته لـ ${p.name} بس. أي حد يفتحه يقدر يدخل على حسابه.`, `Send it to ${p.name} only. Anyone who opens it can get in to their account.`)}</p>
-    <div className="codeline"><code className="ltr">{r.link}</code></div><div className="row end"><button className="btn" onClick={close}>{L('خلاص', 'Done')}</button><button className="btn main" onClick={() => copyText(r.link).then(() => toast(L('اللينك اتنسخ', 'Link copied')))}><Copy size={15} />{L('انسخ', 'Copy')}</button></div></div>, { cls: 'small' })
+    <div className="codeline"><code className="ltr">{r.link}</code></div><div className="row end"><button className="btn" onClick={close}>{L('خلاص', 'Done')}</button><button className="btn main" onClick={() => copyText(r.link).then((ok) => ok && toast(L('اللينك اتنسخ', 'Link copied')))}><Copy size={15} />{L('انسخ', 'Copy')}</button></div></div>, { cls: 'small' })
 }
 function PeopleTab() {
   const [d, setD] = useState<any>(null), [q, setQ] = useState(''), [t, setT] = useState<'p' | 'g' | 'gr' | 'i'>('p')
