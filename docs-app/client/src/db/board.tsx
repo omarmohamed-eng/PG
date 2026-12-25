@@ -5,7 +5,7 @@ import type { AggFn, Color, Prop, Row } from '../../../shared/types.ts'
 import { aggregate, type Group } from '../../../shared/engine.ts'
 import { asOne } from '../store.ts'
 import { L } from '../i18n.ts'
-import { cx, drag, Ib, menu, touch, type Item } from '../ui.tsx'
+import { cx, drag, Ib, menu, type Item } from '../ui.tsx'
 import { addOpt, setProp, useNow, type Vw } from './core.tsx'
 import { AddLine, canMoveIn, CardCover, CardProps, CardTools, dragRows, dropInto, groupColor, groupMenu, GroupName, groupsOf, propsFor, rowMenu, RowTitle, rowTint, seenGroups } from './groups.tsx'
 import { CalcMenu } from './propmenu.tsx'
@@ -13,7 +13,7 @@ import { aggName } from './types.tsx'
 
 export const Card = memo(function Card({ x, r, props, tint, onDown }: { x: { current: Vw }; r: Row; props: Prop[]; tint?: Color; onDown?: (e: React.PointerEvent, r: Row) => void; look: string }) {
   const v = x.current
-  return <div className={cx('card', tint && 'c-' + tint + ' tinted')} data-r={r.id} role="button" tabIndex={0} onPointerDown={(e) => { if (!touch && !(e.target as Element).closest('a,button')) onDown?.(e, r) }} onClick={(e) => x.current.open(r.id, e)} onAuxClick={(e) => e.button === 1 && x.current.open(r.id, e)} onContextMenu={(e) => { if (touch) return; e.preventDefault(); rowMenu({ x: e.clientX, y: e.clientY }, x.current, [r.id]) }} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) x.current.open(r.id, e) }}>
+  return <div className={cx('card', tint && 'c-' + tint + ' tinted')} data-r={r.id} role="button" tabIndex={0} onPointerDown={(e) => { if (!(e.target as Element).closest('a,button')) onDown?.(e, r) }} onClick={(e) => x.current.open(r.id, e)} onAuxClick={(e) => e.button === 1 && x.current.open(r.id, e)} onContextMenu={(e) => { e.preventDefault(); rowMenu({ x: e.clientX, y: e.clientY }, x.current, [r.id]) }} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) x.current.open(r.id, e) }}>
     <CardCover x={v} r={r} /><div className="card-b"><RowTitle r={r} /><CardProps props={props} r={r} db={v.db} may={v.may} wrap={v.cfg.wrap === true} /></div><CardTools x={v} r={r} /></div>
 })
 export const lookKey = (x: Vw) => JSON.stringify([x.cfg.cover, x.cfg.wrap, x.may])
@@ -32,7 +32,7 @@ export function Board({ x }: { x: Vw }) {
   const moveCol = (e: React.PointerEvent, key: string) => dragColumn(e, root.current!, key, (to, after) => { const o = cols.map((q) => q.key).filter((q) => q !== key); o.splice(o.indexOf(to) + (after ? 1 : 0), 0, key); asOne(() => { if (['select', 'multi', 'status'].includes(p.type) && x.mayDb && (g.sort || 'manual') === 'manual' && !g.order?.length) { const at = (id: string) => { const i = o.indexOf(id); return i < 0 ? 999 : i }; setProp(x.db, p.id, { opts: [...p.opts!].sort((a, b) => at(a.id) - at(b.id)) }) } x.set({ group: { ...g, sort: 'manual', order: [...o, ...hid.map((q) => q.key)] } }) }) })
   const calc = x.cfg.groupCalc
   const head = (c: Group) => <div className={cx('bh', 'c-' + groupColor(c))} data-col={c.key} key={c.key}>
-    <div className="bh-n" onPointerDown={(e) => x.mayView && !touch && moveCol(e, c.key)}><GroupName g={c} tag={document.documentElement.dataset.look === 'classic'} /></div>
+    <div className="bh-n" onPointerDown={(e) => x.mayView && moveCol(e, c.key)}><GroupName g={c} tag={document.documentElement.dataset.look === 'classic'} /></div>
     <button className="bh-c num" data-tip={calc ? aggName(calc.fn) : L('عدد الصفحات', 'Number of pages')} onClick={(e) => x.mayView && groupCalc(e.currentTarget, x)}>{calc && calc.fn !== 'count_all' ? aggregate(c.rows, x.props.find((q) => q.id === calc.p), calc.fn, x.env).text || '0' : c.rows.length}</button><span className="sp" />
     <Ib className="s bh-m" tip={L('خيارات المجموعة', 'Group options')} onClick={(e: any) => groupMenu(e.currentTarget, x, 'group', c)}><MoreHorizontal size={16} /></Ib>
     {x.mayAdd && canMoveIn(x, g) && <Ib className="s" tip={L('صفحة جديدة هنا', 'New page here')} onClick={() => add(c.key, undefined, true, c.rows[0]?.id)}><Plus size={17} /></Ib>}</div>

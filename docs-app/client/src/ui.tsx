@@ -14,6 +14,7 @@ export const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 export const touch = matchMedia('(pointer: coarse)').matches
 const phone = matchMedia('(max-width: 640px)')
 /** True on a phone-sized window, and again when the window changes size. */
+export const onPhone = () => phone.matches
 export const usePhone = () => useSyncExternalStore((f) => { phone.addEventListener('change', f); return () => phone.removeEventListener('change', f) }, () => phone.matches)
 /** "Mod+K" as people on this computer know it. */
 export const keys = (k: string) => (isMac ? k.replace('Mod', '⌘').replace('Shift', '⇧').replace('Alt', '⌥').replace(/\+/g, '') : k.replace('Mod', 'Ctrl'))
@@ -49,7 +50,7 @@ function enterPop(n?: number) {
   const el = n && document.querySelector<HTMLElement>(`[data-pop="${n}"]`)
   if (!el) return
   delete el.dataset.soft
-  if (!el.contains(document.activeElement)) el.querySelector<HTMLElement>('.msearch input, input.inp, .menu')?.focus({ preventScroll: true })
+  if (!el.contains(document.activeElement)) el.querySelector<HTMLElement>(touch ? '.menu' : '.msearch input, input.inp, .menu')?.focus({ preventScroll: true })
 }
 /** Closes a box and gives the keyboard back to the one it came from. */
 function stepBack(n: number) { const u = pops.find((p) => p.n === n)?.under; shutPop(n); enterPop(u) }
@@ -82,7 +83,7 @@ export function PopLayer() {
   useEffect(() => {
     const down = (ev: PointerEvent) => {
       const t = ev.target as Element
-      if (!pops.length || !t.isConnected) return
+      if (!pops.length || !t.isConnected || t.classList?.contains('pop-veil')) return
       const inside = t.closest?.('[data-pop]') as HTMLElement | null
       const keep = new Set<number>()
       for (let u = inside ? +inside.dataset.pop! : 0; u; u = pops.find((p) => p.n === u)?.under || 0) keep.add(u)
@@ -93,7 +94,9 @@ export function PopLayer() {
     addEventListener('keydown', key, true)
     return () => { removeEventListener('pointerdown', down, true); removeEventListener('keydown', key, true) }
   }, [])
-  return createPortal(<>{pops.map((e) => <Safe key={e.n}><PopBox e={e} /></Safe>)}</>, document.body)
+  // On a phone a menu comes up from the bottom, over a veil. A tap on the veil closes it and does nothing else.
+  const sheet = pops.findIndex((p) => !p.o.bare && !p.o.quiet && !/\bmini\b/.test(p.o.cls || ''))
+  return createPortal(<>{pops.map((e, i) => <Safe key={e.n}>{i === sheet && <div className="pop-veil" onClick={() => stepBack(pops[pops.length - 1].n)} />}<PopBox e={e} /></Safe>)}</>, document.body)
 }
 
 /* ---------- menus ---------- */
@@ -318,15 +321,31 @@ export function useSize<T extends Element>(): [RefObject<T | null>, number] {
   return [r, w]
 }
 /** Follows a drag from a pointer press until release. */
-export function drag(e: { clientX: number; clientY: number; pointerId?: number }, move: (dx: number, dy: number, ev: PointerEvent) => void, end?: (moved: boolean, ev: PointerEvent | null) => void, slack = 3) {
-  const x = e.clientX, y = e.clientY
-  let on = false
-  const m = (ev: PointerEvent) => { const dx = ev.clientX - x, dy = ev.clientY - y; if (!on && Math.hypot(dx, dy) < slack) return; if (!on) { on = true; document.body.classList.add('dragging') } ev.preventDefault(); move(dx, dy, ev) }
-  const stop = (ev: PointerEvent | null) => { removeEventListener('pointermove', m); removeEventListener('pointerup', up); removeEventListener('pointercancel', no); removeEventListener('keydown', esc, true); document.body.classList.remove('dragging'); end?.(on && !!ev, ev); if (on) { const k = (c: Event) => { c.stopPropagation(); c.preventDefault() }; addEventListener('click', k, { capture: true, once: true }); setTimeout(() => removeEventListener('click', k, true), 50) } }
+export function drag(e: { clientX: number; clientY: number; pointerId?: number; pointerType?: string; target?: EventTarget | null; currentTarget?: EventTarget | null }, move: (dx: number, dy: number, ev: PointerEvent) => void, end?: (moved: boolean, ev: PointerEvent | null) => void, slack = 3) {
+  const x = e.clientX, y = e.clientY, el = e.target as Element | null, box = e.currentTarget as Element | null
+  // A finger that moves at once scrolls the page. One that rests for a moment picks the thing up, and one that is lifted again without moving asks for its menu.
+  const rest = e.pointerType === 'touch' && !!el && !still(el)
+  let on = false, held = !rest
+  const wait = rest ? window.setTimeout(() => { held = true; box?.classList.add('is-held'); navigator.vibrate?.(8) }, 320) : 0
+  const m = (ev: PointerEvent) => { const dx = ev.clientX - x, dy = ev.clientY - y, far = Math.hypot(dx, dy); if (!held) { if (far > 9) stop(null); return } if (!on && far < (rest ? 6 : slack)) return; if (!on) { on = true; document.body.classList.add('dragging') } ev.preventDefault(); move(dx, dy, ev) }
+  const scroll = (ev: TouchEvent) => { if (held && ev.cancelable) ev.preventDefault() }
+  const own = (ev: Event) => { if (rest && ev.isTrusted) { ev.preventDefault(); ev.stopPropagation() } }
+  const stop = (ev: PointerEvent | null) => {
+    clearTimeout(wait); box?.classList.remove('is-held'); document.body.classList.remove('dragging')
+    removeEventListener('pointermove', m); removeEventListener('pointerup', up); removeEventListener('pointercancel', no); removeEventListener('keydown', esc, true); removeEventListener('touchmove', scroll); removeEventListener('contextmenu', own, true)
+    end?.(on && !!ev, ev)
+    const menu = rest && held && !on && !!ev && !el!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, view: window }))
+    if (on || menu) { const k = (c: Event) => { c.stopPropagation(); c.preventDefault() }; addEventListener('click', k, { capture: true, once: true }); setTimeout(() => removeEventListener('click', k, true), rest ? 120 : 50) }
+  }
   const up = (ev: PointerEvent) => stop(ev), no = () => stop(null)
   const esc = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); stop(null) } }
   addEventListener('pointermove', m, { passive: false }); addEventListener('pointerup', up); addEventListener('pointercancel', no); addEventListener('keydown', esc, true)
+  if (rest) { addEventListener('touchmove', scroll, { passive: false }); addEventListener('contextmenu', own, true) }
 }
+/** Grips and handles that a finger can pull straight away: the page never scrolls from there. */
+const still = (t: Element) => { for (let q: Element | null = t, n = 0; q && n < 4; q = q.parentElement, n++) if (getComputedStyle(q).touchAction === 'none') return true; return false }
+// Safari lets a listener stop the page from scrolling only when there was one before the finger came down.
+if (touch) addEventListener('touchmove', () => {}, { passive: false })
 export const useUi = () => { const [, r] = useState(0); return () => r((n) => n + 1) }
 export function Seg<T extends string>({ value, set, list }: { value: T; set: (v: T) => void; list: [T, ReactNode][] }) { return <div className="seg" role="tablist">{list.map(([k, t]) => <button type="button" role="tab" aria-selected={k === value} key={k} className={cx(k === value && 'on')} onClick={() => set(k)}>{t}</button>)}</div> }
 export const people = () => [...S.people.values()].filter((p) => !p.off)

@@ -6,7 +6,7 @@ import { L, rtl } from '../i18n.ts'
 import { cx, menu, touch } from '../ui.tsx'
 import { colorItems } from '../pickers.tsx'
 import { aiOn } from '../aistore.ts'
-import { allMarked, indentCmd, outdentCmd, swap, toggleMark } from './pm.ts'
+import { allMarked, indentCmd, outdentCmd, toggleMark } from './pm.ts'
 import type { Ed } from './ed.ts'
 import { justMade, useEd } from './blocks.tsx'
 import { ask, blockItems, colorText, comment, linkPop, turnItems } from './menus.tsx'
@@ -45,10 +45,10 @@ export function Phone({ ed }: { ed: Ed }) {
     b(<ListChecks />, L('مهمة', 'To-do'), () => ed.turn(ids, 'todo')),
     b(<AtSign />, L('منشن', 'Mention'), () => { ed.view.focus(); ed.view.dispatch(ed.state.tr.insertText('@')) }),
     b(<ImageI />, L('صورة', 'Image'), () => { const id = bid(); justMade.add(id); ed.insert([schema.nodes.media.create({ id, k: 'image' })]) }), gap('g1'),
-    b(rtl() ? <IndentDecrease /> : <IndentIncrease />, L('للجوه', 'Indent'), () => { ed.run(indentCmd) }),
-    b(rtl() ? <IndentIncrease /> : <IndentDecrease />, L('للبرة', 'Outdent'), () => { ed.run(outdentCmd) }),
-    b(<ArrowUp />, L('فوق', 'Move up'), () => { ed.edit((tr) => swap(tr, ids, true)) }),
-    b(<ArrowDown />, L('تحت', 'Move down'), () => { ed.edit((tr) => swap(tr, ids, false)) }), gap('g2'),
+    b(rtl() ? <IndentDecrease /> : <IndentIncrease />, L('للجوه', 'Indent'), () => { ed.stop(); ed.run(indentCmd) }),
+    b(rtl() ? <IndentIncrease /> : <IndentDecrease />, L('للبرة', 'Outdent'), () => { ed.stop(); ed.run(outdentCmd) }),
+    b(<ArrowUp />, L('فوق', 'Move up'), () => { ed.shift(ids, true) }),
+    b(<ArrowDown />, L('تحت', 'Move down'), () => { ed.shift(ids, false) }), gap('g2'),
     b(<Undo2 />, L('تراجع', 'Undo'), () => ed.undo()), b(<Redo2 />, L('إعادة', 'Redo'), () => ed.redo()), gap('g3'),
     ...(ed.o.comment ? [b(<MessageSquare />, talk, () => comment(ed, ids))] : []),
     b(<Trash2 />, L('امسح', 'Delete'), () => ed.remove(ids)),

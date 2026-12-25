@@ -41,7 +41,7 @@ export function Tabs({ x, views, pick }: { x: Vw; views: View[]; pick: (id: stri
     ...(x.mayView ? [{ text: L('كرر العرض', 'Duplicate view'), icon: <Copy />, f: async () => { const n = await tryIt(call('view.dup', { id: v.id })); if (n) { putView(n); pick(n.id) } } }, ...(views.length > 1 ? [{ text: L('امسح العرض', 'Delete view'), icon: <Trash2 />, danger: true, f: () => { dropView(v) } }] : [])] as Item[] : []),
   ]
   const move = (e: React.PointerEvent, v: View) => {
-    if (!x.mayView || touch || e.button !== 0) return
+    if (!x.mayView || e.button !== 0) return
     const root = box.current!
     let to = '', after = false
     const clear = () => root.querySelectorAll('.db1,.da1').forEach((q) => q.classList.remove('db1', 'da1'))

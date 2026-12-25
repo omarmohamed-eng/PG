@@ -182,7 +182,7 @@ export function dragRows(e: React.PointerEvent, x: Vw, ids: string[], o: { root:
     cancelAnimationFrame(raf); ghost?.remove(); line?.remove(); zone?.classList.remove('into')
     o.root.querySelectorAll('.lifted').forEach((q) => q.classList.remove('lifted'))
     if (moved && spot) o.done(spot)
-  }, touch ? 9 : 4)
+  }, 4)
 }
 /** A row that is added at the end of a group. */
 export const AddLine = ({ on, text, cls }: { on: (e: React.MouseEvent) => void; text?: string; cls?: string }) => <button className={cx('addl', cls)} onClick={on}><Plus size={16} />{text || L('صفحة جديدة', 'New page')}</button>

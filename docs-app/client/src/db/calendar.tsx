@@ -49,7 +49,7 @@ export function Calendar({ x }: { x: Vw }) {
       if (!ok || to === from) return
       const [a, b] = span()
       setVals(x.db, [{ id: v.r.id, props: spanVals(v.r, p, undefined, { s: v.s + (a - v.a), e: v.e + (b - v.b), time: v.time }) }])
-    }, touch ? 9 : 4)
+    }, 4)
   }
   const more = (el: Element, d: number) => pop(el, () => <div className="calmore"><b>{dayName(dow(d), lang)} {fmtDate({ s: wallDay(d) }, x.env.now, lang)}</b><DayList x={now} d={d} evs={evs} p={p} look={look} /></div>, { w: 290 })
   const week = (l: number[], ev: Ev[], lim: number, nums: boolean) => <Week key={l[0]} x={now} p={p} days={l} evs={ev} lim={lim} nums={nums} month={mode === 'month' ? m0 : null} today={today} may={may} look={look} grab={grab} add={add} more={more} />
@@ -93,7 +93,7 @@ interface EvP { x: { current: Vw }; p: Prop; v: Ev; r: Row; col?: string; row?: 
 const CalEv = memo(function CalEv({ x, p, v, r, col, row, from = true, to = true, may, tint, grab }: EvP) {
   const q = x.current, props = q.shown.filter((o) => o.type !== 'title' && o.id !== p.id)
   return <div className={cx('cev', tint && 'c-' + tint + ' tinted', !from && 'nos', !to && 'noe')} data-r={r.id} role="button" tabIndex={0} style={{ gridColumn: col, gridRow: row }} onPointerDown={(e) => { if (grab && !(e.target as Element).closest('a,button')) grab(e, v, 'move') }} onClick={(e) => x.current.open(r.id, e)} onAuxClick={(e) => e.button === 1 && x.current.open(r.id, e)}
-    onContextMenu={(e) => { if (touch) return; e.preventDefault(); e.stopPropagation(); rowMenu({ x: e.clientX, y: e.clientY }, x.current, [r.id]) }} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) x.current.open(r.id, e) }}>
+    onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); rowMenu({ x: e.clientX, y: e.clientY }, x.current, [r.id]) }} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) x.current.open(r.id, e) }}>
     <span className="cev-t">{r.icon && <PIcon icon={r.icon} s={15} />}<span className="ell" dir="auto">{r.title || UNTITLED()}</span>{v.time && from && <small className="num">{clock(v.s, lang, p.date?.h24)}</small>}</span>
     {!!props.length && <CardProps props={props} r={r} db={q.db} may={q.may} wrap={q.cfg.wrap === true} />}
     {may && !touch && <>{from && <i className="cev-h hs" onPointerDown={(e) => grab?.(e, v, 's')} />}{to && <i className="cev-h he" onPointerDown={(e) => grab?.(e, v, 'e')} />}</>}</div>
@@ -137,7 +137,7 @@ function Hours({ x, p, days, evs, may, canAdd, look, add }: HoursP) {
     e.stopPropagation()
     const len = Math.max(q.e - q.s, 0), off = timeAt(e.clientX, e.clientY) - q.s
     let n = { s: q.s, e: q.e }
-    drag(e, (_x, _y, ev) => { edge(ev.clientY); const at = timeAt(ev.clientX, ev.clientY); n = k === 'move' ? { s: at - off, e: at - off + len } : { s: q.s, e: Math.max(q.s + HOUR / 4, q.a + (at % DAY)) }; if (k === 'move') { const d = startOfDay(at); n.s = Math.max(d, Math.min(d + DAY - HOUR / 4, n.s)); n.e = n.s + len } setG({ id: q.r.id, ...n }) }, (ok) => { if (!ok || (n.s === q.s && n.e === q.e)) return setG(null); setVals(v.db, [{ id: q.r.id, props: spanVals(q.r, p, undefined, { ...n, time: true }) }]) }, touch ? 9 : 4)
+    drag(e, (_x, _y, ev) => { edge(ev.clientY); const at = timeAt(ev.clientX, ev.clientY); n = k === 'move' ? { s: at - off, e: at - off + len } : { s: q.s, e: Math.max(q.s + HOUR / 4, q.a + (at % DAY)) }; if (k === 'move') { const d = startOfDay(at); n.s = Math.max(d, Math.min(d + DAY - HOUR / 4, n.s)); n.e = n.s + len } setG({ id: q.r.id, ...n }) }, (ok) => { if (!ok || (n.s === q.s && n.e === q.e)) return setG(null); setVals(v.db, [{ id: q.r.id, props: spanVals(q.r, p, undefined, { ...n, time: true }) }]) }, 4)
   }
   const draw = (e: React.PointerEvent) => {
     if (e.button || !canAdd || touch || p.type !== 'date' || (e.target as Element).closest('.cev')) return

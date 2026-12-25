@@ -1,5 +1,5 @@
 // The settings window: a person's own account, and the workspace for its admins.
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Activity, Bell, Bot, Building2, ChartNoAxesColumn, Copy, DatabaseBackup, Download, Globe, KeyRound, Link2, Mail, Paintbrush, Plug, Plus, Search, Shield, Smile, Trash2, Upload, User, UserPlus, Users, X, Monitor } from 'lucide-react'
 import { ApiError, call, copyText, pickFiles, upload } from './api.ts'
 import { ago, count, errText, L, lang, setLang, size, when } from './i18n.ts'
@@ -31,9 +31,11 @@ function SettingsWin({ close, first }: { close: () => void; first?: string }) {
   useT('me'); useT('team')
   const ws = isGuest() ? [] : WS.filter((x) => !x[4] || (x[4] === 'boss' ? S.ws.main && S.ws.role === 'owner' : isAdmin()))
   const cur = [...MINE, ...ws].some((x) => x[0] === t) ? t : 'me'
+  const tabs = useRef<HTMLElement>(null)
+  useEffect(() => { tabs.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }) }, [cur])
   const item = ([k, I, ar, en]: Tab) => <button key={k} className={cx('s-nav', cur === k && 'on')} onClick={() => setT(k)}><I /><span>{L(ar, en)}</span></button>
   const V = { me: Me, prefs: Prefs, notif: Notif, link: Links, ws: Ws, people: PeopleTab, sites: Sites, emoji: Emoji, safe: Safe, sso: Sso, mail: MailTab, ai: AiTab, stats: Stats, audit: Audit, copies: Copies }[cur] as () => ReactNode
-  return <div className="st"><aside><h6>{L('حسابي', 'Account')}</h6>{MINE.map(item)}{!!ws.length && <h6><bdi>{S.ws.name}</bdi></h6>}{ws.map(item)}</aside><main key={cur}><Ib className="st-x" tip={L('إغلاق', 'Close')} onClick={close}><X size={19} /></Ib><Suspense fallback={<Loading />}><V /></Suspense></main></div>
+  return <div className="st"><aside ref={tabs}><h6>{L('حسابي', 'Account')}</h6>{MINE.map(item)}{!!ws.length && <h6><bdi>{S.ws.name}</bdi></h6>}{ws.map(item)}</aside><main key={cur}><Ib className="st-x" tip={L('إغلاق', 'Close')} onClick={close}><X size={19} /></Ib><Suspense fallback={<Loading />}><V /></Suspense></main></div>
 }
 
 function Me() {

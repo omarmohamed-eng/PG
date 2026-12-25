@@ -10,11 +10,11 @@ import { safeLink } from '../../../shared/schema.ts'
 import { call, pickFiles, upload } from '../api.ts'
 import { env, loadDb, nameOf, oops, putRow, refOf, S, toast, tryIt, UNTITLED, useT, type Ref } from '../store.ts'
 import { errText, L, lang, size, when } from '../i18n.ts'
-import { ask, cx, drag, Face, Ib, menu, PIcon, pop, Spin, Tag, type Anchor, type Item } from '../ui.tsx'
+import { ask, cx, drag, Face, Ib, menu, onPhone, PIcon, pop, Spin, Tag, touch, type Anchor, type Item } from '../ui.tsx'
 import { cname, DatePick, PeoplePick, readDate } from '../pickers.tsx'
 import { openPage } from '../route.ts'
 import { addOpt, rowOf, setProp, setVal, setVals } from './core.tsx'
-import { TEXTY } from './types.tsx'
+import { PropIcon, TEXTY } from './types.tsx'
 
 /* ---------- showing ---------- */
 const LINKS = /(https?:\/\/[^\s<>"]+|(?<![\w@])[\w.+-]+@[\w-]+\.[\w.]+)/g
@@ -110,7 +110,7 @@ export function editCell(o: EditO): boolean {
   const now: any = p.type === 'title' ? r.title : r.props?.[p.id]
   const end = () => o.done?.('stay')
   if (p.type === 'checkbox') { put(!now); return true }
-  if (TEXTY.has(p.type)) { pop(el, (close) => <TextEdit p={p} v={now == null ? '' : String(p.type === 'number' && p.num?.fmt === 'percent' ? +(now * 100).toFixed(8) : now)} init={o.init} set={(t) => put(p.type === 'number' ? numFrom(t, p) : t)} close={close} done={o.done} />, { over: o.over !== false, match: true, w: 240, cls: 'mini cell-ed', onClose: end }); return true }
+  if (TEXTY.has(p.type)) { pop(el, (close) => <TextEdit p={p} v={now == null ? '' : String(p.type === 'number' && p.num?.fmt === 'percent' ? +(now * 100).toFixed(8) : now)} init={o.init} set={(t) => put(p.type === 'number' ? numFrom(t, p) : t)} close={close} done={o.done} />, { over: o.over !== false, match: true, w: 240, cls: onPhone() ? 'cell-ed' : 'mini cell-ed', onClose: end }); return true }
   switch (p.type) {
     case 'select': case 'status': case 'multi': pop(el, (close) => <OptPick db={db} p={p} value={now == null ? [] : Array.isArray(now) ? now : [now]} init={o.init} set={(v) => put(p.type === 'multi' ? v : v[0] ?? null)} close={close} mayDb={o.mayDb} />, { over: o.over !== false, w: 280, onClose: end }); return true
     case 'date': pop(el, (close) => <DatePick value={now} set={put} close={close} />, { onClose: end }); return true
@@ -146,12 +146,14 @@ function TextEdit({ p, v, init, set, close, done }: { p: Prop; v: string; init?:
   last.current = t
   useLayoutEffect(() => { const e = ref.current!; e.style.height = '0'; e.style.height = e.scrollHeight + 'px' }, [t])
   useEffect(() => { const e = ref.current!; e.focus({ preventScroll: true }); e.setSelectionRange(init != null ? 9e9 : 0, 9e9); return () => { if (last.current !== v) set(last.current) } }, [])
-  return <textarea ref={ref} rows={1} className="ted" dir={['url', 'email', 'phone', 'number'].includes(p.type) ? 'ltr' : 'auto'} inputMode={p.type === 'number' ? 'decimal' : p.type === 'email' ? 'email' : p.type === 'phone' ? 'tel' : p.type === 'url' ? 'url' : undefined} value={t} onChange={(e) => setT(p.type === 'title' ? e.target.value.replace(/[\r\n]+/g, ' ') : e.target.value)} onKeyDown={(e) => {
+  // A phone shows it above the keyboard, under the name of its column. Its Enter key makes a new line where a text can have more than one.
+  const small = onPhone(), box = <textarea ref={ref} rows={1} className="ted" enterKeyHint={small && p.type === 'text' ? 'enter' : 'done'} dir={['url', 'email', 'phone', 'number'].includes(p.type) ? 'ltr' : 'auto'} inputMode={p.type === 'number' ? 'decimal' : p.type === 'email' ? 'email' : p.type === 'phone' ? 'tel' : p.type === 'url' ? 'url' : undefined} value={t} onChange={(e) => setT(p.type === 'title' ? e.target.value.replace(/[\r\n]+/g, ' ') : e.target.value)} onKeyDown={(e) => {
     if (e.nativeEvent.isComposing) return
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); close(); done?.('down') } else if (e.key === 'Tab') { e.preventDefault(); close(); done?.(e.shiftKey ? 'prev' : 'next') }
+    if (e.key === 'Enter' && !e.shiftKey && !(small && p.type === 'text')) { e.preventDefault(); close(); done?.('down') } else if (e.key === 'Tab') { e.preventDefault(); close(); done?.(e.shiftKey ? 'prev' : 'next') }
     e.stopPropagation()
     if (e.key === 'Escape') { e.preventDefault(); close() }
   }} />
+  return small ? <div className="ted-p"><div className="row"><PropIcon p={p} s={15} /><span className="ell sp" dir="auto">{p.name}</span><button className="btn sm main" onClick={close}>{L('تم', 'Done')}</button></div>{box}</div> : box
 }
 
 /* ---------- choices ---------- */
@@ -179,7 +181,7 @@ export function OptPick({ db, p: p0, value, set, close, mayDb, init, plain }: { 
     {mayDb && <button className="ib s" aria-label={L('عدّل الاختيار', 'Edit option')} onClick={(e) => { e.stopPropagation(); optPop(e.currentTarget, db, p.id, o.id) }}><MoreHorizontal size={15} /></button>}
   </div>
   let n = 0
-  return <div className="menu opick"><div className="oin" onClick={(e) => (e.currentTarget.lastElementChild as HTMLElement).focus()}>{v.map((id) => { const o = optOf(p, id); return o && <Tag key={id} c={o.color} dot={p.type === 'status'}>{o.name}<button aria-label={L('شيل', 'Remove')} onClick={(e) => { e.stopPropagation(); put(v.filter((x) => x !== id)) }}><X size={11} /></button></Tag> })}<input autoFocus value={q} dir="auto" placeholder={v.length ? '' : L('اختار أو اكتب جديد', 'Pick one or type a new one')} onChange={(e) => { setQ(e.target.value); setAt(0) }} onKeyDown={key} /></div>
+  return <div className="menu opick"><div className="oin" onClick={(e) => (e.currentTarget.lastElementChild as HTMLElement).focus()}>{v.map((id) => { const o = optOf(p, id); return o && <Tag key={id} c={o.color} dot={p.type === 'status'}>{o.name}<button aria-label={L('شيل', 'Remove')} onClick={(e) => { e.stopPropagation(); put(v.filter((x) => x !== id)) }}><X size={11} /></button></Tag> })}<input autoFocus={!touch || !opts.length} value={q} dir="auto" placeholder={v.length ? '' : L('اختار أو اكتب جديد', 'Pick one or type a new one')} onChange={(e) => { setQ(e.target.value); setAt(0) }} onKeyDown={key} /></div>
     <div className="mlist olist">{!f && !flat.length && <div className="mempty">{L('اكتب اسم أول اختيار ودوس Enter', 'Type the first option and press Enter')}</div>}{groups.map((g) => <div key={g.k}>{g.name && <div className="mhead">{g.name}</div>}{g.l.map((o) => row(o, n++))}</div>)}
       {make && <div className={cx('mi', at === flat.length && 'at')} onPointerMove={() => setAt(flat.length)} onClick={create}><span className="mic"><Plus size={16} /></span><span className="mtx"><span>{L('اعمل ', 'Create ')}<Tag c="gray">{q.trim()}</Tag></span></span></div>}</div></div>
 }
@@ -227,7 +229,7 @@ export function RelPick({ db, p, r, value, set, close, plain }: { db: string; p:
   const make = !plain && !!f && !!d && !all.some((x) => fold(x.title) === f)
   const create = async () => { const n = await tryIt(call('row.add', { db: far, title: q.trim() })); if (n) { putRow(far, n); add(n.id) } }
   const line = (id: string, on: boolean, n = -1) => <div key={id} className={cx('mi', n === at && 'at')} onPointerMove={() => n >= 0 && n !== at && setAt(n)} onClick={(e) => (on ? openPage(id, e) : add(id))}><span className="mtx"><span><PageTag id={id} link={false} /></span></span>{on && <button className="ib s" aria-label={L('شيل', 'Remove')} onClick={(e) => { e.stopPropagation(); put(v.filter((x) => x !== id)) }}><X size={14} /></button>}</div>
-  return <div className="menu"><div className="msearch"><input autoFocus value={q} dir="auto" placeholder={d ? L(`ابحث في ${d.page.title || UNTITLED()}`, `Search ${d.page.title || UNTITLED()}`) : L('ابحث', 'Search')} onChange={(e) => { setQ(e.target.value); setAt(0) }} onKeyDown={(e) => { const n = free.length + (make ? 1 : 0); if (e.key === 'ArrowDown') { e.preventDefault(); setAt((a) => (a + 1) % Math.max(1, n)) } if (e.key === 'ArrowUp') { e.preventDefault(); setAt((a) => (a - 1 + n) % Math.max(1, n)) } if (e.key === 'Enter') { e.preventDefault(); if (free[at]) add(free[at].id); else if (make) create() } if (e.key === 'Backspace' && !q && v.length) put(v.slice(0, -1)); if (e.key !== 'Escape') e.stopPropagation() }} /></div>
+  return <div className="menu"><div className="msearch"><input autoFocus={!touch} value={q} dir="auto" placeholder={d ? L(`ابحث في ${d.page.title || UNTITLED()}`, `Search ${d.page.title || UNTITLED()}`) : L('ابحث', 'Search')} onChange={(e) => { setQ(e.target.value); setAt(0) }} onKeyDown={(e) => { const n = free.length + (make ? 1 : 0); if (e.key === 'ArrowDown') { e.preventDefault(); setAt((a) => (a + 1) % Math.max(1, n)) } if (e.key === 'ArrowUp') { e.preventDefault(); setAt((a) => (a - 1 + n) % Math.max(1, n)) } if (e.key === 'Enter') { e.preventDefault(); if (free[at]) add(free[at].id); else if (make) create() } if (e.key === 'Backspace' && !q && v.length) put(v.slice(0, -1)); if (e.key !== 'Escape') e.stopPropagation() }} /></div>
     <div className="mlist">{!!v.length && <><div className="mhead">{L('مرتبطة', 'Linked')}</div>{v.map((id) => line(id, true))}<div className="msep" /></>}{err ? <div className="mempty">{L('ماعندكش صلاحية للجدول التاني.', 'You cannot open the other database.')}</div> : !d ? <div className="mempty"><Spin /></div> : <><div className="mhead">{L('اربط صفحة', 'Link a page')}</div>{free.map((x, n) => line(x.id, false, n))}{!free.length && !make && <div className="mempty">{L('مفيش صفحات تانية', 'No other pages')}</div>}</>}
       {make && <div className={cx('mi', at === free.length && 'at')} onClick={create}><span className="mic"><Plus size={16} /></span><span className="mtx"><span>{L('صفحة جديدة: ', 'New page: ')}<b>{q.trim()}</b></span></span></div>}</div></div>
 }

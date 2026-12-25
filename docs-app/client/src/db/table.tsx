@@ -202,8 +202,10 @@ class Grid {
   /** A press on a cell chooses it; moving on to other cells chooses them all. */
   down = (e: React.PointerEvent) => {
     const t = e.target as Element, c = t.closest('[data-c]') as HTMLElement | null, l = c?.closest('.tr[data-k]') as HTMLElement | null
-    if (e.button !== 0 || !c || !l || touch || t.closest('a,button,.vr,.gut')) return
+    if (e.button !== 0 || !c || !l || t.closest('a,button,.vr,.gut')) return
     const k = l.dataset.k!, i = +c.dataset.c!
+    // A finger scrolls the table, or carries the whole row after resting on it.
+    if (touch) { const line = this.lines[this.at.get(k) ?? -1]; if (line) startDrag(this, { button: 0, clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, pointerType: e.pointerType, target: t, currentTarget: l } as unknown as React.PointerEvent, line); return }
     if (e.shiftKey && this.sel) { e.preventDefault(); this.set({ ...this.sel, r2: k, c2: i }); this.focus(); this.skip = true; return }
     this.skip = false
     if (this.picked.size) { this.picked = new Set(); this.redraw() }
@@ -350,7 +352,7 @@ function Th({ t, x, m, i }: { t: Grid; x: Vw; m: Meta; i: number }) {
   }
   /** Double-clicking the edge makes the column as wide as its longest value. */
   const fit = () => { const r = document.createRange(); let w = 0; for (const c of [...t.body.querySelectorAll<HTMLElement>(`.tr[data-k] > [data-c="${i}"]`), t.head.querySelector<HTMLElement>(`[data-i="${i}"] .pn`)!]) { r.selectNodeContents(c); const h = c.classList.contains('td') ? c : null; h?.classList.add('fitting'); w = Math.max(w, r.getBoundingClientRect().width + 24); h?.classList.remove('fitting') } x.set({ widths: { ...(x.cfg.widths || {}), [p.id]: Math.round(Math.max(72, Math.min(640, w))) } }) }
-  const move = (e: React.PointerEvent) => { if (!x.mayView || touch || e.button !== 0) return; dragColumn(e, t.head, p.id, (to, after) => { const o = t.cols.map((q) => q.id).filter((q) => q !== p.id); o.splice(o.indexOf(to) + (after ? 1 : 0), 0, p.id); const rest = x.props.map((q) => q.id).filter((q) => !o.includes(q)); x.set({ order: [...o, ...rest] }) }, '.th') }
+  const move = (e: React.PointerEvent) => { if (!x.mayView || e.button !== 0) return; dragColumn(e, t.head, p.id, (to, after) => { const o = t.cols.map((q) => q.id).filter((q) => q !== p.id); o.splice(o.indexOf(to) + (after ? 1 : 0), 0, p.id); const rest = x.props.map((q) => q.id).filter((q) => !o.includes(q)); x.set({ order: [...o, ...rest] }) }, '.th') }
   return <div className={cx(m.cls, 'th')} style={m.style} data-i={i} data-col={p.id}><button className="th-b" data-tip={p.desc || undefined} onPointerDown={move} onClick={(e) => propMenu(e.currentTarget, x, p)} onContextMenu={(e) => { e.preventDefault(); propMenu(e.currentTarget, x, p) }}><PropName p={p} s={15} /><FillMark db={x.db} p={p} /></button>{x.mayView && !touch && <span className="th-r1" onPointerDown={size} onDoubleClick={fit} />}</div>
 }
 

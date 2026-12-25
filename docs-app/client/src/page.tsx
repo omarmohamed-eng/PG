@@ -6,7 +6,7 @@ import { B, docText } from '../../shared/schema.ts'
 import { call, copyText } from './api.ts'
 import { ago, count, keyOf, L, rtl, when } from './i18n.ts'
 import { addRefs, bump, knowPeople, loadDb, local, nameOf, on, oops, putPage, S, setLocal, toast, tryIt, UNTITLED, useT } from './store.ts'
-import { ask, cx, drag, Face, Faces, Grow, Ib, keys, Loading, menu, PIcon, pop, popOpen, Safe, Seg, Sw, touch, useSize, winOpen, type Item, MenuOf } from './ui.tsx'
+import { ask, cx, drag, Face, Faces, Grow, Ib, keys, Loading, menu, onPhone, PIcon, pop, popOpen, Safe, Seg, Sw, touch, useSize, winOpen, type Item, MenuOf } from './ui.tsx'
 import { closeDoc, openDoc, presence, unwatch, watch } from './live.ts'
 import { go, leaving, openPage, pagePath, setQuery, useRoute } from './route.ts'
 import { copyLink, dup, fresh, mayEdit, mayFull, movePop, setPage, setTitle, spaceIcon, star, trash } from './actions.tsx'
@@ -219,6 +219,7 @@ function pageMenu(a: Element, id: string, x: { ed: Ed | null; o: Open; setPanel:
       { sep: true },
       ...(can ? [{ text: L('النسخ القديمة', 'Version history'), icon: <FileClock />, f: () => { historyWin(id) } } as Item] : []),
       ...(aiOn() ? [{ text: L('اسأل المساعد', 'Ask the assistant'), icon: <Sparkles />, hint: keys('Mod+J'), f: () => { x.setPanel('ai') } } as Item] : []),
+      ...(S.me?.id && onPhone() ? [{ text: L('التعليقات', 'Comments'), icon: <MessageSquare />, right: <small className="dim num">{threadsOf(id).filter((t) => !t.done).length || ''}</small>, f: () => { x.setPanel('talk') } } as Item] : []),
       ...(S.me?.id ? [{ text: L('النشاط ومين شافها', 'Activity and views'), icon: <Activity />, f: () => { x.setPanel('news') } } as Item, { text: L('يوصلني إيه', 'Notify me'), icon: <BellRing />, sub: () => <MenuOf items={followItems(id)} />, subW: 280 } as Item] : []),
       ...(full && !isDb ? [{ text: p.verify ? L('التوثيق', 'Verification') : L('وثّق الصفحة', 'Verify page'), icon: <BadgeCheck />, desc: p.verify ? L('من ', 'By ') + nameOf(p.verify.by) : undefined, sub: () => <MenuOf items={verifyItems(p)} />, subW: 230 } as Item] : []),
       ...(can && !bin && (!fed || from.keep) ? [{ sep: true } as Item, { text: L('انقل للمهملات', 'Move to trash'), icon: <Trash2 />, danger: true, f: () => { trash([id]) } } as Item] : []),
@@ -261,7 +262,9 @@ function Head({ p, o, ed, may, talkOk, onTalk, row }: { p: PageMeta; o: Open; ed
     {may && !p.cover && <button onClick={() => { setPage(p.id, { cover: randomCover() }) }}><Pic size={16} />{L('غلاف', 'Add cover')}</button>}
     {talkOk && !p.tpl && p.opt.comments !== 'off' && <button onClick={onTalk}><MessageSquare size={16} />{L('تعليق', 'Add comment')}</button>}
   </div>
-  return <header className="p-head">
+  // A finger has no hover, so these show while the title is being written, and a moment longer: what is tapped next must not move away.
+  const [near, setNear] = useState(false), off = useRef(0)
+  return <header className={cx('p-head', near && 'is-near')} onFocusCapture={(e) => { if ((e.target as Element).closest('.p-title, .p-acts')) { clearTimeout(off.current); setNear(true) } }} onBlurCapture={() => { off.current = window.setTimeout(() => setNear(false), 400) }}>
     {acts}
     <div className="p-t">
       {p.icon && <button className="p-icon" disabled={!may} aria-label={L('غيّر الأيقونة', 'Change icon')} onClick={icon}><PIcon icon={p.icon} s={look.v === 'classic' ? 62 : 36} /></button>}

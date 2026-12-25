@@ -68,7 +68,7 @@ export function Timeline({ x }: { x: Vw }) {
   const mid = useRef<number | null>(null)
   useLayoutEffect(() => {
     if (!w || !p) return
-    if (mid.current == null) { let t = today + room * 0.22; const l = [...spans.values()], a = today - room * 0.28, b = a + room; if (l.length && !l.some((s) => s.e > a && s.s < b)) { const n = l.reduce((q, s) => (Math.abs(s.s - today) < Math.abs(q.s - today) ? s : q)); t = n.s + room * 0.3 } mid.current = t }
+    if (mid.current == null) { const seen = view / px; let t = today + seen * 0.22; const l = [...spans.values()], a = today - seen * 0.28, b = a + seen; if (l.length && !l.some((s) => s.e > a && s.s < b)) { const n = l.reduce((q, s) => (Math.abs(s.s - today) < Math.abs(q.s - today) ? s : q)); t = n.s + seen * 0.3 } mid.current = t }
     to(X(mid.current) - view / 2); setAt(pos())
   }, [z, lo, w > 0, side > 0])
   const roll = () => {
@@ -94,7 +94,7 @@ export function Timeline({ x }: { x: Vw }) {
     e.stopPropagation()
     const from = timeAt(e.clientX), whole = s.time ? 0 : DAY
     let n: Span = s
-    drag(e, (_x, _y, q) => { edge(q.clientX); const d = timeAt(q.clientX) - from; if (k === 'move') { const st = snap(s.s + d, s.time); n = { ...s, s: st, e: st + (s.e - s.s) } } else if (k === 's') n = { ...s, s: Math.min(snap(s.s + d, s.time), s.e) }; else n = { ...s, e: Math.max(snap(s.e + whole + d, s.time) - whole, s.s) }; setMv({ id: r.id, ...n }) }, (ok) => { setMv(null); if (ok && (n.s !== s.s || n.e !== s.e)) setVals(x.db, [{ id: r.id, props: spanVals(r, p, end, n) }]) }, touch ? 9 : 3)
+    drag(e, (_x, _y, q) => { edge(q.clientX); const d = timeAt(q.clientX) - from; if (k === 'move') { const st = snap(s.s + d, s.time); n = { ...s, s: st, e: st + (s.e - s.s) } } else if (k === 's') n = { ...s, s: Math.min(snap(s.s + d, s.time), s.e) }; else n = { ...s, e: Math.max(snap(s.e + whole + d, s.time) - whole, s.s) }; setMv({ id: r.id, ...n }) }, (ok) => { setMv(null); if (ok && (n.s !== s.s || n.e !== s.e)) setVals(x.db, [{ id: r.id, props: spanVals(r, p, end, n) }]) }, 3)
   }, link: (e: React.PointerEvent, r: Row) => {
     e.stopPropagation()
     const q = inn.current!.getBoundingClientRect(), d0 = (e.currentTarget as Element).getBoundingClientRect(), sx = d0.left + d0.width / 2 - (rt ? q.right : q.left), sy = d0.top + d0.height / 2 - q.top
@@ -151,9 +151,9 @@ const TRow = memo(function TRow({ x, r, open, kids, depth, nest, side, s, l0, w0
   // A name that does not fit inside its bar stands beside it.
   const txt = useRef<HTMLSpanElement>(null), [out, setOut] = useState(false)
   useLayoutEffect(() => { if (txt.current) setOut(txt.current.offsetWidth > w0 + (out ? -10 : 1)) }, [r, w0, props.length])
-  const menuAt = (e: React.MouseEvent) => { if (touch) return; e.preventDefault(); rowMenu({ x: e.clientX, y: e.clientY }, x.current, [r.id]) }
+  const menuAt = (e: React.MouseEvent) => { e.preventDefault(); rowMenu({ x: e.clientX, y: e.clientY }, x.current, [r.id]) }
   return <div className={cx('tlr', on && 'on')} data-r={r.id} onContextMenu={menuAt}>
-    {!!side && <div className="tl-c" style={{ width: side, paddingInlineStart: 10 + depth * 20 }} onPointerDown={(e) => { if (!touch && !(e.target as Element).closest('button')) f.order(e, r) }} onClick={(e) => { e.stopPropagation(); x.current.open(r.id, e) }}>{nest && (kids ? <button className={cx('ib s tgl', open && 'open')} aria-expanded={open} aria-label={L('المهام الفرعية', 'Sub-items')} onClick={(e) => { e.stopPropagation(); f.flip(r.id) }}><ChevronRight size={15} /></button> : <i className="lgap" />)}<RowTitle r={r} /></div>}
+    {!!side && <div className="tl-c" style={{ width: side, paddingInlineStart: 10 + depth * 20 }} onPointerDown={(e) => { if (!(e.target as Element).closest('button')) f.order(e, r) }} onClick={(e) => { e.stopPropagation(); x.current.open(r.id, e) }}>{nest && (kids ? <button className={cx('ib s tgl', open && 'open')} aria-expanded={open} aria-label={L('المهام الفرعية', 'Sub-items')} onClick={(e) => { e.stopPropagation(); f.flip(r.id) }}><ChevronRight size={15} /></button> : <i className="lgap" />)}<RowTitle r={r} /></div>}
     <div className="tl-l" style={{ width: full }} data-none={s || !may ? undefined : ''}>{s && <div className={cx('tl-x', tint && 'c-' + tint + ' tinted', out && 'out')} role="button" tabIndex={0} aria-label={r.title} style={{ insetInlineStart: l0, width: w0 }} onPointerDown={(e) => { if (!(e.target as Element).closest('a,button')) f.grab(e, r, 'move') }} onClick={(e) => { e.stopPropagation(); x.current.open(r.id, e) }} onAuxClick={(e) => e.button === 1 && x.current.open(r.id, e)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) x.current.open(r.id, e) }}>
       <span className="tl-t" ref={txt} style={{ insetInlineStart: side + 1 }}>{r.icon && <PIcon icon={r.icon} s={16} />}<span className="tl-n" dir="auto">{r.title || UNTITLED()}</span>{!!props.length && <CardProps props={props} r={r} db={v.db} may={v.may} />}</span>
       {may && <><i className="tl-e hs" onPointerDown={(e) => f.grab(e, r, 's')} /><i className="tl-e he" onPointerDown={(e) => f.grab(e, r, 'e')} /></>}{dep && <i className="tl-k" data-tip={L('اسحب لمهمة تانية عشان تستنى دي', 'Drag to a page that waits for this one')} onPointerDown={(e) => f.link(e, r)} />}</div>}

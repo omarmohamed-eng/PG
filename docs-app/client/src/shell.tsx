@@ -30,7 +30,7 @@ export function ghost(text: string) { const g = document.createElement('div'); g
 /** Lets other parts of the screen take a page dragged from the side list (the page body does). */
 export const pageDrop: { over: ((ev: PointerEvent, id: string) => boolean) | null; drop: ((ev: PointerEvent, id: string) => void) | null; off: (() => void) | null } = { over: null, drop: null, off: null }
 function dragLeaf(e: PE, id: string, fav: boolean) {
-  if (e.button || touch) return
+  if (e.button) return
   const p = S.pages.get(id)
   if (!p || (!fav && !mayFull(p))) return
   let to: null | (() => void) = null

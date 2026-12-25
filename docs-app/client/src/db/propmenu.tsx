@@ -8,7 +8,7 @@ import { fmtDate, wallDay } from '../../../shared/dates.ts'
 import { call } from '../api.ts'
 import { env, loadDb, refOf, S, tryIt, useT } from '../store.ts'
 import { L, lang } from '../i18n.ts'
-import { ask, cx, Face, Ib, Loading, Menu, menu, people, pop, Seg, Sw, Tag, type Anchor, type Item } from '../ui.tsx'
+import { ask, cx, Face, Ib, Loading, Menu, menu, people, pop, Seg, Sw, Tag, touch, type Anchor, type Item } from '../ui.tsx'
 import { cname, PagePick, pickIcon } from '../pickers.tsx'
 import { aiOn } from '../aistore.ts'
 import { feedName } from '../feedkinds.tsx'
@@ -210,7 +210,7 @@ function NewProp({ x, o, close, el }: { x: Pick<Vw, 'db' | 'v' | 'props'>; o: Ne
     }, 80)
   }
   if (rel) return <RelNew h={{ db: x.db }} title={name} done={(r) => make('relation', { name: name.trim() || r.title, prop: { relation: { db: r.db, ...(r.limit ? { limit: 1 } : {}) } }, two: r.two, backName: r.name })} />
-  return <Menu close={close} search={L('ابحث عن نوع', 'Search types')} top={<div className="phd"><input className="inp sm" dir="auto" autoFocus value={name} placeholder={L('اسم العمود', 'Property name')} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); make('text') } if (e.key !== 'Escape' && !e.key.startsWith('Arrow')) e.stopPropagation() }} /></div>} items={[{ head: L('النوع', 'Type') }, ...TYPES.filter(([t]) => !o.only || o.only.includes(t as PropType)).map(([t, ar, en]): Item => ({ id: t, ...typeRow(t), find: ar + ' ' + en, keep: t === 'relation', f: () => (t === 'relation' ? setRel(true) : make(t)) })), ...(aiOn() && !o.only ? [{ head: L('بيتملا بالذكاء الاصطناعي', 'Filled by AI') } as Item, ...AI_NEW.map(([k, t, ar, en, da, de]): Item => ({ id: 'ai:' + k, text: L(ar, en), desc: L(da, de), icon: <Sparkles />, find: ar + ' ' + en + ' ai ذكاء', f: () => make(t, { name: name.trim() || L(ar, en) }, k) }))] : [])]} />
+  return <Menu close={close} search={L('ابحث عن نوع', 'Search types')} top={<div className="phd"><input className="inp sm" dir="auto" autoFocus={!touch} value={name} placeholder={L('اسم العمود', 'Property name')} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); make('text') } if (e.key !== 'Escape' && !e.key.startsWith('Arrow')) e.stopPropagation() }} /></div>} items={[{ head: L('النوع', 'Type') }, ...TYPES.filter(([t]) => !o.only || o.only.includes(t as PropType)).map(([t, ar, en]): Item => ({ id: t, ...typeRow(t), find: ar + ' ' + en, keep: t === 'relation', f: () => (t === 'relation' ? setRel(true) : make(t)) })), ...(aiOn() && !o.only ? [{ head: L('بيتملا بالذكاء الاصطناعي', 'Filled by AI') } as Item, ...AI_NEW.map(([k, t, ar, en, da, de]): Item => ({ id: 'ai:' + k, text: L(ar, en), desc: L(da, de), icon: <Sparkles />, find: ar + ' ' + en + ' ai ذكاء', f: () => make(t, { name: name.trim() || L(ar, en) }, k) }))] : [])]} />
 }
 /** Which database to link to, how many pages, and whether it shows on both sides. */
 export function RelNew({ h, done, title }: { h: Host; done: (r: { db: string; title: string; limit: boolean; two: boolean; name: string }) => void; title?: string }) {

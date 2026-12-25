@@ -2,7 +2,7 @@
 import type { ComponentType } from 'react'
 import { EditorState, Plugin, PluginKey, Selection, TextSelection, type Command, type Transaction } from 'prosemirror-state'
 import { Decoration, DecorationSet, EditorView, type NodeView, type ViewMutationRecord } from 'prosemirror-view'
-import { type Node } from 'prosemirror-model'
+import { type Node, type ResolvedPos } from 'prosemirror-model'
 import { keymap } from 'prosemirror-keymap'
 import { baseKeymap, chainCommands, selectNodeBackward, selectNodeForward } from 'prosemirror-commands'
 import { gapCursor } from 'prosemirror-gapcursor'
@@ -38,6 +38,31 @@ export const hooks = {
 export { dirOf }
 const h = (tag: string, cls = '', ...kids: (HTMLElement | string)[]) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e }
 
+/* The shared editing keeps places by the letters around them, and a block that was carried is a new block to it. So each step
+   also remembers the caret by its block, and undoing puts it back where the change was made. */
+type Caret = { a: [id: string, off: number]; h: [id: string, off: number] } | null
+const caretKey = new PluginKey<Caret>('caret')
+const caretOf = (s: EditorState): Caret => {
+  const at = ($p: ResolvedPos): [string, number] | null => { const b = blockAt($p); return b && [b.node.attrs.id, $p.pos - b.pos] }
+  const a = picked(s).length ? null : at(s.selection.$anchor), h = a && at(s.selection.$head)
+  return a && h && { a, h }
+}
+const keepCaret = () => new Plugin<Caret>({
+  key: caretKey,
+  state: { init: () => null, apply: (_tr, _was, old) => caretOf(old) },
+  view: (view) => {
+    const m = yUndoPluginKey.getState(view.state)?.undoManager
+    m?.on('stack-item-added', (e: any) => { e.stackItem.meta.set('caret', caretKey.getState(view.state)) })
+    m?.on('stack-item-popped', (e: any) => {
+      const c: Caret = e.stackItem.meta.get('caret'), { doc, tr } = view.state
+      const at = ([id, off]: [string, number]) => { const f = find(doc, id); return f && doc.resolve(Math.min(f.pos + off, f.pos + f.node.nodeSize - 1)) }
+      const a = c && at(c.a), h = c && at(c.h)
+      if (a && h) view.dispatch(tr.setSelection(TextSelection.between(a, h)).scrollIntoView())
+    })
+    return {}
+  },
+})
+
 /** Every page that is open in this tab, for work that ends while another page is showing. */
 export const editors = new Set<Ed>()
 export class Ed {
@@ -66,7 +91,7 @@ export class Ed {
       const f = this.d.doc.getXmlFragment('body')
       const r = initProseMirrorDoc(f, schema)
       doc = r.doc
-      ps.push(ySyncPlugin(f, { mapping: r.mapping }), yUndoPlugin())
+      ps.push(ySyncPlugin(f, { mapping: r.mapping }), yUndoPlugin(), keepCaret())
       if (S.me?.id) ps.push(yCursorPlugin(this.d.aw, { cursorBuilder: cursorOf, selectionBuilder: (u: any) => ({ style: `background-color:${u.color}2e`, class: 'y-sel' }) }))
     } else doc = schema.nodeFromJSON(o.json!)
     ps.push(...this.plugins())
@@ -316,7 +341,7 @@ export class Ed {
       return true
     }
     if (!this.o.edit) { if (e.key === 'ArrowUp') return go(-1); if (e.key === 'ArrowDown') return go(1); if (e.key === 'Escape') return this.letGo(); return false }
-    if (mod && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { this.edit((tr) => { const ok = swap(tr, ids, e.key === 'ArrowUp'); if (ok) pickBlocks(tr, ids); return ok }); return true }
+    if (mod && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { this.shift(ids, e.key === 'ArrowUp'); return true }
     if (e.key === 'ArrowUp' && !mod) return go(-1)
     if (e.key === 'ArrowDown' && !mod) return go(1)
     if (e.key === 'Escape') return this.letGo()
@@ -328,12 +353,22 @@ export class Ed {
     if (!mod && !e.altKey && e.key.length === 1) return true
     return false
   }
+  /** Moves blocks one place up or down. What was chosen, or the caret, goes along. */
+  shift(ids: string[], up: boolean) {
+    const had = this.picked().length, s = this.state.selection, b = blockAt(s.$from), off = b ? s.from - b.pos : 0
+    this.edit((tr) => {
+      if (!swap(tr, ids, up)) return false
+      const f = !had && find(tr.doc, ids[0])
+      if (had) pickBlocks(tr, ids); else if (f) tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(f.pos + off, tr.doc.content.size))))
+      tr.scrollIntoView()
+    })
+  }
   private keys(): Record<string, Command> {
     const ed = this
     const ids = (f: (ids: string[]) => void): Command => () => { const i = ed.current(); if (!i.length || !ed.o.edit) return false; f(i); return true }
     const m = (n: string, a?: any): Command => (s, d) => (ed.o.edit ? (s.selection.empty && ed.picked().length ? ids((l) => ed.markAll(l, n, a))(s, d) : toggleMark(n, a)(s, d)) : false)
     const into = (t: Into): Command => ids((i) => ed.turn(i, t))
-    const moveUD = (up: boolean): Command => ids((i) => { const had = ed.picked().length; const s = ed.state.selection; const b = blockAt(s.$from); const off = b ? s.from - b.pos : 0; ed.edit((tr) => { const ok = swap(tr, i, up); if (!ok) return false; if (had) pickBlocks(tr, i); else { const f = find(tr.doc, i[0]); if (f) tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(f.pos + off, tr.doc.content.size)))) } tr.scrollIntoView(); return true }) })
+    const moveUD = (up: boolean): Command => ids((i) => ed.shift(i, up))
     // The browser gives up on these keys when the page begins or ends with something that is not text, such as a table of data.
     const edge = (end: boolean, more = false): Command => (s, d) => {
       const { doc } = s
