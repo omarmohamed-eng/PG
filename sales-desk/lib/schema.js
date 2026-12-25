@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY,user_id INTEGER,name T
 CREATE TABLE IF NOT EXISTS tokens(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,name TEXT NOT NULL,hash TEXT NOT NULL UNIQUE,last_used TEXT,at TEXT NOT NULL);`;
 const COLS = {
   users: { prefs: "TEXT NOT NULL DEFAULT '{}'", goals: "TEXT NOT NULL DEFAULT '{}'", ics: 'TEXT' },
-  companies: { social: 'TEXT', branches: 'INTEGER', x: "TEXT NOT NULL DEFAULT '{}'", tags: "TEXT NOT NULL DEFAULT ''", parent_id: 'INTEGER', import_id: 'INTEGER' },
+  companies: { social: 'TEXT', branches: 'INTEGER', tool: 'TEXT', platform: 'TEXT', site_note: 'TEXT', x: "TEXT NOT NULL DEFAULT '{}'", tags: "TEXT NOT NULL DEFAULT ''", parent_id: 'INTEGER', import_id: 'INTEGER' },
   contacts: { x: "TEXT NOT NULL DEFAULT '{}'" },
   deals: { x: "TEXT NOT NULL DEFAULT '{}'", items: "TEXT NOT NULL DEFAULT '[]'", checks: "TEXT NOT NULL DEFAULT '[]'", prob: 'INTEGER', notes: 'TEXT' },
   stages: { pipeline_id: 'INTEGER NOT NULL DEFAULT 1', checklist: "TEXT NOT NULL DEFAULT '[]'" },

@@ -40,7 +40,7 @@ module.exports = function core(db, opts = {}) {
     if (/مؤكد|فريق أو مكتب/.test(c.egypt || '')) add('egyptSure', 'بيشتغلوا مع مصر');
     else if (/مؤشر/.test(c.egypt || '')) add('egyptHint', 'فيه مؤشر إنهم بيشتغلوا ريموت');
     if (c.agency) add('agency', 'بيشتغلوا مع وكالة بره');
-    if (/MoEngage|Klaviyo|Braze|CleverTap|HubSpot|Salesforce|Mailchimp|WebEngage/i.test(c.why || '')) add('tool', 'عندهم أداة CRM');
+    if (c.tool || /MoEngage|Klaviyo|Braze|CleverTap|HubSpot|Salesforce|Mailchimp|WebEngage/i.test(c.why || '')) add('tool', 'عندهم أداة CRM');
     if (/كبار/.test(c.segment || '')) add('big', 'من كبار السوق');
     else if (/خبرة/.test(c.segment || '')) add('mid', 'أصحاب خبرة');
     if (c.branches >= 3) add('chain', 'عندها 3 فروع أو أكتر');
@@ -71,7 +71,7 @@ module.exports = function core(db, opts = {}) {
       why: g('why', 'ليه عميل محتمل'), pitch: g('pitch', 'نعرض عليهم إيه') || (d ? d[1] : ''), contact_role: g('contact_role', 'نكلم مين'),
       first_message: g('first_message', 'الرسالة الأولى') || (d ? d[2].replace('{company}', name) : ''), evidence: g('evidence', 'رابط الدليل'),
       egypt: g('egypt', 'الشغل مع مصر / ريموت').replace('غير معروف', ''), egypt_note: g('egypt_note', 'الدليل'), source: g('source', 'المصدر'), map: g('map', 'الخريطة'),
-      agency: g('agency', 'الوكالة الهندية', 'الوكالة الحالية أو السابقة'), site_check: g('site_check', 'تأكيد الموقع'), source_id: g('source_id', 'id'), social: /^https:\/\//.test(g('social', 'السوشيال')) ? g('social', 'السوشيال') : '', branches: Number(g('branches', 'الفروع المرصودة')) || null,
+      agency: g('agency', 'الوكالة الهندية', 'الوكالة الحالية أو السابقة'), site_check: g('site_check', 'تأكيد الموقع'), source_id: g('source_id', 'id'), tool: g('tool', 'أداة على الموقع'), platform: g('platform', 'منصة المتجر'), site_note: g('site_note', 'فحص الموقع'), social: /^https:\/\//.test(g('social', 'السوشيال')) ? g('social', 'السوشيال') : '', branches: Number(g('branches', 'الفروع المرصودة')) || null,
       consent: g('consent', 'موافق على الرسائل؟'), notes: g('notes', 'ملاحظات'), name_key: U.nameKey(name),
       _x: Object.fromEntries(Object.entries(r).filter(([k, v]) => /^x:\d+$/.test(k) && v).map(([k, v]) => ['f' + k.slice(2), v])), _status: g('status', 'حالة التواصل'), _owner: g('owner', 'المسؤول'), _last: g('last_contact', 'تاريخ آخر تواصل'),
     };
@@ -127,6 +127,20 @@ module.exports = function core(db, opts = {}) {
       if (userId) audit(userId, `استيراد ${rows.length} صف: ${res.added} جديد و${res.merged} موجود قبل كده`);
     });
     if (scoreRules().length) rescoreAll();
+    return res;
+  }
+
+  /** A corrected list: each item is { id, old, new } in list columns. A value changes only where nobody on the team changed it. */
+  function refreshRows(items) {
+    const res = { rows: items.length, changed: 0, missing: 0, kept: 0 }, w = db.setting('score', {}), empty = (v) => (v === null || v === undefined ? '' : v);
+    db.tx(() => { for (const it of items) {
+      const c = db.get('SELECT * FROM companies WHERE source_id=?', it.id); if (!c) { res.missing++; continue; }
+      const a = normalise(it.old), b = normalise(it.new), ch = {};
+      for (const k of Object.keys(b)) if (k[0] !== '_' && k !== 'source_id' && k !== 'name_key' && empty(a[k]) !== empty(b[k])) { if (empty(c[k]) === empty(a[k])) ch[k] = b[k]; else if (empty(c[k]) !== empty(b[k])) res.kept++; }
+      if (it.customer && c.status === 'new') { ch.status = 'customer'; act(c.id, null, 'system', 'من القايمة: شغالين معانا بالفعل'); }
+      if (!Object.keys(ch).length) continue;
+      db.update('companies', c.id, { ...ch, updated_at: now(), score: score({ ...c, ...ch }, w).score }); res.changed++;
+    } });
     return res;
   }
 
@@ -493,5 +507,5 @@ module.exports = function core(db, opts = {}) {
     });
   }
 
-  return { outcomes, lists, statuses, queueCfg, roles, can, filter, matches, applyDays, scoreRules, assignee, setTag, mention, line, cleanItems, tasksApp, now, goodPhones, callable, onWhatsapp, act, notify, audit, score, rescore, rescoreAll, importRows, fill, addTask, stopSequences, enrol, finishTask, buildQueue, stages, addDeal, moveDeal, openProject, log, fire, tick, totals, saveQuote, viewQuote, acceptQuote };
+  return { outcomes, lists, statuses, queueCfg, roles, can, filter, matches, applyDays, scoreRules, assignee, setTag, mention, line, cleanItems, tasksApp, now, goodPhones, callable, onWhatsapp, act, notify, audit, score, rescore, rescoreAll, importRows, refreshRows, fill, addTask, stopSequences, enrol, finishTask, buildQueue, stages, addDeal, moveDeal, openProject, log, fire, tick, totals, saveQuote, viewQuote, acceptQuote };
 };

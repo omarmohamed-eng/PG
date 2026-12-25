@@ -4,7 +4,7 @@ const { bad } = U;
 /** Fields people can filter, colour, score or automate on. Values reach SQL only as parameters. */
 const COL = {
   name: ['name', 'text'], country: ['main_country', 'list'], city: ['city', 'text'], industry: ['industry', 'list'], segment: ['segment', 'list'], offer: ['offer', 'text'], tier: ['tier', 'list'], status: ['status', 'list'], score: ['score', 'number'], owner: ['owner_id', 'list'],
-  phones: ['phones', 'text'], email: ['email', 'text'], domain: ['domain', 'text'], agency: ['agency', 'text'], egypt: ['egypt', 'text'], source: ['source', 'text'], why: ['why', 'text'], notes: ['notes', 'text'], reason: ['reason', 'list'], misses: ['misses', 'number'], branches: ['branches', 'number'], created: ['created_at', 'date'], last: ['last_contact', 'date'],
+  phones: ['phones', 'text'], email: ['email', 'text'], domain: ['domain', 'text'], agency: ['agency', 'text'], egypt: ['egypt', 'text'], source: ['source', 'text'], why: ['why', 'text'], notes: ['notes', 'text'], reason: ['reason', 'list'], misses: ['misses', 'number'], branches: ['branches', 'number'], tool: ['tool', 'text'], platform: ['platform', 'text'], created: ['created_at', 'date'], last: ['last_contact', 'date'],
   tag: ['tags', 'tag'],
   calls: ["(SELECT COUNT(*) FROM activities z WHERE z.company_id=companies.id AND z.type='call')", 'number'],
   open: ["(SELECT COUNT(*) FROM deals z JOIN stages y ON y.id=z.stage_id WHERE z.company_id=companies.id AND y.kind='open')", 'number'],

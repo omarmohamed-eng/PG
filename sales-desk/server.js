@@ -66,6 +66,7 @@ function createApp(opts = {}) {
     if (q.tier) { w.push('tier=?'); a.push(Number(q.tier)); }
     if (q.offer) { w.push('offer LIKE ?'); a.push(`%${q.offer}%`); }
     if (q.owner === 'me') { w.push('owner_id=?'); a.push(user.id); } else if (q.owner === 'none') w.push('owner_id IS NULL'); else if (q.owner) { w.push('owner_id=?'); a.push(Number(q.owner)); }
+    if (q.tool) w.push("tool<>''");
     if (q.agency) w.push("agency<>''");
     if (q.egypt) w.push("egypt<>'' AND egypt NOT LIKE '%من المكتب%'");
     if (q.has === 'phone') w.push("phones<>''"); if (q.has === 'email') w.push("email<>''");
@@ -142,7 +143,7 @@ function createApp(opts = {}) {
 
   on('GET', '/companies', ({ q, user }) => {
     const { sql, args } = where(q, user), size = 50, page = Math.max(0, Number(q.page) || 0);
-    return { total: db.raw.prepare('SELECT COUNT(*) n FROM companies' + sql).get(...args).n, size, rows: query(`SELECT id,name,country,main_country,city,industry,segment,offer,tier,phones,email,domain,status,owner_id,score,last_contact,created_at,misses,source,agency,tags,branches,x FROM companies${sql} ORDER BY ${SORT[q.sort] || SORT.score} LIMIT ${size} OFFSET ${page * size}`, args) };
+    return { total: db.raw.prepare('SELECT COUNT(*) n FROM companies' + sql).get(...args).n, size, rows: query(`SELECT id,name,country,main_country,city,industry,segment,offer,tier,phones,email,domain,status,owner_id,score,last_contact,created_at,misses,source,agency,tags,branches,tool,platform,x FROM companies${sql} ORDER BY ${SORT[q.sort] || SORT.score} LIMIT ${size} OFFSET ${page * size}`, args) };
   });
   const EDIT = ['name', 'country', 'city', 'industry', 'segment', 'phones', 'email', 'domain', 'why', 'pitch', 'contact_role', 'first_message', 'notes', 'consent', 'source', 'agency'];
   function clean(b) {
@@ -323,7 +324,7 @@ function createApp(opts = {}) {
   on('POST', '/import', ({ raw, user, q }) => { need(user, 'import'); const rows = U.parseCSV(raw.toString('utf8')); if (!rows.length) throw bad('الملف فاضي'); if (!Object.keys(rows[0]).some((h) => ['name', 'Name', 'Company', 'الشركة', 'اسم الشركة'].includes(h))) throw bad('مفيش عمود باسم "الشركة"'); return core.importRows(rows, user.id, { name: q.name, tag: q.tag, assign: q.assign }); }, { raw: true, max: 60e6 });
   on('GET', '/export', async ({ q, user, res }) => {
     need(user, 'export'); const { sql, args } = where(q, user), names = Object.fromEntries(db.all('SELECT id,name FROM users').map((u) => [u.id, u.name]));
-    const H = [['الشركة', 'name'], ['الدولة', 'country'], ['المدينة', 'city'], ['المجال', 'industry'], ['الفئة', 'segment'], ['تليفون', 'phones'], ['إيميل', 'email'], ['الموقع', 'domain'], ['حالة التواصل', 'status'], ['الترتيب', 'score'], ['المسؤول', 'owner_id'], ['تاريخ آخر تواصل', 'last_contact'], ['ملاحظات', 'notes'], ['العلامات', 'tags'], ...db.all("SELECT * FROM fields WHERE entity='company' ORDER BY pos,id").map((f) => [f.label, 'f' + f.id])], tg = Object.fromEntries(db.all('SELECT id,name FROM tags').map((t) => [t.id, t.name])), sts = core.statuses();
+    const H = [['الشركة', 'name'], ['الدولة', 'country'], ['المدينة', 'city'], ['المجال', 'industry'], ['الفئة', 'segment'], ['تليفون', 'phones'], ['إيميل', 'email'], ['الموقع', 'domain'], ['حالة التواصل', 'status'], ['الترتيب', 'score'], ['المسؤول', 'owner_id'], ['تاريخ آخر تواصل', 'last_contact'], ['أداة التسويق', 'tool'], ['منصة المتجر', 'platform'], ['ملاحظات', 'notes'], ['العلامات', 'tags'], ...db.all("SELECT * FROM fields WHERE entity='company' ORDER BY pos,id").map((f) => [f.label, 'f' + f.id])], tg = Object.fromEntries(db.all('SELECT id,name FROM tags').map((t) => [t.id, t.name])), sts = core.statuses();
     const val = (r, k) => (k === 'owner_id' ? names[r.owner_id] : k === 'status' ? sts[r.status][0] : k === 'tags' ? String(r.tags).split('|').filter(Boolean).map((t) => tg[t]).join('، ') : /^f\d+$/.test(k) ? [JSON.parse(r.x)[k]].flat().join('، ') : r[k]);
     const ids = query(`SELECT id FROM companies${sql} ORDER BY score DESC,id`, args).map((r) => r.id); core.audit(user.id, `نزل ${ids.length} شركة في ملف`);
     res.setHeader('content-type', 'text/csv; charset=utf-8'); res.setHeader('content-disposition', 'attachment; filename="companies.csv"');

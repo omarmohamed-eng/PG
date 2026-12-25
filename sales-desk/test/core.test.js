@@ -30,6 +30,15 @@ test('list ids match a renamed company, and two ids stay apart on a shared phone
   assert.deepEqual([c.name, c.branches, c.social, c.tier], ['Noor Trading', 4, 'https://www.facebook.com/1', 1]);
 });
 
+test('a corrected list changes only what the team left alone', (t) => {
+  const { db, core } = setup(t), old = row(1, { id: 'dt-1', 'إيميل': 'a@shop1.sa' }), fix = { ...old, 'الموقع': '', 'إيميل': '', 'أداة على الموقع': 'Klaviyo', 'الترشيح': 'احتياطي' };
+  core.importRows([old, row(2, { id: 'dt-2', 'إيميل': 'a@shop2.sa' })]);
+  db.update('companies', 2, { email: 'boss@shop2.sa', status: 'interested' });
+  const r = core.refreshRows([{ id: 'dt-1', old, new: fix }, { id: 'dt-2', customer: true, old: row(2, { 'إيميل': 'a@shop2.sa' }), new: row(2) }, { id: 'dt-9', old, new: fix }]);
+  assert.deepEqual(r, { rows: 3, changed: 1, missing: 1, kept: 1 });
+  const c = co(db, 1); assert.deepEqual([c.domain, c.email, c.tool, c.tier], ['', '', 'Klaviyo', 4]);
+  assert.deepEqual([co(db, 2).email, co(db, 2).status], ['boss@shop2.sa', 'interested']);
+});
 test('a shared phone alone never merges two companies', (t) => {
   const { core } = setup(t);
   const r = core.importRows([row(1, { 'الشركة': 'Blue Cafe' }), row(1, { 'الشركة': 'Red Optics', 'الموقع': 'red.sa' }), row(1, { 'الشركة': 'Blue Roastery', 'الموقع': '' })]);
