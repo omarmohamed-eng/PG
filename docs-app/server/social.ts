@@ -246,16 +246,17 @@ def({
   'emoji.drop': (c, a) => { const e = get('SELECT * FROM emojis WHERE id=?', str(a.id, 40)); if (!e) return { ok: true }; needRole(c.uid, e.ws, e.by === c.uid ? 'member' : 'admin'); run('DELETE FROM emojis WHERE id=?', a.id); toWs(e.ws, { t: 'team' }); return { ok: true } },
 
   /* ---------- keys for other programs ---------- */
-  'token.list': (c, a) => all('SELECT id,name,scope,ct,used FROM tokens WHERE user=? AND ws=? ORDER BY ct DESC', c.uid, a.ws),
+  'token.list': (c, a) => all('SELECT id,name,scope,ct,used FROM tokens WHERE user=? AND ws=? AND client IS NULL ORDER BY ct DESC', c.uid, a.ws),
   'token.new': (c, a) => {
     needRole(c.uid, a.ws)
+    if (wss.get(a.ws)?.settings.noApi) return bad('api_off')
     const t = 'dtd_' + secret(30)
     const id = newId()
     run('INSERT INTO tokens(id,user,ws,name,hash,scope,ct) VALUES(?,?,?,?,?,?,?)', id, c.uid, a.ws, str(a.name, 80).trim() || 'API', sha(t), a.scope === 'read' ? 'read' : 'write', Date.now())
     audit(c, a.ws, 'token.new', null, { name: a.name })
     return { id, token: t }
   },
-  'token.drop': (c, a) => { run('DELETE FROM tokens WHERE id=? AND user=?', str(a.id, 40), c.uid); return { ok: true } },
+  'token.drop': (c, a) => { const t = get('SELECT * FROM tokens WHERE id=? AND user=? AND client IS NULL', str(a.id, 40), c.uid); if (t) { run('DELETE FROM tokens WHERE id=?', t.id); audit(c, t.ws, 'token.drop', null, { name: t.name }) } return { ok: true } },
 })
 function unmark(page: string, thread: string, uid: string) {
   if (!pages.has(page)) return

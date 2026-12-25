@@ -4,7 +4,7 @@ import { boot, oops, redo, S, undo, useT } from './store.ts'
 import { getJson } from './api.ts'
 import { L, lang, setLang } from './i18n.ts'
 import { Join, Login, Setup } from './auth.tsx'
-import { R, useRoute } from './route.ts'
+import { queryOf, R, setQuery, useRoute } from './route.ts'
 import { isDark, lookFromPrefs, setLook } from './look.ts'
 import { connect } from './live.ts'
 import { Loading, PopLayer, Safe, TipLayer, ToastLayer, WinLayer, winOpen } from './ui.tsx'
@@ -13,12 +13,14 @@ import { HomePage, TrashPage } from './home.tsx'
 import { InboxPage } from './inbox.tsx'
 import { SpacesPage } from './spaces.tsx'
 import { openSearch } from './search.tsx'
+import { openSettings } from './settings.tsx'
 import { PageScreen, signIn } from './page.tsx'
 import { quickNew } from './actions.tsx'
 import { EMBED } from './sitecfg.ts'
 
 const Templates = lazy(() => import('./templates.tsx').then((m) => ({ default: m.TemplatesPage })))
 const Import = lazy(() => import('./import.tsx').then((m) => ({ default: m.ImportPage })))
+const Allow = lazy(() => import('./oauth.tsx').then((m) => ({ default: m.Allow })))
 const Ai = lazy(() => import('./ai.tsx').then((m) => ({ default: m.AiPage })))
 
 function Screen() {
@@ -49,10 +51,13 @@ function App() {
       lookFromPrefs()
       if (!b.ws) { setSt('none'); return }
       connect(); setSt('in')
+      const w = queryOf('settings')
+      if (w) { setQuery({ settings: null }, true); openSettings(w) }
     } catch (e: any) { if (e?.code === 'sign_in') setSt('login'); else { oops(e); setTimeout(enter, 3000) } }
   }
-  useEffect(() => { if (r.name !== 'join') enter() }, [])
+  useEffect(() => { if (r.name !== 'join' && r.name !== 'oauth') enter() }, [])
   if (r.name === 'join') return <Join token={r.token} />
+  if (r.name === 'oauth') return <Suspense fallback={<Loading />}><Allow /></Suspense>
   if (st === 'wait') return <Loading />
   if (st === 'setup') return <Setup pub={S.pub} done={enter} />
   if (st === 'login') return <Login pub={S.pub} done={enter} />

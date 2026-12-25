@@ -1,6 +1,6 @@
 // The settings window: a person's own account, and the workspace for its admins.
 import { useEffect, useState, type ReactNode } from 'react'
-import { Activity, Bell, Bot, Building2, ChartNoAxesColumn, Copy, Download, Globe, KeyRound, Link2, Mail, Paintbrush, Plus, Search, Shield, Smile, Trash2, Upload, User, UserPlus, Users, X, Monitor } from 'lucide-react'
+import { Activity, Bell, Bot, Building2, ChartNoAxesColumn, Copy, Download, Globe, KeyRound, Link2, Mail, Paintbrush, Plug, Plus, Search, Shield, Smile, Trash2, Upload, User, UserPlus, Users, X, Monitor } from 'lucide-react'
 import { ApiError, call, copyText, pickFiles, upload } from './api.ts'
 import { ago, count, L, lang, setLang, size, when } from './i18n.ts'
 import { bump, isAdmin, isGuest, nameOf, oops, S, savePrefs, toast, tryIt, UNTITLED, useT } from './store.ts'
@@ -10,6 +10,7 @@ import { openPage } from './route.ts'
 import { PeoplePick, pickIcon } from './pickers.tsx'
 import { exportWin } from './export.tsx'
 import { Daily, DAYS } from './daily.tsx'
+import { Links } from './links.tsx'
 
 let shut: (() => void) | null = null
 export function openSettings(tab?: string) { if (shut) shut(); shut = modal((close) => <SettingsWin close={close} first={tab} />, { cls: 'settings tall', onClose: () => { shut = null } }) }
@@ -20,7 +21,7 @@ const wsSet = async (p: any) => { const w = await tryIt(call('ws.set', { id: S.w
 export const roleName = (r?: string) => ({ owner: L('مالك', 'Owner'), admin: L('مدير', 'Admin'), member: L('عضو', 'Member'), guest: L('ضيف', 'Guest') } as any)[r || ''] || ''
 
 type Tab = [id: string, icon: any, ar: string, en: string, admin?: boolean]
-const MINE: Tab[] = [['me', User, 'حسابي', 'My account'], ['prefs', Paintbrush, 'الشكل والتفضيلات', 'Appearance'], ['notif', Bell, 'الإشعارات', 'Notifications'], ['link', Link2, 'الربط ومفاتيح الوصول', 'Connections and keys']]
+const MINE: Tab[] = [['me', User, 'حسابي', 'My account'], ['prefs', Paintbrush, 'الشكل والتفضيلات', 'Appearance'], ['notif', Bell, 'الإشعارات', 'Notifications'], ['link', Plug, 'الربط مع البرامج', 'Connections']]
 const WS: Tab[] = [['ws', Building2, 'عام', 'General', true], ['people', Users, 'الناس والمجموعات', 'People and groups'], ['sites', Globe, 'المنشور على الويب', 'Published pages'], ['emoji', Smile, 'إيموجي الفريق', 'Custom emoji'], ['safe', Shield, 'الأمان', 'Security', true], ['sso', KeyRound, 'الدخول الموحد', 'Single sign-on', true], ['mail', Mail, 'الإيميل', 'Email', true], ['ai', Bot, 'المساعد الذكي', 'AI assistant', true], ['stats', ChartNoAxesColumn, 'الإحصائيات', 'Analytics', true], ['audit', Activity, 'سجل النشاط', 'Audit log', true]]
 function SettingsWin({ close, first }: { close: () => void; first?: string }) {
   const [t, setT] = useState(first || 'me')
@@ -28,7 +29,7 @@ function SettingsWin({ close, first }: { close: () => void; first?: string }) {
   const ws = isGuest() ? [] : WS.filter((x) => !x[4] || isAdmin())
   const cur = [...MINE, ...ws].some((x) => x[0] === t) ? t : 'me'
   const item = ([k, I, ar, en]: Tab) => <button key={k} className={cx('s-nav', cur === k && 'on')} onClick={() => setT(k)}><I /><span>{L(ar, en)}</span></button>
-  const V = { me: Me, prefs: Prefs, notif: Notif, link: Link, ws: Ws, people: PeopleTab, sites: Sites, emoji: Emoji, safe: Safe, sso: Sso, mail: MailTab, ai: AiTab, stats: Stats, audit: Audit }[cur] as () => ReactNode
+  const V = { me: Me, prefs: Prefs, notif: Notif, link: Links, ws: Ws, people: PeopleTab, sites: Sites, emoji: Emoji, safe: Safe, sso: Sso, mail: MailTab, ai: AiTab, stats: Stats, audit: Audit }[cur] as () => ReactNode
   return <div className="st"><aside><h6>{L('حسابي', 'Account')}</h6>{MINE.map(item)}{!!ws.length && <h6><bdi>{S.ws.name}</bdi></h6>}{ws.map(item)}</aside><main key={cur}><Ib className="st-x" tip={L('إغلاق', 'Close')} onClick={close}><X size={19} /></Ib><V /></main></div>
 }
 
@@ -73,21 +74,6 @@ function Notif() {
   return <><H sub={L('المنشنات والردود والتذكيرات دايما بتوصل في الوارد.', 'Mentions, replies and reminders always reach your inbox.')}>{L('الإشعارات', 'Notifications')}</H>
     <Row t={L('إشعارات على الجهاز', 'Notifications on this device')} d={ok === 'denied' ? L('المتصفح قافلها. افتحها من إعدادات المتصفح للموقع ده.', 'Your browser blocks them. Allow them in the browser settings for this site.') : L('طول ما البرنامج مفتوح في المتصفح.', 'While the app is open in your browser.')}><Sw on={!!p.desk && ok === 'granted'} off={ok === 'denied'} set={async (v) => { if (v && ok !== 'granted') await Notification.requestPermission(); savePrefs({ desk: v }); re((n) => n + 1) }} /></Row>
     <Row t={L('صوت مع الإشعار', 'Sound')}><Sw on={!!p.sound} set={(sound) => savePrefs({ sound })} /></Row></>
-}
-
-function Link() {
-  const [l, setL] = useState<any[] | null>(null), [made, setMade] = useState<string | null>(null)
-  const load = () => call('token.list', { ws: S.ws.id }).then(setL).catch(oops)
-  useEffect(() => { load() }, [])
-  return <><H>{L('الربط ومفاتيح الوصول', 'Connections and keys')}</H>
-    {S.pub?.tasks && <Row t="DigiTell Tasks" d={S.me.prefs.tasks ? L('متوصل. تقدر تجيب تاسكات جوه الصفحات وتعمل تاسك من أي سطر.', 'Connected. You can show tasks in pages and make a task from any line.') : L('حط مفتاحك من Tasks: صفحتك الشخصية، وصول للبرامج التانية.', 'Add your key from Tasks: your profile, access for other programs.')}>{S.me.prefs.tasks ? <button className="btn sm" onClick={async () => { await tryIt(call('tasks.key', {})); S.me.prefs.tasks = false; bump('me') }}>{L('افصل', 'Disconnect')}</button> : <button className="btn sm main" onClick={async () => { const k = await askText({ title: L('مفتاح DigiTell Tasks', 'DigiTell Tasks key'), place: 'tk_…', yes: L('وصّل', 'Connect') }); if (k && await tryIt(call('tasks.key', { key: k }))) { S.me.prefs.tasks = true; bump('me'); toast(L('اتوصل', 'Connected')) } }}>{L('وصّل', 'Connect')}</button>}</Row>}
-    {!isGuest() && <><h3>{L('مفاتيح للبرامج التانية (API و MCP)', 'Keys for other programs (API and MCP)')}</h3>
-      <p className="mut">{L('المفتاح بيدي البرنامج نفس صلاحياتك في مساحة العمل دي. لـ Claude أو ChatGPT استخدم عنوان الـMCP ده:', 'A key gives a program the same access as you in this workspace. For Claude or ChatGPT use this MCP address:')}</p>
-      <div className="codeline"><code className="ltr">{location.origin}/mcp</code><Ib tip={L('انسخ', 'Copy')} onClick={() => copyText(location.origin + '/mcp').then(() => toast(L('اتنسخ', 'Copied')))}><Copy size={15} /></Ib></div>
-      {made && <div className="made"><p>{L('انسخ المفتاح دلوقتي، مش هيظهر تاني:', 'Copy the key now. It will not be shown again:')}</p><div className="codeline"><code className="ltr">{made}</code><Ib tip={L('انسخ', 'Copy')} onClick={() => copyText(made).then(() => toast(L('اتنسخ', 'Copied')))}><Copy size={15} /></Ib></div></div>}
-      {!l ? <Loading /> : l.map((t) => <Row key={t.id} t={t.name} d={<>{t.scope === 'read' ? L('قراءة بس', 'Read only') : L('قراءة وتعديل', 'Read and write')} · {t.used ? L('آخر استخدام ', 'last used ') + ago(t.used) : L('لسه ما استخدمش', 'never used')}</>}><button className="btn sm red" onClick={async () => { if (await ask({ title: L(`تلغي مفتاح "${t.name}"؟`, `Revoke "${t.name}"?`), text: L('أي برنامج بيستخدمه هيقف فورا.', 'Any program using it stops working right away.'), yes: L('الغيه', 'Revoke'), danger: true })) { await tryIt(call('token.drop', { id: t.id })); load() } }}>{L('الغيه', 'Revoke')}</button></Row>)}
-      <button className="btn sm" onClick={(e) => menu(e.currentTarget, [['write', L('قراءة وتعديل', 'Read and write')], ['read', L('قراءة بس', 'Read only')]].map(([scope, t]): Item => ({ text: t, f: async () => { const name = await askText({ title: L('اسم المفتاح', 'Key name'), place: L('مثلا: n8n', 'For example: n8n'), yes: L('اعمله', 'Create') }); if (!name) return; const r = await tryIt(call('token.new', { ws: S.ws.id, name, scope })); if (r) { setMade(r.token); load() } } })))}><Plus size={15} />{L('مفتاح جديد', 'New key')}</button></>}
-  </>
 }
 
 function Ws() {
@@ -144,6 +130,7 @@ function Safe() {
     <Row t={L('اقفل إضافة الضيوف', 'Turn off guests')} d={L('المديرين بس يقدروا يشاركوا صفحة مع حد من بره.', 'Only admins can share a page with someone outside.')}><Sw on={!!s.noGuests} set={(noGuests) => set({ noGuests })} /></Row>
     <Row t={L('اقفل التصدير', 'Turn off export')}><Sw on={!!s.noExport} set={(noExport) => set({ noExport })} /></Row>
     <Row t={L('اقفل نسخ الصفحات لمساحة عمل تانية', 'Turn off copying pages to other workspaces')}><Sw on={!!s.noCopyOut} set={(noCopyOut) => set({ noCopyOut })} /></Row>
+    <Row t={L('اقفل ربط البرامج ومفاتيح الوصول', 'Turn off connections and access keys')} d={L('Claude وChatGPT وn8n وأي سكريبت بيقفوا لكل الناس لحد ما تفتحه تاني.', 'Claude, ChatGPT, n8n and scripts stop for everyone until you turn it on again.')}><Sw on={!!s.noApi} set={(noApi) => set({ noApi })} /></Row>
     <Row t={L('الأعضاء يقدروا يدعوا ناس', 'Members can invite people')}><Sw on={s.membersInvite !== false} set={(membersInvite) => set({ membersInvite })} /></Row>
     {S.ws.role === 'owner' && <Row t={L('دومينات الشركة', 'Company email domains')} d={L('اللي إيميله من الدومينات دي بس يقدر يدخل بلينك مفتوح أو بالدخول الموحد.', 'Only these domains can join with an open link or single sign-on.')}><input className="inp sm" style={{ width: 210 }} dir="ltr" placeholder="digi-tell.co" defaultValue={(s.domains || []).join(', ')} onBlur={(e) => { const d = e.target.value.toLowerCase().split(/[\s,]+/).filter((x) => /\./.test(x)); if (d.join() !== (s.domains || []).join()) set({ domains: d.length ? d : null }) }} /></Row>}</>
 }
@@ -180,16 +167,16 @@ function Stats() {
 }
 const KN: Record<string, [string, string]> = {
   login: ['دخل البرنامج', 'signed in'], 'login.bad': ['محاولة دخول غلط', 'failed sign-in'], password: ['غيّر الباسورد', 'changed password'], 'user.new': ['حساب جديد', 'new account'], 'page.new': ['عمل صفحة', 'made a page'], 'page.trash': ['نقل صفحة للمهملات', 'moved a page to trash'], 'page.restore': ['رجّع صفحة', 'restored a page'], 'page.purge': ['مسح صفحة للأبد', 'deleted a page for good'], 'page.move': ['نقل صفحة', 'moved a page'], 'page.dup': ['نسخ صفحة', 'copied a page'], 'page.lock': ['قفل صفحة', 'locked a page'], 'page.unlock': ['فتح قفل صفحة', 'unlocked a page'], 'page.publish': ['نشر صفحة على الويب', 'published a page'], 'page.unpublish': ['وقف نشر صفحة', 'unpublished a page'], 'page.revert': ['رجّع نسخة قديمة', 'restored a version'], 'page.verify': ['وثّق صفحة', 'verified a page'], 'page.unverify': ['شال التوثيق', 'removed verification'], 'page.view': ['ضيف فتح صفحة', 'guest opened a page'], 'page.export': ['صدّر صفحة', 'exported a page'], 'share.set': ['غيّر صلاحيات صفحة', 'changed page access'], 'share.drop': ['شال صلاحية', 'removed access'], 'share.restrict': ['فصل صلاحيات صفحة', 'restricted a page'], 'share.invite': ['شارك صفحة بالإيميل', 'shared a page by email'],
-  'member.invite': ['دعا ناس', 'invited people'], 'member.join': ['انضم', 'joined'], 'member.role': ['غيّر دور شخص', 'changed a role'], 'member.remove': ['شال شخص', 'removed a person'], 'member.leave': ['خرج من مساحة العمل', 'left the workspace'], 'invite.link': ['عمل لينك دعوة', 'made an invitation link'], 'group.set': ['عدّل مجموعة', 'changed a group'], 'group.drop': ['مسح مجموعة', 'deleted a group'], 'space.new': ['عمل فريق', 'made a teamspace'], 'space.set': ['عدّل فريق', 'changed a teamspace'], 'ws.set': ['غيّر الإعدادات', 'changed settings'], 'token.new': ['عمل مفتاح وصول', 'made an access key'],
+  'member.invite': ['دعا ناس', 'invited people'], 'member.join': ['انضم', 'joined'], 'member.role': ['غيّر دور شخص', 'changed a role'], 'member.remove': ['شال شخص', 'removed a person'], 'member.leave': ['خرج من مساحة العمل', 'left the workspace'], 'invite.link': ['عمل لينك دعوة', 'made an invitation link'], 'group.set': ['عدّل مجموعة', 'changed a group'], 'group.drop': ['مسح مجموعة', 'deleted a group'], 'space.new': ['عمل فريق', 'made a teamspace'], 'space.set': ['عدّل فريق', 'changed a teamspace'], 'ws.set': ['غيّر الإعدادات', 'changed settings'], 'token.new': ['عمل مفتاح وصول', 'made an access key'], 'token.drop': ['ألغى مفتاح وصول', 'revoked an access key'], 'app.new': ['وصّل برنامج', 'connected a program'], 'app.drop': ['فصل برنامج', 'disconnected a program'], 'app.cut': ['ربط برنامج اتقفل للأمان', 'a connection was closed for safety'],
 }
 export const auditText = (k: string) => (KN[k] ? L(...KN[k]) : k)
 function Audit() {
   const [l, setL] = useState<any[] | null>(null), [u, setU] = useState<string[]>([]), [k, setK] = useState('')
   const load = (before?: number) => call('audit.list', { ws: S.ws.id, user: u[0], kind: k, before }).then((r) => setL((o) => (before && o ? [...o, ...r] : r))).catch(oops)
   useEffect(() => { setL(null); load() }, [u, k])
-  const csv = async () => { const r = await tryIt(call('audit.list', { ws: S.ws.id, user: u[0], kind: k, n: 2000 })); if (!r) return; const q = (x: any) => '"' + String(x ?? '').replace(/"/g, '""') + '"'; const b = new Blob(['\ufeff' + [['time', 'person', 'action', 'page', 'ip', 'details'], ...r.map((x: any) => [new Date(x.ct).toISOString(), nameOf(x.user), x.kind, x.title, x.ip, JSON.stringify(x.data || {})])].map((x) => x.map(q).join(',')).join('\n')], { type: 'text/csv' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'audit.csv'; a.click(); URL.revokeObjectURL(a.href) }
+  const csv = async () => { const r = await tryIt(call('audit.list', { ws: S.ws.id, user: u[0], kind: k, n: 2000 })); if (!r) return; const q = (x: any) => '"' + String(x ?? '').replace(/"/g, '""') + '"'; const b = new Blob(['\ufeff' + [['time', 'person', 'action', 'program', 'page', 'ip', 'details'], ...r.map((x: any) => [new Date(x.ct).toISOString(), nameOf(x.user), x.kind, x.via, x.title, x.ip, JSON.stringify(x.data || {})])].map((x) => x.map(q).join(',')).join('\n')], { type: 'text/csv' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'audit.csv'; a.click(); URL.revokeObjectURL(a.href) }
   return <><div className="row"><H>{L('سجل النشاط', 'Audit log')}</H><span className="sp" /><button className="btn sm" onClick={csv}><Download size={15} />CSV</button></div>
-    <div className="row wrap"><button className={cx('chip', u.length && 'on')} onClick={(e) => pop(e.currentTarget, (c) => <PeoplePick one value={u} set={(x) => setU(x[0] === u[0] ? [] : x)} close={c} />, { w: 280 })}>{u.length ? nameOf(u[0]) : L('كل الناس', 'Everyone')}</button><Seg value={k} set={setK} list={[['', L('الكل', 'All')], ['page', L('الصفحات', 'Pages')], ['share', L('المشاركة', 'Sharing')], ['member', L('الناس', 'People')], ['login', L('الدخول', 'Sign-ins')]]} /></div>
-    {!l ? <Loading /> : <table className="mini-tb"><tbody>{l.map((x) => <tr key={x.id}><td className="dim num" style={{ whiteSpace: 'nowrap' }}>{when(x.ct)}</td><td><span className="row"><Face id={x.user} s={20} /><span className="ell">{x.user ? nameOf(x.user) : x.data?.mail || ''}</span></span></td><td>{auditText(x.kind)}</td><td className="ell" style={{ maxWidth: 200 }} dir="auto">{x.page ? <button className="lnk" onClick={(e) => openPage(x.page, e)}>{x.title || x.data?.title || UNTITLED()}</button> : x.data?.name || ''}</td><td className="dim ltr num">{x.ip}</td></tr>)}</tbody></table>}
+    <div className="row wrap"><button className={cx('chip', u.length && 'on')} onClick={(e) => pop(e.currentTarget, (c) => <PeoplePick one value={u} set={(x) => setU(x[0] === u[0] ? [] : x)} close={c} />, { w: 280 })}>{u.length ? nameOf(u[0]) : L('كل الناس', 'Everyone')}</button><Seg value={k} set={setK} list={[['', L('الكل', 'All')], ['page', L('الصفحات', 'Pages')], ['share', L('المشاركة', 'Sharing')], ['member', L('الناس', 'People')], ['login', L('الدخول', 'Sign-ins')], ['app', L('البرامج', 'Programs')]]} /></div>
+    {!l ? <Loading /> : <table className="mini-tb"><tbody>{l.map((x) => <tr key={x.id}><td className="dim num" style={{ whiteSpace: 'nowrap' }}>{when(x.ct)}</td><td><span className="row"><Face id={x.user} s={20} /><span className="ell">{x.user ? nameOf(x.user) : x.data?.mail || ''}</span></span></td><td>{auditText(x.kind)}{x.via && <small className="dim" style={{ display: 'block' }}>{L('عن طريق ', 'through ')}<bdi>{x.via}</bdi></small>}</td><td className="ell" style={{ maxWidth: 200 }} dir="auto">{x.page ? <button className="lnk" onClick={(e) => openPage(x.page, e)}>{x.title || x.data?.title || UNTITLED()}</button> : x.data?.name || ''}</td><td className="dim ltr num">{x.ip}</td></tr>)}</tbody></table>}
     {!!l && l.length % 100 === 0 && !!l.length && <button className="btn wide" onClick={() => load(l[l.length - 1].id)}>{L('هات الأقدم', 'Show older')}</button>}</>
 }

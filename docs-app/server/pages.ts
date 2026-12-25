@@ -365,7 +365,7 @@ def({
   },
   'page.activity': (c, a) => {
     const p = need(c.uid, str(a.id, 40), 'view')
-    return all("SELECT id,user,kind,data,ct FROM audit WHERE page=? AND kind NOT IN('page.view') AND ct<? ORDER BY ct DESC,id DESC LIMIT 60", p.id, a.before || 9e15).map((x) => ({ ...x, data: js(x.data) }))
+    return all("SELECT id,user,kind,data,ct,via FROM audit WHERE page=? AND kind NOT IN('page.view') AND ct<? ORDER BY ct DESC,id DESC LIMIT 60", p.id, a.before || 9e15).map((x) => ({ ...x, data: js(x.data) }))
   },
   'page.stats': (c, a) => {
     const p = need(c.uid, str(a.id, 40), 'view')

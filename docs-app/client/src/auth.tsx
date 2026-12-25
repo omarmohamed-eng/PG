@@ -5,8 +5,8 @@ import { ApiError, getJson, post } from './api.ts'
 import { L, lang, rtl, setLang } from './i18n.ts'
 import { Loading, Spin } from './ui.tsx'
 
-function Frame({ children }: { children: ReactNode }) {
-  return <div className="gate"><div className="gate-pic" style={{ backgroundImage: 'url(/covers/office.jpg)' }}><div><h2>{L('كل شغل الفريق في مكان واحد', 'All of the team’s work in one place')}</h2><p>{L('صفحات وجداول وخطط، بتتكتب مع بعض في نفس اللحظة.', 'Pages, databases and plans, written together at the same moment.')}</p></div></div>
+export function Frame({ children, one }: { children: ReactNode; /** By itself in the middle, without the picture. */ one?: boolean }) {
+  return <div className={one ? 'gate one' : 'gate'}>{!one && <div className="gate-pic" style={{ backgroundImage: 'url(/covers/office.jpg)' }}><div><h2>{L('كل شغل الفريق في مكان واحد', 'All of the team’s work in one place')}</h2><p>{L('صفحات وجداول وخطط، بتتكتب مع بعض في نفس اللحظة.', 'Pages, databases and plans, written together at the same moment.')}</p></div></div>}
     <main><div className="gate-top"><span className="logo"><img src="/logo.png" alt="DigiTell" /></span><b>Docs</b><span className="sp" /><button className="btn sm ghost" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{lang === 'ar' ? 'English' : 'العربية'}</button></div>{children}</main></div>
 }
 const Pass = ({ v, set, place, fresh }: { v: string; set: (v: string) => void; place: string; fresh?: boolean }) => { const [s, setS] = useState(false); return <div className="passf"><input className="inp" type={s ? 'text' : 'password'} required dir="ltr" autoComplete={fresh ? 'new-password' : 'current-password'} placeholder={place} value={v} onChange={(e) => set(e.target.value)} /><button type="button" className="ib" aria-label={s ? L('اخفي', 'Hide') : L('اظهر', 'Show')} onClick={() => setS(!s)}>{s ? <EyeOff size={17} /> : <Eye size={17} />}</button></div> }
@@ -23,7 +23,7 @@ export function Login({ pub, done }: { pub: any; done: () => void }) {
     <input className="inp" type="email" required autoFocus dir="ltr" autoComplete="username" placeholder={L('الإيميل', 'Email')} value={e} onChange={(x) => setE(x.target.value)} /><Pass v={p} set={setP} place={L('الباسورد', 'Password')} />
     {s.err && <p className="err" role="alert">{s.err}</p>}
     <button className="btn main lg wide" disabled={s.busy}>{s.busy ? <Spin /> : L('ادخل', 'Sign in')}</button>
-    {pub.sso && <a className="btn line lg wide" href={'/api/sso?back=' + encodeURIComponent(location.pathname)}><KeyRound size={17} />{L('ادخل بحساب الشركة', 'Continue with company sign-in')}</a>}
+    {pub.sso && <a className="btn line lg wide" href={'/api/sso?back=' + encodeURIComponent(location.pathname + (location.pathname === '/oauth/authorize' ? location.search : ''))}><KeyRound size={17} />{L('ادخل بحساب الشركة', 'Continue with company sign-in')}</a>}
   </form></Frame>
 }
 export function Setup({ pub, done }: { pub: any; done: () => void }) {

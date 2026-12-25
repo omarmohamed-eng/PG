@@ -178,7 +178,7 @@ export async function ssoBack(req: Request, res: Response, origin: string) {
   if (!roles.get(w.id)?.has(u.id)) join(w.id, u.id, 'member')
   startSession(u.id, req, res)
   audit({ uid: u.id, ip: req.ip }, w.id, 'login', null, { by: 'sso' })
-  res.redirect(f.back.startsWith('/') && !f.back.startsWith('//') ? f.back : '/')
+  res.redirect(/^\/(?![/\\])/.test(f.back) ? f.back : '/')
 }
 
 /** A person's own settings, without the key to their tasks. */

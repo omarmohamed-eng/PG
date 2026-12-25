@@ -90,7 +90,9 @@ def({
     const { client, q, err, scope } = await readAsk(c, a)
     if (err) return { to: backTo(c.origin, q.redirect_uri, { error: err[0], error_description: err[1], state: q.state }) }
     const u = new URL(q.redirect_uri)
+    const me = users.get(c.uid)!
     return {
+      me: { id: me.id, name: me.name, email: me.email, avatar: me.avatar, color: me.color },
       name: client.name, site: client.site ? new URL(client.site).hostname : null, logo: client.logo || null, host: u.host, local: loopback(u), known: /^https:/.test(client.id) ? new URL(client.id).hostname : null, scope,
       wss: wsOf(c.uid).filter((w) => roleIn(c.uid, w) !== 'guest').map((w) => { const x = wss.get(w)!; return { id: x.id, name: x.name, icon: x.icon, off: !!x.settings.noApi } }),
     }
