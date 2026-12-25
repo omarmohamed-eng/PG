@@ -1,13 +1,14 @@
 // The app itself: the frame around the open page, signing in, and the keys that work everywhere.
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { boot, oops, redo, S, undo, useT } from './store.ts'
-import { getJson } from './api.ts'
+import { boot, oops, putPage, redo, S, undo, useT } from './store.ts'
+import { call, getJson } from './api.ts'
 import { L, lang, setLang } from './i18n.ts'
-import { Join, Login, Setup } from './auth.tsx'
+import { Fresh, Join, Login, Setup } from './auth.tsx'
 import { go, parse, queryOf, R, setQuery, useRoute } from './route.ts'
 import { isDark, lookFromPrefs, setLook } from './look.ts'
 import { connect } from './live.ts'
-import { Loading, PopLayer, Safe, TipLayer, ToastLayer, WinLayer, winOpen } from './ui.tsx'
+import { Loading, PopLayer, popOpen, Safe, TipLayer, ToastLayer, WinLayer, winOpen } from './ui.tsx'
+import { keysWin } from './keys.tsx'
 import { PhoneBar, Side, side, TabRow } from './shell.tsx'
 import { HomePage, TrashPage } from './home.tsx'
 import { InboxPage } from './inbox.tsx'
@@ -59,12 +60,15 @@ function App() {
       lookFromPrefs()
       if (!b.ws) { setSt('none'); return }
       connect(); setSt('in')
-      const w = queryOf('settings')
-      if (w) { setQuery({ settings: null }, true); openSettings(w) }
+      if (!S.me.prefs.hello && S.ws.role !== 'guest') call('hello.page', { ws: S.ws.id, lang }).then((x) => { S.me.prefs.hello = 1; if (x.page) putPage(x.page) }).catch(() => {})
     } catch (e: any) { if (e?.code === 'sign_in') setSt('login'); else { oops(e); setTimeout(enter, 3000) } }
   }
-  useEffect(() => { if (r.name !== 'join' && r.name !== 'oauth') enter() }, [])
+  useEffect(() => { if (r.name !== 'join' && r.name !== 'link' && r.name !== 'oauth') enter() }, [])
+  // A link inside a page can lead to a tab of the settings too.
+  const w = st === 'in' && queryOf('settings')
+  useEffect(() => { if (w) { setQuery({ settings: null }, true); openSettings(w) } }, [w])
   if (r.name === 'join') return <Join token={r.token} />
+  if (r.name === 'link') return <Fresh token={r.token} />
   if (r.name === 'oauth') return <Suspense fallback={<Loading />}><Allow /></Suspense>
   if (st === 'wait') return <Loading />
   if (st === 'setup') return <Setup pub={S.pub} done={enter} />
@@ -84,7 +88,7 @@ addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey
   const typing = (e.target as Element)?.closest?.('input,textarea,select,.ProseMirror')
   const k = e.key.toLowerCase()
-  if (mod && (k === 'k' || k === 'p') && !e.shiftKey && !e.altKey) { if (k === 'k' && (e.target as Element)?.closest?.('.ProseMirror') && !getSelection()?.isCollapsed) return; e.preventDefault(); openSearch() } else if (mod && k === 'j' && !e.shiftKey && !e.altKey && aiOn()) { if (e.defaultPrevented) return; e.preventDefault(); if (parse().name === 'page') dispatchEvent(new CustomEvent('ai-open')); else go('/ai') } else if (mod && e.key === '\\') { e.preventDefault(); side.set(!side.open) } else if (mod && e.shiftKey && k === 'l') { e.preventDefault(); setLook({ mode: isDark() ? 'light' : 'dark' }) } else if (e.altKey && !mod && e.code === 'KeyN') { e.preventDefault(); quickNew() } else if (mod && !typing && !winOpen() && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() } else if (mod && !typing && k === 'y') { e.preventDefault(); redo() }
+  if (mod && (k === 'k' || k === 'p') && !e.shiftKey && !e.altKey) { if (k === 'k' && (e.target as Element)?.closest?.('.ProseMirror') && !getSelection()?.isCollapsed) return; e.preventDefault(); openSearch() } else if (mod && k === 'j' && !e.shiftKey && !e.altKey && aiOn()) { if (e.defaultPrevented) return; e.preventDefault(); if (parse().name === 'page') dispatchEvent(new CustomEvent('ai-open')); else go('/ai') } else if (mod && e.key === '\\') { e.preventDefault(); side.set(!side.open) } else if (mod && e.shiftKey && k === 'l') { e.preventDefault(); setLook({ mode: isDark() ? 'light' : 'dark' }) } else if (e.altKey && !mod && e.code === 'KeyN') { e.preventDefault(); quickNew() } else if (!mod && !e.altKey && !typing && !winOpen() && !popOpen() && (e.key === '?' || e.key === '؟')) { e.preventDefault(); keysWin() } else if (mod && !typing && !winOpen() && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() } else if (mod && !typing && k === 'y') { e.preventDefault(); redo() }
 })
 /** One page by itself, to look through inside a window of the app. */
 function Small() {

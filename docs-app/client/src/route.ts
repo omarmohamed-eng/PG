@@ -7,20 +7,20 @@ export interface Tab { k: number; path: string }
 export type Route =
   | { name: 'page'; id: string; view?: string; peek?: string; mode?: string; thread?: string; hash?: string }
   | { name: 'home' | 'inbox' | 'trash' | 'templates' | 'import' | 'ai' | 'spaces' }
-  | { name: 'join'; token: string }
+  | { name: 'join' | 'link'; token: string }
   | { name: 'oauth' }
 
 export const R = { tabs: [] as Tab[], at: 0, path: location.pathname + location.search + location.hash }
 let nk = Date.now() % 1e9
 /** Pages on the way in or out: they never become one of the person's tabs. */
-const ASIDE = /^\/(join|oauth)\//.test(location.pathname)
+const ASIDE = /^\/(join|link|oauth)\//.test(location.pathname)
 const saved = SITE || EMBED || ASIDE ? { tabs: [], at: 0 } : local<{ tabs: Tab[]; at: number }>('tabs', { tabs: [], at: 0 })
 R.tabs = (saved.tabs || []).filter((t) => typeof t?.path === 'string').slice(0, 30)
 {
   const same = R.tabs.find((t) => t.path === R.path)
   const cur = R.tabs.find((t) => t.k === saved.at)
   if (same) R.at = same.k
-  else if (cur && location.pathname === '/') { R.at = cur.k; R.path = cur.path; history.replaceState({ tab: cur.k }, '', cur.path) } else if (cur) { R.at = cur.k; cur.path = R.path } else { const t = { k: ++nk, path: R.path }; R.tabs.push(t); R.at = t.k }
+  else if (cur && location.pathname === '/' && !location.search) { R.at = cur.k; R.path = cur.path; history.replaceState({ tab: cur.k }, '', cur.path) } else if (cur) { R.at = cur.k; cur.path = R.path } else { const t = { k: ++nk, path: R.path }; R.tabs.push(t); R.at = t.k }
   history.replaceState({ tab: R.at }, '')
 }
 const keep = () => { if (!SITE && !EMBED && !ASIDE) setLocal('tabs', { tabs: R.tabs, at: R.at }) }
@@ -31,7 +31,7 @@ export function parse(path = R.path): Route {
   const p = u.pathname.split('/').filter(Boolean)
   if (SITE) return { name: 'page', id: /(?:^|-)([0-9a-z]{16})$/.exec(u.pathname.slice(SITE.base ? encodeURI(decodeURI(SITE.base)).length : 0))?.[1] || SITE.root, view: u.searchParams.get('v') || undefined, peek: u.searchParams.get('peek') || undefined, mode: u.searchParams.get('m') || undefined, hash: u.hash.slice(1) || undefined }
   if (p[0] === 'p' && p[1]) return { name: 'page', id: p[1], view: u.searchParams.get('v') || undefined, peek: u.searchParams.get('peek') || undefined, mode: u.searchParams.get('m') || undefined, thread: u.searchParams.get('c') || undefined, hash: u.hash.slice(1) || undefined }
-  if (p[0] === 'join' && p[1]) return { name: 'join', token: p[1] }
+  if ((p[0] === 'join' || p[0] === 'link') && p[1]) return { name: p[0], token: p[1] }
   if (p[0] === 'oauth') return { name: 'oauth' }
   if (['inbox', 'trash', 'templates', 'import', 'ai', 'spaces'].includes(p[0])) return { name: p[0] as 'inbox' }
   return { name: 'home' }

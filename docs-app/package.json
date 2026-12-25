@@ -1,6 +1,6 @@
 {
   "name": "digitell-docs",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "DigiTell Docs: pages, databases and templates on our own server",
@@ -9,7 +9,8 @@
     "build": "vite build",
     "start": "node server/index.ts",
     "check": "tsc --noEmit",
-    "test": "node --test --test-reporter=spec test/*.test.ts"
+    "test": "node --test --test-reporter=spec test/*.test.ts",
+    "test:calm": "node --test --test-reporter=dot --test-concurrency=2 test/*.test.ts"
   },
   "engines": {
     "node": ">=22.18"

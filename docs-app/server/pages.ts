@@ -11,7 +11,7 @@ import { arr, audit, bad, def, email, hashPass, limit, obj, oneOf, optStr, secre
 import { metaOut, rowOut, settingsOut, touch } from './rt.ts'
 import { Calc, envFor } from './compute.ts'
 import { notify, unread } from './notify.ts'
-import { byEmail, prefsOut, userOut, wsOf } from './auth.ts'
+import { byEmail, mainWs, prefsOut, userOut, wsOf } from './auth.ts'
 import { sendMail } from './mail.ts'
 import { cloneFile } from './files.ts'
 import { aiFor } from './ai/client.ts'
@@ -173,7 +173,7 @@ def({
     return {
       me: { ...userOut(u), prefs: prefsOut(u), hasPass: !!u.pass },
       wss: mine.map((id) => ({ id, name: wss.get(id)!.name, icon: wss.get(id)!.icon, role: roleIn(c.uid, id), n: roles.get(id)!.size })),
-      ws: { ...safeWs(w, isAdmin(c.uid, ws), c.uid), role },
+      ws: { ...safeWs(w, isAdmin(c.uid, ws), c.uid), role, main: mainWs()?.id === ws },
       people: peopleOf(ws, c.uid), groups: role === 'guest' ? [] : [...groups.values()].filter((g) => g.ws === ws),
       spaces: sp.map((s) => spaceOut(c.uid, s)), roots, favs: favsOf(c.uid, ws), recents: recent(c.uid, ws), unread: unread(c.uid, ws),
       emojis: all('SELECT id,name,src FROM emojis WHERE ws=? ORDER BY name', ws),

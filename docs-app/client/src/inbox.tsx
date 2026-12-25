@@ -1,6 +1,6 @@
 // The inbox: what needs someone's attention, with replies in place.
 import { useEffect, useState } from 'react'
-import { Archive, AtSign, Bell, CheckCheck, ClipboardList, Clock, HandHelping, Mail, MailOpen, MessageSquare, RefreshCw, Share2, UserCheck, UserPlus, Zap } from 'lucide-react'
+import { Archive, AtSign, Bell, CheckCheck, ClipboardList, Clock, DatabaseBackup, HandHelping, KeyRound, Mail, MailOpen, MessageSquare, RefreshCw, Share2, UserCheck, UserPlus, Zap } from 'lucide-react'
 import { call } from './api.ts'
 import { ago, L } from './i18n.ts'
 import { nameOf, oops, S, tryIt, UNTITLED, useT, bump, on } from './store.ts'
@@ -23,11 +23,13 @@ export function noteText(n: any): string {
     case 'form': return L(`رد جديد على فورم "${n.data.form || ''}"`, `New answer to "${n.data.form || ''}"`)
     case 'auto': return n.data.name || L('أتمتة', 'Automation')
     case 'feed': return L(`جدول ${feedName(n.data.src)} مابقاش بيتحدّث`, `A table from ${feedName(n.data.src)} stopped updating`)
+    case 'link': return L(`${w} عمل لينك باسورد جديد لحسابك`, `${w} made a new password link for your account`)
+    case 'backup': return L('النسخة الاحتياطية بتاعة الليلة ماتعملتش', 'Tonight’s backup was not made')
     case 'joined': return L(`${w} ضافك لمساحة ${n.data.ws || ''}`, `${w} added you to ${n.data.ws || ''}`)
   }
   return ''
 }
-const ICON: Record<string, any> = { mention: AtSign, comment: MessageSquare, reply: MessageSquare, reminder: Clock, share: Share2, ask: HandHelping, assign: UserCheck, auto: Zap, form: ClipboardList, joined: UserPlus, feed: RefreshCw }
+const ICON: Record<string, any> = { mention: AtSign, comment: MessageSquare, reply: MessageSquare, reminder: Clock, share: Share2, ask: HandHelping, assign: UserCheck, auto: Zap, form: ClipboardList, joined: UserPlus, feed: RefreshCw, link: KeyRound, backup: DatabaseBackup }
 export function InboxPage() {
   const [f, setF] = useState<'all' | 'unread' | 'arch'>('all'), [list, setList] = useState<any[] | null>(null), [more, setMore] = useState(false)
   useT('inbox')

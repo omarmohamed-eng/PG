@@ -1,9 +1,10 @@
 // The frame around every screen: the side list of pages, the open tabs, and the switch between looks.
 import { useEffect, useRef, type PointerEvent as PE } from 'react'
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, ChevronsUpDown, Download, Home, Inbox, Languages, LayoutTemplate, LogOut, Moon, MoreHorizontal, PanelRight, Plus, Search, Settings, Sparkles, SquarePen, Sun, Table2, Trash2, UserPlus, Users, X, Lock, Building2, Compass } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, ChevronsUpDown, Download, Home, Inbox, Keyboard, Languages, LayoutTemplate, LogOut, Moon, MoreHorizontal, PanelRight, Plus, Search, Settings, Sparkles, SquarePen, Sun, Table2, Trash2, UserPlus, Users, X, Lock, Building2, Compass } from 'lucide-react'
 import { atLeast } from '../../shared/types.ts'
 import { bump, isAdmin, isGuest, loadKids, local, S, setLocal, UNTITLED, useT, refOf, tryIt, type SpaceOut } from './store.ts'
 import { aiOn, talks } from './aistore.ts'
+import { keysWin } from './keys.tsx'
 import { L, lang, setLang, rtl } from './i18n.ts'
 import { closeOthers, closeTab, go, moveTab, openPage, parse, pickTab, R, useRoute, type Tab } from './route.ts'
 import { ctx, cx, drag, Face, Ib, menu, PIcon, Seg, touch, type Item } from './ui.tsx'
@@ -161,6 +162,7 @@ export function meItems(): Item[] {
     { text: L('حسابي', 'My account'), icon: <Users />, f: () => openSettings('me') },
     { text: lang === 'ar' ? 'English' : 'العربية', icon: <Languages />, f: () => { call('me.set', { prefs: { lang: lang === 'ar' ? 'en' : 'ar' } }).finally(() => setLang(lang === 'ar' ? 'en' : 'ar')) } },
     { text: L('الوضع الغامق', 'Dark mode'), icon: <Moon />, sw: isDark(), f: () => setLook({ mode: isDark() ? 'light' : 'dark' }) },
+    ...(touch ? [] : [{ text: L('اختصارات الكيبورد', 'Keyboard shortcuts'), icon: <Keyboard />, hint: '?', f: keysWin } as Item]),
     { sep: true }, { text: L('تسجيل الخروج', 'Sign out'), icon: <LogOut />, f: async () => { await post('/api/logout').catch(() => {}); setLocal('tabs', null); location.href = '/' } },
   ]
 }
@@ -192,6 +194,7 @@ export function TabRow() {
     <span className="nav-b"><Ib className="s" tip={L('رجوع', 'Back') + '|Alt+←'} onClick={() => history.back()}><Bk size={16} /></Ib><Ib className="s" tip={L('قدام', 'Forward')} onClick={() => history.forward()}><Fw size={16} /></Ib></span>
     <div className="tabs-in">{R.tabs.map((t) => <TabB key={t.k} t={t} />)}<Ib className="tab-new" tip={L('تاب جديد', 'New tab')} onClick={() => go('/', { tab: true })}><Plus size={17} /></Ib></div>
     <span className="sp" />
+    {S.pub?.demo && <span className="off-chip hide-s" data-tip={L('الناس والبيانات هنا مثال. اعمل اللي إنت عايزه، وكل حاجة بترجع لأولها لوحدها.', 'The people and data here are examples. Do what you like, everything starts again by itself.')}>{L('نسخة للتجربة', 'Try-out copy')}</span>}
     {!S.online && <span className="off-chip" data-tip={L('اللي بتكتبه محفوظ هنا وهيتبعت أول ما النت يرجع.', 'What you write is kept here and sent when the connection is back.')}>{L('مفيش اتصال', 'Offline')}</span>}
     <Seg<Look> value={look.v} set={(v) => setLook({ v })} list={[['dt', 'DigiTell'], ['classic', L('كلاسيك', 'Classic')]]} />
     <Ib tip={isDark() ? L('وضع فاتح', 'Light mode') : L('وضع غامق', 'Dark mode')} onClick={() => setLook({ mode: isDark() ? 'light' : 'dark' })}>{isDark() ? <Sun size={17} /> : <Moon size={17} />}</Ib>

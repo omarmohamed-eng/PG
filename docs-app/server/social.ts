@@ -205,7 +205,7 @@ def({
   /* ---------- workspace ---------- */
   'ws.new': (c, a) => { limit('ws:' + c.uid, 10, 864e5); const w = newWs(str(a.name, 80, 'name').trim() || bad('need_name'), c.uid, { lang: users.get(c.uid)!.prefs.lang }); if (a.icon) { w.icon = a.icon; saveWs(w) } return { id: w.id } },
   'ws.set': (c, a) => {
-    needRole(c.uid, a.id, a.settings?.sso || a.settings?.domains ? 'owner' : 'admin')
+    needRole(c.uid, a.id, a.settings?.sso || a.settings?.domains || a.settings?.autoJoin !== undefined ? 'owner' : 'admin')
     const w = wss.get(a.id)!
     if (a.name != null) w.name = str(a.name, 80).trim() || w.name
     if (a.icon !== undefined) w.icon = a.icon

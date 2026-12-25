@@ -15,7 +15,7 @@ export type Ref = { id: string; title: string; icon?: Icon; kind?: string; paren
 export const S = {
   me: null as any as { id: string; name: string; email: string; avatar?: string | null; color?: string; prefs: any; hasPass?: boolean },
   wss: [] as { id: string; name: string; icon: Icon; role: string; n: number }[],
-  ws: null as any as { id: string; name: string; icon: Icon; settings: any; role: string },
+  ws: null as any as { id: string; name: string; icon: Icon; settings: any; role: string; /** The first workspace on this server: its owners look after the server too. */ main?: boolean },
   people: new Map<string, Person>(),
   groups: [] as { id: string; name: string; icon: Icon; users: string[] }[],
   spaces: [] as SpaceOut[],

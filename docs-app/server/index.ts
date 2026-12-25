@@ -5,9 +5,12 @@ import { gzipSync } from 'node:zlib'
 import fs from 'node:fs'
 import path from 'node:path'
 import { WebSocketServer } from 'ws'
+import { get } from './db.ts'
 import { Deny, can, levelFor, roleIn } from './access.ts'
 import { loadAll, pages, users, dbs, wss as workspaces } from './store.ts'
-import { accept, invite, login, logout, setup, setupCode, ssoBack, ssoOn, ssoStart, who, wsOf } from './auth.ts'
+import { accept, firstOwners, forgot, invite, linkOf, login, logout, mailOn, setup, setupCode, ssoBack, ssoOn, ssoStart, useLink, who, wsOf } from './auth.ts'
+import { companyDoor } from './company.ts'
+import { demo, demoDoor, demoEnter, demoStart } from './demo.ts'
 import { methods, limit, type Ctx } from './rpc.ts'
 import { conns, lost, send, type Conn } from './rt.ts'
 import { closeAll, joinRoom, leaveRoom, onBinary } from './docs.ts'
@@ -23,6 +26,7 @@ import { extra } from './more.ts'
 import { siteHosts, siteOf } from './site.ts'
 
 loadAll()
+firstOwners()
 const app = express()
 app.disable('x-powered-by')
 app.set('trust proxy', process.env.TRUST_PROXY ? +process.env.TRUST_PROXY : 'loopback, linklocal, uniquelocal')
@@ -53,11 +57,17 @@ const own = (req: Request, _res: Response, next: NextFunction) => {
 const json = express.json({ limit: '30mb' })
 
 siteHosts(app, { wrap, own, json, originOf })
-app.get('/api/public', wrap((req) => ({ ok: true, setup: users.size === 0, code: users.size === 0 && process.env.NODE_ENV === 'production', pm: !!process.env.PM_LOGIN_URL, sso: ssoOn(), me: !!who(req.headers.cookie), name: 'DigiTell Docs', tasks: tasksOn(), tasksUrl: process.env.TASKS_PUBLIC_URL || null })))
-app.post('/api/login', own, json, wrap(login))
+app.get('/api/public', wrap((req) => ({ ok: true, setup: users.size === 0, code: users.size === 0 && process.env.NODE_ENV === 'production', demo: demo.on ? demoDoor() : undefined, company: companyDoor(), mail: mailOn(), sso: ssoOn(), me: !!who(req.headers.cookie), name: 'DigiTell Docs', tasks: tasksOn(), tasksUrl: process.env.TASKS_PUBLIC_URL || null })))
+app.post('/api/login', own, json, wrap((req, res) => { if (demo.ready && demo.on) throw new Deny('demo_code'); return login(req, res) }))
+app.post('/api/demo', own, json, wrap(demoEnter))
 app.post('/api/setup', own, json, wrap(setup))
 app.post('/api/join', own, json, wrap(accept))
 app.post('/api/logout', own, wrap(logout))
+app.post('/api/forgot', own, json, wrap((req, res) => forgot(req, res, originOf(req))))
+app.get('/api/link/:t', wrap((req) => { limit('link:' + req.ip, 20, 15 * 60000); const u = linkOf(String(req.params.t)); if (!u) throw new Deny('bad_link', 404); return { name: u.name, email: u.email } }))
+app.post('/api/link', own, json, wrap(useLink))
+/** For whatever watches the server: it answers only when the database does. */
+app.get('/healthz', wrap((_req, res) => { get('SELECT count(*) n FROM ws'); if (!demo.ready) res.status(503); return { ok: demo.ready } }))
 app.get('/api/invite/:t', wrap((req) => { limit('i:' + req.ip, 60, 600000); const i = invite(String(req.params.t)); if (!i) throw new Deny('bad_invite', 404); return { ws: workspaces.get(i.ws)?.name, email: i.email, role: i.role, by: users.get(i.by)?.name, page: i.page ? pages.get(i.page)?.title : null, me: !!who(req.headers.cookie), has: i.email ? [...users.values()].some((u) => u.email === i.email) : false } }))
 app.get('/api/sso', (req, res, next) => { ssoStart(req, res, originOf(req)).catch(next) })
 app.get('/api/sso/back', (req, res, next) => { ssoBack(req, res, originOf(req)).catch(next) })
@@ -97,7 +107,7 @@ extra(app, { wrap, own, json, originOf })
 const DIST = path.resolve(import.meta.dirname, '../dist')
 app.use('/assets', express.static(path.join(DIST, 'assets'), { immutable: true, maxAge: '365d', fallthrough: false }))
 app.use(express.static(DIST, { index: false, maxAge: '1h' }))
-app.get(/^\/(?!api\/|f\/|v1\/|mcp).*/, (_req, res) => {
+app.get(/^\/(?!api\/|f\/|v1\/|mcp|healthz).*/, (_req, res) => {
   const f = path.join(DIST, 'index.html')
   res.setHeader('Cache-Control', 'no-cache')
   if (fs.existsSync(f)) res.sendFile(f); else res.status(503).send('The app has not been built yet. Run: npm run build')
@@ -156,7 +166,8 @@ const PORT = +(process.env.PORT || 3000)
 server.listen(PORT, () => {
   console.log(`DigiTell Docs on ${PORT}, ${pages.size} pages`)
   const c = setupCode()
-  if (c && process.env.NODE_ENV === 'production') console.log('No accounts yet. Setup code: ' + c)
+  if (c && process.env.NODE_ENV === 'production' && !demo.on) console.log('No accounts yet. Setup code: ' + c)
+  demoStart(PORT)
 })
 let ending = false
 const end = () => { if (ending) return; ending = true; for (const c of conns) c.sock.close(1012); closeAll(); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1500).unref() }
