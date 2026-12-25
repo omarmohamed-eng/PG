@@ -1,4 +1,6 @@
 // الإعدادات: القواعد، المواعيد، التقويم، الجدول، الاستيراد، والسجل
+// سجل التعديلات بالإنجليزي له قواعد لوحده
+const logText = (s) => { if (LANG !== 'ar') for (const [re, f] of EN_LOG) { const m = re.exec(s); if (m) return f(tr, ...m.slice(1)); } return s; };
 const TABS = [['rules', 'القواعد'], ['bells', 'مواعيد الحصص'], ['calendar', 'الإجازات والمواسم'], ['timetable', 'الجدول'], ['staff', 'استيراد المدرسين'], ['gate', 'شاشة الباب'], ['audit', 'سجل التعديلات']];
 const WD = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 let SET = null, TT = null;
@@ -38,7 +40,7 @@ const SETUP = {
   },
   async staff() { return h`<section class="card"><header><h2>استيراد المدرسين</h2><button class="btn p" data-act="import" data-k="staff">${ic('upload')}الصق من Excel</button></header><p>انسخ الأعمدة دي من Excel بالترتيب:</p><div class="tbl"><table><thead><tr><th>الاسم</th><th>الموبايل</th><th>النوع</th><th>المواد</th><th>النصاب</th></tr></thead><tbody><tr><td>أحمد سمير</td><td class="num">01000000000</td><td>ذكر</td><td>رياضيات</td><td>18</td></tr></tbody></table></div><p class="mut mt">بعد الاستيراد افتح "المدرسين والمواد" وابعت لكل مدرس رابط الدخول.</p></section>`; },
   async gate() { const d = SET = await get('/setup'); return h`<section class="card"><header><h2>شاشة باب المدرسة</h2></header><p>افتح الرابط على تابلت أو موبايل قديم عند الباب. الكود بيتغير كل 30 ثانية، والشاشة بتكمل ساعتين لو النت فصل.</p><div class="copy ltr">${location.origin + d.gate}</div><div class="row wrap mt"><a class="btn p" target="_blank" rel="noopener" href="${d.gate}">${ic('external-link')}افتح الشاشة</a><button class="btn" data-act="copy" data-t="${location.origin + d.gate}">${ic('copy')}انسخ الرابط</button>${ME.role === 'principal' && h`<button class="btn d" data-act="gatenew">رابط جديد</button>`}</div></section>${ME.role === 'principal' && h`<section class="card"><header><h2>نسخة من بيانات المدرسة</h2><a class="btn" href="/api/export" download>${ic('download')}نزّل النسخة</a></header><p class="mut">كل البيانات في ملف واحد، من غير كلمات السر.</p></section>`}`; },
-  async audit() { const d = await get('/audit'); return h`<section class="card"><header><h2>مين عمل إيه</h2></header>${d.list.length ? h`<div class="tbl"><table class="r"><thead><tr><th>التعديل</th><th>مين</th><th>إمتى</th></tr></thead><tbody>${d.list.map((a) => h`<tr><td>${a.detail}</td><td>${a.name}</td><td class="mut num">${dt(a.at)}</td></tr>`)}</tbody></table></div>` : empty('history', 'لسه مفيش تعديلات')}</section>`; },
+  async audit() { const d = await get('/audit'); return h`<section class="card"><header><h2>مين عمل إيه</h2></header>${d.list.length ? h`<div class="tbl"><table class="r"><thead><tr><th>التعديل</th><th>مين</th><th>إمتى</th></tr></thead><tbody>${d.list.map((a) => h`<tr><td>${logText(a.detail)}</td><td>${a.name}</td><td class="mut num">${dt(a.at)}</td></tr>`)}</tbody></table></div>` : empty('history', 'لسه مفيش تعديلات')}</section>`; },
 };
 let HERE = null, CLS = null;
 CHG.cls = (el) => { CLS = Number(el.value); refresh(); };

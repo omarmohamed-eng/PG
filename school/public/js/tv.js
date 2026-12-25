@@ -15,10 +15,16 @@ function draw() {
     D.notice ? el('div', 'nt', D.notice) : '',
     el('main', '', ...[
       D.covers && card(open ? `الحصص البديلة · ${open} لسه من غير مدرس` : 'الحصص البديلة', D.covers.slice(0, 9).map((c) => line(`الحصة ${c.period} · ${c.class}`, `${c.subject} · بدل ${c.absent}`, el('strong', c.teacher ? '' : 'r', c.teacher || 'محتاجة مدرس'))), 'كل المدرسين في حصصهم'),
-      el('div', 'cl', D.duty && card('الإشراف', D.duty.slice(0, 5).map((d) => line(d.name, `${d.start} - ${d.end}`, el('strong', d.people.length ? '' : 'r', d.people.join('، ') || 'محدش'))), 'مفيش إشراف باقي النهارده'),
-        D.events?.length ? card('جاي قريب', D.events.map((e) => line(e.title, day(e.from_day))), '') : null),
-      D.kudos?.length ? card('شكر لـ', D.kudos.map((k) => el('div', 'kk', el('b', '', k.name), el('p', '', k.body))), '') : null,
+      D.duty && card('الإشراف', D.duty.slice(0, 5).map((d) => line(d.name, `${d.start} - ${d.end}`, el('strong', d.people.length ? '' : 'r', d.people.join('، ') || 'محدش'))), 'مفيش إشراف باقي النهارده'),
+      (D.events?.length || D.kudos?.length) && el('div', 'cl', D.events?.length ? card('جاي قريب', D.events.map((e) => line(e.title, day(e.from_day))), '') : null,
+        D.kudos?.length ? card('شكر لـ', D.kudos.map((k) => el('div', 'kk', el('b', '', k.name), el('p', '', k.body))), '') : null),
     ].filter(Boolean)));
+  fit();
+}
+// التلفزيون محدش بيمرر عليه، فكل حاجة لازم تبان في شاشة واحدة
+function fit() {
+  let z = 1; box.style.zoom = 1; if (innerWidth <= 900) return;
+  while (z > 0.5 && document.documentElement.scrollHeight > innerHeight + 1) { z -= 0.04; box.style.zoom = z; }
 }
 async function load() {
   try { const r = await fetch(`/api/tv/${T}`), d = await r.json(); if (!r.ok) { if (!D) box.replaceChildren(el('h1', 'er', d.error)); return; } D = d; skew = d.now - Date.now(); document.body.classList.remove('offline'); document.documentElement.style.setProperty('--g', d.color); draw(); }

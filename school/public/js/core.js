@@ -5,7 +5,7 @@ const out = (v) => (v == null || v === false ? '' : v instanceof Raw ? v.s : Arr
 // كل قيمة داخل القالب تُهرَّب تلقائياً، إلا ناتج قالب آخر
 const h = (st, ...v) => new Raw(st.reduce((a, s, i) => a + s + (i < v.length ? out(v[i]) : ''), ''));
 const raw = (s) => new Raw(s);
-const ic = (n) => raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`);
+const ic = (n) => raw(`<svg class="i${/^chevron-(left|right)$/.test(n) ? ' fx' : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`);
 const $ = (s, el = document) => el.querySelector(s);
 
 // ---------- اللغة: النص العربي هو المفتاح، والأرقام داخله تتبدل بـ # ----------

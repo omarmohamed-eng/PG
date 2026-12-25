@@ -1,6 +1,6 @@
 // الواجهة تفتح من غير نت. البيانات (/api) ما تتخزنش عشان ما تظهرش أرقام قديمة.
-const CACHE = 'school-v2';
-const SHELL = ['/', '/style.css', '/manifest.webmanifest', '/icons/icon-192.png', '/vendor/jsqr.js', ...['icons', 'en', 'core', 'look', 'today', 'board', 'staff', 'chat', 'money', 'setup', 'me', 'sched', 'work', 'grow', 'custom', 'app', 'gate', 'tv'].map((f) => `/js/${f}.js`)];
+const CACHE = 'school-v5';
+const SHELL = ['/', '/style.css', '/manifest.webmanifest', '/icons/icon-192.png', '/vendor/jsqr.js', ...['icons', 'en', 'en-more', 'core', 'look', 'today', 'board', 'staff', 'chat', 'money', 'setup', 'me', 'sched', 'work', 'grow', 'custom', 'app', 'gate', 'tv'].map((f) => `/js/${f}.js`)];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
