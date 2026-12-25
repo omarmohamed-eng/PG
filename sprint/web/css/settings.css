@@ -71,6 +71,14 @@
   font-size: 15px;
   margin: 30px 0 10px;
 }
+.signs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.signs .sel {
+  width: 180px;
+}
 .seth.flex {
   gap: 12px;
 }

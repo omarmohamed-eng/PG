@@ -131,7 +131,7 @@ test('guests cannot make one, and it can be turned off by its maker, an admin or
   D.saveSettings(as(owner), { live: true });
   assert.equal(read(c).length, 1);
   assert.deepEqual(
-    D.auditLog(owner, { area: 'security' }).map((x) => x.action),
+    D.auditLog(as(owner), { area: 'security' }).map((x) => x.action),
     ['live link turned off', 'live link turned off', 'live link made', 'live link made', 'live link made'],
   );
 });

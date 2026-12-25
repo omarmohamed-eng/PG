@@ -349,6 +349,11 @@ export function useProjectItems(id) {
 }
 
 // ---- server
+let here = Date.now(); // when this person last did something on the page
+for (const e of ['pointerdown', 'pointermove', 'keydown', 'wheel'])
+  addEventListener(e, () => (here = Date.now()), { capture: true, passive: true });
+/** A page that refreshes itself while nobody is there says so, and then it does not keep the sign-in alive. */
+const away = () => Date.now() - here > 12e4;
 export async function req(method, url, body, { raw, type } = {}) {
   let r;
   try {
@@ -356,6 +361,7 @@ export async function req(method, url, body, { raw, type } = {}) {
       method,
       headers: {
         ...(method === 'GET' ? {} : { 'x-sprint': '1' }),
+        ...(away() ? { 'x-idle': '1' } : {}),
         ...(raw
           ? { 'content-type': type || 'application/octet-stream' }
           : body !== undefined
@@ -583,14 +589,18 @@ export const useTitle = (s) => {
 let es,
   wanted = new Set(),
   timer,
-  metaTimer;
+  metaTimer,
+  again,
+  lost = false;
+/** Hears what changes on the server. After a cut it comes back by itself, and the page catches up. */
 export function live() {
   es?.close();
-  es = new EventSource('/api/events');
-  let lost = false;
+  clearTimeout(again);
+  const line = (es = new EventSource('/api/events'));
   es.onmessage = (m) => {
     const d = JSON.parse(m.data);
-    if (d.kind === 'items') {
+    if (d.kind === 'out') location.reload();
+    else if (d.kind === 'items') {
       d.ids.forEach((i) => wanted.add(i));
       clearTimeout(timer);
       timer = setTimeout(pull, 120);
@@ -606,6 +616,8 @@ export function live() {
   };
   es.onerror = () => {
     lost = true;
+    // The browser tries again after a cut, but not after an answer like 401, or 502 while the server starts.
+    if (line === es && line.readyState === 2) again = setTimeout(retry, 1500 + Math.random() * 2500);
   };
   es.onopen = () => {
     if (lost) {
@@ -622,6 +634,11 @@ export function live() {
     }
   };
 }
+/** One plain question first: who is signed out goes to the sign-in, and a server that is not back yet is asked later. */
+const retry = () =>
+  askMe().then(live, () => {
+    again = setTimeout(retry, 4000 + Math.random() * 4000);
+  });
 export const tables = new Set(); // open pages where people estimate together
 const testers = new Set(); // open pages that show tests
 /** Calls f when a test or a round of this project changes somewhere. */
@@ -666,14 +683,12 @@ async function pull() {
   }
   for (const f of watchers) f(ids);
 }
-export const refreshMe = () =>
-  api
-    .patch('/me', {})
-    .then((me) => {
-      S.me = me;
-      bump();
-    })
-    .catch(() => {});
+const askMe = () =>
+  api.patch('/me', {}).then((me) => {
+    S.me = me;
+    bump();
+  });
+export const refreshMe = () => askMe().catch(() => {});
 /** Calls f when one of these items changes somewhere. */
 export function useChanges(test, f) {
   const r = useRef();

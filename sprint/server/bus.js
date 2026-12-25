@@ -9,17 +9,23 @@ export const emit = (e) =>
   });
 
 const clients = new Set();
-export function subscribe(res, userId) {
-  const c = { res, userId };
+/** A page that wants to hear what changes, for as long as the sign-in that opened it counts. */
+export function subscribe(res, userId, alive = () => true) {
+  const c = { res, userId, alive };
   clients.add(c);
   res.write('retry: 3000\n\n: hi\n\n');
-  const t = setInterval(() => res.write(': ping\n\n'), 25000);
+  const t = setInterval(() => (alive() ? res.write(': ping\n\n') : out(c)), 25000);
   res.on('close', () => {
     clearInterval(t);
     clients.delete(c);
   });
 }
 const send = (c, d) => c.res.write(`data: ${JSON.stringify(d)}\n\n`);
+/** The sign-in of an open page is over. The page hears it, and then nothing more. */
+const out = (c) => {
+  send(c, { kind: 'out' });
+  c.res.end();
+};
 let batch = null;
 /** Tell open pages which items changed. Ids only: each page asks for what its person may see. */
 export function touched(ids) {
@@ -47,6 +53,11 @@ export const tell = (userIds, d) =>
   });
 export const poke = (userId, d = { kind: 'inbox' }) => tell([userId], d);
 export const online = () => [...new Set([...clients].map((c) => c.userId))];
+/** Someone was signed out: their open pages go to the sign-in at once. */
+export const sweep = () =>
+  afterCommit(() => {
+    for (const c of clients) if (!c.alive()) out(c);
+  });
 export const closeAll = () => {
   for (const c of clients) c.res.end();
 };

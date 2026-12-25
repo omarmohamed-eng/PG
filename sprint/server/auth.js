@@ -2,10 +2,14 @@
 import net from 'node:net';
 import { all, get, insert, run, setSetting, setting, tx, update, val } from './db.js';
 import { audit } from './audit.js';
-import { metaChanged } from './bus.js';
+import { metaChanged, sweep } from './bus.js';
 import { bad, checkPassword, denied, hashPassword, missing, now, Oops, sha, token } from './util.js';
 
-const DAYS = 30;
+/** The lengths a company can choose for a sign-in, in hours without opening the program. */
+const LENGTHS = [1, 8, 24, 168, 336, 720, 2160];
+export const sessionHours = () => setting('session_hours', 720);
+const until = () => new Date(Date.now() + sessionHours() * 36e5).toISOString(),
+  usedAt = (s) => Date.parse(s.expires_at) - sessionHours() * 36e5;
 const tries = new Map();
 /** At most n calls per key in the given minutes. */
 export function limit(key, n, mins = 15) {
@@ -116,21 +120,44 @@ export function session(userId, ip, ua) {
     token_hash: sha(t),
     user_id: userId,
     created_at: now(),
-    expires_at: new Date(Date.now() + DAYS * 864e5).toISOString(),
+    expires_at: until(),
     ip,
     ua: String(ua || '').slice(0, 300),
   });
   return t;
 }
-export function whoIs(cookie) {
+/** Who a cookie belongs to. Every use starts the length again, except for a page that only refreshes itself (idle). */
+export function whoIs(cookie, idle) {
   if (!cookie) return null;
   const s = get('SELECT * FROM sessions WHERE token_hash=?', sha(cookie));
   if (!s || s.expires_at < now()) return null;
   const u = get('SELECT * FROM users WHERE id=? AND active=1', s.user_id);
   if (!u) return null;
-  if (Date.parse(s.expires_at) - Date.now() < (DAYS - 1) * 864e5)
-    run('UPDATE sessions SET expires_at=? WHERE token_hash=?', new Date(Date.now() + DAYS * 864e5).toISOString(), s.token_hash);
+  if (idle) return u;
+  if (Date.now() - usedAt(s) > 6e4) run('UPDATE sessions SET expires_at=? WHERE token_hash=?', until(), s.token_hash);
   return seen(u);
+}
+/** Whether the cookie or key that opened a live page still counts. Looking does not make it last longer. */
+export const stillIn = (cookie, bearer) =>
+  !!(bearer
+    ? get('SELECT 1 FROM api_tokens t JOIN users u ON u.id=t.user_id AND u.active=1 WHERE t.token_hash=?', sha(String(bearer)))
+    : get(
+        'SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id AND u.active=1 WHERE s.token_hash=? AND s.expires_at>?',
+        sha(cookie || ''),
+        now(),
+      ));
+/** The company chose another length: every sign-in now counts it from its last use. */
+export function setLength(ctx, h) {
+  if (!LENGTHS.includes(h)) throw bad('bad_length');
+  const was = sessionHours(),
+    by = (h - was) * 36e5;
+  tx(() => {
+    setSetting('session_hours', h);
+    for (const s of all('SELECT token_hash, expires_at FROM sessions'))
+      run('UPDATE sessions SET expires_at=? WHERE token_hash=?', new Date(Date.parse(s.expires_at) + by).toISOString(), s.token_hash);
+    audit(ctx, 'security', 'length of a sign-in changed', null, `${was} h > ${h} h`);
+    sweep();
+  });
 }
 export function whoHas(bearer) {
   const t = get('SELECT * FROM api_tokens WHERE token_hash=?', sha(String(bearer)));
@@ -146,11 +173,39 @@ const seen = (u) => {
 export const logout = (cookie) => cookie && run('DELETE FROM sessions WHERE token_hash=?', sha(cookie));
 export const sessions = (u, cookie) =>
   all(
-    'SELECT token_hash h, created_at at, ip, ua FROM sessions WHERE user_id=? AND expires_at>? ORDER BY created_at DESC',
+    'SELECT token_hash h, created_at at, expires_at, ip, ua FROM sessions WHERE user_id=? AND expires_at>? ORDER BY expires_at DESC',
     u.id,
     now(),
-  ).map((s) => ({ id: s.h.slice(0, 16), at: s.at, ip: s.ip, ua: s.ua, here: s.h === sha(cookie || '') }));
-export const endSession = (u, id) => run('DELETE FROM sessions WHERE user_id=? AND substr(token_hash,1,16)=?', u.id, String(id));
+  ).map((s) => ({
+    id: s.h.slice(0, 16),
+    at: s.at,
+    used: new Date(usedAt(s)).toISOString(),
+    ip: s.ip,
+    ua: s.ua,
+    here: s.h === sha(cookie || ''),
+  }));
+export const endSession = (u, id) => {
+  run('DELETE FROM sessions WHERE user_id=? AND substr(token_hash,1,16)=?', u.id, String(id));
+  sweep();
+};
+export const endOthers = (u, keep) => {
+  run('DELETE FROM sessions WHERE user_id=? AND token_hash<>?', u.id, sha(keep || ''));
+  sweep();
+};
+/** An admin signs one person out everywhere, or everyone. The sign-in of who asks stays. */
+export function signOut(ctx, { userId, everyone }, keep) {
+  if (everyone !== true) {
+    const u = get('SELECT * FROM users WHERE id=?', Number(userId) || 0);
+    if (!u) throw missing();
+    if (u.role === 'owner' && ctx.user.role !== 'owner') throw denied();
+    endOthers(u, keep);
+    audit(ctx, 'security', 'signed out everywhere', u.name);
+  } else {
+    const n = run('DELETE FROM sessions WHERE token_hash<>?', sha(keep || '')).changes;
+    audit(ctx, 'security', 'everyone signed out', null, String(n));
+    sweep();
+  }
+}
 
 // ---- first run, invitations, passwords
 export const setupCode = token(9);
@@ -216,7 +271,7 @@ export async function setPassword(u, { old, password }, keep) {
   limit(`pw:${u.id}`, 10);
   if (u.password_hash && !(await checkPassword(old, u.password_hash))) throw bad('wrong_password');
   update('users', u.id, { password_hash: await hashPassword(strong(password)) });
-  run('DELETE FROM sessions WHERE user_id=? AND token_hash<>?', u.id, sha(keep || ''));
+  endOthers(u, keep);
   audit({ user: u }, 'people', 'changed the password', u.name);
 }
 
@@ -263,6 +318,7 @@ export function savePerson(ctx, b, id) {
       if (row.active === 0) {
         run('DELETE FROM sessions WHERE user_id=?', old.id);
         run('DELETE FROM api_tokens WHERE user_id=?', old.id);
+        sweep();
       }
     } else id = insert('users', { color: val('SELECT count(*) FROM users') % 8, ...row, created_at: now() });
     if (b.teams) {

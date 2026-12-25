@@ -459,7 +459,21 @@ function Security() {
           {t('Save')}
         </Btn>
       </form>
-      <h3 class="seth">{t('Where you are signed in')}</h3>
+      <h3 class="seth flex">
+        {t('Where you are signed in')}
+        {l?.length > 1 && (
+          <button
+            type="button"
+            class="link"
+            onClick={async () => {
+              await attempt(() => api.del('/me/sessions'), t('Your other devices were signed out'));
+              again();
+            }}
+          >
+            {t('Sign out everywhere else')}
+          </button>
+        )}
+      </h3>
       {!l ? (
         <Bones n={3} />
       ) : (
@@ -472,7 +486,7 @@ function Security() {
                 <span class="rmain">
                   <b>{dots(b, o)}</b>
                   <small class="mut">
-                    {s.here ? t('This device') : t('Signed in {when}', { when: ago(s.at) })}
+                    {s.here ? t('This device') : t('Last used {when}', { when: ago(s.used) })}
                     {s.ip ? ` · ${s.ip.replace('::ffff:', '')}` : ''}
                   </small>
                 </span>

@@ -27,7 +27,7 @@ import * as Q from './quality.js';
 import * as R from './reports.js';
 import { TEMPLATES } from './templates.js';
 import * as W from './workspace.js';
-import { bad, denied, minutes, missing, now, Oops } from './util.js';
+import { bad, day, denied, minutes, missing, now, Oops } from './util.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const BUILD = path.join(root, 'web', 'build');
@@ -45,10 +45,11 @@ const buildId = (() => {
   }
 })();
 const cookie = (req) => /(?:^|;\s*)sprint=([^;]+)/.exec(req.headers.cookie || '')?.[1];
+/** The browser keeps the cookie as long as it may. How long it counts is decided here, by its last use. */
 const setCookie = (req, res, t) =>
   res.append(
     'set-cookie',
-    `sprint=${t || ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${t ? 30 * 86400 : 0}${req.secure ? '; Secure' : ''}`,
+    `sprint=${t || ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${t ? 400 * 86400 : 0}${req.secure ? '; Secure' : ''}`,
   );
 function reply(req, res, data) {
   if (res.headersSent) return;
@@ -270,9 +271,9 @@ export function makeApp() {
   // ---- from here on, someone is signed in
   api.use((req, res, next) => {
     const b = /^Bearer\s+(\S+)$/i.exec(req.get('authorization') || '')?.[1];
-    const u = b ? A.whoHas(b) : A.whoIs(cookie(req));
+    const u = b ? A.whoHas(b) : A.whoIs(cookie(req), req.path === '/events' || !!req.get('x-idle'));
     if (!u) return fail(req, res, new Oops(401, 'sign_in'));
-    req.bearer = !!b;
+    req.bearer = b;
     req.ctx.user = u;
     if (b) req.ctx.via = 'api';
     next();
@@ -333,7 +334,7 @@ export function makeApp() {
       connection: 'keep-alive',
       'x-accel-buffering': 'no',
     });
-    subscribe(res, c.user.id);
+    subscribe(res, c.user.id, () => A.stillIn(cookie(q), q.bearer));
   });
   G('/home', (c) => W.home(c.user));
   G('/find', (c, q) => W.find(c.user, q.query.q));
@@ -345,6 +346,9 @@ export function makeApp() {
     await A.setPassword(c.user, q.body, cookie(q));
   });
   G('/me/sessions', (c, q) => A.sessions(c.user, cookie(q)));
+  X('/me/sessions', (c, q) => {
+    A.endOthers(c.user, cookie(q));
+  });
   X('/me/sessions/:id', (c, q) => {
     A.endSession(c.user, q.params.id);
   });
@@ -379,6 +383,10 @@ export function makeApp() {
   S('/timer/:id', (c, q) => {
     W.startTimer(c.user, Number(q.params.id));
   });
+  // The browser makes the file of a time sheet from what is on the page, and says so here.
+  S('/time/saved', (c, q) => {
+    audit(c, 'export', 'time sheet exported', null, `${day(q.body.from)} > ${day(q.body.to)}`);
+  });
   X('/timer', (c, q) => W.stopTimer(c, { save: q.query.save !== '0', note: q.query.note }));
 
   // ---- items
@@ -401,7 +409,7 @@ export function makeApp() {
     res.end(text);
   };
   G('/export.csv', (c, q, res) =>
-    sheet(res, 'sprint', D.exportCsv(c.user, String(q.query.jql || ''), q.query.cols ? String(q.query.cols).split(',') : null)),
+    sheet(res, 'sprint', D.exportCsv(c, String(q.query.jql || ''), q.query.cols ? String(q.query.cols).split(',') : null)),
   );
   G('/items', (c, q) =>
     I.byIds(
@@ -566,7 +574,7 @@ export function makeApp() {
   S('/projects/:id/share', (c, q) => ({ token: P.share(c, pid(q), q.body.on !== false) }));
   S('/projects/:id/template', (c, q) => ({ id: D.saveTemplate(c, pid(q), q.body) }));
   G('/projects/:id/export.json', (c, q, res) => {
-    const d = D.exportProject(c.user, pid(q));
+    const d = D.exportProject(c, pid(q));
     res.set({ 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="${d.project.key}.json"` });
     res.end(JSON.stringify(d));
   });
@@ -637,7 +645,7 @@ export function makeApp() {
   for (const [name, f] of Object.entries(Est.steps)) S(`/projects/:id/estimate/${name}`, (c, q) => f(c, pid(q), q.body));
   // ---- tests by hand, by their number in the project, and the rounds they are done in
   G('/projects/:id/tests', (c, q) => Q.library(c.user, pid(q)));
-  G('/projects/:id/tests.csv', (c, q, res) => sheet(res, 'tests', Q.asCsv(c.user, pid(q))));
+  G('/projects/:id/tests.csv', (c, q, res) => sheet(res, 'tests', Q.asCsv(c, pid(q))));
   S('/projects/:id/tests', (c, q) => ({ num: Q.save(c, pid(q), q.body) }));
   S('/projects/:id/tests/many', (c, q) => Q.many(c, pid(q), q.body));
   S('/projects/:id/tests/bring', (c, q) => Q.bring(c, pid(q), q.body));
@@ -759,7 +767,11 @@ export function makeApp() {
     audit(c, 'people', 'made a sign-in link', u.name);
     return { link: A.invite(u.id) };
   });
-  G('/admin/audit', (c, q) => D.auditLog(c.user, q.query));
+  S('/admin/signout', (c, q) => {
+    adm(c);
+    A.signOut(c, q.body, cookie(q));
+  });
+  G('/admin/audit', (c, q) => D.auditLog(c, q.query));
   G('/admin/insights', (c) => D.insights(c.user));
   G('/admin/repos', (c) => Dev.repos(c.user));
   S('/admin/repos', (c, q) => Dev.addRepo(c, q.body));
@@ -772,7 +784,7 @@ export function makeApp() {
     return { name: D.backup(`sprint-${now().slice(0, 16).replace(/[:T]/g, '-')}`) };
   });
   G('/admin/backups/:name', (c, q, res) => {
-    const f = D.backupFile(c.user, q.params.name);
+    const f = D.backupFile(c, q.params.name);
     res.set('content-disposition', `attachment; filename="${q.params.name}"`);
     return new Promise((ok) => {
       res.sendFile(f, { dotfiles: 'deny' }, () => ok());

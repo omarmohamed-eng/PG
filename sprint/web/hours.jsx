@@ -348,5 +348,6 @@ function csv(d, days) {
   a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map(esc).join(',')).join('\n')], { type: 'text/csv' }));
   a.download = `time-${days[0]}.csv`;
   a.click();
+  api.post('/time/saved', { from: days[0], to: days.at(-1) }).catch(() => {});
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }

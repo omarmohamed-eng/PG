@@ -326,6 +326,14 @@ function People() {
           )),
       },
       u.active && { icon: 'link', label: u.pw ? t('Make a new password link') : t('Make a sign-in link'), onClick: () => link(u) },
+      u.active &&
+        u.id !== S.me.id && {
+          icon: 'log-out',
+          label: t('Sign out everywhere'),
+          about: t('For a lost phone or a shared computer'),
+          onClick: () =>
+            attempt(() => api.post('/admin/signout', { userId: u.id }), t('{name} was signed out everywhere', { name: u.name })),
+        },
       u.id !== S.me.id &&
         (u.active
           ? {
@@ -1255,6 +1263,15 @@ function Import() {
 }
 
 // ---- security, log, backups
+const lengths = () => [
+  { id: 1, label: plural(1, 'hour', 'hours') },
+  { id: 8, label: plural(8, 'hour', 'hours') },
+  { id: 24, label: plural(1, 'day', 'days') },
+  { id: 168, label: plural(1, 'week', 'weeks') },
+  { id: 336, label: plural(2, 'week', 'weeks') },
+  { id: 720, label: plural(30, 'day', 'days') },
+  { id: 2160, label: plural(90, 'day', 'days') },
+];
 function Security() {
   const [d, e, again] = useGet('/admin/settings'),
     [v, set] = useState(null),
@@ -1275,6 +1292,40 @@ function Security() {
   return (
     <>
       <Head title={t('Security')} />
+      <h3 class="seth">{t('How long a sign-in lasts')}</h3>
+      <p class="mut mb">
+        {t('Someone who does not use the program for this long signs in again. A page that is only left open does not count as use.')}
+      </p>
+      <div class="signs">
+        <Pick
+          value={d.sessionHours}
+          options={lengths()}
+          search={false}
+          label={t('How long a sign-in lasts')}
+          onChange={async (sessionHours) => {
+            await attempt(() => api.patch('/admin/settings', { sessionHours }), t('Saved'));
+            again();
+          }}
+        />
+        <Btn
+          icon="log-out"
+          onClick={async () => {
+            if (
+              await confirm(
+                t('Sign everyone out?'),
+                t(
+                  'Every phone and computer goes back to the sign-in, except this one. Nothing is lost, and keys for other programs keep working.',
+                ),
+                t('Sign everyone out'),
+                { bad: true },
+              )
+            )
+              attempt(() => api.post('/admin/signout', { everyone: true }), t('Everyone else was signed out'));
+          }}
+        >
+          {t('Sign everyone out')}
+        </Btn>
+      </div>
       <h3 class="seth">{t('Networks that may open this program')}</h3>
       <p class="mut mb">
         {t('Leave it empty to allow every network. Write one address or range on each line, for example the fixed address of the office.')}
@@ -1325,6 +1376,7 @@ function Security() {
           t('Eight wrong passwords in a row lock the sign-in for 15 minutes.'),
           t('Turning an account off signs it out everywhere and removes its keys.'),
           t('Every change to people, access, rules and projects is written in the audit log.'),
+          t('Everything taken out as a file is written there too: items, tests, time sheets, whole projects and backups.'),
         ].map((x) => (
           <li key={x}>
             <Icon n="shield-check" s={17} c="okink" />
@@ -1343,6 +1395,7 @@ const AREAS = [
   ['workflow', T('Workflows'), 'workflow'],
   ['automation', T('Rules'), 'zap'],
   ['settings', T('Settings'), 'settings-2'],
+  ['export', T('Files taken out'), 'download'],
   ['security', T('Security'), 'shield'],
   ['code', T('Code'), 'git-branch'],
   ['plan', T('Plans'), 'chart-gantt'],
@@ -1369,7 +1422,7 @@ function Audit() {
       }
     },
     save = async () => {
-      const r = await attempt(() => api.get(`/admin/audit?${qs}&limit=5000`));
+      const r = await attempt(() => api.get(`/admin/audit?${qs}&limit=5000&save=1`));
       if (!r) return;
       const c = (x) => {
         const s = String(x ?? ''),

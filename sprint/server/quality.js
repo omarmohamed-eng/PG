@@ -1,6 +1,7 @@
 // Tests that people do by hand: a library of them, rounds in which they are done, and what the newest result says about the items they cover.
 import { all, get, insert, J, run, tx, update, val } from './db.js';
 import { can, need, project, seeItem, visibleSql } from './access.js';
+import { audit } from './audit.js';
 import { emit, online, tell, touched } from './bus.js';
 import * as items from './items.js';
 import { bad, csvCell, denied, line, missing, now, uniq } from './util.js';
@@ -160,8 +161,9 @@ export function library(u, pid) {
   };
 }
 /** The library as a sheet, a row for each step. The same sheet can be brought in again. */
-export function asCsv(u, pid) {
-  const p = need(u, Number(pid), 'view'),
+export function asCsv(ctx, pid) {
+  const u = ctx.user,
+    p = need(u, Number(pid), 'view'),
     keys = new Map(all('SELECT id, key FROM items WHERE project_id=?', p.id).map((i) => [i.id, i.key])),
     by = covered(u, 't.project_id=?', p.id),
     rows = all('SELECT * FROM tests WHERE project_id=? AND archived_at IS NULL', p.id)
@@ -172,6 +174,7 @@ export function asCsv(u, pid) {
           last = [(by.get(t.id) || []).map((i) => keys.get(i.id)).join(', '), t.last ?? ''];
         return [[...about, first.do, first.see, ...last], ...rest.map((s) => ['', '', '', '', s.do, s.see, '', ''])];
       });
+  audit(ctx, 'export', 'tests exported', p.name);
   return `\uFEFF${[['Name', 'Folder', 'Before', 'Priority', 'Step', 'Expected', 'Covers', 'Newest result'], ...rows]
     .map((r) => r.map(csvCell).join(','))
     .join('\r\n')}`;

@@ -53,6 +53,7 @@ export function errText(e, t) {
     bad_option: () => t('{field} does not have that choice.', { field: e.field || t('This field') }),
     bad_url: () => t('A link starts with https://'),
     bad_number: () => t('That is not a number.'),
+    bad_length: () => t('Choose one of the lengths in the list.'),
     bad_date: () => t('That is not a date.'),
     bad_duration: () => t('Write time like 2h 30m or 1d.'),
     start_after_due: () => t('The start is after the due date.'),

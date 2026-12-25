@@ -430,7 +430,7 @@ test('the library goes out as a sheet, and the same sheet comes back in elsewher
   });
   make('No steps yet', { folder: '', steps: [] });
   Q.save(as(nour), p.id, { archived: true }, make('Old'));
-  const sheet = Q.asCsv(karim, p.id),
+  const sheet = Q.asCsv(as(karim), p.id),
     far = project(owner, { key: 'OTH', name: 'Other' });
   assert.ok(sheet.includes('CLN-2') && !sheet.includes('Old') && sheet.includes("'=1+1"), 'a cell never becomes a formula');
   assert.deepEqual(Q.bring(as(owner), far.id, { tests: testsOf(parseCsv(sheet)) }), { n: 2, left: 0 });

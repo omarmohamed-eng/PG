@@ -4,6 +4,7 @@ import path from 'node:path';
 import { all, dataDir, db, get, insert, J, run, setSetting, setting, val } from './db.js';
 import { isAdmin, need, visibleSql } from './access.js';
 import { audit } from './audit.js';
+import { sessionHours, setLength } from './auth.js';
 import { metaChanged } from './bus.js';
 import * as items from './items.js';
 import { shapeOf } from './projects.js';
@@ -45,11 +46,13 @@ export const adminSettings = (u) => {
     ...publicSettings(),
     autoJoin: setting('auto_join', true),
     ipAllow: setting('ip_allow', []),
+    sessionHours: sessionHours(),
     rulesPaused: setting('rules_paused', false),
   };
 };
 export function saveSettings(ctx, b) {
   must(ctx.user);
+  if (b.sessionHours !== undefined) setLength(ctx, Number(b.sessionHours));
   if (b.company !== undefined) setSetting('company', String(b.company).trim().slice(0, 80) || 'DigiTell');
   if (b.app !== undefined) setSetting('app', String(b.app).trim().slice(0, 30) || 'Sprint');
   if (b.logoId !== undefined) {
@@ -91,11 +94,13 @@ export function saveSettings(ctx, b) {
       'welcome',
       b.welcome ? { title: String(b.welcome.title || '').slice(0, 120), body: String(b.welcome.body || '').slice(0, 4000) } : null,
     );
-  audit(ctx, 'settings', 'settings changed', null, Object.keys(b).join(', '));
+  const rest = Object.keys(b).filter((k) => k !== 'sessionHours');
+  if (rest.length) audit(ctx, 'settings', 'settings changed', null, rest.join(', '));
   metaChanged();
 }
-export function auditLog(u, { area, userId, q, before, from, to, limit = 100 } = {}) {
-  must(u);
+export function auditLog(ctx, { area, userId, q, before, from, to, limit = 100, save } = {}) {
+  must(ctx.user);
+  if (save) audit(ctx, 'export', 'log exported');
   const w = ['1'],
     a = [];
   if (area) {
@@ -291,7 +296,7 @@ export function cells(list, cols, other = {}) {
   );
 }
 export const csvOf = (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
-export function exportCsv(u, jql, cols) {
+export function exportCsv(ctx, jql, cols) {
   const use = (
     cols?.length
       ? cols
@@ -321,10 +326,14 @@ export function exportCsv(u, jql, cols) {
   const head = use.map((c) =>
     c.startsWith('field:') ? get('SELECT name FROM fields WHERE id=?', Number(c.slice(6)))?.name || c : c[0].toUpperCase() + c.slice(1),
   );
-  return `\uFEFF${csvOf([head, ...cells(items.search(u, jql, { limit: 5000 }).items, use)])}`;
+  const l = items.search(ctx.user, jql, { limit: 5000 }).items;
+  audit(ctx, 'export', 'items exported', null, jql ? `${l.length}: ${jql}` : String(l.length));
+  return `\uFEFF${csvOf([head, ...cells(l, use)])}`;
 }
-export function exportProject(u, id) {
-  const p = need(u, Number(id), 'manage');
+export function exportProject(ctx, id) {
+  const u = ctx.user,
+    p = need(u, Number(id), 'manage');
+  audit(ctx, 'export', 'project exported', p.name);
   const rows = (t) => all(`SELECT x.* FROM ${t} x JOIN items i ON i.id=x.item_id WHERE i.project_id=? AND ${visibleSql(u)}`, p.id);
   return {
     made: now(),
@@ -383,11 +392,12 @@ export const backups = (u) => {
     return [];
   }
 };
-export function backupFile(u, name) {
-  if (u.role !== 'owner') throw denied();
+export function backupFile(ctx, name) {
+  if (ctx.user.role !== 'owner') throw denied();
   if (!/^[\w-]+\.db$/.test(name)) throw missing();
   const f = path.join(dir(), name);
   if (!fs.existsSync(f)) throw missing();
+  audit(ctx, 'export', 'backup downloaded', name);
   return f;
 }
 export const dailyBackup = () => {

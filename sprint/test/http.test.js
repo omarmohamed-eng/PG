@@ -4,56 +4,18 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { dataDir, get, open, run, setSetting, update, val } from '../server/db.js';
+import { dataDir, get, run, setSetting, update, val } from '../server/db.js';
 import * as Auth from '../server/auth.js';
 import { settle } from '../server/automation.js';
-import { makeApp } from '../server/index.js';
 import { today } from '../server/util.js';
+import { serve } from './web.js';
 
-let server, base;
-const jar = {};
-const call = async (method, url, body, { as = 'owner', headers = {}, raw } = {}) => {
-  const r = await fetch(base + url, {
-    method,
-    redirect: 'manual',
-    headers: {
-      ...(method === 'GET' ? {} : { 'x-sprint': '1' }),
-      ...(body !== undefined && !raw ? { 'content-type': 'application/json' } : {}),
-      ...(jar[as] ? { cookie: jar[as] } : {}),
-      ...headers,
-    },
-    body: raw ? body : body === undefined ? undefined : JSON.stringify(body),
-  });
-  const c = r.headers.get('set-cookie');
-  if (c && as) jar[as] = c.split(';')[0];
-  const t = await r.text();
-  let j = t;
-  try {
-    j = JSON.parse(t);
-  } catch {
-    /* not JSON */
-  }
-  return { status: r.status, body: j, headers: r.headers };
-};
-const ok = async (...a) => {
-  const r = await call(...a);
-  assert.equal(r.status, 200, JSON.stringify(r.body));
-  return r.body;
-};
+let base, jar, call, ok, close;
 let nour, p, m;
 before(async () => {
-  open(':memory:');
-  server = makeApp().listen(0);
-  await new Promise((r) => {
-    server.once('listening', r);
-  });
-  base = `http://127.0.0.1:${server.address().port}`;
+  ({ base, jar, call, ok, close } = await serve());
 });
-after(() => {
-  server.close();
-  server.closeAllConnections();
-  fs.rmSync(dataDir, { recursive: true, force: true });
-});
+after(() => close());
 
 test('first run needs the code from the server log, then nobody can do it again', async () => {
   assert.equal((await ok('GET', '/api/hello')).setup, true);
