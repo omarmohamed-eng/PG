@@ -88,3 +88,16 @@ test('بونص: دخل مش مصروف', () => {
   assert.equal(p('دفعت 300 بونص للعامل').type, 'exp');
   assert.ok(!p('قبضت المرتب 20000').bonus);
 });
+
+test('مصر والسعودية: عملة البلد والكلام بلهجتها', () => {
+  assert.equal(C.homeCur('Africa/Cairo'), 'EGP'); assert.equal(C.homeCur('Asia/Riyadh'), 'SAR');
+  const p = (t, base = 'SAR') => { const r = C.parseSpeech(t, base, '2026-12-25'); return [r.type, r.amt, r.cur, r.cat, r.d]; };
+  assert.deepEqual(p('دفعت 200 ريال كهرباء أمس'), ['exp', 200, 'SAR', 'home', '2026-12-24']);
+  assert.deepEqual(p('شريت كبسة بثلاثمئة'), ['exp', 300, 'SAR', 'food', '2026-12-25']);
+  assert.deepEqual(p('سددت فاتورة الجوال ثلاثمئة ريال'), ['exp', 300, 'SAR', 'phone', '2026-12-25']);
+  assert.deepEqual(p('استلمت الراتب 9000').slice(0, 3), ['inc', 9000, 'SAR']);
+  assert.deepEqual(p('صرفت 50 جنيه مصري قهوة').slice(0, 4), ['exp', 50, 'EGP', 'food']);
+  assert.equal(p('دفعت 50 ريال قهوة', 'QAR')[2], 'QAR');
+  assert.equal(p('دفعت 50 ريال سعودي قهوة', 'QAR')[2], 'SAR');
+  assert.equal(p('دفعت 50 ريال قهوة', 'EGP')[2], 'SAR');
+});

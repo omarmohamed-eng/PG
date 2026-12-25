@@ -144,15 +144,19 @@ export function merge(a, b) {
 }
 
 // ---- فهم الكلام: "دفعت 350 جنيه أوبر امبارح" ----
-const ONES = { واحد: 1, واحده: 1, اتنين: 2, اثنين: 2, تلاته: 3, ثلاثه: 3, تلات: 3, ثلاث: 3, اربعه: 4, اربع: 4, خمسه: 5, خمس: 5, سته: 6, ست: 6, سبعه: 7, سبع: 7, تمانيه: 8, ثمانيه: 8, تمن: 8, تمان: 8, ثمان: 8, تسعه: 9, تسع: 9, عشره: 10, عشر: 10, حداشر: 11, اتناشر: 12, تلتاشر: 13, اربعتاشر: 14, خمستاشر: 15, ستاشر: 16, سبعتاشر: 17, تمنتاشر: 18, تسعتاشر: 19, عشرين: 20, تلاتين: 30, ثلاثين: 30, اربعين: 40, خمسين: 50, ستين: 60, سبعين: 70, تمانين: 80, ثمانين: 80, تسعين: 90, ميه: 100, مايه: 100, ميتين: 200, مايتين: 200, تلتميه: 300, ثلاثمايه: 300, ربعميه: 400, اربعمايه: 400, خمسميه: 500, خمسمايه: 500, ستميه: 600, ستمايه: 600, سبعميه: 700, سبعمايه: 700, تمنميه: 800, ثمانمايه: 800, تسعميه: 900, تسعمايه: 900 };
+const ONES = { واحد: 1, واحده: 1, اتنين: 2, اثنين: 2, اثنا: 2, تلاته: 3, ثلاثه: 3, تلات: 3, ثلاث: 3, اربعه: 4, اربع: 4, خمسه: 5, خمس: 5, سته: 6, ست: 6, سبعه: 7, سبع: 7, تمانيه: 8, ثمانيه: 8, تمن: 8, تمان: 8, ثمان: 8, تسعه: 9, تسع: 9, عشره: 10, عشر: 10, حداشر: 11, اتناشر: 12, تلتاشر: 13, اربعتاشر: 14, خمستاشر: 15, ستاشر: 16, سبعتاشر: 17, تمنتاشر: 18, تسعتاشر: 19, عشرين: 20, تلاتين: 30, ثلاثين: 30, اربعين: 40, خمسين: 50, ستين: 60, سبعين: 70, تمانين: 80, ثمانين: 80, تسعين: 90, ميه: 100, مايه: 100, ميتين: 200, مايتين: 200, تلتميه: 300, ثلاثمايه: 300, ثلاثميه: 300, ربعميه: 400, اربعمايه: 400, خمسميه: 500, خمسمايه: 500, ستميه: 600, ستمايه: 600, سبعميه: 700, سبعمايه: 700, تمنميه: 800, ثمانمايه: 800, ثمانميه: 800, تسعميه: 900, تسعمايه: 900 };
+// نفس الكلمة بتتقال على عملة أكتر من بلد: لو عملة المستخدم منهم فهي المقصودة
+const SAME = { SAR: ['QAR', 'OMR', 'YER'], KWD: ['BHD', 'JOD', 'IQD', 'LYD', 'TND', 'DZD'], AED: ['MAD'], EGP: ['GBP', 'SDG'] };
+const TZ = { 'Africa/Cairo': 'EGP', 'Asia/Riyadh': 'SAR', 'Asia/Dubai': 'AED', 'Asia/Kuwait': 'KWD', 'Asia/Qatar': 'QAR' };
+export const homeCur = (tz = Intl.DateTimeFormat().resolvedOptions().timeZone) => TZ[tz] || 'EGP';
 const CUR = [['SAR', /^(ريال|ريالات|sar|riyals?)$/], ['USD', /^(دولار|دولارات|usd|dollars?|\$)$/], ['EUR', /^(يورو|eur|euros?|€)$/], ['AED', /^(درهم|دراهم|aed|dirhams?)$/], ['KWD', /^(دينار|دنانير|kwd)$/], ['GBP', /^(استرليني|gbp|£)$/], ['EGP', /^(جنيه|جنيهات|جنيها|egp|pounds?)$/]];
 export const CATS = {
-  food: /^(اكل|غدا|غداء|عشا|عشاء|فطار|مطعم|مطاعم|كافيه|قهوه|كوفي|طلبات|بيتزا|برجر|شاورما|كشري|food|lunch|dinner|breakfast|coffee|restaurant|cafe|talabat|hungerstation|jahez|جاهز|هنقرستيشن)$/,
-  grocery: /^(بقاله|سوبرماركت|سوبر|ماركت|خضار|فاكهه|كارفور|بنده|لولو|groceries|grocery|supermarket|carrefour)$/,
-  transport: /^(اوبر|كريم|تاكسي|مواصلات|بنزين|مترو|ديدي|اندرايف|باص|قطر|باركنج|uber|careem|taxi|gas|fuel|bus|metro|train|didi|parking)$/,
-  home: /^(ايجار|كهربا|كهرباء|مياه|غاز|نت|انترنت|بواب|صيانه|عفش|rent|electricity|water|internet|furniture)$/,
-  phone: /^(موبايل|شحن|رصيد|باقه|فودافون|اورنج|اتصالات|phone|recharge|vodafone|orange)$/,
-  health: /^(دكتور|صيدليه|دوا|دواء|علاج|تحاليل|مستشفي|كشف|اسنان|doctor|pharmacy|medicine|hospital|dentist)$/,
+  food: /^(اكل|غدا|غداء|عشا|عشاء|فطار|مطعم|مطاعم|كافيه|قهوه|كوفي|طلبات|بيتزا|برجر|شاورما|كشري|food|lunch|dinner|breakfast|coffee|restaurant|cafe|talabat|hungerstation|jahez|جاهز|هنقرستيشن|كبسه|مندي|بيك|كيتا)$/,
+  grocery: /^(بقاله|سوبرماركت|سوبر|ماركت|خضار|فاكهه|كارفور|بنده|لولو|تموينات|عثيم|تميمي|دانوب|groceries|grocery|supermarket|carrefour)$/,
+  transport: /^(اوبر|كريم|تاكسي|مواصلات|بنزين|مترو|ديدي|اندرايف|باص|قطر|قطار|باركنج|مواقف|uber|careem|taxi|gas|fuel|bus|metro|train|didi|parking)$/,
+  home: /^(ايجار|كهربا|كهرباء|كهرب|مياه|ماء|مويه|غاز|نت|انترنت|بواب|صيانه|عفش|rent|electricity|water|internet|furniture)$/,
+  phone: /^(موبايل|شحن|رصيد|باقه|فودافون|اورنج|اتصالات|جوال|موبايلي|زين|stc|mobily|zain|phone|recharge|vodafone|orange)$/,
+  health: /^(دكتور|صيدليه|نهدي|دوا|دواء|علاج|تحاليل|مستشفي|كشف|اسنان|doctor|pharmacy|medicine|hospital|dentist)$/,
   shopping: /^(هدوم|لبس|جزمه|شنطه|امازون|نون|شوبنج|clothes|shoes|amazon|noon|shopping|shein|شي ان)$/,
   fun: /^(سينما|خروجه|لعبه|العاب|فسحه|cinema|movie|game|games|outing)$/,
   gym: /^(جيم|نادي|بروتين|gym|club|protein)$/,
@@ -170,11 +174,11 @@ export function parseSpeech(text, base, today) {
   const T = raw.map((w) => norm(w).replace(/\.$/, ''));
   const used = new Set(), out = { type: 'exp', amt: null, cur: base, cat: 'other', note: '', d: today };
   let curSet = false;
-  T.forEach((w, i) => { const c = CUR.find(([, re]) => re.test(w)); if (c && !curSet) { out.cur = c[0]; curSet = true; used.add(i); } });
+  T.forEach((w, i) => { const c = CUR.find(([, re]) => re.test(w)); if (c && !curSet) { out.cur = SAME[c[0]]?.includes(base) ? base : c[0]; curSet = true; used.add(i); } });
   // جنيه مصري / استرليني
-  T.forEach((w, i) => { if (/^(مصري|سعودي|اماراتي|كويتي|امريكي)$/.test(w) && used.has(i - 1)) used.add(i); if (w === 'استرليني' && used.has(i - 1)) { out.cur = 'GBP'; used.add(i); } });
+  T.forEach((w, i) => { const n = { مصري: 'EGP', سعودي: 'SAR', اماراتي: 'AED', كويتي: 'KWD', امريكي: 'USD' }[w]; if (n && used.has(i - 1)) { out.cur = n; used.add(i); } if (w === 'استرليني' && used.has(i - 1)) { out.cur = 'GBP'; used.add(i); } });
   // المبلغ: رقم أو كلام، والأقرب للعملة أو للفعل هو الأول
-  const word = (w) => ONES[w] ?? (w.startsWith('و') ? ONES[w.slice(1)] : undefined);
+  const word = (w) => ONES[w] ?? (/^[وب]/.test(w) ? ONES[w.slice(1)] : undefined);
   const isK = (w) => /^و?(الف|الاف|تلاف|k|thousand)$/.test(w), isM = (w) => /^و?(مليون|million|m)$/.test(w);
   for (let i = 0; i < T.length && out.amt === null; i++) {
     let total = 0, part = 0, any = false, j = i;
@@ -191,13 +195,13 @@ export function parseSpeech(text, base, today) {
     if (any) { out.amt = total + part; for (let k = i; k < j; k++) used.add(k); }
   }
   const mark = (re, f) => T.forEach((w, i) => { if (re.test(w)) { used.add(i); f?.(); } });
-  mark(/^(قبضت|مرتب|مرتبي|المرتب|استلمت|جالي|دخل|كسبت|received|salary|earned|got)$/, () => { out.type = 'inc'; });
+  mark(/^(قبضت|مرتب|مرتبي|المرتب|راتب|راتبي|الراتب|استلمت|جالي|دخل|كسبت|received|salary|earned|got)$/, () => { out.type = 'inc'; });
   // بونص أو مكافأة: دخل، إلا لو الكلام عن حاجة اتصرفت
-  if (T.some((w) => /^(ال)?(بونص|بونس|مكافاه|حافز|عموله)$|^(bonus|commission)$/.test(w)) && !T.some((w) => /^(دفعت|صرفت|اشتريت|جبت|paid|spent|bought)$/.test(w))) { out.type = 'inc'; out.bonus = true; }
+  if (T.some((w) => /^(ال)?(بونص|بونس|مكافاه|حافز|عموله)$|^(bonus|commission)$/.test(w)) && !T.some((w) => /^(دفعت|صرفت|اشتريت|شريت|سددت|جبت|paid|spent|bought)$/.test(w))) { out.type = 'inc'; out.bonus = true; }
   mark(/^(حوشت|وفرت|ادخرت|شلت|saved)$/, () => { out.type = 'dep'; });
-  mark(/^(امبارح|yesterday)$/, () => { out.d = addDays(today, -1); });
-  mark(/^(اول)$/, () => { if (T.includes('امبارح')) out.d = addDays(today, -2); });
-  mark(/^(دفعت|صرفت|اشتريت|جبت|انهارده|النهارده|اليوم|paid|spent|bought|today|on|for|i|علي|في|من|ب|بـ)$/);
+  mark(/^(امبارح|امس|البارح|البارحه|yesterday)$/, () => { out.d = addDays(today, -1); });
+  mark(/^(اول)$/, () => { if (T.includes('امبارح') || T.includes('امس')) out.d = addDays(today, -2); });
+  mark(/^(دفعت|صرفت|اشتريت|شريت|سددت|جبت|انهارده|النهارده|اليوم|paid|spent|bought|today|on|for|i|علي|في|من|ب|بـ)$/);
   outer: for (const w of T) for (const v of [w, w.replace(/^(وال|بال|لل|ال)/, ''), w.replace(/^[لبو]/, '')]) for (const [c, re] of Object.entries(CATS)) if (re.test(v)) { out.cat = c; break outer; }
   out.note = raw.filter((_, i) => !used.has(i)).join(' ').slice(0, 80);
   return out;
