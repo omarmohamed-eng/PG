@@ -5,12 +5,12 @@ import { COLORS, type Action, type FilterGroup, type Prop } from '../../../share
 import { toShown, toStored } from '../../../shared/formula.ts'
 import { fmtDate } from '../../../shared/dates.ts'
 import { optOf } from '../../../shared/engine.ts'
-import { env, loadDb, nameOf, S, UNTITLED, useT, type DbState } from '../store.ts'
+import { env, loadDb, nameOf, S, useT, type DbState } from '../store.ts'
 import { L, lang } from '../i18n.ts'
 import { cx, Face, Ib, menu, modal, PIcon, pop, Seg, Spin, Sw, Tag, type Anchor, type Item } from '../ui.tsx'
 import { cname, DatePick, PagePick, PeoplePick, pickIcon } from '../pickers.tsx'
 import { LocalBody } from '../editor/body.tsx'
-import { titleOf } from './core.tsx'
+import { titleOf, tplName } from './core.tsx'
 import { OptPick, PageTag, PlacePick, RelPick } from './cells.tsx'
 import { GroupBox, newLeaf, pickProp } from './filter.tsx'
 import { EDITABLE, PropIcon, TEXTY } from './types.tsx'
@@ -145,7 +145,7 @@ function Body({ a, set, scope, vars }: { a: Action; set: (a: Action) => void; sc
     case 'addPage': return <><Row t={L('في جدول', 'In')}><DbBtn id={a.db} set={(db) => set({ k: 'addPage', db, title: a.title, open: a.open })} /></Row>{a.db && (far ? <>
       <Row t={L('العنوان', 'Title')}><Tokens value={a.title || ''} set={(title) => set({ ...a, title })} ph={L('عنوان الصفحة الجديدة', 'Title of the new page')} {...t} /></Row>
       <Lines d={far} l={a.vals || []} set={(vals) => set({ ...a, vals })} {...t} />
-      {!!far.tpls.length && <Row t={L('من قالب', 'Template')}><select className="sel" value={a.tpl || ''} onChange={(e) => set({ ...a, tpl: e.target.value || undefined })}><option value="">{L('صفحة فاضية', 'Empty page')}</option>{far.tpls.map((q) => <option key={q.id} value={q.id}>{q.title || UNTITLED()}</option>)}</select></Row>}
+      {!!far.tpls.length && <Row t={L('من قالب', 'Template')}><select className="sel" value={a.tpl || ''} onChange={(e) => set({ ...a, tpl: e.target.value || undefined })}><option value="">{L('صفحة فاضية', 'Empty page')}</option>{far.tpls.map((q) => <option key={q.id} value={q.id}>{tplName(q, a.db!)}</option>)}</select></Row>}
       {['row', 'page'].includes(scope.kind) && <Row t={L('افتحها على طول', 'Open it')}><Sw on={!!a.open} set={(open) => set({ ...a, open })} /></Row>}</> : <Spin size={16} />)}</>
     case 'editPages': return <><Row t={L('في جدول', 'In')}><DbBtn id={a.db} set={(db) => set({ k: 'editPages', db, vals: [] })} /></Row>{a.db && (far ? <><Row t={L('الصفحات', 'Pages')} top><Which db={a.db} f={a.filter} set={(filter) => set({ ...a, filter })} /></Row><Lines d={far} l={a.vals} set={(vals) => set({ ...a, vals })} ops {...t} /></> : <Spin size={16} />)}</>
     case 'notify': { const cols = scope.kind === 'every' ? [] : (own?.db.props || []).filter((p) => p.type === 'person'); return <><Row t={L('لمين', 'To')}><button className={cx('btn sm line vin', !a.to.length && !a.toProp && 'none')} onClick={(e) => pop(e.currentTarget, (close) => <PeoplePick me value={a.to} set={(to) => set({ ...a, to })} close={close} />, { w: 270 })}>{a.to.length ? <Whos l={a.to} /> : L('اختار ناس', 'Choose people')}</button>{(!!cols.length || (own && scope.kind !== 'every')) && <select className="sel" value={a.toProp || ''} onChange={(e) => set({ ...a, toProp: e.target.value || undefined })}><option value="">{L('بس', 'Only them')}</option>{cols.map((p) => <option key={p.id} value={p.id}>{L(`وكمان اللي في «${p.name}»`, `And anyone in “${p.name}”`)}</option>)}<option value="cb">{L('وكمان اللي عمل الصفحة', 'And whoever made the page')}</option></select>}</Row><Row t={L('الرسالة', 'Message')}><Tokens value={a.msg} set={(msg) => set({ ...a, msg })} ph={L('اكتب الإشعار', 'What should it say?')} {...t} /></Row></> }

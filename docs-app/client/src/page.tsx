@@ -29,6 +29,7 @@ import { DbFull } from './db/index.tsx'
 import { newDb } from './editor/menus.tsx'
 import { RowChips, RowProps, type RowOf } from './db/props.tsx'
 import { peekList } from './db/open.ts'
+import { tplName } from './db/core.tsx'
 import { dropKept, KeptBar, keepWin } from './kept.tsx'
 import { aiOn, askInPage } from './aistore.ts'
 
@@ -345,7 +346,7 @@ function Starters({ ed, p, db }: { ed: Ed; p: PageMeta; db: string | null }) {
   const tpls = db ? S.dbs.get(db)?.tpls || [] : []
   const list: [ReactNode, string, () => void][] = [[<LayoutTemplate />, L('قالب جاهز', 'Template'), () => go('/templates?to=' + p.id)], [<Table2 />, L('جدول', 'Table'), () => { newDb('table')(ed) }], [<SquareKanban />, L('لوحة', 'Board'), () => { newDb('board')(ed) }], [<ListChecks />, L('قايمة مهام', 'To-do list'), () => { const b = fromJ([B('todo'), B('todo'), B('todo')]); ed.insert(b, { focus: false }); ed.focus(b[0].attrs.id) }], [<Upload />, L('استيراد', 'Import'), () => go('/import?to=' + p.id)]]
   return <div className="starts nomarq">
-    {!!tpls.length && <><small>{L('ابدأ من قالب الجدول', 'Start from a template of this database')}</small><div>{tpls.map((t) => <button key={t.id} onClick={() => tryIt(call('row.applyTpl', { id: p.id, tpl: t.id }))}><PIcon icon={t.icon} s={17} /><span dir="auto">{t.title || UNTITLED()}</span></button>)}</div></>}
+    {!!tpls.length && <><small>{L('ابدأ من قالب الجدول', 'Start from a template of this database')}</small><div>{tpls.map((t) => <button key={t.id} onClick={() => tryIt(call('row.applyTpl', { id: p.id, tpl: t.id }))}><PIcon icon={t.icon} s={17} /><span dir="auto">{tplName(t, db!)}</span></button>)}</div></>}
     <small>{L('اكتب على طول، أو ابدأ بـ', 'Just start writing, or begin with')}</small>
     <div>{list.map(([i, t, f]) => <button key={t} onClick={f}>{i}<span>{t}</span></button>)}{aiOn() && <button onClick={() => askInPage(ed, 'write')}><Sparkles />{L('المساعد', 'AI')}</button>}</div>
   </div>

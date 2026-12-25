@@ -6,7 +6,7 @@ import { atLeast, type DbData, type Opt, type Prop, type PropType, type Row, typ
 import { cellText, defaultsFromFilter, filterOk, fold, leafOk, sortRows, type Env } from '../../../shared/engine.ts'
 import { call } from '../api.ts'
 import { watch, unwatch } from '../live.ts'
-import { bump, did, env, loadDb, local, oops, putRow, S, setLocal, toast, tryIt, UNTITLED, useT, type DbState } from '../store.ts'
+import { bump, did, env, loadDb, local, oops, putRow, S, setLocal, toast, tryIt, UNTITLED, useT, type DbState, refOf } from '../store.ts'
 import { count, errText, L } from '../i18n.ts'
 import { setTitle } from '../actions.tsx'
 import { touch } from '../ui.tsx'
@@ -271,3 +271,5 @@ export async function dropView(v: View) {
   return true
 }
 export const titleOf = (r?: { title: string } | null) => r?.title || UNTITLED()
+/** A template without a title leaves the title of each new page empty, so lists call it after its database. */
+export const tplName = (t: { title: string }, db: string) => t.title || L(`قالب ${titleOf(refOf(db))}`, `${titleOf(refOf(db))} template`)

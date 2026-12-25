@@ -8,7 +8,7 @@ import { L } from '../i18n.ts'
 import { copyLink } from '../actions.tsx'
 import { askText, cx, drag, Ib, menu, MenuOf, PIcon, touch, usePhone, useSize, type Anchor, type Item } from '../ui.tsx'
 import { openPage } from '../route.ts'
-import { dropView, putView, setDb, unsaved, type Vw } from './core.tsx'
+import { dropView, putView, setDb, tplName, unsaved, type Vw } from './core.tsx'
 import { FilterBar, filterMenu, hasRules, sortMenu } from './filter.tsx'
 import { newView, pickView, ViewIcon, viewName, viewPop } from './settings.tsx'
 import { SyncMark } from '../feedkinds.tsx'
@@ -71,7 +71,7 @@ export function tplMenu(a: Anchor, x: Vw, start: (tpl: string | null) => void) {
     { text: L('كرر', 'Duplicate'), icon: <Copy />, f: () => { tryIt(call('page.dup', { id })) } },
     { text: L('امسح', 'Delete'), icon: <Trash2 />, danger: true, f: () => { tryIt(call('page.trash', { ids: [id] })) } }], { w: 210 }) }
   menu(a, () => [{ head: L(`قوالب ${x.title || UNTITLED()}`, `Templates for ${x.title || UNTITLED()}`) },
-    ...x.d.tpls.map((t): Item => ({ id: t.id, text: t.title || UNTITLED(), icon: <PIcon icon={t.icon} s={17} />, hint: def === t.id ? L('الأساسي', 'Default') : undefined, right: x.mayDb ? <button className="ib s" aria-label={L('خيارات', 'Options')} onClick={more(t.id)}><MoreHorizontal size={15} /></button> : (t as any).opt?.repeat ? <Zap size={14} className="dim" /> : undefined, f: () => start(t.id) })),
+    ...x.d.tpls.map((t): Item => ({ id: t.id, text: tplName(t, x.db), icon: <PIcon icon={t.icon} s={17} />, hint: def === t.id ? L('الأساسي', 'Default') : undefined, right: x.mayDb ? <button className="ib s" aria-label={L('خيارات', 'Options')} onClick={more(t.id)}><MoreHorizontal size={15} /></button> : (t as any).opt?.repeat ? <Zap size={14} className="dim" /> : undefined, f: () => start(t.id) })),
     { text: L('صفحة فاضية', 'Empty'), icon: <FileText />, hint: def ? undefined : L('الأساسي', 'Default'), f: () => start(null) },
     ...(x.mayDb ? [{ sep: true } as Item, { text: L('قالب جديد', 'New template'), icon: <Plus />, f: async () => { const r = await tryIt(call('row.add', { db: x.db, isTpl: true, title: '' })); if (r) openPage(r.id) } } as Item] : [])], { w: 280, side: 'bottom-end' })
 }
