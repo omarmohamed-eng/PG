@@ -1,9 +1,9 @@
 // كشف المستحقات، قفل الشهر، الاعتراضات والتسويات، والتقارير
-module.exports = ({ app, q, tx, id, P, U, N, auth, own, audit, isManager, leadsTeacher, MANAGERS }) => {
+module.exports = ({ app, q, tx, id, P, U, N, auth, own, audit, isManager, leadsTeacher, MANAGERS, can }) => {
   const { bad, HttpError, text, need, digits } = U;
   const MONEY = [...MANAGERS, 'accountant'];
   const monthArg = (req) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(req.query.month) ? req.query.month : P.monthOf(P.today(req.school)));
-  app.get('/api/payroll', auth(...MONEY), (req, res) => {
+  app.get('/api/payroll', auth(...MONEY), can('pay'), (req, res) => {
     const m = monthArg(req), r = P.payroll(req.school, m), att = new Map(q("SELECT user_id id, SUM(status = 'absent') absent, SUM(late_min) late, SUM(late_min > 0) lates FROM attendance WHERE school_id = ? AND day BETWEEN ? AND ? GROUP BY user_id").all(req.school.id, `${m}-01`, `${m}-31`).map((a) => [a.id, a]));
     for (const p of r.people) Object.assign(p, { absent: att.get(p.id)?.absent || 0, late: att.get(p.id)?.late || 0 });
     r.pending = q("SELECT COUNT(*) n FROM covers WHERE school_id = ? AND day BETWEEN ? AND ? AND (status = 'requested' OR (status = 'accepted' AND day < ?))").get(req.school.id, `${m}-01`, `${m}-31`, P.today(req.school)).n;
@@ -11,12 +11,12 @@ module.exports = ({ app, q, tx, id, P, U, N, auth, own, audit, isManager, leadsT
     res.json(r);
   });
   app.get('/api/payroll/me', auth(), (req, res) => res.json(P.payroll(req.school, monthArg(req), req.user.id)));
-  app.post('/api/payroll/close', auth(...MANAGERS), (req, res) => {
+  app.post('/api/payroll/close', auth(...MANAGERS), can('pay'), (req, res) => {
     const m = String(req.body.month || ''); if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) throw bad('اختار الشهر');
     const r = tx(() => { const x = P.closeMonth(req.school, m, req.user.id); audit(req, 'payroll', `قفل شهر ${m} · ${x.total / 100}`); for (const p of x.people) N.notify(req.school, p.id, `كشف شهر ${m} جاهز`, '', '#/me'); return x; });
     res.json({ total: r.total });
   });
-  app.post('/api/payroll/adjust', auth(...MONEY), (req, res) => {
+  app.post('/api/payroll/adjust', auth(...MONEY), can('pay'), (req, res) => {
     const s = req.school, u = own(req, 'users', req.body.user_id), n = Number(digits(req.body.amount)), month = P.monthOf(P.today(s)), note = need(req.body.note, 'اكتب سبب التسوية', 200);
     if (!Number.isFinite(n) || !n || Math.abs(n) > 1e6) throw bad('المبلغ مش صحيح');
     tx(() => { q('INSERT INTO adjustments (school_id, user_id, month, amount, note, by_id, created_at) VALUES (?,?,?,?,?,?,?)').run(s.id, u.id, month, Math.round(n * 100), note, req.user.id, P.iso()); N.notify(s, u.id, 'تسوية في مستحقاتك', note, '#/me'); audit(req, 'payroll', `تسوية ${u.name}: ${n} · ${note}`); });

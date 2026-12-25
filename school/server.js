@@ -5,6 +5,7 @@ const { open } = require('./db');
 const U = require('./lib/util');
 const makePlan = require('./lib/plan');
 const notifier = require('./lib/notify');
+const makePrefs = require('./lib/prefs');
 const { HttpError, bad, need, phone, crypto } = U;
 
 const SESSION_DAYS = 60;
@@ -23,6 +24,7 @@ function createApp(db = open(), opts = {}) {
     if (req.path.startsWith('/api')) res.set('Cache-Control', 'no-store');
     next();
   });
+  app.use('/api/files', express.json({ limit: '9mb' })); // رفع الملفات بس هو اللي مسموح له بحجم أكبر
   app.use(express.json({ limit: '2mb' }));
 
   const cache = new Map();
@@ -37,6 +39,7 @@ function createApp(db = open(), opts = {}) {
   const N = notifier({ q, clock, send: opts.push });
   const audit = (req, action, detail = '') => q('INSERT INTO audit (school_id, user_id, action, detail, at) VALUES (?,?,?,?,?)').run(req.school.id, req.user?.id ?? null, action, String(detail).slice(0, 500), new Date(clock()).toISOString());
   const P = makePlan({ q, tx, clock, notify: N.notify, audit });
+  const F = makePrefs({ q });
   const isQuiet = (sid) => { const s = q('SELECT * FROM schools WHERE id = ?').get(sid), c = P.settings(s), m = P.local(s).min, a = makePlan.toMin(c.quiet_from), b = makePlan.toMin(c.quiet_to); return a > b ? m >= a || m < b : m >= a && m < b; };
   const flush = () => N.flush(isQuiet).catch((e) => console.error('push', e.message));
 
@@ -72,7 +75,7 @@ function createApp(db = open(), opts = {}) {
     if (a && t - a.first < 15 * 60e3) { if (a.count >= max) throw new HttpError(429, 'محاولات كتير، جرّب بعد ربع ساعة'); a.count++; }
     else hits.set(key, { first: t, count: 1 });
   }
-  const TABLES = { users: 'الشخص', classes: 'الفصل', subjects: 'المادة', bells: 'نظام المواعيد', leaves: 'الطلب', slots: 'الحصة', visits: 'الزيارة', preps: 'التحضير', messages: 'الرسالة' };
+  const TABLES = { users: 'الشخص', classes: 'الفصل', subjects: 'المادة', bells: 'نظام المواعيد', leaves: 'الطلب', slots: 'الحصة', visits: 'الزيارة', preps: 'التحضير', messages: 'الرسالة', files: 'الملف', form_types: 'نوع الطلب', requests: 'الطلب', swaps: 'التبديل', duty_points: 'مكان الإشراف', duties: 'الإشراف', exams: 'اللجنة', tasks: 'المهمة', meetings: 'الاجتماع', rooms: 'المكان', bookings: 'الحجز', assets: 'العهدة', docs: 'الملف', polls: 'الاستطلاع', events: 'المناسبة', box: 'الرسالة', units: 'الدرس', papers: 'الورقة', kudos: 'الشكر', loads: 'النصاب' };
   function own(req, table, rowId) { // قراءة سجل من نفس المدرسة بس
     const r = Number.isInteger(Number(rowId)) && q(`SELECT * FROM ${table} WHERE id = ? AND school_id = ?`).get(Number(rowId), req.school.id);
     if (!r) throw new HttpError(404, `${TABLES[table]}: مش موجود`);
@@ -139,6 +142,8 @@ function createApp(db = open(), opts = {}) {
     startSession(res, uid); res.json({ ok: true });
   });
 
+  // اللي الواجهة محتاجاه من التخصيص في كل شاشة
+  const look = (s) => { const p = F.prefs(s); return { color: p.color, logo: p.logo, hero: p.hero, motto: p.motto, off: p.off, names: p.names, roles: p.roles, leave_types: p.leave_types, extra_types: p.extra_types, show_score: p.show_score }; };
   app.get('/api/me', auth(), (req, res) => {
     const s = req.school, u = req.user, cfg = P.settings(s), l = P.local(s);
     res.json({
@@ -147,6 +152,7 @@ function createApp(db = open(), opts = {}) {
       now: clock(), today: l.day, min: l.min, tz: makePlan.TZ[s.country], vapid: N.publicKey,
       subjects: u.role === 'supervisor' ? q('SELECT id, name FROM subjects WHERE supervisor_id = ?').all(u.id) : [],
       teaches: !!q('SELECT 1 FROM slots WHERE teacher_id = ? AND (to_day IS NULL OR to_day >= ?)').get(u.id, l.day) || u.role === 'teacher',
+      look: look(s), can: Object.fromEntries(Object.keys(makePrefs.PERMS).map((k) => [k, F.allowed(s, u, k)])), mine: F.mine(u),
       unread: q('SELECT COUNT(*) n FROM notes WHERE user_id = ? AND read_at IS NULL').get(u.id).n,
     });
   });
@@ -171,10 +177,11 @@ function createApp(db = open(), opts = {}) {
     res.json({ ok: true });
   });
 
-  const ctx = { app, q, tx, id, clock, demo, P, N, U, auth, own, audit, throttle, isManager, leads, leadsTeacher, mySubjects, MANAGERS, plan: makePlan };
-  for (const f of ['attendance', 'covers', 'people', 'talk', 'money']) require(`./routes/${f}`)(ctx);
+  const ctx = { app, q, tx, id, clock, demo, P, N, U, auth, own, audit, throttle, isManager, leads, leadsTeacher, mySubjects, MANAGERS, plan: makePlan, prefs: F.prefs, savePrefs: F.save, cleanPrefs: F.clean, allowed: F.allowed, can: F.can, mod: F.mod, ticks: [] };
+  for (const f of ['custom', 'attendance', 'covers', 'people', 'talk', 'money', 'sched', 'work', 'grow']) require(`./routes/${f}`)(ctx);
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'غير موجود')));
+  app.get('/tv/:t', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'tv.html')));
   app.get('/gate/:t', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'gate.html')));
   app.use(express.static(path.join(__dirname, 'public'), { setHeaders: (res, f) => { if (/fonts|img/.test(f)) res.set('Cache-Control', 'public, max-age=604800'); else res.set('Cache-Control', 'no-cache'); } }));
   app.use((err, req, res, _next) => {
@@ -182,11 +189,12 @@ function createApp(db = open(), opts = {}) {
     if (err.type === 'entity.too.large') return res.status(413).json({ error: 'الملف كبير زيادة' });
     if (err.type?.startsWith('entity')) return res.status(400).json({ error: 'طلب غير صحيح' });
     // قيد التفرد في قاعدة البيانات هو خط الدفاع الأخير ضد حجز نفس المدرس مرتين
+    if (/UNIQUE constraint failed: bookings/.test(err.message)) return res.status(409).json({ error: 'المكان اتحجز في الحصة دي قبل كده' });
     if (/UNIQUE constraint failed: covers/.test(err.message)) return res.status(409).json({ error: 'حد تاني سبقك وسجل الحصة دي، حدّث الصفحة' });
     if (/UNIQUE constraint failed/.test(err.message)) return res.status(409).json({ error: 'الاسم أو الرقم ده متسجل قبل كده' });
     console.error(err); res.status(500).json({ error: 'حصلت مشكلة، جرّب تاني' });
   });
-  app.locals.tick = () => { P.tick(); return flush(); };
+  app.locals.tick = () => { P.tick(); for (const f of ctx.ticks) f(); return flush(); };
   return app;
 }
 

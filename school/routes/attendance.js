@@ -3,7 +3,7 @@ const QRCode = require('qrcode');
 const STEP = 30e3;
 const KINDS = ['sick', 'casual', 'annual', 'permission', 'official', 'unpaid'];
 
-module.exports = ({ app, q, tx, id, clock, P, U, N, auth, own, audit, throttle, isManager, leadsTeacher, MANAGERS }) => {
+module.exports = ({ app, q, tx, id, clock, P, U, N, auth, own, audit, throttle, isManager, leadsTeacher, MANAGERS, can, prefs }) => {
   const { bad, HttpError, text, need, num, coords, distance, addDays, crypto } = U;
   const codeAt = (s, step) => String(crypto.createHmac('sha256', s.gate_secret).update(String(step)).digest().readUInt32BE(0) % 1e6).padStart(6, '0');
 
@@ -105,8 +105,8 @@ module.exports = ({ app, q, tx, id, clock, P, U, N, auth, own, audit, throttle, 
         } else {
           const st = P.dayState(s, day), e = st.expected(u) ?? st.sch.periods[0].s;
           let at = clock();
-          if (req.body.time) { if (!/^\d\d:\d\d$/.test(req.body.time)) throw bad('الوقت مش صحيح'); at = atLocal(s, day, req.body.time); }
-          else if (day !== P.today(s) || req.body.ontime) at = atLocal(s, day, `${String(Math.floor(e / 60)).padStart(2, '0')}:${String(e % 60).padStart(2, '0')}`);
+          if (req.body.time) { if (!/^\d\d:\d\d$/.test(req.body.time)) throw bad('الوقت مش صحيح'); at = P.at(s, day, req.body.time); }
+          else if (day !== P.today(s) || req.body.ontime) at = P.at(s, day, `${String(Math.floor(e / 60)).padStart(2, '0')}:${String(e % 60).padStart(2, '0')}`);
           setPresent(req, u, day, at, { method: 'manual', note, by: req.user.id });
         }
         audit(req, 'attendance', `${u.name} · ${day} · ${old?.status || 'فاضي'} ← ${status}${note ? ` · ${note}` : ''}`);
@@ -115,21 +115,18 @@ module.exports = ({ app, q, tx, id, clock, P, U, N, auth, own, audit, throttle, 
     });
     res.json({ ok: true });
   });
-  function atLocal(s, day, hhmm) { // وقت محلي لوقت عالمي، مع مراعاة التوقيت الصيفي
-    let t = Date.parse(`${day}T${hhmm}:00Z`);
-    for (let i = 0; i < 2; i++) { const l = P.local(s, t), want = Date.parse(`${day}T${hhmm}:00Z`), got = Date.parse(`${l.day}T00:00:00Z`) + l.min * 60e3; t += want - got; }
-    return t;
-  }
 
   // ---------- الإجازات والأذون ----------
   const LV = "SELECT l.*, u.name, u.leave_days, d.name decided FROM leaves l JOIN users u ON u.id = l.user_id LEFT JOIN users d ON d.id = l.decided_by";
   function workDays(s, a, b) { let n = 0; for (let d = a; d <= b; d = addDays(d, 1)) if (!P.schedule(s, d).off) n++; return n; }
-  const used = (s, uid, year) => q("SELECT * FROM leaves WHERE user_id = ? AND status = 'approved' AND p_from IS NULL AND kind IN ('casual','annual') AND from_day LIKE ?").all(uid, `${year}-%`).reduce((n, l) => n + workDays(s, l.from_day, l.to_day), 0);
+  const custom = (s) => prefs(s).leave_types;
+  const balanced = (s, k) => ['casual', 'annual'].includes(k) || !!custom(s).find((x) => x.k === k)?.balance;
+  const used = (s, uid, year) => q("SELECT * FROM leaves WHERE user_id = ? AND status = 'approved' AND p_from IS NULL AND from_day LIKE ?").all(uid, `${year}-%`).filter((l) => balanced(s, l.kind)).reduce((n, l) => n + workDays(s, l.from_day, l.to_day), 0);
   const viewLeave = (s, l) => {
     const days = l.p_from == null ? workDays(s, l.from_day, l.to_day) : 0;
     let periods = 0;
     for (let d = l.from_day; d <= l.to_day; d = addDays(d, 1)) if (!P.schedule(s, d).off) periods += P.slotsOn(s, d).filter((x) => x.teacher_id === l.user_id && (l.p_from == null || (x.period >= l.p_from && x.period <= l.p_to))).length;
-    return { ...l, days, periods, left: l.leave_days - used(s, l.user_id, l.from_day.slice(0, 4)) };
+    return { ...l, days, periods, balance: balanced(s, l.kind), left: l.leave_days - used(s, l.user_id, l.from_day.slice(0, 4)) };
   };
   app.get('/api/leaves', auth(), (req, res) => {
     const u = req.user, all = req.query.all && (isManager(u) || u.role === 'supervisor');
@@ -139,7 +136,7 @@ module.exports = ({ app, q, tx, id, clock, P, U, N, auth, own, audit, throttle, 
   });
   app.post('/api/leaves', auth(), (req, res) => {
     const s = req.school, b = req.body, forOther = isManager(req.user) && b.user_id, u = forOther ? own(req, 'users', b.user_id) : req.user;
-    if (!KINDS.includes(b.kind)) throw bad('اختار نوع الطلب');
+    if (!KINDS.includes(b.kind) && !custom(s).some((x) => x.k === b.kind)) throw bad('اختار نوع الطلب');
     const from = U.day(b.from_day) || P.today(s), to = b.kind === 'permission' ? from : U.day(b.to_day) || from;
     if (to < from) throw bad('تاريخ النهاية قبل البداية');
     if (!forOther && from < P.today(s)) throw bad('اليوم ده عدّى، كلّم الإدارة');
@@ -166,7 +163,10 @@ module.exports = ({ app, q, tx, id, clock, P, U, N, auth, own, audit, throttle, 
     // حصص الأيام الجاية تتفتح من دلوقتي عشان البديل يتحدد بدري
     if (ok) for (let d = l.from_day > P.today(s) ? l.from_day : P.today(s); d <= l.to_day; d = addDays(d, 1)) P.sync(s, d);
   }
-  app.post('/api/leaves/:id/decide', auth(...MANAGERS), (req, res) => {
+  app.post('/api/leaves/:id/decide', auth(), can('leave'), (req, res) => {
+    const row = own(req, 'leaves', req.params.id);
+    if (!leadsTeacher(req.user, row.user_id)) throw new HttpError(403, 'المدرس ده مش في مادتك');
+    if (row.user_id === req.user.id && req.user.role !== 'principal') throw new HttpError(403, 'ما ينفعش توافق على طلبك بنفسك');
     const ok = !!req.body.ok, answer = text(req.body.answer, 200);
     if (!ok) need(answer, 'اكتب سبب الرفض');
     tx(() => decide(req, own(req, 'leaves', req.params.id), ok, answer)); res.json({ ok: true });

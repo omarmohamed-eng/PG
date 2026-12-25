@@ -1,13 +1,16 @@
 // الحصص الإضافية: بدل الغايب، التقوية، ضم الفصول، وقرارات اليوم
 const REASONS = { busy: 'مشغول', tired: 'تعبان', leaving: 'ماشي بدري', other: 'سبب تاني' };
 
-module.exports = ({ app, q, tx, id, clock, P, U, N, auth, own, audit, isManager, leads, leadsTeacher, mySubjects, MANAGERS }) => {
+module.exports = ({ app, q, tx, id, clock, P, U, N, auth, own, audit, isManager, leads, leadsTeacher, mySubjects, MANAGERS, prefs }) => {
   const { bad, HttpError, text, need, num, addDays } = U;
   const BOSS = [...MANAGERS, 'supervisor'];
   const inScope = (u, c) => (c.subject_id ? leads(u, c.subject_id) : isManager(u) || (c.teacher_id && leadsTeacher(u, c.teacher_id)));
   const mustLead = (req, c) => { if (!inScope(req.user, c)) throw new HttpError(403, 'الحصة دي مش في مادتك'); return c; };
   const slim = (s, u, c) => {
     const o = { id: c.id, day: c.day, period: c.period, class: c.class, subject: c.subject, title: c.title, kind: c.kind, status: c.status, absent: c.absent, absent_id: c.absent_id, teacher: c.teacher, teacher_id: c.teacher_id, phone: c.teacher_phone, expires_at: c.expires_at, unpaid: c.unpaid, done_at: c.done_at, started: P.started(s, c), ended: P.ended(s, c) };
+    // اللي الغايب كتبه للبديل: وصلنا لحد فين وإيه المطلوب
+    const note = c.slot_id && q('SELECT h.body, h.link, u.name FROM handovers h JOIN users u ON u.id = h.user_id WHERE h.slot_id = ? AND h.day = ?').get(c.slot_id, c.day);
+    if (note) o.handover = note;
     // قيمة الحصة يشوفها المدير والحسابات وصاحبها بس
     if (isManager(u) || c.teacher_id === u.id) o.rate = c.unpaid ? 0 : c.rate ?? q('SELECT rate FROM users WHERE id = ?').get(c.teacher_id || 0)?.rate ?? P.settings(s).rate;
     return o;
@@ -162,7 +165,7 @@ module.exports = ({ app, q, tx, id, clock, P, U, N, auth, own, audit, isManager,
     const s = req.school, c = mustLead(req, P.cover(s, req.params.id));
     P.assertOpen(s, c.day);
     if (!['accepted', 'done'].includes(c.status) || !P.started(s, c)) throw bad('الحصة دي ما ينفعش تتغير');
-    tx(() => { q("UPDATE covers SET status = 'missed', rate = NULL, done_at = NULL WHERE id = ?").run(c.id); N.notify(s, c.teacher_id, 'اتسجل إن الحصة ما اتاخدتش', `${P.label(s, c.id)}. لو ده غلط اعترض من حسابك.`, '#/me'); audit(req, 'cover', `${P.label(s, c.id)} يوم ${c.day}: ${c.teacher} ما دخلش`); });
+    tx(() => { q("UPDATE covers SET status = 'missed', rate = CASE WHEN kind = 'extra' THEN rate END, done_at = NULL WHERE id = ?").run(c.id); N.notify(s, c.teacher_id, 'اتسجل إن الحصة ما اتاخدتش', `${P.label(s, c.id)}. لو ده غلط اعترض من حسابك.`, '#/me'); audit(req, 'cover', `${P.label(s, c.id)} يوم ${c.day}: ${c.teacher} ما دخلش`); });
     res.json({ ok: true });
   });
 
@@ -174,7 +177,9 @@ module.exports = ({ app, q, tx, id, clock, P, U, N, auth, own, audit, isManager,
     if (!['teacher', 'supervisor'].includes(t.role)) throw bad('اختار مدرس');
     if (boss && !leadsTeacher(u, t.id)) throw new HttpError(403, 'المدرس ده مش في مادتك');
     const day = U.day(b.day) || P.today(s), period = b.period ? num(b.period, { min: 1, max: 12, int: true, name: 'الحصة' }) : null;
-    const title = need(b.title, 'اكتب نوع الحصة، مثلاً تقوية', 80), cls = b.class_id ? own(req, 'classes', b.class_id).id : null;
+    // أنواع الحصص اللي المدرسة عرّفتها، وكل نوع ممكن يبقى له سعر
+    const type = prefs(s).extra_types.find((x) => x.k === b.type);
+    const title = type ? [type.name, text(b.title, 60)].filter(Boolean).join(' · ') : need(b.title, 'اكتب نوع الحصة، مثلاً تقوية', 80), price = type?.rate ?? null, cls = b.class_id ? own(req, 'classes', b.class_id).id : null;
     const until = U.day(b.until) || day;
     if (until < day || until > addDays(day, 200)) throw bad('تاريخ النهاية مش صحيح');
     if (!boss && (day > P.today(s) || day < addDays(P.today(s), -7) || until !== day)) throw bad('سجل حصة اتاخدت فعلاً خلال آخر أسبوع');
@@ -188,7 +193,7 @@ module.exports = ({ app, q, tx, id, clock, P, U, N, auth, own, audit, isManager,
           if (period > st.sch.periods.length) throw bad('رقم الحصة أكبر من حصص اليوم');
           const x = P.busy(s, st, t.id, period); if (x) { if (until !== day) { skipped.push(d); continue; } throw bad(`${t.name}: ${x}`); }
         } else if (q("SELECT 1 FROM covers WHERE teacher_id = ? AND day = ? AND period IS NULL AND title = ? AND status NOT IN ('cancelled','missed')").get(t.id, d, title)) throw bad('الحصة دي متسجلة قبل كده');
-        q("INSERT INTO covers (school_id, day, period, class_id, teacher_id, kind, status, title, approved_by, created_at) VALUES (?,?,?,?,?,'extra',?,?,?,?)").run(s.id, d, period, cls, t.id, boss ? 'accepted' : 'requested', title, boss ? u.id : null, P.iso()); n++;
+        q("INSERT INTO covers (school_id, day, period, class_id, teacher_id, kind, status, title, rate, approved_by, created_at) VALUES (?,?,?,?,?,'extra',?,?,?,?,?)").run(s.id, d, period, cls, t.id, boss ? 'accepted' : 'requested', title, price, boss ? u.id : null, P.iso()); n++;
       }
       if (!n) throw bad('كل الأيام دي مش متاحة');
       if (boss) { N.notify(s, t.id, 'اتسجلت لك حصة إضافية', `${title} · ${day}${n > 1 ? ` · ${n} مرات` : ''}`, '#/schedule'); audit(req, 'cover', `${title} لـ ${t.name} من ${day}، عدد ${n}`); }
@@ -223,7 +228,7 @@ module.exports = ({ app, q, tx, id, clock, P, U, N, auth, own, audit, isManager,
     const st = day >= today && day <= addDays(today, 60) ? tx(() => P.sync(s, day)) : P.dayState(s, day), cov = P.coversOn(s, day), a = st.att.get(u.id);
     const items = st.sch.periods.map((p) => {
       const b = st.mine(u.id).find((x) => x.period === p.n), c = cov.find((v) => v.teacher_id === u.id && v.period === p.n && ['accepted', 'done', 'requested'].includes(v.status));
-      return { ...p, base: b && { class: b.class, subject: b.subject, away: st.away(u.id, p.n), by: cov.find((v) => v.slot_id === b.id && ['accepted', 'done'].includes(v.status))?.teacher }, extra: c && slim(s, u, c) };
+      return { ...p, base: b && { class: b.class, subject: b.subject, slot: b.id, swapped: b.swapped, away: st.away(u.id, p.n), by: cov.find((v) => v.slot_id === b.id && ['accepted', 'done'].includes(v.status))?.teacher }, extra: c && slim(s, u, c) };
     });
     const offers = q("SELECT id FROM covers WHERE teacher_id = ? AND status = 'offered' ORDER BY day, period").all(u.id).map((r) => { const c = P.cover(s, r.id), p = P.schedule(s, c.day).periods[c.period - 1]; return { ...slim(s, u, c), start: p?.start, end: p?.end }; });
     const loose = cov.filter((v) => v.teacher_id === u.id && !v.period && ['accepted', 'done', 'requested'].includes(v.status)).map((c) => slim(s, u, c));

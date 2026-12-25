@@ -126,6 +126,7 @@ function reset(db, clock) {
     prep('يوسف عادل', 'رياضيات', 'الصف الأول', 'حل المعادلات من الدرجة الأولى', 'approved', 'ممتاز'); prep('ندى إبراهيم', 'رياضيات', 'الصف التاني', 'نظرية فيثاغورس', 'sent'); prep('محمود رجب', 'رياضيات', 'الصف التالت', 'الاحتمالات', 'sent'); prep('طارق نبيل', 'لغة عربية', 'الصف التاني', 'الفاعل ونائب الفاعل', 'sent'); prep('دينا شوقي', 'علوم', 'الصف الأول', 'خواص المادة', 'returned', 'ضيف نشاط عملي في المعمل');
     q("INSERT INTO visits (school_id, teacher_id, visitor_id, day, period, class_id, scores, good, improve, status) VALUES (1,?,?,?,2,?,?,?,?,'done')").run(byName['يوسف عادل'].id, head['رياضيات'], addDays(week, -4), classes[0], JSON.stringify({ prep: 5, explain: 4, manage: 4, engage: 3, assess: 4 }), 'شرح مرتب وأمثلة قريبة من الطلبة.', 'محتاج يدي وقت أكتر لأسئلة الطلبة.');
     const slotNext = slots.find((x) => x.t === byName['ندى إبراهيم'].id && x.weekday === makePlan.weekday(nextDay)); if (slotNext) q('INSERT INTO visits (school_id, teacher_id, visitor_id, day, period, class_id) VALUES (1,?,?,?,?,?)').run(byName['ندى إبراهيم'].id, head['رياضيات'], nextDay, slotNext.period, slotNext.c);
+    require('./seed-more')({ q, id, R, P, school, today, nextDay, boss, sub, head, byName, teachers, classes, slots, iso, clock });
     for (const n of notes) q('INSERT INTO notes (school_id, user_id, title, body, link, urgent, at, pushed) VALUES (1,?,?,?,?,?,?,1)').run(n[0], n[1], n[2], n[3], n[4], iso());
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; } finally { db.exec('PRAGMA foreign_keys = ON'); }

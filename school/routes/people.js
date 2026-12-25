@@ -2,7 +2,8 @@
 const ROLES = ['principal', 'deputy', 'supervisor', 'teacher', 'accountant'];
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
-module.exports = ({ app, q, tx, id, P, U, N, auth, own, audit, demo, isManager, leadsTeacher, MANAGERS, plan }) => {
+module.exports = (ctx) => {
+  const { app, q, tx, id, P, U, N, auth, own, audit, demo, isManager, leadsTeacher, MANAGERS, plan } = ctx;
   const { bad, HttpError, text, need, num, money, phone, digits, addDays, crypto } = U;
   const norm = (t) => String(t || '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim();
   const dayNo = (t) => { const x = norm(t).replace(/^ال/, '').replace('اتنين', 'اثنين').replace('تلات', 'ثلاثاء').replace(/^ثلاثاءا?ء?$/, 'ثلاثاء').replace(/^اربع$/, 'اربعاء'); return DAYS.findIndex((d) => norm(d).replace(/^ال/, '') === x); };
@@ -62,6 +63,8 @@ module.exports = ({ app, q, tx, id, P, U, N, auth, own, audit, demo, isManager, 
     if (u.role === 'principal') { if (req.user.role !== 'principal') throw new HttpError(403, 'المدير بس'); lastPrincipal(req, u); }
     if (day < P.today(s)) throw bad('اختار النهارده أو يوم جاي');
     const slots = q('SELECT * FROM slots WHERE teacher_id = ? AND (to_day IS NULL OR to_day >= ?)').all(u.id, day), to = req.body.to && own(req, 'users', req.body.to);
+    const held = q("SELECT COUNT(*) n FROM assets WHERE holder_id = ? AND state != 'lost'").get(u.id).n;
+    if (held && !req.body.assets_ok) throw bad(`لسه معاه ${held} من عهدة المدرسة. استلمها منه الأول`);
     if (slots.length && !to) throw bad(`عنده ${slots.length} حصة في الجدول، اختار مين ياخدهم`);
     tx(() => {
       for (const x of slots) { closeSlot(x, day); addSlot(req, { ...x, teacher_id: to.id, from_day: x.from_day > day ? x.from_day : day, to_day: x.to_day }); }
@@ -102,9 +105,11 @@ module.exports = ({ app, q, tx, id, P, U, N, auth, own, audit, demo, isManager, 
     return id(q('INSERT INTO slots (school_id, weekday, period, class_id, subject_id, teacher_id, from_day, to_day) VALUES (?,?,?,?,?,?,?,?)').run(req.school.id, x.weekday, x.period, x.class_id, x.subject_id, x.teacher_id, x.from_day, x.to_day ?? null));
   }
   function closeSlot(x, day) { // الحصة تقف من اليوم ده، واللي قبله يفضل زي ما هو
-    if (x.from_day >= day && !q('SELECT 1 FROM covers WHERE slot_id = ?').get(x.id)) q('DELETE FROM slots WHERE id = ?').run(x.id);
+    const used = q('SELECT 1 FROM covers WHERE slot_id = ?1 UNION ALL SELECT 1 FROM swaps WHERE slot_a = ?1 OR slot_b = ?1 UNION ALL SELECT 1 FROM handovers WHERE slot_id = ?1').get(x.id);
+    if (x.from_day >= day && !used) q('DELETE FROM slots WHERE id = ?').run(x.id);
     else q('UPDATE slots SET to_day = ? WHERE id = ?').run(addDays(day, -1), x.id);
   }
+  Object.assign(ctx, { addSlot, closeSlot });
   app.get('/api/timetable', auth(...MANAGERS, 'supervisor'), (req, res) => {
     const s = req.school, day = U.day(req.query.day) || P.today(s);
     res.json({ day, days: DAYS.map((name, n) => ({ n, name })).filter((d) => !P.settings(s).weekend.includes(d.n)), periods: P.schedule(s, nextOpen(s, day)).periods.length || 7,
@@ -220,7 +225,7 @@ module.exports = ({ app, q, tx, id, P, U, N, auth, own, audit, demo, isManager, 
   app.get('/api/audit', auth(...MANAGERS), (req, res) => res.json({ list: q('SELECT a.*, u.name FROM audit a LEFT JOIN users u ON u.id = a.user_id WHERE a.school_id = ? ORDER BY a.id DESC LIMIT 300').all(req.school.id) }));
   app.get('/api/export', auth('principal'), (req, res) => { // نسخة كاملة من بيانات المدرسة، من غير كلمات السر
     const out = {}, sid = req.school.id;
-    for (const t of ['subjects', 'classes', 'bells', 'calendar', 'slots', 'attendance', 'leaves', 'covers', 'months', 'adjustments', 'messages', 'visits', 'preps', 'audit']) out[t] = q(`SELECT * FROM ${t} WHERE school_id = ?`).all(sid);
+    for (const t of ['subjects', 'classes', 'bells', 'calendar', 'slots', 'attendance', 'leaves', 'covers', 'months', 'adjustments', 'messages', 'visits', 'preps', 'audit', 'form_types', 'requests', 'loads', 'swaps', 'duty_points', 'duties', 'exams', 'handovers', 'tasks', 'meetings', 'rooms', 'bookings', 'assets', 'docs', 'polls', 'events', 'box', 'units', 'papers', 'kudos', 'prefs']) out[t] = q(`SELECT * FROM ${t} WHERE school_id = ?`).all(sid);
     out.users = q('SELECT id, name, phone, role, gender, nisab, rate, arrive, can_extra, leave_days, active, left_on FROM users WHERE school_id = ?').all(sid);
     audit(req, 'export', 'تنزيل نسخة من البيانات'); res.set('Content-Disposition', `attachment; filename="school-${P.today(req.school)}.json"`).json(out);
   });

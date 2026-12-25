@@ -41,9 +41,25 @@ module.exports = function plan({ q, tx, clock, notify, audit }) {
     if (!b) return { off: true, title: 'أضف مواعيد الحصص من الإعدادات', periods: [] };
     return { off: false, title: c?.title || '', bell: b.name, periods: JSON.parse(b.periods).map((p, i) => ({ n: i + 1, start: p[0], end: p[1], s: toMin(p[0]), e: toMin(p[1]) })) };
   }
-  const slotsOn = (s, day) => q(`SELECT x.*, c.name class, c.section, b.name subject, b.supervisor_id, u.name teacher, u.gender
+  const slotsRaw = (s, day) => q(`SELECT x.*, c.name class, c.section, b.name subject, b.supervisor_id, u.name teacher, u.gender
       FROM slots x JOIN classes c ON c.id = x.class_id JOIN subjects b ON b.id = x.subject_id JOIN users u ON u.id = x.teacher_id
       WHERE x.school_id = ? AND x.weekday = ? AND x.from_day <= ? AND (x.to_day IS NULL OR x.to_day >= ?) ORDER BY x.period, c.name`).all(s.id, weekday(day), day, day);
+  // التبديل المعتمد بين مدرسين ليوم واحد: الحصة تتحسب على اللي هيدخلها فعلاً
+  const slotsOn = (s, day) => {
+    const list = slotsRaw(s, day), sw = q("SELECT * FROM swaps WHERE school_id = ? AND status = 'approved' AND (day_a = ? OR day_b = ?)").all(s.id, day, day);
+    for (const w of sw) for (const [d, slot, to] of [[w.day_a, w.slot_a, w.user_b], [w.day_b, w.slot_b, w.user_a]]) if (d === day) {
+      const x = list.find((y) => y.id === slot); if (!x) continue;
+      const u = q('SELECT name, gender FROM users WHERE id = ?').get(to);
+      Object.assign(x, { swapped: x.teacher, teacher_id: to, teacher: u.name, gender: u.gender });
+    }
+    return list;
+  };
+  // وقت محلي في المدرسة لوقت عالمي، مع مراعاة التوقيت الصيفي
+  function at(s, day, hhmm) {
+    const want = Date.parse(`${day}T${hhmm}:00Z`); let t = want;
+    for (let i = 0; i < 2; i++) { const l = local(s, t); t += want - (Date.parse(`${l.day}T00:00:00Z`) + l.min * 60e3); }
+    return t;
+  }
   const COVER = `SELECT v.*, c.name class, c.section, b.name subject, b.supervisor_id, a.name absent, t.name teacher, t.phone teacher_phone, t.gender teacher_gender, a.gender absent_gender
       FROM covers v LEFT JOIN classes c ON c.id = v.class_id LEFT JOIN subjects b ON b.id = v.subject_id LEFT JOIN users a ON a.id = v.absent_id LEFT JOIN users t ON t.id = v.teacher_id`;
   const coversOn = (s, day) => q(`${COVER} WHERE v.school_id = ? AND v.day = ? AND v.status != 'cancelled' ORDER BY v.period, v.id`).all(s.id, day);
@@ -118,6 +134,7 @@ module.exports = function plan({ q, tx, clock, notify, audit }) {
     const week = counts(s, w, addDays(w, 6)), mon = counts(s, `${month}-01`, `${month}-31`), dayN = counts(s, c.day, c.day);
     const tried = new Map(q('SELECT * FROM offers WHERE cover_id = ?').all(c.id).map((o) => [o.user_id, o.state]));
     const same = new Set(q('SELECT user_id id FROM teaches WHERE subject_id = ?').all(c.subject_id || 0).map((r) => r.id));
+    const wish = new Set(q('SELECT user_id id FROM wishes WHERE weekday = ? AND period = ?').all(weekday(c.day), c.period).map((r) => r.id));
     const list = [];
     for (const u of st.staff) {
       if (!u.active || !u.can_extra || u.id === c.absent_id || tried.has(u.id)) continue;
@@ -134,6 +151,7 @@ module.exports = function plan({ q, tx, clock, notify, audit }) {
       if (u.role === 'supervisor' && !own.length) { score -= 90; why.push('مشرف، لو مفيش غيره'); }
       if (own.length && u.arrive === 'first' && (c.period < own[0] || c.period > own.at(-1))) { score -= 25; why.push('هيستنى مخصوص'); }
       if (own.includes(c.period - 1) && own.includes(c.period + 1) && run.length > 2) { score -= 15; why.push('حصص ورا بعض'); }
+      if (wish.has(u.id)) { score -= 45; why.push('طالب الوقت ده فاضي'); }
       why.push(n === 0 ? 'ماخدش إضافي الشهر ده' : n === 1 ? 'عنده حصة إضافية واحدة الشهر ده' : `عنده ${n} حصص إضافية الشهر ده`);
       list.push({ id: u.id, name: u.name, phone: u.phone, score, same: same.has(u.id), here, month: n, why });
     }
@@ -196,7 +214,7 @@ module.exports = function plan({ q, tx, clock, notify, audit }) {
     assertOpen(s, c.day);
     const u = q('SELECT rate FROM users WHERE id = ?').get(c.teacher_id);
     // السعر يتثبت وقت الحصة، فتغيير السعر بعدها ما يغيرش القديم
-    q("UPDATE covers SET status = 'done', done_at = ?, done_by = ?, rate = ? WHERE id = ?").run(iso(), byId, u.rate ?? settings(s).rate, c.id);
+    q("UPDATE covers SET status = 'done', done_at = ?, done_by = ?, rate = ? WHERE id = ?").run(iso(), byId, c.rate ?? u.rate ?? settings(s).rate, c.id);
   }
 
   // ---------- المستحقات ----------
@@ -245,6 +263,6 @@ module.exports = function plan({ q, tx, clock, notify, audit }) {
     return r;
   }
 
-  return { settings, local, today, iso, schedule, slotsOn, coversOn, cover, dayState, sync, cancel, label, busy, candidates, offer, offerBest, reopen, next, tellManagers, tick, finish, started, ended, monthOf, assertOpen, closed, payroll, closeMonth, weekLoad, counts };
+  return { settings, local, today, iso, at, schedule, slotsOn, slotsRaw, coversOn, cover, dayState, sync, cancel, label, busy, candidates, offer, offerBest, reopen, next, tellManagers, tick, finish, started, ended, monthOf, assertOpen, closed, payroll, closeMonth, weekLoad, counts };
 };
 Object.assign(module.exports, { DEFAULTS, TZ, toMin, weekday, weekStart });
