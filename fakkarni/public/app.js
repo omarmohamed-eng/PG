@@ -41,7 +41,7 @@ const ic = (r, s = 30) => {
   if (t === 'b' && BRANDS[k]) { const b = BRANDS[k]; const dark = /^#0{6}$/.test(b.c); const bright = parseInt(b.c.slice(1, 3), 16) * 0.3 + parseInt(b.c.slice(3, 5), 16) * 0.59 + parseInt(b.c.slice(5, 7), 16) * 0.11 > 190; return `<span class="br" style="background:${k === 'netflix' ? '#141414' : dark ? '#26262c' : b.c};color:${k === 'netflix' ? '#E50914' : bright ? '#111' : '#fff'}">${b.p ? `<svg viewBox="0 0 24 24" fill="currentColor"><path d="${b.p}"/></svg>` : b.l}</span>`; }
   return em(EMO.includes(k) ? k : kind(r.kind).e, s);
 };
-const row = (icon, t, s, v, act = '') => `<${act ? `button data-act="${act}"` : 'div'} class="row"><span class="ibx">${icon}</span><span class="g"><b>${t}</b><small>${s}</small></span><span class="v">${v}</span></${act ? 'button' : 'div'}>`;
+const row = (icon, t, s, v, act = '') => `<${act ? `button data-act="${act}"` : 'div'} class="row"><span class="ibx">${icon}</span><span class="g"><b>${t}</b><small>${s}</small></span><span class="v">${v}</span>${/^(inc|exp|gold|cash|debt):/.test(act) ? i('pencil-simple', 'ed') : ''}</${act ? 'button' : 'div'}>`;
 const sec = (t, a = '', label = '') => `<div class="sec"><h3>${t}</h3>${a ? `<button data-act="${a}">${label}</button>` : ''}</div>`;
 const ring = (p, s, w, col, inn) => { const r = (s - w) / 2, c = 2 * Math.PI * r; return `<div class="ring" style="width:${s}px;height:${s}px"><svg width="${s}" height="${s}" aria-hidden="true"><defs><linearGradient id="gg"><stop stop-color="#7CF5D0"/><stop offset="1" stop-color="#A78BFA"/></linearGradient></defs><circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke="#ffffff14" stroke-width="${w}"/>${p > 0.004 ? `<circle class="arc" cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${c * Math.min(p, 1)} ${c}"/>` : ''}</svg><div class="in">${inn}</div></div>`; };
 const empty = (e, t, p, act, label) => `<div class="glass empty">${em(e, 72).replace('<img', '<img class="c"').replace('style="', 'style="margin:0 auto 8px;display:block;')}<h3>${t}</h3><p>${p}</p>${act ? `<button class="btn" data-act="${act}">${label}</button>` : ''}</div>`;
@@ -67,7 +67,8 @@ function home() {
   <button class="ib" data-act="hide" aria-label="${L('إخفاء أو إظهار المبالغ', 'Hide or show amounts')}">${i(hide ? 'eye-slash' : 'eye')}</button><button class="ib" data-act="go:ren" aria-label="${L('التجديدات', 'Renewals')}">${i('bell')}${urgent ? '<u></u>' : ''}</button></div>${banner()}
   <div class="blk">${n.income ? `${ring(used, 236, 20, over ? '#FF7A90' : 'url(#gg)', `<small>${over ? L('زيادة عن دخلك', 'Over your income') : L('فاضل معاك', 'Left to spend')}</small><h2>${hide ? '••••' : nf(Math.abs(V.remaining), 0)}</h2><small>${curName(V.S.base)} ${L('من', 'of')} ${hide ? '••••' : nf(n.income, 0)}</small>`)}
     <div class="chips"><span class="chip">${em('1f525', 20)} ${m(V.perDay, V.S.base, 0)} ${L('في اليوم', 'a day')}</span><span class="chip">${em('1f3af', 20)} ${L('حوشت', 'Saved')} ${m(n.saved, V.S.base, 0)}</span></div>
-    ${V.reserved ? `<small style="text-align:center">${L('بعد ما حجزت', 'After setting aside')} ${m(V.reserved, V.S.base, 0)} ${L('لحاجات هتتدفع قبل', 'for payments due by')} ${date(n.to)}</small>` : ''}` : empty('1f4b0', L('حط دخلك الشهري', 'Add your monthly income'), L('عشان أقولك فاضل معاك كام، وتقدر تصرف كام في اليوم.', 'So I can tell you what is left and what you can spend a day.'), 'inc', L('ضيف المرتب', 'Add income'))}
+    ${V.reserved ? `<small style="text-align:center">${L('بعد ما حجزت', 'After setting aside')} ${m(V.reserved, V.S.base, 0)} ${L('لحاجات هتتدفع قبل', 'for payments due by')} ${date(n.to)}</small>` : ''}` : empty('1f4b0', L('حط دخلك الشهري', 'Add your monthly income'), L('عشان أقولك فاضل معاك كام، وتقدر تصرف كام في اليوم.', 'So I can tell you what is left and what you can spend a day.'), 'newinc:sal', L('ضيف المرتب', 'Add income'))}
+    ${n.income ? `<div class="two"><button class="btn gh sm" data-act="inc">${i('pencil-simple')} ${L('عدّل دخلك', 'Edit income')}</button><button class="btn gh sm" data-act="newinc:bonus">${i('plus')} ${L('بونص أو دخل', 'Bonus or income')}</button></div>` : ''}
     <button class="glass mic" data-act="talk"><span class="mi">${i('microphone.f')}</span><span class="g"><b>${L('اتكلم أو اكتب وأنا أسجّل', 'Say it or type it')}</b><small style="display:block">«${L('دفعت 350 جنيه أوبر', 'Paid 350 pounds Uber')}»</small></span></button></div>
   <div class="blk">${alerts.map(([c, b]) => { const s = n.cats[c] || 0; return `<button class="note ${s > b ? 'w' : ''} flex" data-act="go:rep">${em(cat(c).e, 26)}<span>${s > b ? L(`عديت حد ${cat(c).n} بـ`, `Over your ${cat(c).n} limit by `) : L(`قربت من حد ${cat(c).n}، فاضل`, `Close to your ${cat(c).n} limit, left: `)} ${m(Math.abs(b - s))}</span></button>`; }).join('')}
     ${sec(L('قرّب ميعادها', 'Coming up'), 'go:ren', L('عرض الكل', 'See all'))}
@@ -153,7 +154,7 @@ function me() {
   const item = (icon, t, s, act, e = '') => `<button class="row" data-act="${act}"><span class="ibx">${i(icon)}</span><span class="g"><b>${t}</b><small>${s}</small></span>${e || i('caret-right', 'flip')}</button>`;
   return `<div class="hd wide"><h1>${L('حسابي', 'Account')}</h1></div>${banner()}
   <div class="blk"><div class="glass flex pad"><span class="av">${esc([...(V.S.name || '؟')][0])}</span><div class="g"><b>${esc(V.S.name)}</b><small style="display:block"><bdi>${esc(store.email)}</bdi></small></div><button class="chip" data-act="profile">${L('تعديل', 'Edit')}</button></div>
-  ${sec(L('دخلك', 'Your income'), 'inc', L('إضافة', 'Add'))}<div class="glass">${V.incs.length ? [...V.incs].sort((a, b) => !!b.monthly - !!a.monthly || (a.d < b.d ? 1 : -1)).slice(0, 8).map((x) => row(em('1f4b0', 28), esc(x.name || L('دخل', 'Income')), x.monthly ? L('كل شهر', 'Monthly') : date(x.d), m(x.amt, x.cur), `inc:${x.id}`)).join('') : `<p class="mut pad">${L('لسه ماضفتش مرتبك.', 'No income yet.')}</p>`}</div>
+  ${sec(L('دخلك', 'Your income'), 'inc', L('تعديل وإضافة', 'Edit and add'))}<div class="glass">${V.incs.length ? V.incs.filter((x) => !(x.monthly ? x.end && x.end < V.now.from : x.d < V.now.from)).sort((a, b) => !!b.monthly - !!a.monthly || (a.d < b.d ? 1 : -1)).slice(0, 8).map(incRow).join('') : `<p class="mut pad">${L('لسه ماضفتش مرتبك.', 'No income yet.')}</p>`}</div>
   ${sec(L('التقارير', 'Reports'))}<div class="glass">${item('chart-donut', L('التقرير والإنجازات', 'Report and badges'), L('راحت فين فلوسك كل شهر', 'Where your money goes'), 'go:rep')}${item('sliders-horizontal', L('حدود الصرف', 'Spending limits'), L('حد لكل نوع مصروف', 'A limit per category'), 'budgets')}</div></div>
   <div class="blk">${sec(L('الإعدادات', 'Settings'))}<div class="glass">${item('bell', L('التذكيرات', 'Reminders'), L('الساعة كام أفكرك، والتقويم', 'What time, and your calendar'), 'rem')}${item('device-mobile', L('ويدجت', 'Widget'), L('التجديدات والفاضل على شاشة موبايلك', 'Renewals and what is left, on your phone'), 'widget')}${item('currency-circle-dollar', L('العملة وبداية الشهر', 'Currency and month start'), `${V.S.base}، ${L('يوم', 'day')} ${V.S.start}`, 'money')}${item('translate', L('اللغة', 'Language'), 'العربية / English', 'lang')}</div>
   ${sec(L('الخصوصية والأمان', 'Privacy and security'))}<div class="note flex">${i('shield-check')}<span>${L('بياناتك متشفرة على جهازك، والسيرفر مايقدرش يقراها.', 'Your data is encrypted on your device. The server cannot read it.')}</span></div><div class="glass">${item('lock-simple.f', L('قفل التطبيق برقم سري', 'App lock'), L('4 أرقام عند الفتح', 'A 4-digit PIN'), 'pin')}${item('key', L('تغيير الباسورد وكود الاسترجاع', 'Change password and recovery code'), L('هيطلعلك كود جديد', 'You get a new code'), 'pass')}${item('file-csv', L('تنزيل بياناتك', 'Download your data'), L('ملف Excel أو نسخة كاملة', 'Spreadsheet or full copy'), 'export')}${item('trash', L('مسح الحساب', 'Delete account'), L('بيمسح كل حاجة نهائي', 'Removes everything for good'), 'destroy')}</div>
@@ -208,14 +209,29 @@ function expForm(e = {}, title) {
     store.put({ ...e, id: e.id || id(), t: 'exp', amt, cur: f.cur, cat: f.cat, note: f.note.trim(), d, ...(same ? {} : fxNow(f.cur)) }); close(); toast(L('اتسجل', 'Saved'));
   }, (s) => { if (!e.id && !e.amt) $('[name=amt]', s).focus(); });
 }
+const INC = { sal: ['1f4b0', 'المرتب', 'Salary', true], bonus: ['1f389', 'بونص', 'Bonus', false], side: ['1f4bb', 'شغل إضافي', 'Side work', false], rent: ['1f3e0', 'إيجار بيجيلي', 'Rent I receive', true], gift: ['1f381', 'هدية', 'Gift', false], other: ['1f4b8', 'دخل تاني', 'Other income', false] };
+const incKind = (x) => (INC[x.k] ? x.k : x.monthly ?? true ? 'sal' : 'other');
+const incRow = (x) => row(em(INC[incKind(x)][0], 28), nm(x.name || L('دخل', 'Income')), x.monthly ? (x.end && x.end < today ? L(`لحد ${date(x.end)}`, `Until ${date(x.end)}`) : L('كل شهر', 'Monthly')) : date(x.d), m(x.amt, x.cur), `inc:${x.id}`);
+function incomes() {
+  const p = V.now, old = (x) => (x.monthly ? x.end && x.end < p.from : x.d < p.from), by = (a, b) => !!b.monthly - !!a.monthly || (a.d < b.d ? 1 : -1);
+  const now = V.incs.filter((x) => !old(x)).sort(by), past = V.incs.filter(old).sort(by).slice(0, 30);
+  sheet(L('دخلك', 'Your income'), `<div class="glass"><div class="row"><span class="g">${L('دخلك الشهر ده', 'Income this month')}</span><span class="v">${m(p.income, V.S.base, 0)}</span></div></div>
+    ${now.length ? `<div class="glass">${now.map(incRow).join('')}</div><small class="mut">${L('دوس على أي دخل عشان تعدله أو تمسحه.', 'Tap any income to edit or delete it.')}</small>` : ''}
+    <h3>${L('ضيف دخل', 'Add income')}</h3><div class="pick" style="grid-template-columns:repeat(3,1fr)">${Object.entries(INC).map(([k, v]) => `<button type="button" data-act="newinc:${k}" style="padding:12px 4px;font-size:13px">${em(v[0], 32)}${L(v[1], v[2])}</button>`).join('')}</div>
+    ${past.length ? `<h3>${L('قبل كده', 'Earlier')}</h3><div class="glass">${past.map(incRow).join('')}</div>` : ''}`);
+}
 function incForm(x = {}) {
-  sheet(x.id ? L('تعديل الدخل', 'Edit income') : L('دخل جديد', 'New income'), `${amount(L('المبلغ', 'Amount'), x.amt, x.cur || V.S.base)}${F(L('الاسم', 'Name'), text('name', x.name ?? L('المرتب', 'Salary')))}${sw('monthly', L('بييجي كل شهر', 'Comes every month'), x.monthly ?? true)}${F(L('من تاريخ', 'From'), dateIn('d', x.d || V.now.from))}${submitBtn()}${x.id ? delBtn(`delete:${x.id}`) : ''}`, (f) => {
-    const amt = amtOf(f.amt), d = dOf(f.d);
+  const k = incKind(x), names = Object.values(INC).flatMap((v) => [v[1], v[2]]), now = C.period(today, V.S.start).from;
+  sheet(x.id ? L('تعديل الدخل', 'Edit income') : L('دخل جديد', 'New income'), `<div class="pick" style="grid-template-columns:repeat(3,1fr)"><input type="hidden" name="k" value="${k}">${Object.entries(INC).map(([q, v]) => `<button type="button" class="${q === k ? 'on' : ''}" data-pick="k" data-val="${q}">${em(v[0], 28)}${L(v[1], v[2])}</button>`).join('')}</div>${amount(L('المبلغ', 'Amount'), x.amt, x.cur || V.S.base)}${F(L('الاسم', 'Name'), text('name', x.name ?? L(INC[k][1], INC[k][2])))}${sw('monthly', L('بييجي كل شهر', 'Comes every month'), x.monthly ?? INC[k][3])}${F(L('التاريخ', 'Date'), dateIn('d', x.d || (INC[k][3] ? V.now.from : today)))}${x.id && x.monthly && x.d < now ? `<div class="note">${L('لو غيرت المبلغ، الجديد هيتحسب من الشهر ده، والشهور اللي فاتت هتفضل زي ما هي.', 'A new amount counts from this month. Past months stay as they were.')}</div>` : ''}${submitBtn()}${x.id ? delBtn(`delete:${x.id}`) : ''}`, (f) => {
+    const amt = amtOf(f.amt), d = dOf(f.d), o = { t: 'inc', name: f.name.trim(), amt, cur: f.cur, k: f.k };
     // مرتب اتغير: الشهور اللي فاتت بتفضل بالرقم القديم
-    const now = C.period(today, V.S.start).from;
-    if (x.id && x.monthly && f.monthly && (amt !== x.amt || f.cur !== x.cur) && x.d < now && d === x.d) store.put({ ...x, end: C.addDays(now, -1) }, { id: id(), t: 'inc', name: f.name.trim(), amt, cur: f.cur, monthly: true, d: now });
-    else store.put({ ...x, id: x.id || id(), t: 'inc', name: f.name.trim(), amt, cur: f.cur, monthly: !!f.monthly, d });
+    if (x.id && x.monthly && f.monthly && (amt !== x.amt || f.cur !== x.cur) && x.d < now && d === x.d) store.put({ ...x, end: C.addDays(now, -1) }, { ...o, id: id(), monthly: true, d: now });
+    else store.put({ ...x, ...o, id: x.id || id(), monthly: !!f.monthly, d });
     close(); toast(L('اتسجل', 'Saved'));
+  }, (s) => {
+    // النوع بيظبط الاسم والتكرار، إلا لو الاسم مكتوب بالإيد
+    s.querySelectorAll('[data-pick=k]').forEach((b) => b.addEventListener('click', () => { const v = INC[b.dataset.val], n = $('[name=name]', s), q = $('[name=monthly]', s); if (!n.value.trim() || names.includes(n.value.trim())) n.value = L(v[1], v[2]); if (!x.id) { q.checked = v[3]; $('[name=d]', s).value = v[3] ? V.now.from : today; } }));
+    if (!x.id && !x.amt) $('[name=amt]', s).focus();
   });
 }
 
@@ -331,6 +347,7 @@ function talkForm() {
 function understood(q) {
   must(q.trim(), L('قول أو اكتب حاجة الأول', 'Say or type something first'));
   const p = C.parseSpeech(q, V.S.base, today); must(p.amt > 0, L('مافهمتش المبلغ، جرب: دفعت 50 جنيه قهوة', 'I did not catch the amount. Try: paid 50 pounds coffee'));
+  if (p.bonus) return incForm({ k: 'bonus', amt: p.amt, cur: p.cur, name: p.note || L('بونص', 'Bonus'), d: p.d, monthly: false });
   if (p.type === 'inc') return incForm({ amt: p.amt, cur: p.cur, name: p.note || L('المرتب', 'Salary'), d: p.d, monthly: /مرتب|salary/i.test(q) && !V.salary });
   if (p.type === 'dep') return depForm(null, 1, p.amt);
   expForm(p, L('فهمت كده، صح؟', 'Did I get it right?'));
@@ -354,7 +371,7 @@ const A = {
   go: (t) => go(t), close: () => close(), add: addMenu, talk: talkForm, listen: listenNow,
   hide: () => { hide = !hide; localStorage.setItem('fk-hide', hide ? '1' : '0'); render(); plan(); },
   cal: () => { calOpen = !calOpen; render(); }, mon: (n) => { monthOff = Math.max(0, monthOff + Number(n)); render(); }, monset: (n) => { monthOff = Number(n); render(); },
-  newexp: () => expForm(), exp: (x) => expForm(rec(x)), inc: (x) => incForm(x ? rec(x) : {}), newren: () => renForm(), ren: (x) => renView(rec(x)), edit: (x) => renForm(rec(x)),
+  newexp: () => expForm(), exp: (x) => expForm(rec(x)), inc: (x) => (x ? incForm(rec(x)) : incomes()), newinc: (k) => incForm({ k, monthly: INC[k][3] }), newren: () => renForm(), ren: (x) => renView(rec(x)), edit: (x) => renForm(rec(x)),
   newgold: () => goldForm(), gold: (x) => goldForm(rec(x)), sell: sellForm, shop: shopForm, shop0: () => { saveS({ adj: 1 }); close(); }, newgoal: () => goalForm(), goal: goalView, goaledit: (x) => goalForm(rec(x)),
   newdep: () => depForm(null, 1), dep: (x) => depForm(V.goals.find((g) => g.id === x), 1), wd: (x) => depForm(V.goals.find((g) => g.id === x), -1),
   depdel: (x) => { const d = { ...rec(x) }; store.del(x); goalView(d.goal); toast(L('اتمسح', 'Deleted'), () => { store.put(d); if ($('.sheet')) goalView(d.goal); }); },

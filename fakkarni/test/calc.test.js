@@ -81,3 +81,10 @@ test('الزكاة: تحت النصاب صفر وفوقه 2.5%', () => {
   const z = (amt) => C.zakat(C.view(st({ t: 'cash', amt, cur: 'USD' }), rates, today), rates);
   assert.equal(z(5000).due, 0); assert.equal(z(20000).due, 25000);
 });
+
+test('بونص: دخل مش مصروف', () => {
+  const p = (t) => C.parseSpeech(t, 'EGP', '2026-12-25');
+  for (const t of ['قبضت بونص 5000', 'بونص 5000 جنيه', 'جالي مكافأة 5000', 'got a bonus 5000']) { const r = p(t); assert.equal(r.type, 'inc', t); assert.equal(r.amt, 5000, t); assert.ok(r.bonus, t); }
+  assert.equal(p('دفعت 300 بونص للعامل').type, 'exp');
+  assert.ok(!p('قبضت المرتب 20000').bonus);
+});

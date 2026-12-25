@@ -192,6 +192,8 @@ export function parseSpeech(text, base, today) {
   }
   const mark = (re, f) => T.forEach((w, i) => { if (re.test(w)) { used.add(i); f?.(); } });
   mark(/^(قبضت|مرتب|مرتبي|المرتب|استلمت|جالي|دخل|كسبت|received|salary|earned|got)$/, () => { out.type = 'inc'; });
+  // بونص أو مكافأة: دخل، إلا لو الكلام عن حاجة اتصرفت
+  if (T.some((w) => /^(ال)?(بونص|بونس|مكافاه|حافز|عموله)$|^(bonus|commission)$/.test(w)) && !T.some((w) => /^(دفعت|صرفت|اشتريت|جبت|paid|spent|bought)$/.test(w))) { out.type = 'inc'; out.bonus = true; }
   mark(/^(حوشت|وفرت|ادخرت|شلت|saved)$/, () => { out.type = 'dep'; });
   mark(/^(امبارح|yesterday)$/, () => { out.d = addDays(today, -1); });
   mark(/^(اول)$/, () => { if (T.includes('امبارح')) out.d = addDays(today, -2); });

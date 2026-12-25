@@ -63,3 +63,4 @@ small,.mut{color:var(--mut);font-size:13px}.num{direction:ltr;unicode-bidi:isola
 .sheet{bottom:auto;top:50%;transform:translateY(-50%);border-radius:28px;border-bottom:1px solid var(--line);max-height:90vh;animation:none}#toast{bottom:30px}}
 .blk{display:flex;flex-direction:column;gap:12px;min-width:0}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.row .i.ed{width:15px;height:15px;opacity:.55;flex:none}
