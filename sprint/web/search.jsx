@@ -802,7 +802,7 @@ export function Filters() {
                     </a>
                     {f.description && <small class="mut db">{f.description}</small>}
                   </td>
-                  <td class="mono mut cut" style={{ maxWidth: 380 }} dir="ltr">
+                  <td class="mono mut cut" dir="ltr">
                     {f.jql}
                   </td>
                   <td>

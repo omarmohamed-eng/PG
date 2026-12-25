@@ -1,7 +1,25 @@
 // The backlog: what is coming, in order, with the sprints it goes into and the epics it belongs to.
 import { memo } from 'preact/compat';
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { S, api, attempt, commas, cx, fmtDay, fmtRange, go, openItem, plural, st, t, ty, use, useLocal, useProjectItems } from './lib.js';
+import {
+  S,
+  api,
+  attempt,
+  commas,
+  cx,
+  fmtDay,
+  fmtRange,
+  go,
+  openItem,
+  plural,
+  st,
+  t,
+  ty,
+  use,
+  useLocal,
+  useProjectItems,
+  useTight,
+} from './lib.js';
 import { Bar, Bones, Btn, Empty, Ib, Icon, Inline, Menu, Oops, hue } from './ui.jsx';
 import {
   AssigneePick,
@@ -94,7 +112,10 @@ const RowLine = memo(({ i, on, ticks, onDown, onPick, epic }) => {
 export function Backlog({ p }) {
   const { items, ready, err } = useProjectItems(p.id),
     x = useFilter(`l${p.id}`, p, null),
-    [side, setSide] = useLocal('epicside', true),
+    tight = useTight(),
+    [wide, setWide] = useLocal('epicside', true),
+    [near, setNear] = useState(false), // where there is little room the epics stay away until someone asks for them
+    [side, setSide] = tight ? [near, setNear] : [wide, setWide],
     [shut, setShut] = useLocal(`bl.${p.id}`, []),
     [add, setAdd] = useState(null),
     picked = useSel(),

@@ -20,7 +20,7 @@ import {
   ty,
   uniq,
   use,
-  usePhone,
+  useSlim,
   useProjectItems,
   user,
 } from './lib.js';
@@ -83,7 +83,7 @@ export const Head = ({ title, about, children }) => (
 
 export function Settings({ p }) {
   const at = use(() => S.route.parts[3]),
-    phone = usePhone(),
+    slim = useSlim(),
     k = SECTIONS[at] ? at : 'details';
   const to = (x) => go(`/p/${p.key}/settings/${x}`);
   if (!p.can.manage) {
@@ -115,7 +115,7 @@ export function Settings({ p }) {
   let g;
   return (
     <div class="setpage">
-      {phone ? (
+      {slim ? (
         <Pick
           class="setpick"
           value={k}

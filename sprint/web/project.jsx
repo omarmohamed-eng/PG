@@ -1,6 +1,6 @@
 // A project: its title, its tabs, and the page under them.
 import { useEffect } from 'preact/hooks';
-import { S, api, attempt, cx, go, plural, project, t, toast, uniq, use, useTitle, user, view } from './lib.js';
+import { S, api, attempt, cx, go, plural, project, t, toast, uniq, use, useTight, useTitle, user, view } from './lib.js';
 import { Btn, Dialog, Empty, Faces, Ib, Icon, Menu, Note, Switch, copy, show } from './ui.jsx';
 import { Square } from './bits.jsx';
 import { TABS } from './panels.jsx';
@@ -36,10 +36,21 @@ const PAGES = {
   estimate: Estimate,
 };
 const FILL = ['board', 'timeline', 'calendar'];
+/** A way to one of the project's other pages: with its name, or only its sign where there is little room. */
+const Tool = ({ to, icon, label, small }) =>
+  small ? (
+    <Ib n={icon} label={label} onClick={() => go(to)} />
+  ) : (
+    <a class="btn" href={`#${to}`}>
+      <Icon n={icon} s={16} />
+      {label}
+    </a>
+  );
 const visited = new Set();
 export function Project({ k, tab }) {
   const p = use(() => project(k)),
     look = use(() => view().look),
+    tight = useTight(),
     star = use(() => S.me.stars.some((s) => s.kind === 'project' && s.id === p?.id));
   const at = PAGES[tab] ? tab : p?.tabs.includes('board') && p.kind === 'scrum' ? 'board' : p?.tabs[0];
   useTitle(p && `${p.name} · ${t(TABS[at]?.[0] || { rules: 'Automation', estimate: 'Estimate together' }[at] || 'Settings')}`);
@@ -86,7 +97,7 @@ export function Project({ k, tab }) {
             label={star ? t('Remove from starred') : t('Add to starred')}
             onClick={() => toggleStar('project', p.id)}
           />
-          {look === 'digitell' && <Faces ids={faces} max={6} />}
+          {look === 'digitell' && !tight && <Faces ids={faces} max={6} />}
           <span class="sp" />
           <Menu
             align="end"
@@ -114,18 +125,8 @@ export function Project({ k, tab }) {
           />
           {look === 'digitell' ? (
             <>
-              {p.can.automate && (
-                <a class="btn" href={`#/p/${p.key}/rules`}>
-                  <Icon n="zap" s={16} />
-                  {t('Automation')}
-                </a>
-              )}
-              {p.can.manage && (
-                <a class="btn" href={`#/p/${p.key}/settings`}>
-                  <Icon n="settings-2" s={16} />
-                  {t('Settings')}
-                </a>
-              )}
+              {p.can.automate && <Tool to={`/p/${p.key}/rules`} icon="zap" label={t('Automation')} small={tight} />}
+              {p.can.manage && <Tool to={`/p/${p.key}/settings`} icon="settings-2" label={t('Settings')} small={tight} />}
             </>
           ) : (
             <>

@@ -752,6 +752,7 @@ function Lines({ d, items, facts, stage, ch, over }) {
     {
       id: 'team',
       w: 112,
+      wide: true,
       head: t('Team'),
       cell: ({ i }) =>
         stage ? (

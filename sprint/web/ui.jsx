@@ -731,6 +731,7 @@ export function DatePick({ value, onChange, placeholder, small, plain, late, min
 export function Dialog({ title, onClose, children, foot, width = 560, class: c, plain, label }) {
   const ref = useRef(),
     back = useRef(document.activeElement),
+    since = useRef(Date.now()),
     down = useRef(false);
   useLayer(
     ref,
@@ -774,7 +775,8 @@ export function Dialog({ title, onClose, children, foot, width = 560, class: c, 
         down.current = e.target === e.currentTarget;
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget && down.current) onClose?.();
+        // the second click of a double click on the button that opened this is not a wish to close it
+        if (e.target === e.currentTarget && down.current && Date.now() - since.current > 400) onClose?.();
       }}
     >
       <div

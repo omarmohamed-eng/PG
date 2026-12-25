@@ -653,22 +653,6 @@ body.dragging * {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* the bar gives way first, then the number of items: the name, the dates and the buttons stay on one line */
-@container (max-width: 800px) {
-  .load .meter {
-    display: none;
-  }
-}
-@container (max-width: 610px) {
-  .howmany {
-    display: none;
-  }
-}
-@container (max-width: 380px) {
-  .load {
-    display: none;
-  }
-}
 .spr > header .goal {
   color: var(--ink2);
   font-size: 13.5px;
@@ -801,6 +785,31 @@ body.dragging * {
 .load.over .meter i {
   background: var(--s-crit);
 }
+/* the bar gives way first, then the number of items: the name, the dates and the buttons stay on one line. On a phone the load has a line of its own */
+@container (max-width: 800px) {
+  .load .meter {
+    display: none;
+  }
+}
+@container (max-width: 610px) {
+  .howmany {
+    display: none;
+  }
+}
+@container (max-width: 420px) {
+  .spr > header .ends {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+  }
+  .ends .totals {
+    margin-inline-end: auto;
+  }
+  .ends .load {
+    order: 1;
+    flex-basis: 100%;
+    padding-inline: 6px;
+  }
+}
 .totals {
   display: inline-flex;
   gap: 5px;
@@ -812,6 +821,16 @@ body.dragging * {
 }
 .dragging .board {
   scroll-snap-type: none !important;
+}
+@media (max-width: 1000px) {
+  .spcard {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 12px 24px;
+  }
+  .spcard .zig {
+    grid-column: 1/-1;
+    order: 3;
+  }
 }
 @media (max-width: 760px) {
   .board {
@@ -840,10 +859,6 @@ body.dragging * {
     gap: 10px 16px;
     margin-top: 10px;
     padding: 13px 15px;
-  }
-  .spcard .zig {
-    grid-column: 1/-1;
-    order: 3;
   }
   .spcard .btn {
     display: none;

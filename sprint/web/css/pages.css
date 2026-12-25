@@ -775,6 +775,14 @@ button.nt:hover {
   display: block;
 }
 
+.flt td.mono {
+  max-width: 380px;
+}
+@media (max-width: 1000px) {
+  .flt td.mono {
+    max-width: 210px;
+  }
+}
 @media (max-width: 760px) {
   .flt :is(th, td):nth-child(n + 3):not(:last-child) {
     display: none;

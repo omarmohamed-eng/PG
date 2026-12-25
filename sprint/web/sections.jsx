@@ -1,10 +1,10 @@
 // A page made of sections with a list at its side: the profile and the admin pages.
-import { cx, go, t, usePhone } from './lib.js';
+import { cx, go, t, useSlim } from './lib.js';
 import { Icon, Pick } from './ui.jsx';
 
 /** list: [id, name, icon, group]. The name and the group are texts that were marked with T(). */
 export function Sections({ base, title, about, list, at, wide, children }) {
-  const phone = usePhone();
+  const slim = useSlim();
   let g;
   const groups = list.some((x) => x[3]);
   return (
@@ -16,7 +16,7 @@ export function Sections({ base, title, about, list, at, wide, children }) {
         </div>
       </header>
       <div class="setpage">
-        {phone ? (
+        {slim ? (
           <Pick
             class="setpick"
             value={at}

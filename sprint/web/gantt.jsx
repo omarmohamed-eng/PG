@@ -1,6 +1,6 @@
 // Work on a time axis: a tree of items on one side, their dates as bars on the other. The project timeline and the plans share it.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { S, cat, cx, fmtDay, fmtMonth, fmtRange, fmtWeekday, isRtl, openItem, t, today, ty, usePhone } from './lib.js';
+import { S, cat, cx, fmtDay, fmtMonth, fmtRange, fmtWeekday, isRtl, openItem, t, today, ty, usePhone, useTight } from './lib.js';
 import { Icon, hue } from './ui.jsx';
 import { Key, TypeIcon } from './bits.jsx';
 import { drag } from './dnd.js';
@@ -41,7 +41,7 @@ export function Gantt({
   canEdit,
   bands = [],
   flags = [],
-  cells = [],
+  cells: every = [],
   links,
   bad,
   extra = [],
@@ -52,13 +52,15 @@ export function Gantt({
   const box = useRef(),
     grid = useRef(),
     phone = usePhone(),
+    tight = useTight(),
+    cells = tight ? every.filter((c) => !c.wide) : every, // the time is what people come for
     px = ZOOM[zoom],
     now = today(),
     [view, setView] = useState({ top: 0, left: 0, w: 1200, h: 700 }),
     [move, setMove] = useState(null),
     [aim, setAim] = useState(null),
     [wire, setWire] = useState(null);
-  const W = phone ? 148 : width + cells.reduce((a, c) => a + c.w, 0);
+  const W = phone ? 148 : (tight ? Math.min(width, 236) : width) + cells.reduce((a, c) => a + c.w, 0);
   const span = useMemo(() => {
     const ds = rows
       .filter((r) => r.at)

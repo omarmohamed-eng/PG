@@ -71,6 +71,9 @@
   position: relative;
   z-index: 20;
 }
+.top > * {
+  flex: none;
+}
 .homelink {
   display: flex;
   align-items: center;
@@ -111,8 +114,13 @@
 [data-theme='dark'] .logo .dk {
   display: block;
 }
-.search {
-  width: min(620px, 40vw);
+.top > .sp {
+  flex: 1;
+}
+/* the search gives way when the bar gets short */
+.top > .search {
+  flex: 0 1 min(620px, 40vw);
+  min-width: 120px;
   height: 36px;
   border-radius: 6px;
   border: 1px solid var(--line2);
@@ -177,6 +185,20 @@
   color: var(--ink2);
   font-weight: 500;
   background: var(--top);
+}
+/* over the page: on a phone, a tablet or a narrow window */
+.side.over {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: min(320px, 86vw);
+  z-index: 60;
+  box-shadow: var(--sh3);
+}
+.sidetop {
+  display: flex;
+  align-items: center;
+  padding: 2px 4px 14px 8px;
 }
 .r {
   display: flex;
@@ -301,8 +323,8 @@
   padding: 0 18px;
   gap: 10px;
 }
-[data-look='digitell'] .search {
-  width: min(520px, 36vw);
+[data-look='digitell'] .top > .search {
+  flex-basis: min(520px, 36vw);
   height: 38px;
   border-radius: 9px;
   background: var(--hover);
@@ -1317,6 +1339,16 @@ button.pts:hover {
   margin-top: 14px;
 }
 
+@media (max-width: 1000px) {
+  .across {
+    gap: 18px;
+    padding: 0 18px;
+  }
+  .timer .cut {
+    display: none;
+  }
+}
+
 /* phone */
 .dock {
   display: none;
@@ -1338,22 +1370,15 @@ button.pts:hover {
     width: 40px;
     height: 40px;
   }
-  .phone .search {
+  /* a running timer takes the place of the name */
+  .top:has(.timer) .logo b {
     display: none;
   }
-  .side {
-    position: fixed;
-    inset-block: 0;
-    inset-inline-start: 0;
-    width: min(320px, 86vw);
-    z-index: 60;
-    box-shadow: var(--sh3);
-    animation: none;
+  .timer {
+    padding: 0 9px;
   }
-  .sidetop {
-    display: flex;
-    align-items: center;
-    padding: 2px 4px 14px 8px;
+  .phone .search {
+    display: none;
   }
   .r {
     height: 42px;
@@ -1531,6 +1556,14 @@ button.pts:hover {
   }
   .phead h1 {
     font-size: 21px;
+  }
+}
+@media (max-width: 350px) {
+  .top .ib {
+    width: 34px;
+  }
+  .timer svg {
+    display: none;
   }
 }
 @media print {

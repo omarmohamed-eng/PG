@@ -672,6 +672,11 @@ kbd {
   min-width: 0;
   max-width: 100%;
 }
+.person .cut > small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .faces {
   display: inline-flex;
   align-items: center;

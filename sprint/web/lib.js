@@ -551,6 +551,15 @@ export function useMedia(q) {
   return v;
 }
 export const usePhone = () => useMedia('(max-width: 760px)');
+/** A tablet held upright, or a narrow window: the side menu opens over the page, and what is only nice to see gives way. */
+export const useTight = () => useMedia('(max-width: 1000px)');
+/** No room for a list beside the page: on a phone, and on a tablet where the projects already stand at the side. */
+export const useSlim = () => {
+  const phone = usePhone(),
+    tight = useTight(),
+    rail = use(() => view().look === 'digitell');
+  return phone || (tight && rail);
+};
 export const useTitle = (s) => {
   const x = use(() => (s ? `${s} · ${appName()}` : `${brand().company || 'DigiTell'} ${appName()}`));
   useEffect(() => {

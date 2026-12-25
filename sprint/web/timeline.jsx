@@ -66,7 +66,7 @@ export function Timeline({ p }) {
     );
   const folded = rows.some((r) => r.kids && !r.open);
   const cells = [
-    { id: 'st', w: 122, head: t('Status'), cell: (r) => <StatusPick i={r.i} /> },
+    { id: 'st', w: 122, wide: true, head: t('Status'), cell: (r) => <StatusPick i={r.i} /> },
     { id: 'who', w: 44, head: '', cell: (r) => <AssigneePick i={r.i} size={24} /> },
   ];
   return (

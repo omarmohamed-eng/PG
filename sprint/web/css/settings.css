@@ -72,6 +72,9 @@
   width: 100%;
   margin-bottom: 18px;
 }
+.setpage:has(> .setpick) {
+  display: block;
+}
 .iconrow {
   display: flex;
   gap: 18px;
@@ -606,7 +609,6 @@
 }
 @media (max-width: 760px) {
   .setpage {
-    display: block;
     margin-top: 8px;
   }
   .choice3 {

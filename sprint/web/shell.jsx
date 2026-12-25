@@ -29,6 +29,7 @@ import {
   use,
   useLocal,
   usePhone,
+  useTight,
   view,
 } from './lib.js';
 import { Avatar, Btn, Drop, Ib, Icon, MenuList, Menu, Seg } from './ui.jsx';
@@ -183,7 +184,7 @@ export function meMenu(close) {
     </>
   );
 }
-function Top({ toggle, phone }) {
+function Top({ toggle, phone, tight, over }) {
   const [notes, setNotes] = useState(false),
     me = use(() => S.me),
     lk = look(),
@@ -211,7 +212,7 @@ function Top({ toggle, phone }) {
   );
   return (
     <header class="top">
-      <Ib n={phone ? 'menu' : 'panel-left'} s={19} label={t('Side menu')} onClick={toggle} />
+      <Ib n={over ? 'menu' : 'panel-left'} s={19} label={t('Side menu')} onClick={toggle} />
       <a href="#/" class="homelink">
         <Logo h={lk === 'digitell' ? 32 : 29} />
       </a>
@@ -227,7 +228,7 @@ function Top({ toggle, phone }) {
       )}
       <span class="sp" />
       <Timer />
-      {!phone && seg}
+      {!tight && seg}
       {!phone && lk === 'digitell' && createBtn}
       {phone && <Ib n="search" s={20} label={t('Search')} onClick={() => palette()} />}
       <Ib n="bell" s={19} class="bellbtn" label={t('Notifications')} badge={me.unread} onClick={() => setNotes(!notes)} />
@@ -355,7 +356,8 @@ const order = (l) => {
   return [...l].sort((a, b) => rk(a) - rk(b) || a.name.localeCompare(b.name));
 };
 const HERE = ['backlog', 'board', 'timeline', 'releases', 'reports'];
-function Side({ phone, close }) {
+/** The side menu. Where there is little room it opens over the page, and closes when a page is chosen. */
+function Side({ over, close }) {
   const r = use(() => S.route),
     list = use(() => order(projects())),
     cur = r.parts[0] === 'p' ? project(r.parts[1]) : r.q.item || r.parts[0] === 'i' ? project((r.parts[1] || '').split('-')[0]) : null,
@@ -379,9 +381,15 @@ function Side({ phone, close }) {
         n++;
     return n;
   });
+  useEffect(() => {
+    if (!over) return undefined;
+    const key = (e) => e.key === 'Escape' && !document.querySelector('.pop') && close();
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, [over]);
   return (
-    <aside class="side" aria-label={t('Side menu')} onClick={(e) => phone && e.target.closest('a') && close()}>
-      {phone && (
+    <aside class={cx('side', over && 'over')} aria-label={t('Side menu')} onClick={(e) => over && e.target.closest('a') && close()}>
+      {over && (
         <div class="sidetop">
           <Logo />
           <span class="sp" />
@@ -604,11 +612,14 @@ function Dock() {
 export function Shell({ children }) {
   const lk = look(),
     phone = usePhone(),
+    tight = useTight(),
+    over = phone || (tight && lk === 'classic'),
     [open, setOpen] = useLocal('side', true),
     [drawer, setDrawer] = useState(false),
     route = use(() => S.route.path),
     main = useRef();
-  useShortcuts(() => setOpen((x) => !x));
+  const toggle = () => (over ? setDrawer(!drawer) : setOpen(!open));
+  useShortcuts(toggle);
   useEffect(() => {
     setDrawer(false);
     main.current?.scrollTo(0, 0);
@@ -633,14 +644,14 @@ export function Shell({ children }) {
       >
         {t('Go to the page')}
       </a>
-      <Top phone={phone} toggle={() => (phone ? setDrawer(true) : setOpen(!open))} />
+      <Top phone={phone} tight={tight} over={over} toggle={toggle} />
       {lk === 'digitell' && !phone && <Across />}
       <div class="body">
-        {phone
+        {over
           ? drawer && (
               <>
                 <div class="shade" onClick={() => setDrawer(false)} />
-                <Side phone close={() => setDrawer(false)} />
+                <Side over close={() => setDrawer(false)} />
               </>
             )
           : open && (lk === 'digitell' ? <Rail /> : <Side />)}
