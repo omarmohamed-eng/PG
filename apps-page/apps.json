@@ -18,7 +18,7 @@
     { "id": "chat", "group": "work", "name": "شات الفريق", "about": "كلام ومكالمات، جوه Tasks", "icon": "messages-square", "color": "#7a4a3a", "url": "https://tasks.digi-tell.co", "words": "chat slack رسايل" },
     { "id": "sprint", "group": "work", "name": "DigiTell Sprint", "about": "مشاريع السوفت وير", "icon": "kanban", "color": "#2f5fb3", "url": "https://sprint.45-87-80-62.sslip.io", "words": "jira سبرنت برمجة" },
     { "id": "sales", "group": "work", "name": "المبيعات", "about": "متابعة العملاء والصفقات", "icon": "phone-call", "color": "#b3472e", "url": "https://sales.45-87-80-62.sslip.io", "words": "sales crm hubspot مكالمات" },
-    { "id": "docs", "group": "work", "name": "DigiTell Docs", "about": "صفحات وجداول وقوالب", "icon": "notebook-text", "color": "#8a7a5c", "url": "https://docs.45-87-80-62.sslip.io", "soon": true, "words": "notion ملاحظات مستندات" },
+    { "id": "docs", "group": "work", "name": "DigiTell Docs", "about": "صفحات وجداول وقوالب", "icon": "notebook-text", "color": "#8a7a5c", "url": "https://docs.45-87-80-62.sslip.io", "words": "notion ملاحظات مستندات" },
     { "id": "fakkarni", "group": "me", "name": "فكرني", "about": "المصاريف والاشتراكات", "icon": "wallet", "color": "#5b4bb5", "url": "https://fakkarni.45-87-80-62.sslip.io", "words": "money مصاريف اشتراكات فلوس دهب" }
   ]
 }
