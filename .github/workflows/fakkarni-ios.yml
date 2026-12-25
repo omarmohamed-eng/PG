@@ -8,12 +8,8 @@ permissions:
   contents: read
 jobs:
   ios:
-    # أكتر من نوع جهاز، لأن GitHub ساعات مابيوفرش نوع منهم
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, macos-15, macos-15-intel, macos-26]
-    runs-on: ${{ matrix.os }}
+    # النوع ده هو اللي GitHub وفره فعلا، أجهزة arm64 فضلت في الطابور
+    runs-on: macos-15-intel
     timeout-minutes: 40
     defaults:
       run:
@@ -37,7 +33,7 @@ jobs:
           cd "$RUNNER_TEMP/ipa" && zip -qry ../fakkarni-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: fakkarni-ipa-${{ matrix.os }}
+          name: fakkarni-ipa
           path: ${{ runner.temp }}/fakkarni-unsigned.ipa
       - name: Open it on a simulator
         working-directory: fakkarni/mobile/ios/App
@@ -46,11 +42,27 @@ jobs:
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
           xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/App.app
           xcrun simctl launch "$id" co.digitell.fakkarni
-          sleep 25
+          sleep 45
           xcrun simctl io "$id" screenshot "$RUNNER_TEMP/iphone.png"
           xcrun simctl spawn "$id" launchctl list | grep co.digitell.fakkarni
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: iphone-screen-${{ matrix.os }}
+          name: iphone-screen
           path: ${{ runner.temp }}/iphone.png
+  publish:
+    runs-on: ubuntu-latest
+    needs: ios
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish to release fakkarni-ios
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view fakkarni-ios >/dev/null 2>&1 || gh release create fakkarni-ios --target "$GITHUB_SHA" --prerelease --title "Fakkarni iPhone app (unsigned)" --notes "Latest iPhone build of Fakkarni. It must be signed with an Apple account before it installs."
+          gh release upload fakkarni-ios fakkarni-unsigned.ipa iphone.png --clobber
