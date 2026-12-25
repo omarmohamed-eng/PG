@@ -372,6 +372,19 @@ test('a Jira file comes in with its people, sprints, comments, links and dates',
   assert.equal((await ok('POST', '/api/items', { projectId: r.projectId, summary: 'Next' })).key, 'APP-6');
   assert.equal((await call('POST', '/api/import', { text: 'a,b\n1,2', project: { name: 'x' } })).body.error, 'title_needed');
 });
+test('a picture in the welcome of a project opens for whoever may see the project, and for nobody else', async () => {
+  const f = await ok('POST', '/api/files?name=map.png', 'png', { raw: true, headers: { 'content-type': 'image/png' } }),
+    see = async (as) => (await call('GET', f.url, undefined, { as })).status;
+  assert.equal(await see('nour'), 404);
+  await ok('PATCH', `/api/welcome/${p}`, { live: true, title: 'Hello', body: `<p>Where things are</p><img src="${f.url}">` });
+  assert.equal(await see('nour'), 200);
+  assert.equal((await ok('GET', `/api/welcome/${p}`, undefined, { as: 'nour' })).title, 'Hello');
+  await ok('PATCH', `/api/projects/${p}`, { access: 'private' });
+  assert.equal(await see('nour'), 404);
+  await ok('PATCH', `/api/projects/${p}`, { access: 'open' });
+  await ok('PATCH', `/api/welcome/${p}`, { live: false });
+  assert.equal(await see('nour'), 404);
+});
 test('a parent named by its number, as newer Jira files do, is found', async () => {
   const csv = [
     'Summary,Issue key,Issue id,Issue Type,Status,Parent',

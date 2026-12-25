@@ -108,6 +108,7 @@ export function meta(u, id) {
         'SELECT id, lead_id AS leadId, json_array_length(items) AS n FROM estimations WHERE project_id=? AND ended_at IS NULL ORDER BY id DESC LIMIT 1',
         p.id,
       ) ?? null,
+    welcome: !!get('SELECT 1 FROM welcomes WHERE project_id=? AND live=1', p.id),
     manual: all(
       "SELECT id, name FROM automations WHERE enabled=1 AND (project_id=? OR project_id IS NULL) AND json_extract(doc,'$.trigger.kind')='manual'",
       p.id,
@@ -208,6 +209,7 @@ export function shapeOf(id) {
       ),
     })),
     rules: all('SELECT name, doc FROM automations WHERE project_id=?', id).map((a) => ({ name: a.name, doc: J(a.doc, {}) })),
+    welcome: get('SELECT live, title, body, steps FROM welcomes WHERE project_id=?', id) ?? null,
   };
 }
 export function build(projectId, shape, at = now()) {
@@ -312,6 +314,7 @@ export function build(projectId, shape, at = now()) {
         to: q.to?.startsWith('field:') ? `field:${fields.get(q.to.slice(6))}` : q.to,
       })),
     });
+  if (shape.welcome) insert('welcomes', { ...shape.welcome, project_id: projectId, updated_at: at });
   return { types, statuses: st, fields };
 }
 export function createProject(ctx, { name, key, template = 'scrum', access = 'open', leadId, description, color, kind, lang }) {
@@ -380,8 +383,9 @@ export function copyProject(ctx, id, { name, key, items = false, sandbox = false
       created_at: now(),
       created_by: ctx.user.id,
     });
-    const shape = shapeOf(p.id),
-      made = build(nid, shape);
+    const shape = shapeOf(p.id);
+    if (sandbox && shape.welcome) shape.welcome = { ...shape.welcome, live: 0 };
+    const made = build(nid, shape);
     for (const r of shape.rules)
       insert('automations', {
         project_id: nid,

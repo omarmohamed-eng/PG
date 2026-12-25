@@ -5,6 +5,7 @@ import * as P from './projects.js';
 import * as Promises from './promises.js';
 import * as Q from './quality.js';
 import * as items from './items.js';
+import * as Welcome from './welcome.js';
 import * as W from './workspace.js';
 import { addDays, boxList, dayOf, isWorkday, startOf, today, token } from './util.js';
 
@@ -1245,4 +1246,23 @@ function build() {
     run('INSERT OR REPLACE INTO visits VALUES (?,?,?,?)', U.laila.id, 'item', I[i], at(back(t, 1)));
   for (const q of [p, O.GYM, O.LOG, O.TSK])
     run('INSERT OR REPLACE INTO visits VALUES (?,?,?,?)', U.laila.id, 'project', q.id, at(back(t, q === p ? 0 : 2)));
+
+  // ---- the Gym app greets everyone who opens it the first time; Laila knows it
+  Welcome.write(c('nour'), O.GYM.id, {
+    live: true,
+    title: 'Welcome to the Gym app',
+    body: [
+      '<p>We build the app that gym owners, coaches and members open every day: the gate, the classes and the subscriptions.</p>',
+      '<h3>How we work</h3>',
+      '<ul><li><p>Take the top card that has no name on it. Two cards at a time, not more.</p></li>',
+      '<li><p>A card is done when Mostafa has tried it on a real phone.</p></li>',
+      '<li><p>Stuck for more than an hour? Put a flag on the card and ask.</p></li></ul>',
+    ].join(''),
+    steps: [
+      { text: 'See what the team is working on now', to: 'page:board' },
+      { text: 'Look at where the app goes in the next weeks', to: 'page:timeline' },
+      { text: 'Find the items that are yours', to: 'page:mine' },
+      { text: 'Choose what you want to be told about', to: '#/me/notifications' },
+    ],
+  });
 }

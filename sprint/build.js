@@ -155,9 +155,18 @@ export async function build({ dev = false } = {}) {
       .readdirSync(path.join(out, 'assets'))
       .filter((f) => re.test(f))
       .reduce((n, f) => n + fs.statSync(path.join(out, 'assets', f)).size, 0);
+  // what the browser fetches before the first page shows: the main file and everything it imports at once
+  const outs = r.metafile.outputs,
+    first = new Set();
+  const need = (f) => {
+    if (first.has(f)) return;
+    first.add(f);
+    for (const i of outs[f].imports) if (i.kind === 'import-statement') need(i.path);
+  };
+  need(Object.keys(outs).find((f) => /^main-.*\.js$/.test(path.basename(f))));
   return {
     js: size(/\.js$/),
-    first: size(/^main-.*\.js(\.br)?$/) && fs.statSync(path.join(out, 'assets', `${file(/^main-.*\.js$/)}${dev ? '' : '.br'}`)).size,
+    first: [...first].reduce((n, f) => n + fs.statSync(path.join(out, 'assets', `${path.basename(f)}${dev ? '' : '.br'}`)).size, 0),
   };
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

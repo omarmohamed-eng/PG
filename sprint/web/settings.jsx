@@ -52,10 +52,12 @@ import { drag } from './dnd.js';
 import { lazy } from './lazy.jsx';
 
 const Flow = lazy(() => import('./flow.jsx'), 'Flow'),
+  Greeting = lazy(() => import('./greet.jsx'), 'Greeting'),
   Editor = lazy(() => import('./editor.jsx'), 'Editor');
 const SECTIONS = {
   details: [T('Details'), 'settings-2', T('Project')],
   people: [T('People and access'), 'users', T('Project')],
+  welcome: [T('Welcome'), 'footprints', T('Project')],
   pages: [T('Pages and sprints'), 'panels-top-left', T('Project')],
   client: [T('Page for a client'), 'globe', T('Project')],
   types: [T('Types of items'), 'shapes', T('How the work goes')],
@@ -103,6 +105,7 @@ export function Settings({ p }) {
   const Body = {
     details: Details,
     people: People,
+    welcome: Greeting,
     pages: Pages,
     client: Client,
     types: Types,

@@ -21,6 +21,7 @@ import { rpc } from './mcp.js';
 import * as Est from './estimate.js';
 import * as Plans from './plans.js';
 import * as Promises from './promises.js';
+import * as Welcome from './welcome.js';
 import * as P from './projects.js';
 import * as Q from './quality.js';
 import * as R from './reports.js';
@@ -359,9 +360,11 @@ export function makeApp() {
     Live.drop(c, q.params.id);
   });
   S('/stars/:kind/:id', (c, q) => ({ on: W.star(c.user, q.params.kind, q.params.id) }));
-  S('/visits/project/:id', (c, q) => {
-    need(c.user, Number(q.params.id), 'view');
-    W.visit(c.user, 'project', q.params.id);
+  S('/visits/project/:id', (c, q) => ({ welcome: Welcome.arrive(c.user, q.params.id) }));
+  G('/welcome/:id', (c, q) => Welcome.page(c.user, q.params.id));
+  S('/welcome/:id', (c, q) => ({ welcome: Welcome.mark(c.user, q.params.id, q.body) }));
+  U('/welcome/:id', (c, q) => {
+    Welcome.write(c, q.params.id, q.body);
   });
   G('/notes', (c, q) =>
     W.notes(c.user, {
@@ -501,7 +504,8 @@ export function makeApp() {
     const f = get('SELECT * FROM files WHERE id=?', Number(q.params.id));
     if (!f) throw missing();
     if (f.item_id) seeItem(c.user, f.item_id);
-    else if (f.user_id !== c.user.id && !get('SELECT 1 FROM users WHERE avatar_id=?', f.id)) throw missing();
+    else if (f.user_id !== c.user.id && !get('SELECT 1 FROM users WHERE avatar_id=?', f.id) && !Welcome.shows(c.user, f.id))
+      throw missing();
     const show =
       /^(image\/(png|jpe?g|gif|webp|avif)|video\/(mp4|webm)|audio\/|application\/pdf|text\/plain)/.test(f.mime) && q.query.dl !== '1';
     res.set({

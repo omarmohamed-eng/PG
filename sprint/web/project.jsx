@@ -1,6 +1,6 @@
 // A project: its title, its tabs, and the page under them.
 import { useEffect } from 'preact/hooks';
-import { S, api, attempt, cx, go, guest, plural, project, t, toast, uniq, use, useTight, useTitle, user, view } from './lib.js';
+import { S, api, attempt, bump, cx, go, guest, plural, project, t, toast, uniq, use, useTight, useTitle, user, view } from './lib.js';
 import { Btn, Dialog, Empty, Faces, Ib, Icon, Menu, Note, Switch, copy, show } from './ui.jsx';
 import { Square } from './bits.jsx';
 import { TABS } from './panels.jsx';
@@ -48,20 +48,41 @@ const Tool = ({ to, icon, label, small }) =>
       {label}
     </a>
   );
-const visited = new Set();
+/** The projects opened since the page was loaded, with what is left of the welcome of each: { first, left, n }, or null. */
+const visited = new Map();
+const greet = async (p, first) =>
+  (await import('./welcome.jsx')).openWelcome(p, {
+    first,
+    onLeft: (x) => {
+      visited.set(p.id, x);
+      bump();
+    },
+  });
 export function Project({ k, tab }) {
   const p = use(() => project(k)),
     look = use(() => view().look),
     tight = useTight(),
-    star = use(() => S.me.stars.some((s) => s.kind === 'project' && s.id === p?.id));
+    star = use(() => S.me.stars.some((s) => s.kind === 'project' && s.id === p?.id)),
+    hello = use(() => visited.get(p?.id)),
+    reading = use(() => S.route.q.item);
   const at = PAGES[tab] ? tab : p?.tabs.includes('board') && p.kind === 'scrum' ? 'board' : p?.tabs[0];
   useTitle(p && `${p.name} · ${t(TABS[at]?.[0] || { rules: 'Automation', estimate: 'Estimate together' }[at] || 'Settings')}`);
   useEffect(() => {
-    if (p && !visited.has(p.id)) {
-      visited.add(p.id);
-      api.post(`/visits/project/${p.id}`).catch(() => {});
-    }
+    if (!p || visited.has(p.id)) return;
+    visited.set(p.id, null);
+    api.post(`/visits/project/${p.id}`).then(
+      (r) => {
+        visited.set(p.id, r.welcome);
+        bump();
+      },
+      () => {},
+    );
   }, [p?.id]);
+  useEffect(() => {
+    if (!hello?.first || reading) return; // someone who came for one item reads that first
+    visited.set(p.id, { ...hello, first: false });
+    greet(p, true);
+  }, [p?.id, hello, reading]);
   if (!p)
     return (
       <div class="page">
@@ -101,6 +122,20 @@ export function Project({ k, tab }) {
           />
           {look === 'digitell' && !tight && <Faces ids={faces} max={6} />}
           <span class="sp" />
+          {hello?.left > 0 &&
+            (tight ? (
+              <Ib n="footprints" class="calm" label={t('First steps')} badge={hello.left} onClick={() => greet(p)} />
+            ) : (
+              <button type="button" class="btn hello" onClick={() => greet(p)}>
+                <Icon n="footprints" s={16} />
+                {t('First steps')}
+                <small>
+                  <bdi dir="ltr">
+                    {hello.n - hello.left}/{hello.n}
+                  </bdi>
+                </small>
+              </button>
+            ))}
           <Menu
             align="end"
             button={(b) => <Ib n="share-2" label={t('Share')} {...b} />}
@@ -109,6 +144,12 @@ export function Project({ k, tab }) {
                 icon: 'link',
                 label: t('Copy link'),
                 onClick: () => copy(`${location.origin}/#/p/${p.key}/${at}`).then(() => toast(t('Link copied'))),
+              },
+              p.welcome && {
+                icon: 'footprints',
+                label: t('Welcome to the project'),
+                about: t('What it is about, and the first steps'),
+                onClick: () => greet(p),
               },
               p.can.manage && {
                 icon: 'globe',

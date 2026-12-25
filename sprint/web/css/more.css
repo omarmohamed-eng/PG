@@ -2351,3 +2351,192 @@ a.tag_:hover {
     padding: 12px 14px;
   }
 }
+
+/* The welcome of a project */
+.dialog.welcome > header {
+  padding-block: 22px 8px;
+  gap: 14px;
+}
+.welcome > header h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 21px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.welcome > .in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  padding-top: 10px;
+}
+.welcome section > h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+.welcome section > h3 span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mut);
+}
+.welcome section > h3 .ok-ink {
+  color: var(--ok);
+}
+.welcome section ul {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+  display: grid;
+  gap: 2px;
+}
+.welcome section li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-inline: -10px;
+  padding-inline: 10px;
+  border-radius: var(--r2);
+}
+.welcome section li:hover {
+  background: var(--hover);
+}
+.welcome section li label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-block: 10px;
+  cursor: pointer;
+}
+.welcome section li label > span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.welcome section li input {
+  position: absolute;
+  opacity: 0;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
+.welcome section li i {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--mut);
+  display: grid;
+  place-items: center;
+  color: transparent;
+}
+.welcome section li:hover i {
+  border-color: var(--acc);
+}
+.welcome section li input:focus-visible + i {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+.welcome section li.is-on i {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: var(--panel);
+}
+.welcome section li.is-on label > span {
+  color: var(--mut);
+}
+.welcome section li > a {
+  flex: none;
+  max-width: 45%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.welcome section li > a:hover {
+  border-color: var(--acc);
+  color: var(--acc-ink);
+  text-decoration: none;
+}
+.welcome .ask {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  color: var(--mut);
+}
+.welcome .ask a {
+  color: inherit;
+}
+.welcome > footer .mut {
+  font-size: 13.5px;
+}
+.ib.calm .badge {
+  background: var(--acc);
+}
+.btn.hello small {
+  color: var(--mut);
+  font-size: 12.5px;
+}
+/* its settings */
+.setform > .switch + .row {
+  margin-top: 18px;
+}
+.wsteps .srow {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 210px 34px;
+  gap: 6px 10px;
+}
+.wsteps .waddr {
+  grid-column: 2 / 4;
+}
+.wmore {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+@media (max-width: 760px) {
+  .welcome > header h2 {
+    font-size: 19px;
+  }
+  .welcome section li {
+    flex-wrap: wrap;
+    gap: 0 12px;
+    padding-bottom: 4px;
+  }
+  .welcome section li label {
+    flex-basis: 100%;
+  }
+  .welcome section li > a {
+    margin-inline-start: 34px;
+    margin-bottom: 8px;
+    height: 38px;
+    max-width: calc(100% - 34px);
+  }
+  .wsteps .srow {
+    grid-template-columns: 26px minmax(0, 1fr) 40px;
+  }
+  .wsteps .srow > .sel,
+  .wsteps .waddr {
+    grid-column: 2 / 3;
+  }
+  .wsteps .srow > .ib {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
