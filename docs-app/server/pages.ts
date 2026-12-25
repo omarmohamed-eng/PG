@@ -14,6 +14,7 @@ import { notify, unread } from './notify.ts'
 import { byEmail, prefsOut, userOut, wsOf } from './auth.ts'
 import { sendMail } from './mail.ts'
 import { cloneFile } from './files.ts'
+import { aiFor } from './ai/client.ts'
 
 export const between = (a: string | null | undefined, b: string | null | undefined): string => {
   try { return generateKeyBetween(a || null, b || null) } catch { try { return generateKeyBetween(a || null, null) } catch { return generateKeyBetween(null, null) } }
@@ -121,7 +122,7 @@ export function refsOf(ids: Iterable<string>, uid: string | null): Record<string
   for (const id of ids) { const p = pages.get(id); if (!p || out[id]) continue; out[id] = can(levelFor(uid, id, { link: true }), 'view') ? lite(p) : { id, none: true } }
   return out
 }
-const safeWs = (w: any, admin: boolean) => { const { smtp, sso, ai, ...s } = w.settings; return { id: w.id, name: w.name, icon: w.icon, settings: { ...s, aiOn: !!(ai?.on && ai?.key) || !!process.env.ANTHROPIC_API_KEY, ...(admin ? { smtp: smtp ? { ...smtp, pass: smtp.pass ? '•' : '' } : null, sso: sso ? { ...sso, secret: sso.secret ? '•' : '' } : null, ai: ai ? { ...ai, key: ai.key ? '•' : '' } : null } : {}) } } }
+const safeWs = (w: any, admin: boolean, uid: string) => { const { smtp, sso, ai, ...s } = w.settings; return { id: w.id, name: w.name, icon: w.icon, settings: { ...s, aiOn: aiFor(uid, w.id), ...(admin ? { smtp: smtp ? { ...smtp, pass: smtp.pass ? '•' : '' } : null, sso: sso ? { ...sso, secret: sso.secret ? '•' : '' } : null, ai: { ...(ai || {}), key: ai?.key ? '•' : '', env: !!process.env.ANTHROPIC_API_KEY } } : {}) } } }
 export { safeWs }
 export function spaceOut(uid: string, s: any) { return { id: s.id, ws: s.ws, name: s.name, icon: s.icon, descr: s.descr, kind: s.kind, pos: s.pos, arch: s.arch, settings: s.settings, members: s.members, role: spaceRole(uid, s), level: spaceLevel(uid, s) } }
 export function peopleOf(ws: string, uid: string) {
@@ -170,7 +171,7 @@ def({
     return {
       me: { ...userOut(u), prefs: prefsOut(u), hasPass: !!u.pass },
       wss: mine.map((id) => ({ id, name: wss.get(id)!.name, icon: wss.get(id)!.icon, role: roleIn(c.uid, id), n: roles.get(id)!.size })),
-      ws: { ...safeWs(w, isAdmin(c.uid, ws)), role },
+      ws: { ...safeWs(w, isAdmin(c.uid, ws), c.uid), role },
       people: peopleOf(ws, c.uid), groups: role === 'guest' ? [] : [...groups.values()].filter((g) => g.ws === ws),
       spaces: sp.map((s) => spaceOut(c.uid, s)), roots, favs: favsOf(c.uid, ws), recents: recent(c.uid, ws), unread: unread(c.uid, ws),
       emojis: all('SELECT id,name,src FROM emojis WHERE ws=? ORDER BY name', ws),

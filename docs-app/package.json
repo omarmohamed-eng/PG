@@ -15,6 +15,7 @@
     "node": ">=22.18"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "express": "^4.22.3",
     "fflate": "^0.8.4",
     "fractional-indexing": "^4.0.0",

@@ -62,6 +62,14 @@ CREATE TABLE apps(id TEXT PRIMARY KEY, name TEXT, uris TEXT NOT NULL, site TEXT,
 CREATE TABLE app_keys(hash TEXT PRIMARY KEY, token TEXT NOT NULL, kind TEXT NOT NULL, until INTEGER NOT NULL, spent INTEGER, ct INTEGER);
 CREATE INDEX app_keys_token ON app_keys(token);
 ALTER TABLE audit ADD COLUMN via TEXT;
+`, `
+CREATE TABLE ai_chats(id TEXT PRIMARY KEY, ws TEXT NOT NULL, user TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', page TEXT, model TEXT, setup TEXT, free TEXT NOT NULL DEFAULT '[]', size INTEGER DEFAULT 0, box TEXT, ct INTEGER, et INTEGER);
+CREATE INDEX ai_chats_user ON ai_chats(user, ws, et);
+CREATE TABLE ai_turns(id TEXT PRIMARY KEY, chat TEXT NOT NULL, n INTEGER NOT NULL, role TEXT NOT NULL, parts TEXT NOT NULL DEFAULT '[]', api TEXT NOT NULL DEFAULT '[]', undo TEXT NOT NULL DEFAULT '{}', live INTEGER, skip INTEGER, ct INTEGER);
+CREATE INDEX ai_turns_chat ON ai_turns(chat, n);
+CREATE TABLE ai_setups(hash TEXT PRIMARY KEY, data TEXT NOT NULL);
+CREATE TABLE ai_use(id INTEGER PRIMARY KEY AUTOINCREMENT, ws TEXT, user TEXT, kind TEXT, model TEXT, tin INTEGER, tout INTEGER, tread INTEGER, twrite INTEGER, web INTEGER, usd REAL, ct INTEGER);
+CREATE INDEX ai_use_ws ON ai_use(ws, ct);
 `]
 const ver = () => (sql.prepare('PRAGMA user_version').get() as any).user_version as number
 for (let v = ver(); v < MIGRATIONS.length; v++) {

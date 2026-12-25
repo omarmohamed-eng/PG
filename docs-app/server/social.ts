@@ -7,6 +7,7 @@ import { all, get, js, newId, run, tx } from './db.ts'
 import { can, canSeeSpace, Deny, isAdmin, levelFor, need, needRole, roleIn, spaceRole } from './access.ts'
 import { chain, dbs, dropGroup, groups, inTrash, isRow, kids, pages, roles, saveGroup, saveSpace, saveWs, setRole, spaces, users, wss, type Role, type Space } from './store.ts'
 import { lite, peopleOf, safeWs, slot, spaceOut } from './pages.ts'
+import { cleanAi } from './ai/client.ts'
 import { arr, audit, bad, def, email, limit, obj, oneOf, optStr, secret, sha, str } from './rpc.ts'
 import { conns, send, toUser, toWs } from './rt.ts'
 import { editDoc } from './docs.ts'
@@ -211,11 +212,12 @@ def({
     if (a.settings) {
       const x = obj(a.settings, 20000)
       for (const [k, f] of [['smtp', 'pass'], ['sso', 'secret'], ['ai', 'key']] as const) if (x[k]?.[f] === '•') x[k][f] = (w.settings as any)[k]?.[f]
+      if (x.ai) x.ai = cleanAi(w.settings.ai, x.ai)
       w.settings = { ...w.settings, ...x }
       for (const k of Object.keys(w.settings) as any[]) if ((w.settings as any)[k] === null) delete (w.settings as any)[k]
     }
     saveWs(w); audit(c, w.id, 'ws.set', null, Object.keys(a.settings || { name: 1 })); toWs(w.id, { t: 'team' })
-    return safeWs(w, true)
+    return safeWs(w, true, c.uid)
   },
   'ws.leave': (c, a) => { const r = roleIn(c.uid, a.ws); if (!r) return bad('not_member'); if (r === 'owner' && [...roles.get(a.ws)!.values()].filter((x) => x === 'owner').length < 2) return bad('last_owner'); setRole(a.ws, c.uid, null); audit(c, a.ws, 'member.leave'); return { left: wsOf(c.uid) } },
   'ws.stats': (c, a) => {

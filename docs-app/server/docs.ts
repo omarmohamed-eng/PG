@@ -184,6 +184,8 @@ export function propText(p: PRec): string {
   if (!d) return ''
   return d.props.map((x) => { const v: any = x.access?.view ? null : p.props[x.id]; if (v == null) return ''; if (['text', 'url', 'email', 'phone'].includes(x.type)) return String(v); if (x.type === 'select' || x.type === 'status') return x.opts?.find((o) => o.id === v)?.name || ''; if (x.type === 'multi') return (v as string[]).map((q) => x.opts?.find((o) => o.id === q)?.name || '').join(' '); if (x.type === 'person') return (v as string[]).map((q) => users.get(q)?.name || '').join(' '); return '' }).filter(Boolean).join(' ')
 }
+/** Called when somebody has changed a page's text. */
+export const onText: ((p: PRec, by: string) => void)[] = []
 export function index(id: string, json: J, by: string | null, fresh: boolean) {
   const p = pages.get(id)
   if (!p) return
@@ -220,6 +222,7 @@ export function index(id: string, json: J, by: string | null, fresh: boolean) {
     const had = new Set(old.filter((o) => o.kind === 'user').map((o) => o.dst + ':' + o.block))
     for (const l of links) if (l.kind === 'user' && l.dst !== by && !had.has(l.dst + ':' + (l.uid || l.block)) && can(levelFor(l.dst, id), 'view')) notify(l.dst, { kind: 'mention', page: id, by, data: { block: l.block, text: l.txt } })
     place(p, placed, new Set(old.filter((o) => o.kind === 'child').map((o) => o.dst)), by)
+    for (const f of onText) f(p, by)
   }
   // A synced block's changes show as changes to the page that holds it.
   if (p.kind === 'sync' && fresh && p.parent) { const h = pages.get(p.parent); if (h) { h.et = now; h.eb = by; savePage(h); touch(h.id, false) } }

@@ -10,6 +10,7 @@ import { oauthRoutes, sweep } from './api/keys.ts'
 import { mcpRoutes } from './api/mcp.ts'
 import { restRoutes } from './api/rest.ts'
 import { onDaily } from './auto.ts'
+import { aiBoot } from './ai/index.ts'
 
 export interface Kit { wrap: (f: (req: Request, res: Response) => any) => any; own: any; json: any; originOf: (r: any) => string }
 export function extra(app: Express, k: Kit) {
@@ -23,4 +24,5 @@ export function extra(app: Express, k: Kit) {
   restRoutes(app, k.originOf, express.json({ limit: '8mb' }))
   onDaily(sweep)
   importBoot()
+  aiBoot()
 }
