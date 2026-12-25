@@ -4,7 +4,7 @@ import { Activity, AlignLeft, ArrowDown, ArrowUp, BadgeCheck, BellRing, ChevronL
 import { atLeast, type Cover, type PageMeta, type PageOpt, type Row } from '../../shared/types.ts'
 import { B, docText } from '../../shared/schema.ts'
 import { call, copyText } from './api.ts'
-import { ago, count, L, rtl, when } from './i18n.ts'
+import { ago, count, keyOf, L, rtl, when } from './i18n.ts'
 import { addRefs, bump, knowPeople, loadDb, local, nameOf, on, oops, putPage, S, setLocal, toast, tryIt, UNTITLED, useT } from './store.ts'
 import { ask, cx, drag, Face, Faces, Grow, Ib, keys, Loading, menu, PIcon, pop, popOpen, Safe, Seg, Sw, touch, useSize, winOpen, type Item, MenuOf } from './ui.tsx'
 import { closeDoc, openDoc, presence, unwatch, watch } from './live.ts'
@@ -63,7 +63,7 @@ export function PageScreen({ id }: { id: string }) {
   const p = S.pages.get(id)
   useEffect(() => { if (SITE) { document.title = (p?.title || UNTITLED()) + (id !== SITE.root && SITE.title ? ' · ' + SITE.title : ''); return } document.title = (p?.title || UNTITLED()) + ' · DigiTell Docs'; return () => { document.title = 'DigiTell Docs' } }, [p?.title])
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'u' && p?.parent) { e.preventDefault(); go(pagePath(p.parent)) } }
+    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.shiftKey && keyOf(e) === 'u' && p?.parent) { e.preventDefault(); go(pagePath(p.parent)) } }
     addEventListener('keydown', k); return () => removeEventListener('keydown', k)
   }, [p?.parent])
   return <div className="pv"><View id={id} thread={r.thread} hash={r.hash} view={r.view} />{r.peek && r.peek !== id && <Peek key={r.peek} id={r.peek} mode={r.mode === 'center' ? 'center' : 'side'} />}</div>

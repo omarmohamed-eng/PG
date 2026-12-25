@@ -9,7 +9,7 @@ import { DAY, fmtDate, startOfDay, wallDay } from '../../../shared/dates.ts'
 import type { DateVal } from '../../../shared/types.ts'
 import { fold } from '../../../shared/engine.ts'
 import { call, copyText } from '../api.ts'
-import { L, lang, rtl } from '../i18n.ts'
+import { keyOf, L, lang, rtl } from '../i18n.ts'
 import { env, putPage, refOf, S, toast, tryIt, UNTITLED, useT } from '../store.ts'
 import { cx, Face, Ib, keys, Menu, menu, people, PIcon, pop, touch, type Anchor, type Item } from '../ui.tsx'
 import { colorItems, findEmos, loadEmos, PagePick, pickIcon, readDate } from '../pickers.tsx'
@@ -436,7 +436,7 @@ function PasteMenu({ items, close, ed }: { items: Item[]; close: () => void; ed:
 
 /* ---------- keys and clicks that need menus ---------- */
 hooks.key = (ed, e) => {
-  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase()
+  const mod = e.ctrlKey || e.metaKey, k = keyOf(e)
   if (!mod) return false
   if (e.shiftKey && k === 'v') { plainNext.on = true; setTimeout(() => { plainNext.on = false }, 600); return false }
   if (k === 'k' && !e.shiftKey && ed.o.edit && !ed.state.selection.empty && !picked(ed.state).length) { e.preventDefault(); const c = ed.view.coordsAtPos(ed.state.selection.from); linkPop(ed, new DOMRect(c.left, c.top, 0, c.bottom - c.top)); return true }

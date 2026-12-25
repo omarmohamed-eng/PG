@@ -6,6 +6,8 @@ const saved = (() => { try { return localStorage.getItem('lang') } catch { retur
 export let lang: Lang = SITE?.lang ? SITE.lang : saved === 'en' || saved === 'ar' ? saved : (navigator.language || '').startsWith('en') ? 'en' : 'ar'
 export const L = (ar: string, en: string) => (lang === 'ar' ? ar : en)
 export const rtl = () => lang === 'ar'
+/** The key of a shortcut. With the keyboard in Arabic, Ctrl+Z arrives as "ئ", so the letter is read from the key itself. */
+export const keyOf = (e: { key: string; code: string }) => { const k = e.key.toLowerCase(); return k.length <= 2 && k.charCodeAt(0) > 127 && /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : k }
 export function setLang(l: Lang, reload = true) {
   const was = lang
   lang = l

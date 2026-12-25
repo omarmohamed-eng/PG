@@ -2,7 +2,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { boot, oops, putPage, redo, S, undo, useT } from './store.ts'
 import { call, getJson } from './api.ts'
-import { L, lang, setLang } from './i18n.ts'
+import { keyOf, L, lang, setLang } from './i18n.ts'
 import { Fresh, Join, Login, Setup } from './auth.tsx'
 import { go, parse, queryOf, R, setQuery, useRoute } from './route.ts'
 import { isDark, lookFromPrefs, setLook } from './look.ts'
@@ -87,7 +87,7 @@ addEventListener('keydown', (e) => {
   if (!S.ws) return
   const mod = e.ctrlKey || e.metaKey
   const typing = (e.target as Element)?.closest?.('input,textarea,select,.ProseMirror')
-  const k = e.key.toLowerCase()
+  const k = keyOf(e)
   if (mod && (k === 'k' || k === 'p') && !e.shiftKey && !e.altKey) { if (k === 'k' && (e.target as Element)?.closest?.('.ProseMirror') && !getSelection()?.isCollapsed) return; e.preventDefault(); openSearch() } else if (mod && k === 'j' && !e.shiftKey && !e.altKey && aiOn()) { if (e.defaultPrevented) return; e.preventDefault(); if (parse().name === 'page') dispatchEvent(new CustomEvent('ai-open')); else go('/ai') } else if (mod && e.key === '\\') { e.preventDefault(); side.set(!side.open) } else if (mod && e.shiftKey && k === 'l') { e.preventDefault(); setLook({ mode: isDark() ? 'light' : 'dark' }) } else if (e.altKey && !mod && e.code === 'KeyN') { e.preventDefault(); quickNew() } else if (!mod && !e.altKey && !typing && !winOpen() && !popOpen() && (e.key === '?' || e.key === '؟')) { e.preventDefault(); keysWin() } else if (mod && !typing && !winOpen() && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() } else if (mod && !typing && k === 'y') { e.preventDefault(); redo() }
 })
 /** One page by itself, to look through inside a window of the app. */

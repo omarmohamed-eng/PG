@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CopyPlus, CornerDownLeft, Menu as Lines, Moon, Search, Sun, X } from 'lucide-react'
 import { call } from './api.ts'
-import { L } from './i18n.ts'
+import { keyOf, L } from './i18n.ts'
 import { isDark, setLook } from './look.ts'
 import { openPage } from './route.ts'
 import { Hit } from './search.tsx'
@@ -13,7 +13,7 @@ import type { ReactNode } from 'react'
 
 let shut: (() => void) | null = null
 export function siteSearch() { if (!SITE?.search) return; if (shut) { shut(); return } shut = modal((close) => <Find close={close} />, { cls: 'search', onClose: () => { shut = null } }) }
-if (SITE) addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && (!winOpen() || shut)) { e.preventDefault(); siteSearch() } })
+if (SITE) addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && keyOf(e) === 'k' && (!winOpen() || shut)) { e.preventDefault(); siteSearch() } })
 
 function Find({ close }: { close: () => void }) {
   const [q, setQ] = useState(''), [list, setList] = useState<any[] | null>(null), [at, setAt] = useState(0), [busy, setBusy] = useState(false), box = useRef<HTMLDivElement>(null)

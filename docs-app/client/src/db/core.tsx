@@ -22,7 +22,14 @@ export function overOf(v: string): any { let o = overs.get(v); if (!o) overs.set
 export const unsaved = (v: View) => Object.keys(overOf(v.id)).length > 0
 export const cfgOf = (v: View): ViewCfg => ({ ...v.cfg, ...sending.get(v.id)?.patch, ...overOf(v.id) })
 function setOver(v: View, o: any) { overs.set(v.id, o); setLocal('v:' + v.id, Object.keys(o).length ? o : null); bump('views:' + v.owner) }
-export function setCfg(v: View, may: boolean, patch: Partial<ViewCfg>, now = false) {
+const folds = (c: any) => ({ ...c, group: c.group && { ...c.group, closed: 0 }, sub: c.sub && { ...c.sub, closed: 0 } })
+export function setCfg(v: View, may: boolean, patch: Partial<ViewCfg>, now = false, quiet = false) {
+  const old: any = cfgOf(v), was: any = Object.fromEntries(Object.keys(patch).map((k) => [k, old[k]]))
+  // Opening and closing a group is a way of looking, not a change to undo.
+  if (!quiet && !same(folds(was), folds(patch))) {
+    const to = (p: any) => () => setCfg(S.views.get(v.owner)?.find((q) => q.id === v.id) || v, may, p, now, true)
+    did({ key: 'view:' + v.id + Object.keys(patch), undo: to(was), redo: to({ ...patch }) })
+  }
   const later: any = {}, save: any = {}
   for (const k in patch) (may && (now || !LATER.has(k)) ? save : later)[k] = (patch as any)[k] ?? null
   if (Object.keys(later).length) { const o = { ...overOf(v.id), ...later }; for (const k in o) if (same(o[k], (v.cfg as any)[k])) delete o[k]; setOver(v, o) }
@@ -146,9 +153,10 @@ function show(db: string, l: Change[]) {
     putRow(db, { ...r, title, props, et: Date.now(), eb: S.me.id })
   }
 }
+const oldVals = (db: string, l: Change[]): Change[] => l.map((c) => { const r = rowOf(db, c.id); return { id: c.id, props: Object.fromEntries(Object.keys(c.props).map((k) => [k, k === 'title' ? r?.title ?? '' : r?.props?.[k] ?? null])) } })
 export function setVals(db: string, l: Change[], o: { undo?: boolean; make?: boolean } = {}): Promise<boolean> {
   if (!l.length) return Promise.resolve(true)
-  const was = l.map((c) => { const r = rowOf(db, c.id); return { id: c.id, props: Object.fromEntries(Object.keys(c.props).map((k) => [k, k === 'title' ? r?.title ?? '' : r?.props?.[k] ?? null])) } })
+  const was = oldVals(db, l)
   if (!o.make) show(db, l)
   if (o.undo !== false) did({ undo: () => setVals(db, was, { undo: false }), redo: () => setVals(db, l, { undo: false, make: o.make }) })
   return call('row.set', { rows: l, make: o.make }).then(() => true, (e) => { show(db, was); oops(e); return false })
@@ -184,19 +192,31 @@ export function dropRows(db: string, ids: string[], quiet = false) {
 export async function dupRows(x: Pick<Vw, 'db' | 'v'>, ids: string[]) {
   for (const id of ids) { const p = await tryIt(call('page.dup', { id })); if (p) { let h = held.get(x.v.id); if (!h) held.set(x.v.id, (h = new Set())); h.add(p.id) } }
 }
+type Place = { before?: string; after?: string; top?: boolean }
+const inOrder = (l: Iterable<Row>) => [...l].sort((a, b) => (a.pos < b.pos ? -1 : a.pos > b.pos ? 1 : a.ct - b.ct))
 /** Puts rows between two others, first on screen and then on the server. */
+function place(db: string, ids: string[], to: Place) {
+  const d = S.dbs.get(db)
+  if (!d) return call('row.move', { ids, ...to })
+  const l = inOrder(d.rows.values()).filter((r) => !ids.includes(r.id)), was = ids.map((id) => d.rows.get(id)!).filter(Boolean)
+  const i = to.top ? 0 : to.before ? l.findIndex((r) => r.id === to.before) : l.findIndex((r) => r.id === to.after) + 1
+  let ks: string[] = []
+  try { ks = generateNKeysBetween(l[i - 1]?.pos || null, l[i]?.pos || null, ids.length) } catch { /* two rows share a place; the server sorts it out */ }
+  ids.forEach((id, n) => { const r = d.rows.get(id); if (r && ks[n]) putRow(db, { ...r, pos: ks[n] }) })
+  return call('row.move', { ids, ...to }).catch((e) => { was.forEach((r) => { const n = rowOf(db, r.id); if (n) putRow(db, { ...n, pos: r.pos }) }); oops(e) })
+}
+/** Moves rows to another place, to other values, or both at once: one step to undo. */
 export function moveRows(db: string, ids: string[], to: { before?: string; after?: string }, vals?: Record<string, any> | ((r: Row) => Record<string, any> | null)) {
-  const d = S.dbs.get(db)!
-  const l = [...d.rows.values()].filter((r) => !ids.includes(r.id)).sort((a, b) => (a.pos < b.pos ? -1 : a.pos > b.pos ? 1 : a.ct - b.ct))
-  const i = to.before ? l.findIndex((r) => r.id === to.before) : to.after ? l.findIndex((r) => r.id === to.after) + 1 : -1
-  const was = ids.map((id) => d.rows.get(id)!).filter(Boolean)
-  if (i >= 0 && (to.before || to.after)) {
-    let ks: string[] = []
-    try { ks = generateNKeysBetween(l[i - 1]?.pos || null, l[i]?.pos || null, ids.length) } catch { /* two rows share a place; the server sorts it out */ }
-    ids.forEach((id, n) => { const r = d.rows.get(id); if (r && ks[n]) putRow(db, { ...r, pos: ks[n] }) })
-    call('row.move', { ids, ...(to.after ? { after: to.after } : { before: to.before }) }).catch((e) => { was.forEach((r) => putRow(db, r)); oops(e) })
-  }
-  if (vals) { const c = was.map((r) => ({ id: r.id, props: typeof vals === 'function' ? vals(r) || {} : vals })).filter((q) => Object.keys(q.props).length); setVals(db, c) }
+  const d = S.dbs.get(db)!, rows = ids.map((id) => d.rows.get(id)!).filter(Boolean), go = !!(to.before || to.after)
+  // Rows that sat together go back together, after the row that was above them.
+  const back: { ids: string[]; to: Place }[] = []
+  if (go) inOrder(d.rows.values()).forEach((r, i, l) => { if (!ids.includes(r.id)) return; const up = l[i - 1]; if (up && ids.includes(up.id)) back[back.length - 1].ids.push(r.id); else back.push({ ids: [r.id], to: up ? { after: up.id } : { top: true } }) })
+  const next = vals ? rows.map((r) => ({ id: r.id, props: (typeof vals === 'function' ? vals(r) : vals) || {} })).filter((q) => Object.keys(q.props).length) : [], was = oldVals(db, next)
+  const run = (l: { ids: string[]; to: Place }[], v: Change[]) => async () => { const w = setVals(db, v, { undo: false }); for (const m of l) await place(db, m.ids, m.to); return w }
+  if (!go && !next.length) return
+  const there = run(go ? [{ ids, to }] : [], next)
+  did({ undo: run(back, was), redo: there })
+  there()
 }
 
 /* ---------- changing columns ---------- */

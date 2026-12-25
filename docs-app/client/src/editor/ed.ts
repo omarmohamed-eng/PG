@@ -12,7 +12,7 @@ import { absolutePositionToRelativePosition, initProseMirrorDoc, redo, relativeP
 import { dirOf, schema, type J, type TextType } from '../../../shared/schema.ts'
 import type { Doc } from '../live.ts'
 import { S } from '../store.ts'
-import { L, rtl } from '../i18n.ts'
+import { keyOf, L, rtl } from '../i18n.ts'
 import { aiOn, askInPage } from '../aistore.ts'
 import { backspace, between, blockAt, blockSelection, caret, caretIn, childrenOf, del, duplicate, enter, find, folds, idKeeper, inCell, indent, indentCmd, isOpen, isText, isToggle, kidsOf, lineBreak, lineOf, linkUrl, newBlk, outdent, outdentCmd, outline, pickBlocks, picked, removeIds, roots, selKey, swap, toggleMark, turn, type Into } from './pm.ts'
 import { hljsPlugin } from './code.ts'
@@ -321,7 +321,7 @@ export class Ed {
     if (e.key === 'Backspace' || e.key === 'Delete') { this.remove(ids); return true }
     if (e.key === 'Tab') { this.edit((tr) => { const ok = (e.shiftKey ? outdent : indent)(tr, ids); if (ok) pickBlocks(tr, ids); return ok }); return true }
     if (e.key === 'Enter' && !mod) { const f = find(st.doc, ids[ids.length - 1]); if (f) { if (isText(f.node) || f.node.type.name === 'pre') this.edit((tr) => { caretIn(pickBlocks(tr, null), f.node.attrs.id) }); else { const n = newBlk(); this.edit((tr) => { tr.insert(f.pos + f.node.nodeSize, n); caretIn(pickBlocks(tr, null), n.attrs.id) }) } } return true }
-    if (mod && e.key.toLowerCase() === 'a') { this.pick(roots(st.doc, childrenOf(st.doc).map((n) => n.attrs.id)).map((r) => r.node.attrs.id)); return true }
+    if (mod && keyOf(e) === 'a') { this.pick(roots(st.doc, childrenOf(st.doc).map((n) => n.attrs.id)).map((r) => r.node.attrs.id)); return true }
     // Letters typed while blocks are chosen do nothing, so a stray key never wipes them out.
     if (!mod && !e.altKey && e.key.length === 1) return true
     return false

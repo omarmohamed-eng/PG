@@ -7,7 +7,7 @@ import { aggregate, cellText, rawValue, type Group } from '../../../shared/engin
 import { showNumber } from '../../../shared/numbers.ts'
 import { call, upload } from '../api.ts'
 import { local, oops, putRow, S, setLocal, tryIt, UNTITLED } from '../store.ts'
-import { count, L, lang } from '../i18n.ts'
+import { count, keyOf, L, lang } from '../i18n.ts'
 import { ask, cx, drag, Ib, menu, PIcon, pop, touch } from '../ui.tsx'
 import { dropRows, dupRows, setVal, setVals, useNow, type Vw } from './core.tsx'
 import { Box, editCell, fromText, Val, type Dir } from './cells.tsx'
@@ -111,6 +111,8 @@ class Grid {
     this.show(k, c)
   }
   focus() { this.wrap.focus({ preventScroll: true }) }
+  /** Copy and paste arrive where the text caret was last, so the table asks whether it holds the keyboard. */
+  mine() { return document.activeElement === this.wrap }
   can(p?: Prop) { return this.x.may && !!p && EDITABLE.has(p.type) && !((S.dbs.get(this.x.db)?.db.fixed || []).includes(p.id)) }
   edit(k: string, c: number, init?: string) {
     const l = this.lines[this.at.get(k) ?? -1], p = this.cols[c], el = this.cell(k, c)
@@ -135,15 +137,15 @@ class Grid {
     if (this.picked.size) {
       if (e.key === 'Escape') { stop(); this.picked = new Set(); this.redraw(); return }
       if ((e.key === 'Delete' || e.key === 'Backspace') && this.x.mayDrop) { stop(); const ids = [...this.picked]; this.picked = new Set(); this.redraw(); dropRows(this.x.db, ids); return }
-      if (mod && e.key.toLowerCase() === 'd' && this.x.mayAdd) { stop(); dupRows(this.x, [...this.picked]); return }
+      if (mod && keyOf(e) === 'd' && this.x.mayAdd) { stop(); dupRows(this.x, [...this.picked]); return }
     }
-    if (mod && e.key.toLowerCase() === 'a') { stop(); this.picked = new Set(this.x.rows.map((r) => r.id)); this.redraw(); return }
+    if (mod && keyOf(e) === 'a') { stop(); this.picked = new Set(this.x.rows.map((r) => r.id)); this.redraw(); return }
     if (!s) return
     const one = s.r1 === s.r2 && s.c1 === s.c2, p = this.cols[s.c2]
     if (e.key === 'ArrowDown') { stop(); this.move(mod ? 1e6 : 1, 0, e.shiftKey) } else if (e.key === 'ArrowUp') { stop(); this.move(mod ? -1e6 : -1, 0, e.shiftKey) } else if (e.key === fwd) { stop(); this.move(0, mod ? 1e6 : 1, e.shiftKey) } else if (e.key === back) { stop(); this.move(0, mod ? -1e6 : -1, e.shiftKey) } else if (e.key === 'Tab') { stop(); this.step(e.shiftKey ? -1 : 1) } else if (e.key === 'Home') { stop(); this.move(mod ? -1e6 : 0, -1e6, e.shiftKey) } else if (e.key === 'End') { stop(); this.move(mod ? 1e6 : 0, 1e6, e.shiftKey) } else if (e.key === 'PageDown') { stop(); this.move(12, 0, e.shiftKey) } else if (e.key === 'PageUp') { stop(); this.move(-12, 0, e.shiftKey) } else if (e.key === 'Enter' && mod) { stop(); this.x.open(this.lines[this.at.get(s.r2)!].r.id) } else if (e.key === 'Enter' && e.shiftKey && this.x.may) { stop(); addNear(this, s.r2) } else if (e.key === 'Enter' || e.key === 'F2') { stop(); this.edit(s.r2, s.c2) } else if (e.key === 'Escape') { stop(); this.set(null); this.wrap.blur() } else if (e.key === 'Delete' || e.key === 'Backspace') { stop(); if (this.x.may) this.clear() } else if (e.key === ' ' && e.shiftKey) { stop(); const q = this.range()!; this.picked = new Set(this.lines.slice(q.r1, q.r2 + 1).map((l) => l.r.id)); this.redraw() } else if (e.key === ' ' && one) { stop(); if (p.type === 'checkbox') this.edit(s.r2, s.c2); else this.x.open(this.lines[this.at.get(s.r2)!].r.id) } else if (e.key.length === 1 && !mod && !e.altKey && this.can(p)) { stop(); this.edit(s.r2, s.c2, TEXTY.has(p.type) || ['select', 'multi', 'status'].includes(p.type) ? e.key : undefined) }
   }
   copy = (e: React.ClipboardEvent, cut = false) => {
-    if (e.target !== this.wrap) return
+    if (!this.mine()) return
     const q = this.range()
     const rows = this.picked.size ? this.x.rows.filter((r) => this.picked.has(r.id)) : q ? this.lines.slice(q.r1, q.r2 + 1).map((l) => l.r) : []
     const cols = this.picked.size ? this.cols : q ? this.cols.slice(q.c1, q.c2 + 1) : []
@@ -157,7 +159,7 @@ class Grid {
     if (cut && this.x.may && !whole) this.clear()
   }
   paste = async (e: React.ClipboardEvent) => {
-    if (e.target !== this.wrap || !this.x.may) return
+    if (!this.mine() || !this.x.may) return
     const q = this.range()
     if (!q) return
     e.preventDefault()

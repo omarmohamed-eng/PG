@@ -218,10 +218,24 @@ export const oops = (e: any) => { if (!(e instanceof ApiError)) console.error(e)
 export const tryIt = async <T>(p: Promise<T>): Promise<T | undefined> => { try { return await p } catch (e) { oops(e); return undefined } }
 
 /* ---------- undo for everything outside the text ---------- */
-type Step = { undo: () => any; redo: () => any }
-const past: Step[] = [], future: Step[] = []
-export function did(s: Step) { past.push(s); if (past.length > 200) past.shift(); future.length = 0 }
-export async function undo() { const s = past.pop(); if (!s) return false; future.push(s); await tryIt(Promise.resolve(s.undo())); return true }
+/** Steps with the same key that follow each other quickly, such as typing in a filter, are undone together. */
+type Step = { undo: () => any; redo: () => any; key?: string }
+const past: (Step & { at: number; on: string })[] = [], future: typeof past = []
+export function did(s: Step) {
+  const l = past[past.length - 1], at = Date.now()
+  future.length = 0
+  if (s.key && l?.key === s.key && at - l.at < 900) { l.redo = s.redo; l.at = at; return }
+  past.push({ ...s, at, on: location.pathname })
+  if (past.length > 200) past.shift()
+}
+export async function undo() {
+  const s = past.pop()
+  if (!s) return false
+  future.push(s)
+  if (s.on !== location.pathname) toast(L('رجعنا آخر تغيير عملته، وكان في صفحة تانية', 'Undid your last change, made on another page'), { act: { label: L('الغي التراجع', 'Redo'), f: redo } })
+  await tryIt(Promise.resolve(s.undo()))
+  return true
+}
 export async function redo() { const s = future.pop(); if (!s) return false; past.push(s); await tryIt(Promise.resolve(s.redo())); return true }
 
 /* ---------- small things kept on this device ---------- */
