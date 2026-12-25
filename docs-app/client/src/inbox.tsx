@@ -1,6 +1,6 @@
 // The inbox: what needs someone's attention, with replies in place.
 import { useEffect, useState } from 'react'
-import { Archive, AtSign, Bell, CheckCheck, Clock, MailOpen, Mail, MessageSquare, Share2, UserPlus, Zap, UserCheck, HandHelping } from 'lucide-react'
+import { Archive, AtSign, Bell, CheckCheck, ClipboardList, Clock, HandHelping, Mail, MailOpen, MessageSquare, Share2, UserCheck, UserPlus, Zap } from 'lucide-react'
 import { call } from './api.ts'
 import { ago, L } from './i18n.ts'
 import { nameOf, oops, S, tryIt, UNTITLED, useT, bump, on } from './store.ts'
@@ -19,12 +19,13 @@ export function noteText(n: any): string {
     case 'share': return L(`${w} شارك معاك صفحة، صلاحيتك: ${levelName(n.data.level)}`, `${w} shared a page with you: ${levelName(n.data.level)}`)
     case 'ask': return L(`${w} طالب صلاحية على الصفحة`, `${w} is asking for access`)
     case 'assign': return L(`${w} حطك في "${n.data.prop || ''}"`, `${w} added you to "${n.data.prop || ''}"`)
+    case 'form': return L(`رد جديد على فورم "${n.data.form || ''}"`, `New answer to "${n.data.form || ''}"`)
     case 'auto': return n.data.name || L('أتمتة', 'Automation')
     case 'joined': return L(`${w} ضافك لمساحة ${n.data.ws || ''}`, `${w} added you to ${n.data.ws || ''}`)
   }
   return ''
 }
-const ICON: Record<string, any> = { mention: AtSign, comment: MessageSquare, reply: MessageSquare, reminder: Clock, share: Share2, ask: HandHelping, assign: UserCheck, auto: Zap, joined: UserPlus }
+const ICON: Record<string, any> = { mention: AtSign, comment: MessageSquare, reply: MessageSquare, reminder: Clock, share: Share2, ask: HandHelping, assign: UserCheck, auto: Zap, form: ClipboardList, joined: UserPlus }
 export function InboxPage() {
   const [f, setF] = useState<'all' | 'unread' | 'arch'>('all'), [list, setList] = useState<any[] | null>(null), [more, setMore] = useState(false)
   useT('inbox')

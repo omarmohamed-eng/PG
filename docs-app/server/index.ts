@@ -17,6 +17,7 @@ import { tasksOn } from './tasks.ts'
 import './pages.ts'
 import './data.ts'
 import './social.ts'
+import './places.ts'
 import { htmlBlock, HTML_CSP } from './blocks.ts'
 import { extra } from './more.ts'
 

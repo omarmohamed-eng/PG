@@ -1,7 +1,8 @@
 // How a value looks in a cell, card or page, and the small window that changes it.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpRight, BadgeCheck, Bell, Check, Download, ExternalLink, FileText, GripVertical, MapPin, MoreHorizontal, MousePointerClick, Plus, Trash2, TriangleAlert, Upload, X } from 'lucide-react'
+import { ArrowUpRight, BadgeCheck, Bell, Check, Download, ExternalLink, FileText, GripVertical, MapPin, MoreHorizontal, MousePointerClick, Plus, Search, Trash2, TriangleAlert, Upload, X } from 'lucide-react'
 import { COLORS, type FileVal, type Opt, type PlaceVal, type Prop, type Row } from '../../../shared/types.ts'
+import { readPlace, shortLink } from '../../../shared/place.ts'
 import { fold, optOf, rawValue } from '../../../shared/engine.ts'
 import { fmtDate, toWall, wallDay, wallTime } from '../../../shared/dates.ts'
 import { fmtNumber, parseNumber } from '../../../shared/numbers.ts'
@@ -258,26 +259,18 @@ export function FilesPick({ db, p, id, put }: { db: string; p: Prop; id: string;
 
 /* ---------- places ---------- */
 /** Reads a pasted map link or a pair of numbers. */
-function readPlace(t: string): PlaceVal | null {
-  const m = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(t) || /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(t) || /[?&](?:q|ll|query|center|mlat)=(-?\d+\.\d+)(?:,|%2C|&mlon=)(-?\d+\.\d+)/i.exec(t) || /^\s*(-?\d+(?:\.\d+)?)\s*[,،]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(t)
-  if (!m || Math.abs(+m[1]) > 90 || Math.abs(+m[2]) > 180) return null
-  const n = /\/place\/([^/@]+)/.exec(t)
-  return { name: n ? decodeURIComponent(n[1].replace(/\+/g, ' ')) : `${(+m[1]).toFixed(5)}, ${(+m[2]).toFixed(5)}`, lat: +m[1], lon: +m[2] }
-}
 export function PlacePick({ value, set, close }: { value?: PlaceVal | null; set: (v: PlaceVal | null) => void; close: () => void }) {
-  const [q, setQ] = useState(''), [l, setL] = useState<PlaceVal[] | null>([]), [name, setName] = useState(value?.name || '')
-  useEffect(() => {
-    const t = q.trim()
-    if (!t) { setL([]); return }
-    const own = readPlace(t)
-    if (own) { setL([own]); return }
-    let live = true
-    setL(null)
-    const w = setTimeout(() => { call('place.find', { q: t, lang }).then((r) => live && setL(r)).catch((e) => { if (live) { setL([]); oops(e) } }) }, 450)
-    return () => { live = false; clearTimeout(w) }
-  }, [q])
-  return <div className="menu"><div className="msearch"><MapPin size={15} /><input autoFocus value={q} dir="auto" placeholder={L('اسم مكان، أو لينك خرايط', 'A place, or a map link')} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && l?.[0]) { set(l[0]); close() } }} /></div>
-    <div className="mlist">{l === null ? <div className="mempty"><Spin /></div> : l.map((x, i) => <div key={i} className="mi tall" onClick={() => { set(x); close() }}><span className="mic"><MapPin /></span><span className="mtx"><span dir="auto">{x.name}</span>{x.addr && <small dir="auto">{x.addr}</small>}</span></div>)}
+  const [q, setQ] = useState(''), [l, setL] = useState<PlaceVal[] | null>(null), [busy, setBusy] = useState(false), [name, setName] = useState(value?.name || '')
+  const t = q.trim(), own = readPlace(t), f = fold(t)
+  // Places already used come up while typing. Looking further is one search at a time, as the free map service asks.
+  const mine = useMemo(() => { const m = new Map<string, PlaceVal>(); for (const d of S.dbs.values()) for (const p of d.db.props) if (p.type === 'place') for (const r of d.rows.values()) { const v = r.props[p.id] as PlaceVal; if (v?.name) m.set(v.name, v) } return [...m.values()] }, [])
+  const near = own ? [own] : l || (t ? mine.filter((v) => fold(v.name + ' ' + (v.addr || '')).includes(f)).slice(0, 6) : [])
+  const find = async () => { if (!t || own) return; setBusy(true); const r = await tryIt(call<PlaceVal[]>('place.find', { q: t, lang })); setBusy(false); if (r) setL(r) }
+  useEffect(() => { if (shortLink(t)) find() }, [t])
+  return <div className="menu"><div className="msearch"><MapPin size={15} /><input autoFocus value={q} dir="auto" placeholder={L('اسم مكان، أو لينك خرايط', 'A place, or a map link')} onChange={(e) => { setQ(e.target.value); setL(null) }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (own || l?.length) { set(near[0]); close() } else find() } }} /></div>
+    <div className="mlist">{busy ? <div className="mempty"><Spin /></div> : near.map((x, i) => <div key={i} className="mi tall" onClick={() => { set(x); close() }}><span className="mic"><MapPin /></span><span className="mtx"><span dir="auto">{x.name}</span>{x.addr && <small dir="auto">{x.addr}</small>}</span></div>)}
+      {!busy && t && !own && !l && <div className="mi" onClick={find}><span className="mic"><Search /></span><span className="mtx"><span dir="auto">{L(`دوّر على "${t}" في الخريطة`, `Search the map for "${t}"`)}</span></span><kbd>Enter</kbd></div>}
+      {l && !l.length && <div className="mempty">{L('مش لاقيين المكان ده. جرب اسم تاني، أو حط لينك خرايط جوجل.', 'We could not find that place. Try another name, or paste a Google Maps link.')}</div>}
       {value && !q && <><div className="pad"><input className="inp sm" value={name} dir="auto" onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== value.name && set({ ...value, name: name.trim() })} />{value.addr && <p className="dim" style={{ fontSize: 12.5, marginTop: 6 }} dir="auto">{value.addr}</p>}</div>
         <div className="mi" onClick={() => window.open(`https://www.google.com/maps/search/?api=1&query=${value.lat},${value.lon}`, '_blank', 'noopener')}><span className="mic"><ExternalLink /></span><span className="mtx"><span>{L('افتح في خرايط جوجل', 'Open in Google Maps')}</span></span></div>
         <div className="mi danger" onClick={() => { set(null); close() }}><span className="mic"><Trash2 /></span><span className="mtx"><span>{L('شيل المكان', 'Remove place')}</span></span></div></>}</div></div>
