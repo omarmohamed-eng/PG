@@ -4,7 +4,7 @@ import { NodeSelection, Selection, TextSelection, type Command, type EditorState
 import { ReplaceStep, type Transform } from 'prosemirror-transform'
 import { Slice, type Node } from 'prosemirror-model'
 import { LISTY, schema } from '../../../shared/schema.ts'
-import { letters, propose, said, type No, type Who } from '../../../shared/suggest.ts'
+import { letters, propose, said, sugOf, waits, type No, type Who } from '../../../shared/suggest.ts'
 import { backspaceWhen, blockAt, caretIn, cutLines, delWhen, enter, going, inCell, isOpen, isText, kidsOf, lineBreak, lineOf, newBlk, pickBlocks, picked, remains, selKey } from './pm.ts'
 
 /** Makes the page of a change another one, touching only what is different. */
@@ -59,6 +59,23 @@ export function offer(s: EditorState, tr: Transaction, me: Who): Transaction | N
   if (marks) out.setStoredMarks(marks)
   if (transactions.some((t) => t.scrolledIntoView)) out.scrollIntoView()
   if (tr.getMeta('addToHistory') === false) out.setMeta('addToHistory', false)
+  return out
+}
+
+/** What is suggested about whole blocks, and about things in a line that are not text, as classes for them on the screen. */
+export type Marked = [from: number, to: number, is: string]
+const drawn = new WeakMap<Node, Marked[]>()
+export function marked(doc: Node): Marked[] {
+  const had = drawn.get(doc)
+  if (had) return had
+  const out: Marked[] = []
+  doc.descendants((n, pos) => {
+    if (n.isText || !waits(n)) return false
+    const g = sugOf(n)
+    if (g) out.push([pos, pos + n.nodeSize, [g.ins && 's-ins', g.del && 's-del', g.set && 's-set'].filter(Boolean).join(' ')])
+    return true
+  })
+  drawn.set(doc, out)
   return out
 }
 

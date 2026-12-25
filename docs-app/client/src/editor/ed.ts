@@ -9,18 +9,20 @@ import { gapCursor } from 'prosemirror-gapcursor'
 import { InputRule, inputRules } from 'prosemirror-inputrules'
 import { CellSelection, columnResizing, goToNextCell, tableEditing, TableView, updateColumnsOnResize } from 'prosemirror-tables'
 import { absolutePositionToRelativePosition, initProseMirrorDoc, redo, relativePositionToAbsolutePosition, undo, yCursorPlugin, ySyncPlugin, ySyncPluginKey, yUndoPlugin, yUndoPluginKey } from 'y-prosemirror'
-import { dirOf, schema, type J, type TextType } from '../../../shared/schema.ts'
+import { bid, dirOf, schema, type J, type TextType } from '../../../shared/schema.ts'
+import { answered, listSugs, said, type Item, type No } from '../../../shared/suggest.ts'
 import type { Doc } from '../live.ts'
 import { S } from '../store.ts'
 import { keyOf, L, rtl } from '../i18n.ts'
 import { aiOn, askInPage } from '../aistore.ts'
 import { backspace, between, blockAt, blockSelection, caret, caretIn, childrenOf, del, duplicate, enter, find, folds, idKeeper, inCell, indent, indentCmd, isOpen, isText, isToggle, kidsOf, lineBreak, lineOf, linkUrl, newBlk, outdent, outdentCmd, outline, pickBlocks, picked, removeIds, roots, selKey, swap, toggleMark, turn, type Into } from './pm.ts'
 import { hljsPlugin } from './code.ts'
+import { become, keys as first, marked, offer, strikeFirst, unstruck } from './offer.ts'
 
 export interface BP { ed: Ed; node: Node; id: string; pos: () => number; set: (a: Record<string, any>) => void; sel: boolean }
 export interface Portal { key: string; dom: HTMLElement; C: ComponentType<BP>; node: Node; pos: () => number; sel: boolean; v: number }
 export interface Sug { k: '/' | '@' | '[' | ':'; from: number; q: string; to: number }
-export interface EdO { id: string; d?: Doc | null; json?: J; edit: boolean; comment?: boolean; dir?: 'rtl' | 'ltr' | 'auto'; nested?: Ed | null; placeholder?: string; /** Not a page of its own, so nothing that makes pages is offered. */ local?: boolean; /** Blocks to tint as added or removed, when comparing versions. */ tint?: { ins: string[]; del: string[] } }
+export interface EdO { id: string; d?: Doc | null; json?: J; edit: boolean; comment?: boolean; /** What is written becomes a suggestion for others to answer. */ offer?: boolean; /** This person can write in no other way. */ only?: boolean; dir?: 'rtl' | 'ltr' | 'auto'; nested?: Ed | null; placeholder?: string; /** Not a page of its own, so nothing that makes pages is offered. */ local?: boolean; /** Blocks to tint as added or removed, when comparing versions. */ tint?: { ins: string[]; del: string[] } }
 type Topic = 'ports' | 'state' | 'doc' | 'sug' | 'edit' | 'focus' | 'ups'
 
 /** React parts for blocks that are more than text. Filled in by blocks.tsx, so this file stays free of React. */
@@ -33,9 +35,14 @@ export const hooks = {
   drop: null as null | ((ed: Ed, e: DragEvent) => boolean),
   click: null as null | ((ed: Ed, e: MouseEvent) => boolean),
   key: null as null | ((ed: Ed, e: KeyboardEvent) => boolean),
+  /** Something was done that cannot be suggested. */
+  no: null as null | ((ed: Ed, why: No) => void),
 }
 
 export { dirOf }
+/** A change that came from somebody else, or from undoing. */
+const remote = (tr: Transaction) => !!(tr.getMeta(ySyncPluginKey) as any)?.isChangeOrigin
+const others = (tr: Transaction) => remote(tr) && !(tr.getMeta(ySyncPluginKey) as any).isUndoRedoOperation
 const h = (tag: string, cls = '', ...kids: (HTMLElement | string)[]) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e }
 
 /* The shared editing keeps places by the letters around them, and a block that was carried is a new block to it. So each step
@@ -101,11 +108,14 @@ export class Ed {
       editable: () => this.o.edit,
       // Room around the line being written when the page scrolls to it: the top bar and the keyboard's own row are close by.
       scrollThreshold: { top: 12, bottom: 28, left: 0, right: 0 }, scrollMargin: { top: 30, bottom: 60, left: 0, right: 0 },
-      attributes: () => ({ class: 'pbody' + (this.o.edit ? '' : ' ro'), dir: this.baseDir(), spellcheck: S.me?.prefs?.spell === false ? 'false' : 'true', 'aria-label': L('محتوى الصفحة', 'Page content'), ...(this.o.nested ? { 'data-nested': '1' } : {}) }),
+      attributes: () => ({ class: 'pbody' + (this.o.edit ? '' : ' ro') + (this.o.offer ? ' is-offer' : this.d && !this.o.edit && !this.o.comment ? ' is-agreed' : ''), dir: this.baseDir(), spellcheck: S.me?.prefs?.spell === false ? 'false' : 'true', 'aria-label': L('محتوى الصفحة', 'Page content'), ...(this.o.nested ? { 'data-nested': '1' } : {}) }),
       nodeViews: this.views(),
       handleKeyDown: (_v, e) => this.key(e),
       handlePaste: (_v, e) => !!hooks.paste?.(this, e),
+      // Letters over several lines strike those first, and go where the caret then is.
+      handleTextInput: (v, _from, _to, text) => { if (!this.strike()) return false; v.dispatch(v.state.tr.insertText(text).scrollIntoView()); return true },
       handleDOMEvents: {
+        compositionstart: () => { this.strike(true); return false },
         copy: (_v, e) => !!hooks.copy?.(this, e, false),
         cut: (_v, e) => !!hooks.copy?.(this, e, true),
         drop: (_v, e) => !!hooks.drop?.(this, e),
@@ -114,7 +124,7 @@ export class Ed {
         blur: () => { this.emit('focus'); return false },
         click: (_v, e) => !!hooks.click?.(this, e),
       },
-      dispatchTransaction: (tr) => { if (this.dead) return; const s = this.view.state.apply(tr); this.view.updateState(s) },
+      dispatchTransaction: (tr) => this.send(tr),
     })
     ;(host as any).__ed = this
     this.emptyDirs()
@@ -125,8 +135,46 @@ export class Ed {
   emit(...ts: Topic[]) {
     for (const t of ts) { if (!this.wait.size) queueMicrotask(() => { const l = [...this.wait]; this.wait.clear(); if (this.dead) return; for (const x of l) this.vers.set(x, this.ver(x) + 1); for (const x of l) for (const f of [...(this.subs.get(x) || [])]) f() }); this.wait.add(t) }
   }
+  /** Every change to what is on screen comes through here. While somebody suggests, what a change did becomes a suggestion. */
+  private send(tr: Transaction) {
+    if (this.dead) return
+    const s = this.view.state
+    let t = tr
+    if (tr.docChanged && !remote(tr) && !tr.getMeta('raw')) {
+      const o = this.o.offer ? offer(s, tr, { by: S.me.id, at: Date.now(), id: bid() }) : unstruck(tr)
+      if (typeof o === 'string') { hooks.no?.(this, o); return }
+      t = o
+    }
+    const mine = this.o.only && others(tr) && this.sugs().filter((i) => i.by === S.me.id)
+    this.view.updateState(s.apply(t))
+    // Once one's suggestion is answered it is the page's own, and undoing it would be a change only others may make.
+    if (mine && mine.some((i) => !this.sugs().some((x) => x.by === i.by && x.id === i.id))) yUndoPluginKey.getState(this.state)?.undoManager?.clear()
+  }
+  /** While suggesting: strikes what is selected over several lines, or with "all" any selected words, and leaves the caret after it. */
+  private strike(all = false): boolean {
+    const s = this.view.state
+    if (!this.o.offer) return false
+    if (strikeFirst(s, (tr) => this.view.dispatch(tr))) return true
+    if (!all || s.selection.empty || !(s.selection instanceof TextSelection)) return false
+    this.view.dispatch(s.tr.deleteSelection())
+    return true
+  }
+  /** Makes a link of the address before the caret. While suggesting, an address that is part of the page stays as it is. */
+  link(s: EditorState): Transaction | null { const b = s.selection.$from.nodeBefore; return this.o.offer && !(b && said(b).ins) ? null : linkUrl(s) }
+  private listed: { doc: Node; l: Item[] } | null = null
+  /** The suggestions that wait on this page, in its order. */
+  sugs(): Item[] { const doc = this.view.state.doc; if (this.listed?.doc !== doc) this.listed = { doc, l: listSugs(doc) }; return this.listed.l }
+  /** Accepts suggestions or turns them down. Whoever made them hears of it from the server, which has to be told apart from this. */
+  answer(list: readonly { by: string; id: string }[], ok: boolean): boolean {
+    const next = answered(this.state.doc, list, ok)
+    if (next === this.state.doc) return false
+    this.stop()
+    this.view.dispatch(become(this.state.tr, next).setMeta('raw', true))
+    this.stop()
+    return true
+  }
   baseDir(): 'rtl' | 'ltr' { return this.o.dir === 'rtl' || this.o.dir === 'ltr' ? this.o.dir : rtl() ? 'rtl' : 'ltr' }
-  set(o: Partial<EdO>) { const was = this.o; this.o = { ...this.o, ...o }; if (was.edit !== this.o.edit || was.dir !== this.o.dir || was.comment !== this.o.comment) { this.view.setProps({}); if (was.dir !== this.o.dir) this.emptyDirs(true); this.emit('edit', 'ports') } }
+  set(o: Partial<EdO>) { const was = this.o; this.o = { ...this.o, ...o }; if (was.edit !== this.o.edit || was.offer !== this.o.offer || was.dir !== this.o.dir || was.comment !== this.o.comment) { this.view.setProps({}); if (was.dir !== this.o.dir) this.emptyDirs(true); this.emit('edit', 'ports') } }
   destroy() { this.dead = true; editors.delete(this); this.view.destroy(); this.portals.clear(); for (const u of this.ups.values()) if (u.url) URL.revokeObjectURL(u.url) }
   get state() { return this.view.state }
   json(): J { return this.view.state.doc.toJSON() as J }
@@ -227,7 +275,6 @@ export class Ed {
   /* ----- decorations and state watching ----- */
   private plugins(): Plugin[] {
     const ed = this
-    const remote = (tr: Transaction) => !!(tr.getMeta(ySyncPluginKey) as any)?.isChangeOrigin
     const look = new Plugin({
       key: new PluginKey('look'),
       props: {
@@ -236,6 +283,7 @@ export class Ed {
           const ids = picked(s)
           for (const k of ['ins', 'del'] as const) for (const id of ed.o.tint?.[k] || []) { const f = find(s.doc, id); if (f) out.push(Decoration.node(f.pos, f.pos + f.node.nodeSize, { class: 'was-' + k })) }
           for (const id of ids) { const f = find(s.doc, id); if (f) out.push(Decoration.node(f.pos, f.pos + f.node.nodeSize, { class: 'picked' })) }
+          for (const [from, to, is] of marked(s.doc)) out.push(Decoration.node(from, to, { class: is }))
           if (!ids.length && ed.o.edit && s.selection.empty) { const f = blockAt(s.selection.$from); if (f && isText(f.node) && !lineOf(f.node).content.size) out.push(Decoration.node(f.pos, f.pos + f.node.nodeSize, { class: 'here' })) }
           const lit = ed.view && ed.held()
           if (lit && lit[1] <= s.doc.content.size) out.push(Decoration.inline(lit[0], lit[1], { class: 'held' }))
@@ -251,6 +299,9 @@ export class Ed {
         },
       }),
     })
+    // How wide the columns of a table are cannot be suggested.
+    const widths = columnResizing({ handleWidth: 5, cellMinWidth: 60, defaultCellMinWidth: 120, View: null as any }), on = widths.props.handleDOMEvents as Record<string, (v: EditorView, e: Event) => any>
+    for (const k of ['mousemove', 'mousedown']) { const f = on[k]; on[k] = (v, e) => !ed.o.offer && f(v, e) }
     return [
       blockSelection(),
       look,
@@ -258,7 +309,7 @@ export class Ed {
       rules(this),
       hljsPlugin(),
       keymap(this.keys()),
-      columnResizing({ handleWidth: 5, cellMinWidth: 60, defaultCellMinWidth: 120, View: null as any }),
+      widths,
       tableEditing(),
       gapCursor(),
       keymap(baseKeymap),
@@ -383,10 +434,13 @@ export class Ed {
       d?.(s.tr.setSelection(more ? TextSelection.between(s.selection.$anchor, to.$head) : to).scrollIntoView())
       return true
     }
+    // While somebody suggests, what is selected over several lines is struck before a key does its own work.
+    const offering = (c: Command): Command => (s, d, v) => !!ed.o.offer && c(s, d, v)
+    const after = (c: Command): Command => (s, d, v) => (d && v && offering(strikeFirst)(s, d, v) ? (c(v.state, d, v), true) : c(s, d, v))
     const k: Record<string, Command> = {
       'Ctrl-Home': edge(false), 'Ctrl-End': edge(true), 'Ctrl-Shift-Home': edge(false, true), 'Ctrl-Shift-End': edge(true, true), 'Cmd-ArrowUp': edge(false), 'Cmd-ArrowDown': edge(true),
-      Enter: chainCommands(inPre('\n'), (s, d, v) => { const l = d && v && linkUrl(s); if (!l) return enter(s, d, v); ed.stop(); v.dispatch(l); return enter(v.state, v.dispatch, v) }), 'Shift-Enter': chainCommands(inPre('\n'), lineBreak),
-      Backspace: chainCommands(backspace, selectNodeBackward), 'Mod-Backspace': chainCommands(emptyOnly(backspace)), Delete: chainCommands(del, selectNodeForward),
+      Enter: chainCommands(inPre('\n'), (s, d, v) => { const l = d && v && ed.link(s), go = chainCommands(offering(first.Enter), enter); if (!l) return go(s, d, v); ed.stop(); v.dispatch(l); return go(v.state, v.dispatch, v) }), 'Shift-Enter': chainCommands(inPre('\n'), after(lineBreak)),
+      Backspace: chainCommands(offering(first.Backspace), backspace, selectNodeBackward), 'Mod-Backspace': chainCommands(offering(strikeFirst), emptyOnly(backspace)), Delete: chainCommands(offering(first.Delete), del, selectNodeForward),
       Tab: chainCommands(inPre('  '), goToNextCell(1), tableEnd, indentCmd), 'Shift-Tab': chainCommands(unPre, goToNextCell(-1), outdentCmd),
       'Mod-z': (s, _d, v) => undo(s) || !!v, 'Mod-Shift-z': (s, _d, v) => redo(s) || !!v, 'Mod-y': (s, _d, v) => redo(s) || !!v,
       'Mod-b': m('b'), 'Mod-i': m('i'), 'Mod-u': m('u'), 'Mod-Shift-s': m('s'), 'Mod-Shift-x': m('s'), 'Mod-e': m('code'),
@@ -397,6 +451,8 @@ export class Ed {
       'Mod-Enter': ids((i) => { const f = find(ed.state.doc, i[0]); if (!f) return; if (isText(f.node) && f.node.attrs.t === 'todo') { const on = !f.node.attrs.chk; ed.edit((tr) => { for (const x of i) { const g = find(tr.doc, x); if (g && isText(g.node) && g.node.attrs.t === 'todo') tr.setNodeMarkup(g.pos, null, { ...g.node.attrs, chk: on }) } }) } else if (isToggle(f.node)) ed.fold(i[0]); else if (f.node.isAtom) (ed.el(i[0])?.querySelector('button,a,[data-go]') as HTMLElement | null)?.click() }),
       'Mod-a': (s, _d, v) => { const f = blockAt(s.selection.$from); if (!f) return false; if (f.node.type.name === 'pre' && s.selection.to - s.selection.from < f.node.content.size) { v!.dispatch(s.tr.setSelection(TextSelection.create(s.doc, f.pos + 1, f.pos + f.node.nodeSize - 1))); return true } if (isText(f.node)) { const a = f.pos + 2, b = a + lineOf(f.node).content.size; if ((s.selection.from > a || s.selection.to < b) && b > a) { v!.dispatch(s.tr.setSelection(TextSelection.create(s.doc, a, b))); return true } } ed.pick([f.node.attrs.id]); return true },
     }
+    k['Shift-Backspace'] = k.Backspace
+    for (const x of ['Alt-Backspace', 'Mod-Delete', 'Alt-Delete']) k[x] = offering(strikeFirst)
     const T: Into[] = ['p', 'h1', 'h2', 'h3', 'todo', 'bullet', 'number', 'toggle', 'pre']
     T.forEach((t, i) => { k[`Mod-Alt-${i}`] = into(t); k[`Mod-Shift-${i}`] = into(t) })
     return k
@@ -601,7 +657,7 @@ class ColsView implements NodeView {
     let at = -1
     const place = (i: number) => { const cs = [...this.contentDOM.children] as HTMLElement[]; const a = cs[i]?.getBoundingClientRect(), b = cs[i + 1]?.getBoundingClientRect(), o = this.dom.getBoundingClientRect(); if (!a || !b) return; const x = a.left < b.left ? (a.right + b.left) / 2 : (b.right + a.left) / 2; this.bar.style.left = x - o.left + 'px' }
     this.dom.addEventListener('pointermove', (e) => {
-      if (!ed.o.edit || e.buttons || e.pointerType === 'touch') return
+      if (!ed.o.edit || ed.o.offer || e.buttons || e.pointerType === 'touch') return
       const cs = [...this.contentDOM.children] as HTMLElement[]
       at = -1
       for (let i = 0; i < cs.length - 1; i++) { const a = cs[i].getBoundingClientRect(), b = cs[i + 1].getBoundingClientRect(); const lo = Math.min(a.right, b.right), hi = Math.max(a.left, b.left); if (e.clientX >= lo - 2 && e.clientX <= hi + 2 && Math.abs(a.top - b.top) < 3) { at = i; break } }
@@ -726,7 +782,7 @@ function rules(ed: Ed): Plugin {
       new InputRule(/(^|\s)\$\$([^$]+)\$\$$/, (state, m, from, to) => { ed.stop(); return state.tr.replaceWith(from + m[1].length, to, schema.nodes.imath.create({ tex: m[2].trim() })) }),
       text(/->$/, '→'), text(/<-$/, '←'), text(/=>$/, '⇒'), text(/(^|[^.])\.\.\.$/, '$1…'), text(/<=$/, '≤'), text(/>=$/, '≥'), text(/!=$/, '≠'),
       // An address becomes a link at the next space, or at Enter.
-      new InputRule(/(?:https?:\/\/|www\.)\S{3,}\s$/i, (state, _m, _from, to) => { const tr = linkUrl(state); if (!tr) return null; ed.stop(); return tr.insertText(' ', to) }),
+      new InputRule(/(?:https?:\/\/|www\.)\S{3,}\s$/i, (state, _m, _from, to) => { const tr = ed.link(state); if (!tr) return null; ed.stop(); return tr.insertText(' ', to) }),
       // The space after a mention is already there, so typing one more changes nothing.
       new InputRule(/\ufffc {2}$/, (state, _m, _from, to) => (ed.spaced === to ? state.tr : null)),
     ],

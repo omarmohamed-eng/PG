@@ -9,6 +9,8 @@ import { bid, schema, type J } from './schema.ts'
 
 /** Who suggested something, when, and the name of the suggestion: one can touch several places, such as a word and what takes its place. */
 export interface Who { by: string; at: number; id: string }
+/** The name of a suggestion among everybody's. */
+export const tag = (w: { by: string; id: string }) => w.by + ':' + w.id
 /** "from" is the block that an added one is a moved copy of, and "was" holds what changed attributes were. */
 export interface Sug { ins?: Who & { from?: string }; del?: Who; set?: Who & { was: Record<string, any> } }
 export type Kind = keyof Sug
@@ -122,6 +124,11 @@ export function resolve(doc: Node, pick: Pick): Node {
   const next = doc.copy(Fragment.fromArray(now.length ? (now as Node[]) : [blank()]))
   return moved.length ? named(next, moved) : next
 }
+/** The page once some of the suggestions on it are answered, all with the same answer. */
+export function answered(doc: Node, list: readonly { by: string; id: string }[], ok: boolean): Node {
+  const these = new Set(list.map(tag))
+  return resolve(doc, (w) => (these.has(tag(w)) ? (ok ? 'yes' : 'no') : null))
+}
 /** A moved block takes its own name again once the one it was copied from is gone, so links and comments still find it. */
 function named(doc: Node, moved: [copy: string, from: string][]): Node {
   const have = new Set<string>(), to = new Map<string, string>()
@@ -156,7 +163,15 @@ export function wordsOf(l: Node): string {
 }
 
 /* ---------- the agreed page ---------- */
-/** Whether anything in a page waits for an answer. */
+const looked = new WeakMap<Node, boolean>()
+/** Whether anything in a node waits for an answer. What did not change since the last time is not looked at again. */
+export function waits(n: Node): boolean {
+  if (n.isText) return n.marks.some((m) => m.type === insM || m.type === delM)
+  let w = looked.get(n)
+  if (w === undefined) looked.set(n, (w = !!sugOf(n) || partsOf(n).some(waits)))
+  return w
+}
+/** The same for a page that is only data. */
 export function waiting(j: J): boolean {
   if (j.attrs?.sug) return true
   if (j.marks?.some((m) => m.type === 'ins' || m.type === 'del')) return true
@@ -636,9 +651,9 @@ export function onlySuggests(was: Node, now: Node, by: string): boolean {
  */
 export function onto(was: Node, now: Node): Node {
   if (resolve(was, () => 'no').eq(now)) return was
-  const { line: plain, block } = answering(() => 'no'), here = byName(now), key = (w: Who) => w.by + ' ' + w.id
+  const { line: plain, block } = answering(() => 'no'), here = byName(now)
   const old = new Map<string, { n: Node; said: Node }>(), behind = new Map<string, Node[]>(), adds = new Set<string>(), lost = new Set<string>()
-  was.descendants((n) => { const g = n.isText || n.type.isInline || n.type.spec.group === 'block' ? said(n) : {}; if (g.ins) adds.add(key(g.ins)) })
+  was.descendants((n) => { const g = n.isText || n.type.isInline || n.type.spec.group === 'block' ? said(n) : {}; if (g.ins) adds.add(tag(g.ins)) })
   /** Blocks that are there already, and behind which of them, or at the start of what, those stand that are only suggested. */
   const gather = (ns: readonly Node[], at: string): string => {
     for (const n of ns) {
@@ -652,9 +667,9 @@ export function onto(was: Node, now: Node): Node {
   }
   gather(partsOf(was), '')
   const asIt = (id: string, x = here.get(id), o = old.get(id)) => !!o && !!x && x.type === o.said.type && eq(o.said.attrs, x.attrs) && (x.type === blk ? o.said.firstChild!.eq(x.firstChild!) : x.type === colsT || x.type === tabsT || o.said.content.eq(x.content))
-  const gone = (w?: Who) => { if (w && adds.has(key(w))) lost.add(key(w)) }
+  const gone = (w?: Who) => { if (w && adds.has(tag(w))) lost.add(tag(w)) }
   for (const [id, { n }] of old) if (!asIt(id)) gone(sugOf(n)?.del)
-  for (const n of [...behind.values()].flat()) { const look = (x: Node): void => { const g = x.type.spec.group === 'block' ? sugOf(x)?.ins : null; if (g?.from && !asIt(g.from)) lost.add(key(g)); if (!x.isTextblock) x.forEach(look) }; look(n) }
+  for (const n of [...behind.values()].flat()) { const look = (x: Node): void => { const g = x.type.spec.group === 'block' ? sugOf(x)?.ins : null; if (g?.from && !asIt(g.from)) lost.add(tag(g)); if (!x.isTextblock) x.forEach(look) }; look(n) }
   const line = (a: Node, b: Node): Node => {
     const l = plain(a)
     if (l.eq(b)) return a
@@ -682,7 +697,7 @@ export function onto(was: Node, now: Node): Node {
   }
   const build = (ns: readonly Node[], at: string): Node[] => [...(behind.get(at) || []), ...ns.flatMap((n) => [again(n), ...(behind.get(n.attrs.id) || [])])]
   const both = now.copy(Fragment.fromArray(build(partsOf(now), '')))
-  return lost.size ? resolve(both, (w) => (lost.has(key(w)) ? 'no' : null)) : both
+  return lost.size ? resolve(both, (w) => (lost.has(tag(w)) ? 'no' : null)) : both
 }
 
 /* ---------- the list of suggestions ---------- */
@@ -703,7 +718,7 @@ export interface Item extends Who {
 export function listSugs(d: Node): Item[] {
   const all = new Map<string, Item & { ins: number; del: number; from: number; last: Record<'was' | 'now', { block: string; end: number } | undefined> }>()
   const of = (w: Who, n: Node) => {
-    const k = w.by + ' ' + w.id
+    const k = tag(w)
     let i = all.get(k)
     if (!i) all.set(k, (i = { by: w.by, at: w.at, id: w.id, kind: 'add', was: '', now: '', blocks: [], block: n.attrs.id, what: n.type.name, ins: 0, del: 0, from: 0, last: { was: undefined, now: undefined } }))
     if (!i.blocks.includes(n.attrs.id)) i.blocks.push(n.attrs.id)
@@ -723,6 +738,7 @@ export function listSugs(d: Node): Item[] {
     if (g.del) { const i = of(g.del, b); i.del++; write(i, 'was', text(n), b.attrs.id, pos + o, pos + o + n.nodeSize) }
   })
   d.descendants((n, pos) => {
+    if (!waits(n)) return false
     if (n.type.spec.group !== 'block') return !n.isTextblock
     const g = sugOf(n), id: string = n.attrs.id
     const words = (skip: 'ins' | 'del') => (n.type === blk ? partsOf(n.firstChild!).filter((c) => !said(c)[skip]).map(text).join('') : n.type === colsT || n.type === tabsT ? '' : text(n))

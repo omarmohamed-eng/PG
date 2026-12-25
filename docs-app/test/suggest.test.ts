@@ -4,9 +4,9 @@ import assert from 'node:assert/strict'
 import { Fragment, type Node } from 'prosemirror-model'
 import { EditorState, TextSelection, type Command } from 'prosemirror-state'
 import { B, schema, type J } from '../shared/schema.ts'
-import { agreed, copied, copiedWords, listSugs, onlySuggests, onto, read, resolve, taken, type Pick } from '../shared/suggest.ts'
+import { agreed, answered, copied, copiedWords, listSugs, onlySuggests, onto, read, resolve, taken, waits, type Pick } from '../shared/suggest.ts'
 import { backspace, blockAt, cutLines, del, duplicate, enter, find, fromJ, going, indentCmd, insertBlocks, move, outdentCmd, pickBlocks, remains, removeIds, swap, toggleMark, turn } from '../client/src/editor/pm.ts'
-import { strikeFirst } from '../client/src/editor/offer.ts'
+import { marked, strikeFirst } from '../client/src/editor/offer.ts'
 import { flat, lines, page, pickedTexts, plainly, press, rub, rubNext, suggest, times, type, writing } from './suggested.ts'
 
 const is = (d: Node, want: string) => assert.equal(lines(d), flat(want))
@@ -76,6 +76,34 @@ test('one person\u2019s suggestions, or a single one, can be answered while the 
     p:he{-llo-}{+y+} {+ali/big +}you
     +ali/p:new
     h1(t=p@ali):Title`)
+})
+test('an answer is only about the suggestions it names', () => {
+  const d = page(`
+    p:one {+two+}{-ali/three-}
+    +ali2/p:four
+    -p:five`)
+  is(answered(d, [{ by: 'me', id: 'me' }], true), `
+    p:one two{-ali/three-}
+    +ali/p:four`)
+  is(answered(d, [{ by: 'ali', id: 'ali' }, { by: 'ali', id: 'ali2' }], false), `
+    p:one {+two+}three
+    -p:five`)
+  assert.equal(answered(d, [{ by: 'ali', id: 'me' }], true), d)
+})
+test('what waits is found wherever it is in a page', () => {
+  const d = page(`
+    p:agreed
+    p:he{-llo-}
+    p:over
+      p:under
+        -p:old
+    h1(t=p):title
+    table:a|b {+@mai+}
+    p:x{+⏎+}y
+    code:plain`)
+  assert.deepEqual(d.content.content.map(waits), [false, true, true, true, true, true, false])
+  assert.equal(waits(d), true)
+  assert.equal(waits(answered(d, [{ by: 'me', id: 'me' }], true)), false)
 })
 test('words that one person added and another struck answer to both', () => {
   const d = page('p:a {-{+ali/big +}-}b')
@@ -641,6 +669,22 @@ test('the caret stays where a selection began, also when columns fall apart behi
       col:
         p:gone
     p:wor]ld`, (s, d) => { d?.(cutLines(s.tr)); return true }), 'p:top\np:he|\np:ld')
+})
+test('blocks say on the screen what is suggested about them, and so do things in a line', () => {
+  const d = page(`
+    p:agreed
+    +p:new
+      +p:under it
+    -h1(t=p):old
+    p:a {+@mai+}{-⏎-}b
+    cols:
+      col:
+        p:left
+      col:
+        +divider`)
+  const said = marked(d).map(([from, to, is]) => { const n = d.nodeAt(from)!; assert.equal(from + n.nodeSize, to); return (n.type.name === 'blk' ? n.firstChild!.textContent : n.type.name) + ': ' + is })
+  assert.deepEqual(said, ['new: s-ins', 'under it: s-ins', 'old: s-del s-set', 'mention: s-ins', 'br: s-del', 'divider: s-ins'])
+  assert.equal(marked(d), marked(d), 'looked for once')
 })
 test('moving the caret changes nothing', () => {
   const s = writing('p:he{-l-}lo|')
