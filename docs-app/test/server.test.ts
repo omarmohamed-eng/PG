@@ -472,7 +472,8 @@ test('a column kept from somebody stays kept in formulas, rollups, steps, previe
   const pay = await boss.call('page.create', { ws: boss.ws, space, kind: 'db', title: 'Pay', props: [name, { id: 'cost', type: 'number', name: 'Cost', access: { view: [boss.id], edit: [boss.id] } }, { id: 'note', type: 'text', name: 'Note' }, { id: 'twice', type: 'formula', name: 'Twice', formula: { src: 'prop("#cost") * 2' } }] })
   await boss.call('share.set', { id: pay.id, kind: 'space', sid: space, level: 'edit' })
   const r = await boss.call('row.add', { db: pay.id, title: 'One', props: { cost: 7331 } })
-  const none = (x: any) => assert.doesNotMatch(JSON.stringify(x), /7331|7332/)
+  // As a number of its own: the time of a notice can have the same digits in it.
+  const none = (x: any) => assert.doesNotMatch(JSON.stringify(x), /\b7,?33[12]\b/)
 
   // What its owner chose to show through a formula is shown.
   assert.equal((await mona.call('db.open', { id: pay.id })).rows[0].c.twice, 14662)
