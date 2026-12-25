@@ -142,7 +142,7 @@ module.exports = function life(app, h) {
   // ---------- الشات بين المتدرب ومدربه ----------
   function peerOk(u, other) {
     if (!other || other.gym_id !== u.gym_id || other.id === u.id) return false;
-    if (u.role === 'member') return other.id === u.coach_id || other.role === 'owner';
+    if (u.role === 'member') return other.id === u.coach_id || other.role === 'owner' || (other.role === 'member' && !!app.locals.isBuddy?.(u.id, other.id));
     if (u.role === 'coach') return (other.role === 'member' && other.coach_id === u.id) || (other.role === 'owner' && other.perm !== 'reception');
     return other.role === 'member' || other.role === 'coach';
   }

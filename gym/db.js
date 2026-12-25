@@ -344,6 +344,104 @@ function open(file) {
   addColumn('gyms', 'playlist', "TEXT NOT NULL DEFAULT ''");
   addColumn('body_profiles', 'style', "TEXT NOT NULL DEFAULT 'balanced'");
   addColumn('workouts', 'program', "TEXT NOT NULL DEFAULT ''");
+  // v8: الهوية والتخصيص، الباقات المرنة، تمارين المدرب، الجري، الاستشفاء، الإصابات، القياسات، المجتمع، الفعاليات، النقاط، زميل التمرين، الحجوزات، الضيوف
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS custom_exercises (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), by_user INTEGER NOT NULL REFERENCES users(id),
+      name TEXT NOT NULL, muscle TEXT NOT NULL DEFAULT 'full', equip TEXT NOT NULL DEFAULT '', steps TEXT NOT NULL DEFAULT '',
+      tips TEXT NOT NULL DEFAULT '', video TEXT NOT NULL DEFAULT '', photo BLOB, active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS runs (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      day TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'run', meters REAL NOT NULL, secs INTEGER NOT NULL, path TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS recovery (
+      member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL,
+      soreness INTEGER NOT NULL, energy INTEGER NOT NULL, stress INTEGER NOT NULL, PRIMARY KEY (member_id, day)
+    );
+    CREATE TABLE IF NOT EXISTS injuries (
+      id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, area TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '', since TEXT NOT NULL, healed_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS measures (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      day TEXT NOT NULL, chest REAL, arm REAL, waist REAL, hips REAL, thigh REAL, calf REAL, neck REAL
+    );
+    CREATE TABLE IF NOT EXISTS posts (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL DEFAULT 'post', body TEXT NOT NULL DEFAULT '', photo BLOB, pinned INTEGER NOT NULL DEFAULT 0,
+      hidden INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS post_likes (
+      post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY (post_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS post_comments (
+      id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS events (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+      photo TEXT NOT NULL DEFAULT 'group', day TEXT NOT NULL, time TEXT NOT NULL DEFAULT '18:00', place TEXT NOT NULL DEFAULT '',
+      cap INTEGER NOT NULL DEFAULT 0, price REAL NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS event_rsvp (
+      event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE, member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (event_id, member_id)
+    );
+    CREATE TABLE IF NOT EXISTS points (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      pts INTEGER NOT NULL, reason TEXT NOT NULL, ref TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE (member_id, ref)
+    );
+    CREATE TABLE IF NOT EXISTS rewards (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+      cost INTEGER NOT NULL, icon TEXT NOT NULL DEFAULT 'gift', stock INTEGER, active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS redemptions (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reward_id INTEGER NOT NULL REFERENCES rewards(id), title TEXT NOT NULL, cost INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'new',
+      code TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS buddy_requests (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), from_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      to_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'new',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE (from_id, to_id)
+    );
+    CREATE TABLE IF NOT EXISTS facilities (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'court',
+      slot_min INTEGER NOT NULL DEFAULT 60, open TEXT NOT NULL DEFAULT '06:00', close TEXT NOT NULL DEFAULT '23:00',
+      cap INTEGER NOT NULL DEFAULT 1, price REAL NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS fac_bookings (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), facility_id INTEGER NOT NULL REFERENCES facilities(id),
+      member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, start TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE (facility_id, day, start, member_id)
+    );
+    CREATE TABLE IF NOT EXISTS guest_passes (
+      id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id), member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      guest_name TEXT NOT NULL, guest_phone TEXT NOT NULL DEFAULT '', day TEXT NOT NULL, code TEXT NOT NULL UNIQUE, used_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  addColumn('gyms', 'brand_color', "TEXT NOT NULL DEFAULT ''");
+  addColumn('gyms', 'logo', 'BLOB');
+  addColumn('gyms', 'logo_v', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('gyms', 'app_name', "TEXT NOT NULL DEFAULT ''");
+  addColumn('gyms', 'login_photo', "TEXT NOT NULL DEFAULT 'gym'");
+  addColumn('gyms', 'tagline', "TEXT NOT NULL DEFAULT ''");
+  addColumn('gyms', 'dash', "TEXT NOT NULL DEFAULT ''");
+  addColumn('gyms', 'fields', "TEXT NOT NULL DEFAULT '[]'");
+  addColumn('gyms', 'guest_max', 'INTEGER NOT NULL DEFAULT 2');
+  addColumn('users', 'prefs', "TEXT NOT NULL DEFAULT ''");
+  addColumn('users', 'fields', "TEXT NOT NULL DEFAULT '{}'");
+  addColumn('users', 'buddy', "TEXT NOT NULL DEFAULT ''");
+  addColumn('plans', 'kind', "TEXT NOT NULL DEFAULT 'time'");
+  addColumn('plans', 'visits', 'INTEGER');
+  addColumn('plans', 'hours', "TEXT NOT NULL DEFAULT ''");
+  addColumn('plans', 'note', "TEXT NOT NULL DEFAULT ''");
+  addColumn('subscriptions', 'visits_left', 'INTEGER');
+  addColumn('workouts', 'own', 'INTEGER NOT NULL DEFAULT 0');
   return db;
 }
 

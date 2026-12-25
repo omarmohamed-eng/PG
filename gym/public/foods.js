@@ -5,7 +5,7 @@ const FOOD_CATS = [
   ['protein', 'لحوم وفراخ وسمك', 'Meat, poultry & fish'], ['egg', 'بيض وألبان', 'Eggs & dairy'], ['grain', 'نشويات وخبز', 'Grains & bread'],
   ['legume', 'بقوليات', 'Legumes'], ['veg', 'خضار', 'Vegetables'], ['fruit', 'فواكه', 'Fruit'], ['nuts', 'مكسرات وبذور', 'Nuts & seeds'],
   ['fat', 'زيوت وصوصات', 'Oils & sauces'], ['dish', 'أكلات عربية', 'Arabic dishes'], ['fast', 'أكل سريع', 'Fast food'],
-  ['sweet', 'حلويات وسناكس', 'Sweets & snacks'], ['drink', 'مشروبات', 'Drinks'], ['supp', 'مكملات', 'Supplements'],
+  ['sweet', 'حلويات وسناكس', 'Sweets & snacks'], ['drink', 'مشروبات', 'Drinks'], ['supp', 'مكملات', 'Supplements'], ['rest', 'مطاعم مشهورة (تقريبي)', 'Restaurants (approx.)'],
 ];
 const FOODS = [
   // لحوم وفراخ وسمك (مطبوخ إلا لو مكتوب غير كده)
@@ -327,5 +327,24 @@ const FOODS = [
   ['oat_flour', 'دقيق شوفان', 'Oat flour', 'supp', 404, 15, 66, 9, 'نص كوب', 'half cup', 50],
   ['protein_pancake', 'بان كيك بروتين', 'Protein pancake', 'supp', 210, 18, 22, 5, 'قطعة', 'pancake', 60],
   ['pancake', 'بان كيك عادي', 'Pancake', 'sweet', 227, 6.4, 28, 10, 'قطعة', 'pancake', 60],
+  // مطاعم مشهورة: قيم تقريبية لكل 100 جم محسوبة من حجم الوجبة المعتاد
+  ['r_albaik4', 'بروستد البيك 4 قطع', 'Albaik broasted chicken, 4 pcs', 'rest', 250, 19, 10, 15, 'وجبة 4 قطع', '4-piece meal', 450],
+  ['r_albaik_nug', 'ناجتس البيك 10 قطع', 'Albaik nuggets, 10 pcs', 'rest', 270, 16, 15, 16, '10 قطع', '10 pieces', 180],
+  ['r_albaik_fil', 'ساندوتش فيليه البيك', 'Albaik fillet sandwich', 'rest', 240, 13, 22, 11, 'ساندوتش', 'sandwich', 230],
+  ['r_kudu_chk', 'ساندوتش دجاج كودو', 'Kudu chicken sandwich', 'rest', 230, 12, 24, 9, 'ساندوتش', 'sandwich', 250],
+  ['r_bigmac', 'بيج ماك', 'Big Mac', 'rest', 257, 12, 20, 15, 'ساندوتش', 'burger', 215],
+  ['r_mcchicken', 'ماك تشيكن', 'McChicken', 'rest', 250, 10, 25, 12, 'ساندوتش', 'burger', 160],
+  ['r_mcfries', 'بطاطس ماكدونالدز كبير', 'McDonald’s large fries', 'rest', 323, 3.4, 42, 15, 'علبة كبيرة', 'large', 150],
+  ['r_herfy', 'برجر لحم هرفي', 'Herfy beef burger', 'rest', 250, 12, 22, 12, 'ساندوتش', 'burger', 250],
+  ['r_kfc', 'قطعة دجاج كنتاكي', 'KFC chicken piece', 'rest', 270, 20, 10, 17, 'قطعة', 'piece', 120],
+  ['r_shaw_chk', 'شاورما دجاج صاروخ', 'Chicken shawarma roll', 'rest', 210, 11, 22, 9, 'ساندوتش', 'roll', 300],
+  ['r_shaw_meat', 'شاورما لحم عربي', 'Beef shawarma arabi', 'rest', 230, 12, 20, 11, 'ساندوتش', 'roll', 300],
+  ['r_dominos', 'شريحة بيتزا دومينوز ببروني', 'Domino’s pepperoni slice', 'rest', 290, 12, 31, 13, 'شريحة كبيرة', 'large slice', 120],
+  ['r_subway', 'صب واي تركي 15 سم', 'Subway turkey 6-inch', 'rest', 125, 8, 21, 1.6, 'ساندوتش 15 سم', '6-inch', 220],
+  ['r_latte', 'لاتيه ستاربكس وسط', 'Starbucks latte, grande', 'rest', 40, 2.7, 4, 1.5, 'كوب وسط', 'grande', 470],
+  ['r_frappe', 'فرابتشينو كراميل وسط', 'Caramel frappuccino, grande', 'rest', 80, 1.2, 13, 2.8, 'كوب وسط', 'grande', 470],
+  ['r_donut', 'دونات جليز', 'Glazed doughnut', 'rest', 400, 5, 49, 20, 'حبة', 'doughnut', 50],
+  ['r_icecream', 'آيس كريم سكوب', 'Ice cream scoop', 'rest', 230, 4, 27, 12, 'سكوب', 'scoop', 70],
+  ['r_mandi', 'مندي دجاج (ربع)', 'Chicken mandi, quarter', 'rest', 190, 12, 20, 7, 'ربع دجاجة بالرز', 'quarter with rice', 450],
 ].map(([id, ar, en, cat, kcal, p, c, f, uAr, uEn, uG]) => ({ id, ar, en, cat, kcal, p, c, f, uAr, uEn, uG }));
 if (typeof module !== 'undefined') module.exports = { FOODS, FOOD_CATS };

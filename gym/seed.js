@@ -273,6 +273,52 @@ function seed(db = open()) {
   msg(owner, c1, 'كابتن سلطان، عايزين نزود حصص الكروس فيت الأسبوع الجاي', 180);
   msg(c1, owner, 'تمام يا أستاذ خالد، هعمل جدول وأبعتهولك النهارده', 170);
 
+  // v8: الباقات المرنة، المرافق، الفعاليات، المكافآت، المجتمع، الجري، القياسات، الاستشفاء، الإصابات، زميل التمرين، تمرين المدرب
+  run("INSERT INTO plans (gym_id, name, days, price, kind, visits, note) VALUES (?,?,?,?,?,?,?)", gym, 'باقة 12 زيارة', 60, 450, 'visits', 12, 'تستخدمها على راحتك خلال شهرين');
+  run("INSERT INTO plans (gym_id, name, days, price, kind, hours, note) VALUES (?,?,?,?,?,?,?)", gym, 'الأوقات الهادية (الصبح)', 30, 199, 'offpeak', '06:00-15:00', 'من 6 الصبح لـ 3 العصر');
+  run("INSERT INTO plans (gym_id, name, days, price, kind, note) VALUES (?,?,?,?,?,?)", gym, 'باقة طلاب', 30, 179, 'student', 'بالكارنيه الجامعي');
+  run("INSERT INTO plans (gym_id, name, days, price, kind, note) VALUES (?,?,?,?,?,?)", gym, 'عائلية (4 أفراد)', 90, 1899, 'family', 'لحد 4 أفراد من نفس العيلة');
+  run("UPDATE gyms SET fields = ?, tagline = ? WHERE id = ?", JSON.stringify([{ key: 'blood', label: 'فصيلة الدم', type: 'select', opts: ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'] }, { key: 'source', label: 'عرفنا منين', type: 'select', opts: ['إنستجرام', 'صاحب', 'جوجل', 'سناب شات', 'زيارة'] }, { key: 'emergency', label: 'رقم للطوارئ', type: 'text', opts: [] }]), 'اتمرن صح، وشوف الفرق', gym);
+  run("UPDATE users SET fields = ? WHERE id = ?", JSON.stringify({ blood: 'O+', source: 'إنستجرام', emergency: '0555000111' }), fahad);
+  const fac = (name, kind, slot, open, close, cap, price) => run('INSERT INTO facilities (gym_id, name, kind, slot_min, open, close, cap, price) VALUES (?,?,?,?,?,?,?,?)', gym, name, kind, slot, open, close, cap, price);
+  const padel = fac('ملعب بادل 1', 'court', 60, '07:00', '23:00', 1, 120); fac('ملعب اسكواش', 'court', 45, '08:00', '22:00', 1, 60); const sauna = fac('الساونا والجاكوزي', 'sauna', 30, '10:00', '22:00', 4, 0);
+  fac('خزنة شخصية', 'locker', 120, '06:00', '23:00', 30, 0); fac('فوطة نظيفة', 'towel', 120, '06:00', '23:00', 50, 0);
+  run('INSERT INTO fac_bookings (gym_id, facility_id, member_id, day, start) VALUES (?,?,?,?,?)', gym, padel, fahad, addDays(t, 1), '19:00');
+  run('INSERT INTO fac_bookings (gym_id, facility_id, member_id, day, start) VALUES (?,?,?,?,?)', gym, padel, uid('0500000011'), t, '21:00');
+  run('INSERT INTO fac_bookings (gym_id, facility_id, member_id, day, start) VALUES (?,?,?,?,?)', gym, sauna, uid('0500000014'), t, '20:00');
+  const ev = (title, body, photo, d, time, place, cap, price) => run('INSERT INTO events (gym_id, title, body, photo, day, time, place, cap, price) VALUES (?,?,?,?,?,?,?,?,?)', gym, title, body, photo, addDays(t, d), time, place, cap, price);
+  const e1 = ev('بطولة الديدليفت الشهرية', 'كل واحد ياخد 3 محاولات، والأوزان حسب فئة الوزن. فيه جوايز للتلاتة الأوائل', 'back', 6, '19:00', 'صالة الأوزان', 24, 0);
+  ev('يوم مفتوح: هات عيلتك', 'تجربة مجانية للعيلة، وقياس InBody ببلاش', 'group', 10, '17:00', 'الصالة كلها', 0, 0);
+  const e3 = ev('جري جماعي 5 كيلو', 'نتجمع قدام الصالة ونجري سوا على الكورنيش', 'cardio', 3, '06:30', 'قدام الصالة', 40, 0);
+  for (const ph of ['0500000010', '0500000011', '0500000014', '0501110000', '0501110001']) run('INSERT INTO event_rsvp (event_id, member_id) VALUES (?,?)', e1, uid(ph));
+  for (const ph of ['0500000015', '0501110002', '0501110003']) run('INSERT INTO event_rsvp (event_id, member_id) VALUES (?,?)', e3, uid(ph));
+  const rw = (title, body, cost, icon, stock) => run('INSERT INTO rewards (gym_id, title, body, cost, icon, stock) VALUES (?,?,?,?,?,?)', gym, title, body, cost, icon, stock);
+  rw('شيك بروتين من الكافيه', 'أي نكهة تختارها', 150, 'cup-soda', null); rw('فوطة الصالة', 'فوطة رياضية بلوجو الصالة', 300, 'shirt', 20);
+  const rwDay = rw('يوم مجاني لصاحبك', 'تصريح يوم كامل لأي حد تختاره', 400, 'ticket', null); rw('جلسة InBody', 'قياس كامل وشرح مع المدرب', 500, 'activity', null); rw('خصم 10% على التجديد', 'على أي باقة', 900, 'badge-percent', null);
+  run("INSERT INTO points (gym_id, member_id, pts, reason, ref, created_at) VALUES (?,?,?,?,?,datetime('now','-12 days'))", gym, fahad, 100, 'challenge', 'demo-ch1');
+  run("INSERT INTO redemptions (gym_id, member_id, reward_id, title, cost, status, code, created_at) VALUES (?,?,?,?,?,?,?,datetime('now','-3 hours'))", gym, uid('0500000011'), rwDay, 'يوم مجاني لصاحبك', 400, 'new', 'RW-7Q2K9A');
+  const post = (user, kind, body, hrs, photo) => run("INSERT INTO posts (gym_id, user_id, kind, body, created_at, pinned) VALUES (?,?,?,?,datetime('now', ?),?)", gym, user, kind, body, `-${hrs} hours`, photo || 0);
+  const p1 = post(owner, 'news', 'من أول الشهر الجاي: ملعب بادل جديد وساونا. الحجز من التطبيق بضغطة 🎾', 30, 1);
+  const p2 = post(fahad, 'win', 'أخيراً 100 كيلو بنش برس 💪 شكراً كابتن سلطان', 5);
+  const p3 = post(c1, 'post', 'نصيحة اليوم: نام 7 ساعات على الأقل، العضلة بتكبر وانت نايم مش وانت بتتمرن', 20);
+  const p4 = post(uid('0500000014'), 'post', 'مين جاي جري الجمعة الصبح؟ 🏃', 9);
+  for (const [pp, us] of [[p2, ['0500000011', '0500000014', '0500000015', '0501110000', '0501110003']], [p1, ['0500000010', '0500000011']], [p3, ['0500000010', '0500000016', '0500000012']], [p4, ['0500000015']]]) for (const ph of us) run('INSERT INTO post_likes (post_id, user_id) VALUES (?,?)', pp, uid(ph));
+  run('INSERT INTO post_likes (post_id, user_id) VALUES (?,?)', p2, c1);
+  const com = (pp, user, body) => run('INSERT INTO post_comments (post_id, user_id, body) VALUES (?,?,?)', pp, user, body);
+  com(p2, c1, 'عاش يا بطل، اللي بعده 110 🔥'); com(p2, uid('0500000011'), 'مبروك يا فهد'); com(p4, fahad, 'أنا جاي إن شاء الله');
+  for (const [d, km, mins] of [[1, 5.2, 29], [3, 3.1, 18], [6, 7.0, 41], [9, 4.4, 25]]) run('INSERT INTO runs (gym_id, member_id, day, kind, meters, secs, path) VALUES (?,?,?,?,?,?,?)', gym, fahad, addDays(t, -d), 'run', km * 1000, mins * 60, '[]');
+  for (const [ph, km] of [['0500000014', 18], ['0500000015', 9], ['0501110003', 12], ['0500000011', 4]]) run('INSERT INTO runs (gym_id, member_id, day, kind, meters, secs, path) VALUES (?,?,?,?,?,?,?)', gym, uid(ph), addDays(t, -2), 'run', km * 1000, km * 6 * 60, '[]');
+  for (const [d, chest, arm, waist, hips, thigh] of [[60, 101, 35, 92, 102, 58], [30, 103, 36, 89, 101, 59], [2, 105, 37.5, 86, 99, 60]]) run('INSERT INTO measures (gym_id, member_id, day, chest, arm, waist, hips, thigh) VALUES (?,?,?,?,?,?,?,?)', gym, fahad, addDays(t, -d), chest, arm, waist, hips, thigh);
+  run('INSERT INTO recovery (member_id, day, soreness, energy, stress) VALUES (?,?,?,?,?)', fahad, addDays(t, -1), 3, 4, 2);
+  run('INSERT INTO injuries (member_id, area, note, since) VALUES (?,?,?,?)', uid('0500000011'), 'knee', 'وجع في الركبة الشمال مع السكوات العميق', addDays(t, -6));
+  const bud = (ph, goal, time, level, note) => run('UPDATE users SET buddy = ? WHERE id = ?', JSON.stringify({ on: true, goal, time, level, note }), uid(ph));
+  bud('0500000010', 'تضخيم', 'evening', 'mid', 'بتمرن 4 أيام في الأسبوع بعد الشغل');
+  bud('0500000014', 'تضخيم', 'evening', 'mid', 'عايز حد يسندني في البنش'); bud('0500000015', 'تخسيس', 'morning', 'beginner', 'لسه بادئ'); bud('0501110003', 'تضخيم', 'evening', 'pro', 'بحب التمارين التقيلة');
+  bud('0501110001', 'لياقة', 'night', 'mid', ''); bud('0500000012', 'تخسيس', 'morning', 'beginner', 'نتمرن سوا الصبح'); bud('0500000016', 'تخسيس', 'morning', 'mid', '');
+  run('INSERT INTO custom_exercises (gym_id, by_user, name, muscle, equip, steps, tips, video) VALUES (?,?,?,?,?,?,?,?)', gym, c1, 'سكوات لاندماين', 'legs', 'بار', 'ثبّت طرف البار في الركنة\nامسك الطرف التاني قدام صدرك\nانزل لحد ما فخدك يبقى موازي للأرض واطلع', 'ظهرك مفرود طول الحركة', 'https://youtu.be/0');
+  run('INSERT INTO workouts (gym_id, member_id, coach_id, title, day, exercises, own) VALUES (?,?,NULL,?,?,?,1)', gym, fahad, 'دراع سريع بتاعي', 'الجمعة', JSON.stringify([{ name: 'بايسبس دمبل', sets: 3, reps: '12', rest: 60 }, { name: 'ضغط ترايسبس بالحبل', sets: 3, reps: '12', rest: 60 }, { name: 'هامر', sets: 3, reps: '10', rest: 60 }]));
+  run("INSERT INTO guest_passes (gym_id, member_id, guest_name, guest_phone, day, code) VALUES (?,?,?,?,?,?)", gym, fahad, 'أحمد صاحبي', '0555123456', addDays(t, 2), 'G7K2M9Q4P1X8');
+
   // تنبيهات تجريبية
   const nt = (u, icon, title, body, link, hrs) => run("INSERT INTO notifications (gym_id, user_id, icon, title, body, link, created_at) VALUES (?,?,?,?,?,?,datetime('now', ?))", gym, u, icon, title, body, link, `-${hrs} hours`);
   nt(owner, 'refresh-cw', 'طلب تجديد جديد', 'فيصل العتيبي · 3 شهور', '#/requests', 2);

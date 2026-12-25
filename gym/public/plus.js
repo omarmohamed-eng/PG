@@ -7,12 +7,12 @@ const PGOAL = { all: ['لياقة عامة', 'General fitness'], gain: ['تضخ�
 let progFilter = 'all';
 async function programsPage(key) {
   const d = await api('/programs'), cur = d.current && PROGRAMS.find((p) => p.key === d.current.program);
-  const list = PROGRAMS.filter((p) => progFilter === 'all' || (progFilter === 'home' ? p.place === 'home' : p.goal === progFilter));
+  const list = PROGRAMS.filter((p) => progFilter === 'all' || (progFilter === 'home' ? p.place === 'home' : ['gain', 'lose', 'shape'].includes(progFilter) ? p.goal === progFilter && (p.cat || 'gym') === 'gym' : (p.cat || 'gym') === progFilter));
   shell('programs', `${head(L('برامج جاهزة', 'Ready programs'), L('اختار برنامج، والتمارين هتتوزع على أيامك لوحدها', 'Pick a program and workouts fill your week automatically'))}
     ${cur ? `<section class="prog-cur" style="${ph(cur.img)}"><div><span class="kick">${icon('circle-play', 15)} ${L('برنامجك دلوقتي', 'Your program')}</span><h2>${L(cur.ar, cur.en)}</h2>
       <div class="prog-wk">${Array.from({ length: cur.weeks }, (_, i) => `<i class="${i < d.current.week ? 'on' : ''}"></i>`).join('')}</div><small>${L(`الأسبوع ${Math.min(d.current.week, cur.weeks)} من ${cur.weeks}`, `Week ${Math.min(d.current.week, cur.weeks)} of ${cur.weeks}`)}</small>
       <div class="row" style="gap:8px;justify-content:flex-start"><a class="btn" href="#/workouts">${icon('dumbbell', 16)} ${L('تمارين الأسبوع', "This week's workouts")}</a><button class="btn line" id="pstop">${L('وقّف البرنامج', 'Stop')}</button></div></div></section>` : ''}
-    <div class="chips">${[['all', L('الكل', 'All')], ['gain', L('تضخيم', 'Muscle')], ['lose', L('تخسيس', 'Fat loss')], ['shape', L('شد', 'Toning')], ['home', L('في البيت', 'At home')]].map(([k, l]) => `<button class="chip ${progFilter === k ? 'on' : ''}" data-pf="${k}">${l}</button>`).join('')}</div>
+    <div class="chips">${[...PROGRAM_CATS.map(([k, a, e]) => [k, L(a, e)]), ['gain', L('تضخيم', 'Muscle')], ['lose', L('تخسيس', 'Fat loss')], ['shape', L('شد', 'Toning')]].map(([k, l]) => `<button class="chip ${progFilter === k ? 'on' : ''}" data-pf="${k}">${l}</button>`).join('')}</div>
     <div class="progs">${list.map((p) => `<a class="prog" href="#/programs/${p.key}" style="${ph(p.img)}"><div class="prog-b">${cur?.key === p.key ? `<span class="tag ok">${L('شغال', 'Active')}</span>` : `<span class="tag">${L(LEVEL[p.level][0], LEVEL[p.level][1])}</span>`}
       <b>${L(p.ar, p.en)}</b><small>${L(p.subAr, p.subEn)}</small><div class="prog-m"><span>${icon('calendar-days', 14)} <span class="num">${p.days.length}</span> ${L('أيام', 'days')}</span><span>${icon('clock', 14)} <span class="num">${p.weeks}</span> ${L('أسابيع', 'weeks')}</span>${d.counts[p.key] ? `<span>${icon('users', 14)} <span class="num">${d.counts[p.key]}</span></span>` : ''}</div></div></a>`).join('')}</div>`);
   on('[data-pf]', (b) => { progFilter = b.dataset.pf; programsPage(); });

@@ -54,7 +54,7 @@ function createApp(db = open()) {
   const publicUser = (u) => u && {
     id: u.id, gym_id: u.gym_id, role: u.role, name: u.name, phone: u.phone, perm: u.perm || '',
     coach_id: u.coach_id, gender: u.gender, goal: u.goal, specialty: u.specialty, active: u.active, photo_v: u.photo_v,
-    birthday: u.birthday || null, signed_at: u.signed_at || null,
+    birthday: u.birthday || null, signed_at: u.signed_at || null, prefs: u.prefs ? (() => { try { return JSON.parse(u.prefs); } catch { return {}; } })() : {},
   };
 
   // ---------- الجلسات ----------
@@ -242,7 +242,8 @@ function createApp(db = open()) {
     const g = req.user.gym_id;
     const badge = req.user.role === 'owner'
       ? q("SELECT (SELECT COUNT(*) FROM freezes WHERE gym_id = ? AND status = 'pending') + (SELECT COUNT(*) FROM renew_requests WHERE gym_id = ? AND status = 'pending') v").get(g, g).v : 0;
-    res.json({ user: publicUser(req.user), gym: req.gym, today: today(), badge });
+    const { logo, ...gym } = req.gym;
+    res.json({ user: publicUser(req.user), gym: { ...gym, has_logo: !!logo }, today: today(), badge });
   });
 
   app.put('/api/me/password', auth(), (req, res) => {
@@ -426,7 +427,10 @@ function createApp(db = open()) {
     if (!name) throw bad('اكتب اسم الباقة');
     if (!(days > 0 && days <= 3650)) throw bad('عدد الأيام غير صحيح');
     if (!(price >= 0)) throw bad('السعر غير صحيح');
-    const id = q('INSERT INTO plans (gym_id, name, days, price) VALUES (?,?,?,?)').run(req.user.gym_id, name, days, price).lastInsertRowid;
+    const kind = ['time', 'visits', 'offpeak', 'family', 'student', 'class'].includes(b.kind) ? b.kind : 'time';
+    const visits = kind === 'visits' ? Math.max(1, Math.min(500, Math.floor(Number(b.visits)) || 10)) : null;
+    const hours = kind === 'offpeak' && /^\d{2}:\d{2}-\d{2}:\d{2}$/.test(b.hours || '') ? b.hours : kind === 'offpeak' ? '06:00-16:00' : '';
+    const id = q('INSERT INTO plans (gym_id, name, days, price, kind, visits, hours, note) VALUES (?,?,?,?,?,?,?,?)').run(req.user.gym_id, name, days, price, kind, visits, hours, text(b.note, 120)).lastInsertRowid;
     res.json({ id: Number(id) });
   });
   app.delete('/api/plans/:id', auth('owner'), (req, res) => {
@@ -508,7 +512,10 @@ function createApp(db = open()) {
       if (why) throw new HttpError(409, why);
     }
     const nl = nowLocal();
+    const done = q('SELECT 1 FROM checkins WHERE member_id = ? AND day = ?').get(memberId, nl.day);
+    if (!done) app.locals.planCheck?.(s, nl, force);
     const r = q('INSERT OR IGNORE INTO checkins (gym_id, member_id, day, at) VALUES (?,?,?,?)').run(gymId, memberId, nl.day, `${nl.day} ${nl.hm}:00`);
+    if (r.changes) app.locals.afterCheckin?.(s);
     return { ok: true, already: r.changes === 0 };
   }
   app.post('/api/members/:id/checkin', auth('owner'), (req, res) => {
@@ -520,6 +527,7 @@ function createApp(db = open()) {
   app.post('/api/checkin-code', auth('owner'), (req, res) => {
     const raw = text(req.body?.code, 60);
     if (raw.startsWith('INV:')) return res.json(useInvite(req, raw.slice(4)));
+    if (raw.startsWith('GST:') && app.locals.useGuest) return res.json(app.locals.useGuest(req, raw.slice(4)));
     const code = raw.replace(/^GYM:/, '');
     const m = code && q("SELECT * FROM users WHERE code = ? AND gym_id = ? AND role = 'member' AND active = 1").get(code, req.user.gym_id);
     if (!m) throw new HttpError(404, 'الرمز غير معروف في هذه الصالة');
@@ -957,6 +965,7 @@ function createApp(db = open()) {
   const nutri = require('./nutrition')(app, { db, q, auth, memberFor, HttpError, bad, text, today, isDay, notify });
   require('./life')(app, { db, q, auth, memberFor, HttpError, bad, text, today, notify, nutri });
   require('./hub')(app, { db, q, auth, memberFor, HttpError, bad, text, today, isDay, notify, nutri });
+  require('./studio')(app, { db, q, auth, memberFor, HttpError, bad, text, today, isDay, notify, nutri, nowLocal, currentSub });
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'غير موجود')));
   app.use(express.static(path.join(__dirname, 'public')));
   app.use((err, _req, res, _next) => {

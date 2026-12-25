@@ -7,7 +7,7 @@ const { seed } = require('./seed');
 
 let base, server;
 test.before(async () => {
-  const db = open(':memory:'); seed(db);
+  const db = open(':memory:'); seed(db); global.DB = db;
   // أوقات الرجال والسيدات تعتمد على الساعة، فتتشال هنا وتتجرب في اختبارها
   db.exec('DELETE FROM gender_hours');
   server = createApp(db).listen(0);
@@ -487,4 +487,129 @@ test('v6: البرامج الجاهزة، العادات، الزحمة، نظا
   assert.equal((await me('/member/food/bulk', 'POST', { items: [] })).status, 400);
   assert.equal((await me('/music')).status, 200);
   assert.equal((await me('/music', 'PUT', { playlist: 'https://open.spotify.com/playlist/x' })).status, 403);
+});
+
+test('v8: هوية الصالة، شكل التطبيق، لوحة المالك، والحقول الإضافية', async () => {
+  const owner = await client('0500000001'), me = await client('0500000010'), coach = await client('0500000002');
+  assert.equal((await owner('/brand', 'PUT', { brand_color: '#22C55E', app_name: 'نادي التجربة', tagline: 'يلا', login_photo: 'yoga', guest_max: 3 })).status, 200);
+  const g = (await me('/me')).body.gym;
+  assert.equal(g.brand_color, '#22c55e'); assert.equal(g.app_name, 'نادي التجربة'); assert.equal(g.logo, undefined);
+  assert.equal((await me('/brand', 'PUT', { brand_color: '#000000' })).status, 403);
+  const png = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]).toString('base64');
+  assert.equal((await owner('/brand/logo', 'POST', { photo: png })).status, 200);
+  assert.equal((await me('/me')).body.gym.has_logo, true);
+  const lg = await fetch(base + '/gym-logo/' + g.id); assert.equal(lg.status, 200); assert.ok(lg.headers.get('content-type').startsWith('image/png'));
+  assert.equal((await owner('/dash', 'PUT', { widgets: ['kpis', 'banner', 'hack'] })).status, 200);
+  assert.deepEqual(JSON.parse((await owner('/me')).body.gym.dash), ['kpis', 'banner']);
+  const look = await me('/me/look', 'PUT', { accent: '#ff0000', size: 'xl', unit: 'lb', start: 'diet', order: ['coach', 'today', 'evil'], density: 'compact' });
+  assert.equal(look.status, 200);
+  const prefs = (await me('/me')).body.user.prefs;
+  assert.equal(prefs.size, 'xl'); assert.equal(prefs.unit, 'lb'); assert.deepEqual(prefs.order, ['coach', 'today']);
+  assert.equal((await me('/me/look', 'PUT', { accent: 'red;' })).body.prefs.accent, '');
+  const f = await owner('/fields', 'PUT', { fields: [{ label: 'فصيلة الدم', type: 'select', opts: 'A+, O+' }, { label: '', type: 'text' }] });
+  assert.equal(f.body.fields.length, 1);
+  const key = f.body.fields[0].key;
+  assert.equal((await owner('/members/' + (await owner('/members')).body[0].id + '/fields', 'PUT', { values: { [key]: 'O+' } })).status, 200);
+  const mid = (await owner('/members')).body[0].id;
+  assert.equal((await owner(`/members/${mid}/fields`)).body.values[key], 'O+');
+  assert.equal((await owner(`/members/${mid}/fields`, 'PUT', { values: { [key]: 'Z' } })).status, 200);
+  assert.equal((await owner(`/members/${mid}/fields`)).body.values[key], undefined);
+  assert.equal((await coach(`/members/${mid}/fields`, 'PUT', { values: {} })).status, 403);
+});
+
+test('v8: باقة الزيارات بتخلص، وتمارين المدرب، وتمرين يبنيه العضو', async () => {
+  const owner = await client('0500000001'), coach = await client('0500000002');
+  const pl = await owner('/plans', 'POST', { name: 'زيارتين', days: 30, price: 50, kind: 'visits', visits: 2 });
+  assert.equal(pl.status, 200);
+  const m = await owner('/members', 'POST', { name: 'عضو زيارات', phone: '0512222222', password: 'secret1' });
+  await owner(`/members/${m.body.id}/subscriptions`, 'POST', { plan_id: pl.body.id, paid: 50 });
+  const me = await client('0512222222', 'secret1');
+  assert.equal((await me('/member/plan-rules')).body.visits_left, 2);
+  assert.equal((await me('/member/checkin', 'POST')).status, 200);
+  assert.equal((await me('/member/plan-rules')).body.visits_left, 1);
+  DB.prepare('DELETE FROM checkins WHERE member_id = ?').run(m.body.id); DB.prepare('UPDATE subscriptions SET visits_left = 0 WHERE member_id = ?').run(m.body.id);
+  assert.equal((await me('/member/checkin', 'POST')).status, 409);
+  const cx = await coach('/custom-ex', 'POST', { name: 'تمرين خاص', muscle: 'legs', video: 'https://youtu.be/abc' });
+  assert.equal(cx.status, 200);
+  assert.equal((await coach('/custom-ex', 'POST', { name: 'x', video: 'https://evil.com/v' })).status, 400);
+  assert.ok((await me('/custom-ex')).body.some((x) => x.name === 'تمرين خاص'));
+  assert.equal((await me('/custom-ex/' + cx.body.id, 'DELETE')).status, 403);
+  const fahad = await client('0500000010');
+  const w = await fahad('/member/own-workouts', 'POST', { title: 'رجل', exercises: [{ name: 'سكوات', sets: 4, reps: '8' }, { name: '' }] });
+  assert.equal(w.status, 200);
+  assert.equal((await fahad('/member/own-workouts')).body.find((x) => x.id === w.body.id).exercises.length, 1);
+  assert.equal((await fahad('/member/own-workouts', 'POST', { title: 'فاضي', exercises: [] })).status, 400);
+  assert.equal((await me('/member/own-workouts/' + w.body.id, 'PUT', { exercises: [{ name: 'x' }] })).status, 404);
+});
+
+test('v8: الجري، الاستشفاء، الإصابات، القياسات', async () => {
+  const me = await client('0500000010'), coach = await client('0500000002');
+  assert.equal((await me('/member/runs', 'POST', { meters: 5000, secs: 1500, path: [[24.7, 46.6], [24.71, 46.61]] })).status, 200);
+  assert.equal((await me('/member/runs', 'POST', { meters: 5000, secs: 60 })).status, 400);
+  const r = (await me('/member/runs')).body; assert.ok(r.month.m >= 5000 && r.board.length >= 1);
+  assert.ok(!r.board[0].name.includes(' '));
+  const rec = await me('/member/recovery', 'POST', { soreness: 5, energy: 1, stress: 5 });
+  assert.equal(rec.status, 200);
+  const rv = (await me('/member/recovery')).body; assert.ok(rv.score < 60 && rv.week.length === 7);
+  assert.equal((await me('/member/injuries', 'POST', { area: 'brain' })).status, 400);
+  const inj = await me('/member/injuries', 'POST', { area: 'shoulder', note: 'وجع' }); assert.equal(inj.status, 200);
+  assert.equal((await me('/member/injuries/' + inj.body.id, 'PUT', { healed: true })).status, 200);
+  assert.ok((await me('/member/injuries')).body.find((i) => i.id === inj.body.id).healed_at);
+  assert.equal((await me('/member/measures', 'POST', { waist: 80 })).status, 200);
+  assert.equal((await me('/member/measures', 'POST', { waist: 5000 })).status, 400);
+  const fid = (await me('/me')).body.user.id;
+  assert.ok((await coach(`/members/${fid}/measures`)).body.length >= 1);
+});
+
+test('v8: المجتمع والفعاليات والنقاط والمكافآت', async () => {
+  const me = await client('0500000010'), owner = await client('0500000001'), other = await client('0500000011');
+  const p = await me('/feed', 'POST', { body: 'أول بوست', kind: 'win' }); assert.equal(p.status, 200);
+  assert.equal((await me('/feed', 'POST', { body: '' })).status, 400);
+  assert.equal((await other(`/feed/${p.body.id}/like`, 'POST')).body.liked, true);
+  assert.equal((await other(`/feed/${p.body.id}/like`, 'POST')).body.liked, false);
+  assert.equal((await other(`/feed/${p.body.id}/comments`, 'POST', { body: 'عاش' })).status, 200);
+  assert.equal((await other('/feed/' + p.body.id, 'DELETE')).status, 403);
+  assert.equal((await owner('/feed/' + p.body.id, 'PUT', { hidden: true })).status, 200);
+  assert.ok(!(await other('/feed')).body.some((x) => x.id === p.body.id));
+  assert.ok((await me('/feed')).body.some((x) => x.id === p.body.id));
+  const e = await owner('/events', 'POST', { title: 'بطولة', day: '2099-01-01', cap: 1 }); assert.equal(e.status, 200);
+  assert.equal((await me(`/events/${e.body.id}/rsvp`, 'POST')).body.going, true);
+  assert.equal((await other(`/events/${e.body.id}/rsvp`, 'POST')).status, 409);
+  const pts = (await me('/points')).body; assert.ok(pts.balance > 0 && pts.level.ar);
+  const rw = await owner('/rewards', 'POST', { title: 'شيكر', cost: 1, stock: 1 }); assert.equal(rw.status, 200);
+  const red = await me(`/rewards/${rw.body.id}/redeem`, 'POST'); assert.equal(red.status, 200); assert.ok(red.body.code.startsWith('RW-'));
+  assert.equal((await other(`/rewards/${rw.body.id}/redeem`, 'POST')).status, 409);
+  const big = await owner('/rewards', 'POST', { title: 'غالي', cost: 99999 });
+  assert.equal((await me(`/rewards/${big.body.id}/redeem`, 'POST')).status, 409);
+  assert.equal((await owner(`/redemptions/${red.body.id}/done`, 'POST')).status, 200);
+});
+
+test('v8: زميل التمرين والشات، الحجز، وتصريح الضيف', async () => {
+  const a = await client('0500000010'), owner = await client('0500000001');
+  const bd = (await a('/member/buddy')).body; assert.ok(bd.me.on && bd.matches.length >= 1);
+  const target = bd.matches[0];
+  assert.equal((await a('/member/buddy/' + target.id, 'POST')).status, 200);
+  const tPhone = (await owner('/members/' + target.id)).body.member.phone, b = await client(tPhone);
+  const rq = (await b('/member/buddy')).body.requests.find((r) => r.to_id === target.id && r.status === 'new');
+  assert.ok(rq);
+  assert.equal((await a(`/buddy-requests/${rq.id}/accept`, 'POST')).status, 404);
+  assert.equal((await b(`/buddy-requests/${rq.id}/accept`, 'POST')).status, 200);
+  const aid = (await a('/me')).body.user.id;
+  assert.equal((await b('/chat/' + aid)).status, 200);
+  const facs = (await a('/facilities')).body; assert.ok(facs.length >= 1);
+  const f = facs.find((x) => x.cap === 1) || facs[0];
+  const day = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
+  const sl = (await a(`/facilities/${f.id}/slots?day=${day}`)).body.slots.find((x) => x.left > 0);
+  const bk = await a('/bookings', 'POST', { facility_id: f.id, day, start: sl.start }); assert.equal(bk.status, 200);
+  assert.equal((await a('/bookings', 'POST', { facility_id: f.id, day, start: sl.start })).status, 409);
+  assert.equal((await a('/bookings', 'POST', { facility_id: f.id, day: '2099-01-01', start: sl.start })).status, 400);
+  assert.ok((await owner('/bookings?day=' + day)).body.some((x) => x.id === bk.body.id));
+  assert.equal((await b('/bookings/' + bk.body.id, 'DELETE')).status, 404);
+  const gp = await a('/member/guests', 'POST', { guest_name: 'ضيف', day: new Date().toISOString().slice(0, 10) });
+  if (gp.status === 200) {
+    const used = await owner('/checkin-code', 'POST', { code: 'GST:' + gp.body.code });
+    assert.ok(used.status === 200 || used.status === 409);
+    if (used.status === 200) assert.equal((await owner('/checkin-code', 'POST', { code: 'GST:' + gp.body.code })).status, 409);
+  } else assert.equal(gp.status, 409);
+  assert.equal((await owner('/checkin-code', 'POST', { code: 'GST:NOPE' })).status, 404);
 });

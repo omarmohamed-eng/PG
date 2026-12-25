@@ -202,10 +202,11 @@ function pickPhoto(url) {
 
 /* ---------- الدخول ---------- */
 function loginView(mode = 'login') {
-  const reg = mode === 'register';
+  const reg = mode === 'register', cb = cachedBrand();
+  if (cb?.color && !state.me) { const r = document.documentElement.style; r.setProperty('--accent', cb.color); r.setProperty('--btn', `linear-gradient(90deg, ${mix(cb.color, '#000000', 0.12)}, ${mix(cb.color, '#ffffff', 0.18)})`); r.setProperty('--on-accent', lightOf(cb.color) ? '#0b0b0c' : '#fff'); }
   $('#app').innerHTML = `<div class="login">
-    <div class="login-photo">
-      <div class="brand"><span class="brand-mark">${icon('dumbbell', 22)}</span><b>برنامج الصالات الرياضية</b></div>
+    <div class="login-photo"${cb ? ` style="${ph(cb.photo || 'gym')}"` : ''}>
+      <div class="brand">${cb ? brandMark(cb) : `<span class="brand-mark">${icon('dumbbell', 22)}</span>`}<b>${cb ? esc(cb.name) : 'برنامج الصالات الرياضية'}</b></div>
       <div class="glass-row"><div class="glass"><small>${L('دخل الشهر', 'Monthly revenue')}</small><b class="num">+18%</b>${spark([3, 4, 4, 6, 5, 7, 9])}</div><div class="glass"><small>${L('حضور اليوم', 'Check-ins today')}</small><b class="num">126</b><div class="faces"><span class="av" style="width:26px;height:26px;background:#c8f135"></span><span class="av" style="width:26px;height:26px;background:#fff"></span><span class="av" style="width:26px;height:26px;background:#8b9692"></span></div></div></div>
       <div><h1>${L('صالتك كلها <em>في مكان واحد</em>', 'Your whole gym, <em>in one place</em>')}</h1><p>اشتراكات، حضور، مدربين، برامج تمرين وأكل، وتطبيق لكل متدرب.</p></div>
       <div class="feats"><span>${icon('wallet', 16)} اشتراكات ومدفوعات</span><span>${icon('qr-code', 16)} حضور بالـ QR</span><span>${icon('dumbbell', 16)} برامج تمرين</span><span>${icon('chart-line', 16)} متابعة التقدم</span></div>
@@ -235,17 +236,18 @@ function loginView(mode = 'login') {
 /* ---------- الهيكل ---------- */
 const NAV = {
   owner: [['', 'layout-dashboard', 'الرئيسية'], ['members', 'users', 'الأعضاء'], ['attendance', 'scan-line', 'الحضور'], ['shop', 'shopping-bag', 'المتجر'], ['requests', 'inbox', 'الطلبات', 'd-only'],
-    ['#', '', 'التواصل والتسويق'], ['notify', 'megaphone', 'التنبيهات والعروض', 'd-only'], ['chat', 'message-circle', 'الرسايل', 'd-only'], ['complaints', 'flag', 'الشكاوى', 'd-only full'], ['leads', 'user-plus', 'عملاء محتملين', 'd-only'], ['retention', 'user-x', 'بطلوا ييجوا', 'd-only'], ['challenges', 'trophy', 'التحديات', 'd-only'],
-    ['#', '', 'المدربين والتمارين'], ['team', 'users-round', 'فريق المدربين', 'd-only'], ['board', 'activity', 'متابعة الالتزام', 'd-only'], ['classes', 'calendar-days', 'الحصص', 'd-only'], ['templates', 'list-checks', 'قوالب التمارين', 'd-only'], ['library', 'book-open', 'مكتبة التمارين', 'd-only'], ['music', 'headphones', 'الموسيقى', 'd-only'], ['equipment', 'wrench', 'الأجهزة', 'd-only'],
-    ['#', '', 'الإدارة', 'full'], ['money', 'wallet', 'المالية', 'd-only full'], ['reports', 'chart-column', 'التقارير', 'd-only full'], ['settings', 'settings', 'الإعدادات', 'd-only full'], ['more', 'grid-2x2', 'المزيد', 'm-only']],
-  coach: [['', 'users', 'متدربيني'], ['board', 'activity', 'الالتزام'], ['chat', 'message-circle', 'الرسايل'], ['notify', 'megaphone', 'تنبيه لمتدربيني', 'd-only'], ['classes', 'calendar-days', 'الحصص', 'd-only'], ['templates', 'list-checks', 'القوالب'], ['music', 'headphones', 'الموسيقى', 'd-only'], ['library', 'book-open', 'مكتبة التمارين', 'd-only'], ['quick', 'timer', 'تمارين سريعة', 'd-only'], ['challenges', 'trophy', 'التحديات', 'd-only'], ['equipment', 'wrench', 'الأجهزة', 'd-only'], ['account', 'user', 'حسابي']],
-  member: [['', 'house', 'الرئيسية'], ['workouts', 'dumbbell', 'برنامجي'], ['diet', 'salad', 'الأكل'], ['progress', 'chart-line', 'تقدمي'], ['chat', 'message-circle', 'مدربي', 'd-only'], ['programs', 'layers', 'برامج جاهزة', 'd-only'], ['quick', 'timer', 'تمارين سريعة', 'd-only'], ['habits', 'sparkles', 'عاداتي والمكملات', 'd-only'], ['recipes', 'chef-hat', 'وصفات صحية', 'd-only'], ['music', 'headphones', 'الموسيقى', 'd-only'], ['offers', 'badge-percent', 'العروض', 'd-only'], ['badges', 'medal', 'إنجازاتي', 'd-only'], ['weekly', 'sparkles', 'تقريري الأسبوعي', 'd-only'], ['classes', 'calendar-days', 'الحصص', 'd-only'], ['challenges', 'trophy', 'التحديات', 'd-only'], ['pt', 'dumbbell', 'التدريب الشخصي', 'd-only'], ['library', 'book-open', 'مكتبة التمارين', 'd-only'], ['plan', 'credit-card', 'اشتراكي', 'd-only'], ['invite', 'gift', 'هات صاحبك', 'd-only'], ['account', 'user', 'حسابي']],
+    ['#', '', 'التواصل والتسويق'], ['notify', 'megaphone', 'التنبيهات والعروض', 'd-only'], ['chat', 'message-circle', 'الرسايل', 'd-only'], ['feed', 'messages-square', 'مجتمع الصالة', 'd-only'], ['events', 'party-popper', 'الفعاليات', 'd-only'], ['rewards', 'gift', 'النقاط والمكافآت', 'd-only'], ['complaints', 'flag', 'الشكاوى', 'd-only full'], ['leads', 'user-plus', 'عملاء محتملين', 'd-only'], ['retention', 'user-x', 'بطلوا ييجوا', 'd-only'], ['challenges', 'trophy', 'التحديات', 'd-only'],
+    ['#', '', 'المدربين والتمارين'], ['team', 'users-round', 'فريق المدربين', 'd-only'], ['board', 'activity', 'متابعة الالتزام', 'd-only'], ['classes', 'calendar-days', 'الحصص', 'd-only'], ['templates', 'list-checks', 'قوالب التمارين', 'd-only'], ['myex', 'square-plus', 'تمارين المدربين', 'd-only'], ['library', 'book-open', 'مكتبة التمارين', 'd-only'], ['music', 'headphones', 'الموسيقى', 'd-only'],
+    ['#', '', 'المكان'], ['book', 'calendar-check', 'المرافق والحجوزات', 'd-only'], ['equipment', 'wrench', 'الأجهزة', 'd-only'],
+    ['#', '', 'الإدارة والتخصيص', 'full'], ['brand', 'paintbrush', 'هوية الصالة', 'd-only full'], ['plans', 'tags', 'الباقات', 'd-only full'], ['fields', 'list-plus', 'حقول الأعضاء', 'd-only full'], ['money', 'wallet', 'المالية', 'd-only full'], ['reports', 'chart-column', 'التقارير', 'd-only full'], ['settings', 'settings', 'الإعدادات', 'd-only full'], ['more', 'grid-2x2', 'كل حاجة']],
+  coach: [['', 'users', 'متدربيني'], ['board', 'activity', 'الالتزام'], ['chat', 'message-circle', 'الرسايل'], ['notify', 'megaphone', 'تنبيه لمتدربيني', 'd-only'], ['classes', 'calendar-days', 'الحصص', 'd-only'], ['templates', 'list-checks', 'القوالب'], ['myex', 'square-plus', 'تماريني الخاصة', 'd-only'], ['library', 'book-open', 'مكتبة التمارين', 'd-only'], ['feed', 'messages-square', 'مجتمع الصالة', 'd-only'], ['events', 'party-popper', 'الفعاليات', 'd-only'], ['timer', 'alarm-clock', 'مؤقت التمارين', 'd-only'], ['more', 'grid-2x2', 'كل حاجة']],
+  member: [['', 'house', 'الرئيسية'], ['workouts', 'dumbbell', 'برنامجي'], ['diet', 'salad', 'الأكل'], ['progress', 'chart-line', 'تقدمي'], ['feed', 'messages-square', 'المجتمع', 'd-only'], ['chat', 'message-circle', 'مدربي', 'd-only'], ['classes', 'calendar-days', 'الحصص', 'd-only'], ['book', 'calendar-check', 'احجز', 'd-only'], ['rewards', 'gift', 'نقطي', 'd-only'], ['card', 'id-card', 'كارت العضوية', 'd-only'], ['more', 'grid-2x2', 'كل حاجة']],
 };
 function shell(page, html) {
   const u = state.me;
   $('#app').innerHTML = `<div class="shell">
     <aside class="side">
-      <div class="brand"><span class="brand-mark">${icon('dumbbell', 22)}</span><span><b>${esc(state.gym.name)}</b><small>${esc(state.gym.city || '')}</small></span></div>
+      <div class="brand">${brandMark()}<span><b>${brandName()}</b><small>${esc(state.gym.tagline || state.gym.city || '')}</small></span></div>
       <nav>${NAV[u.role].filter(([, , , c = '']) => !(u.perm === 'reception' && c.includes('full'))).map(([p, ic, l, c = '']) => p === '#' ? `<span class="nav-sec d-only">${l}</span>` : `<a href="#/${p}" class="${c} ${p === page ? 'on' : ''}">${icon(ic, 21)}<span>${l}</span>${p === 'requests' && state.badge ? `<i class="badge num">${state.badge}</i>` : ''}${p === 'more' && state.badge ? '<i class="dot"></i>' : ''}</a>`).join('')}</nav>
       <div class="me"><a href="#/account">${av(u, 38)}<span style="min-width:0"><b>${esc(u.name)}</b><small>${ROLE[u.role]}</small></span></a><button data-out title="خروج">${icon('log-out', 18)}</button></div>
     </aside>
@@ -264,34 +266,37 @@ async function ownerHome() {
   state.badge = d.requests;
   const todayCls = classes.filter((c) => c.day === todayName());
   const people = (rows, tag, msg) => (rows.length ? `<div class="list">${rows.map((r) => `<a href="#/member/${r.id}">${who(r, `<span class="num">${esc(r.phone)}</span>`)}<span class="tag ${tag}">${r.end_date ? dateAr(r.end_date) : 'بدون اشتراك'}</span></a>`).join('')}</div>` : empty('circle-check', msg));
-  shell('', `${head(`${tr(greet())}${L('،', ',')} ${esc(first(state.me.name))}`, `${tr(todayName())} ${dateAr(state.today)}`, `<a class="search hide-m" href="#/members">${icon('search', 18)} ابحث عن عضو أو جوال</a><button class="btn" id="add">${icon('plus', 18)} عضو جديد</button>`)}
+  shell('', `${head(`${tr(greet())}${L('،', ',')} ${esc(first(state.me.name))}`, `${tr(todayName())} ${dateAr(state.today)}`, `<a class="search hide-m" href="#/members">${icon('search', 18)} ابحث عن عضو أو جوال</a>${isFull() ? `<button class="ibtn" id="dcust" title="${L('خصّص اللوحة', 'Customise dashboard')}">${icon('layout-dashboard', 19)}</button>` : ''}<button class="btn" id="add">${icon('plus', 18)} عضو جديد</button>`)}
     ${d.requests ? `<a class="notice act" href="#/requests">${icon('inbox', 20)}<span><b>${L(`عندك <span class="num">${d.requests}</span> طلب جديد`, `You have <span class="num">${d.requests}</span> new request${d.requests === 1 ? '' : 's'}`)}</b><small>${L('تجميد أو تجديد من تطبيق الأعضاء', 'Freeze or renewal requests from the member app')}</small></span>${icon('chevron-left', 18)}</a>` : ''}
-    <section class="banner" style="${ph('gym')}"><div><small>حضروا اليوم</small><b class="big"><span class="num count">${d.checkins_today}</span> <span>${L('عضو', 'members')}</span></b><p>${L(`من <span class="num">${d.active}</span> عضو اشتراكهم ساري`, `of <span class="num">${d.active}</span> active members`)}</p></div>
+    <section class="banner" data-w="banner" style="${ph('gym')}"><div><small>حضروا اليوم</small><b class="big"><span class="num count">${d.checkins_today}</span> <span>${L('عضو', 'members')}</span></b><p>${L(`من <span class="num">${d.active}</span> عضو اشتراكهم ساري`, `of <span class="num">${d.active}</span> active members`)}</p></div>
       ${d.recent.length ? `<div class="faces">${[...d.recent].sort((a, b) => (b.photo_v ? 1 : 0) - (a.photo_v ? 1 : 0)).slice(0, 5).map((r) => av(r, 42)).join('')}${d.checkins_today > 5 ? `<span class="av" style="width:42px;height:42px;font-size:12px;background:var(--accent);color:var(--on-accent);direction:ltr">+${d.checkins_today - 5}</span>` : ''}</div>` : ''}</section>
-    <section class="grid g4">
+    <section class="grid g4" data-w="kpis">
       ${statCard('users', 'أعضاء باشتراك ساري', `<span class="num count">${n(d.active)}</span>`, d.new_month ? L(`+<span class="num">${d.new_month}</span> عضو جديد هذا الشهر`, `+<span class="num">${d.new_month}</span> new this month`) : L(`من <span class="num">${d.members}</span> عضو`, `of <span class="num">${d.members}</span> members`), d.new_month ? '' : 'flat')}
       ${statCard('wallet', L(`دخل ${MONTHS[+state.today.slice(5, 7) - 1]}`, `${tr(MONTHS[+state.today.slice(5, 7) - 1])} revenue`), moneyBig(d.revenue_month), delta === null ? '' : `<span class="num">${delta > 0 ? '+' : ''}${delta}%</span> ${L('عن الشهر الماضي', 'vs last month')}`, delta < 0 ? 'down' : '', d.months.map((m) => m.total))}
       ${statCard('scan-line', 'حضور اليوم', `<span class="num count">${d.checkins_today}</span>`, L(`<span class="num">${d.coaches}</span> مدرب في الفريق`, `<span class="num">${d.coaches}</span> coaches on the team`), 'flat', d.week.map((w) => w.count))}
       ${statCard('alarm-clock', 'تنتهي خلال أسبوع', `<span class="num count">${d.expiring.length}</span>`, d.due_total ? `${L('مبالغ لم تُحصّل', 'Unpaid')} ${money(d.due_total)}` : 'لا توجد مبالغ معلّقة', d.due_total ? 'down' : 'flat')}
     </section>
-    <section class="grid g21">
+    <section class="grid g21" data-w="income">
       <div class="card"><div class="ch"><h2>الدخل الشهري</h2><span class="tag acc">آخر 6 شهور</span></div>${areaChart(d.months.map((m) => ({ label: tr(MONTHS[+m.month.slice(5) - 1]), value: m.total })))}</div>
       <div class="card"><div class="ch"><h2>حالة الاشتراكات</h2><a href="#/members">كل الأعضاء</a></div>${donut([{ label: tr('ساري'), value: Math.max(0, d.active - d.expiring.length), color: 'var(--accent)' }, { label: tr('قرب ينتهي'), value: d.expiring.length, color: 'var(--warn)' }, { label: tr('منتهي'), value: d.members - d.active, color: 'var(--bad)' }], d.members, tr('عضو'))}</div>
     </section>
-    <section class="grid g21">
+    <section class="grid g21" data-w="week">
       <div class="card"><div class="ch"><h2>الحضور آخر 7 أيام</h2><span class="tag acc">${L('المتوسط', 'Avg')} <span class="num">${Math.round(d.week.reduce((a, w) => a + w.count, 0) / 7)}</span></span></div>${bars(d.week.map((w) => ({ label: w.day === state.today ? tr('اليوم') : L(dayName(w.day), tr(dayName(w.day)).slice(0, 3)), value: w.count, on: w.day === state.today })))}</div>
       <div class="card"><div class="ch"><h2>حصص اليوم</h2><a href="#/classes">كل الحصص</a></div>${todayCls.map((c) => `<div class="cl"><img src="img/${classPhoto(c)}.jpg" alt=""><span><b>${esc(c.title)}</b><small>${time12(c.time)} · ${esc(c.coach_name || tr('بدون مدرب'))}</small></span><span class="tag ${c.booked >= c.capacity ? 'warn' : 'acc'} num">${c.booked}/${c.capacity}</span></div>`).join('') || empty('calendar-days', 'لا توجد حصص اليوم')}</div>
     </section>
-    <section class="grid g3">
+    <section class="grid g21" id="oextra" data-w="extras"></section>
+    <section class="grid g3" data-w="lists">
       <div class="card"><div class="ch"><h2>تنتهي خلال أسبوع</h2></div>${people(d.expiring, 'warn', 'لا اشتراكات تنتهي قريباً')}</div>
       <div class="card"><div class="ch"><h2>تحتاج تجديد</h2></div>${people(d.expired, 'bad', 'كل الاشتراكات سارية')}</div>
       <div class="card"><div class="ch"><h2>الأكثر التزاماً هذا الشهر</h2></div>${d.top.length ? `<div class="list">${d.top.map((r, i) => `<a href="#/member/${r.id}"><span class="who"><span class="rank num">${i + 1}</span>${av(r)}<span><b>${esc(r.name)}</b></span></span><span class="tag acc"><span class="num">${r.n}</span> ${L('يوم', 'days')}</span></a>`).join('')}</div>` : empty('trophy', 'لا يوجد حضور بعد')}</div>
     </section>
-    <div id="bdays"></div>
-    <section class="card"><div class="ch"><h2>${icon('user-x', 18)} بطلوا ييجوا</h2><span style="display:flex;gap:8px;align-items:center">${d.frozen_now ? `<span class="tag">${icon('snowflake', 13)} <span class="num">${d.frozen_now}</span> ${L('مجمّد', 'frozen')}</span>` : ''}<a href="#/retention">${L(`الكل (<span class="num">${d.at_risk_count}</span>)`, `All (<span class="num">${d.at_risk_count}</span>)`)}</a></span></div>
+    <div id="bdays" data-w="birthdays"></div>
+    <section class="card" data-w="risk"><div class="ch"><h2>${icon('user-x', 18)} بطلوا ييجوا</h2><span style="display:flex;gap:8px;align-items:center">${d.frozen_now ? `<span class="tag">${icon('snowflake', 13)} <span class="num">${d.frozen_now}</span> ${L('مجمّد', 'frozen')}</span>` : ''}<a href="#/retention">${L(`الكل (<span class="num">${d.at_risk_count}</span>)`, `All (<span class="num">${d.at_risk_count}</span>)`)}</a></span></div>
       ${d.at_risk.length ? `<div class="list risk">${d.at_risk.map(riskRow).join('')}</div>` : empty('circle-check', 'كل الأعضاء بييجوا بانتظام')}</section>`);
   wireWa();
   $('#add').onclick = () => memberForm();
+  applyDash(); ownerExtras();
+  on('#dcust', () => dashCustomize());
   birthdaysCard().then((h) => { const b = $('#bdays'); if (b && h) { b.innerHTML = h; translateNode(b); } });
 }
 
@@ -529,7 +534,7 @@ async function memberPage(id) {
         <div><span>الهدف</span><span>${esc(m.goal || '—')}</span></div>
         <div><span>حضور هذا الشهر</span><b class="num">${d.checkins_month}</b></div>
         <div><span>تمارين آخر 7 أيام</span><b class="num">${d.workouts_done_week}</b></div>${m.birthday ? `<div><span>${tr('تاريخ الميلاد')}</span><span>${dateAr(m.birthday)}</span></div>` : ''}</div></div></div>
-      ${healthCard(d)}
+      ${healthCard(d)}<div id="mfields"></div><div id="mhealth"></div>
       ${owner && d.subscriptions.length ? `<div class="card"><div class="ch"><h2>سجل الاشتراكات</h2></div><div class="table-wrap"><table><thead><tr><th>الباقة</th><th>من</th><th>إلى</th><th>السعر</th><th>المدفوع</th></tr></thead><tbody>${d.subscriptions.map((x) => `<tr><td><b style="font-weight:600">${esc(x.plan_name)}</b></td><td>${dateAr(x.start_date)}</td><td>${dateAr(x.end_date)}</td><td>${money(x.price)}</td><td>${money(x.paid)}${x.discount ? `<br><small class="tag acc" data-raw>${esc(x.code)} −${n(x.discount)}</small>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
   } else if (memberTab === 'workouts') {
     body = `<div class="row"><span class="muted">برنامج التمرين الأسبوعي</span><button class="btn" id="addw">${icon('plus', 18)} تمرين</button></div>
@@ -576,6 +581,7 @@ async function memberPage(id) {
   on('#addp', () => progressForm(id));
   if (memberTab === 'diet') wireMemberFood(id);
   wireMemberExtras(d, id);
+  if (memberTab === 'info') { memberFieldsCard(id); memberHealthCard(id); }
 }
 
 /* ---------- المدرب ---------- */
@@ -634,17 +640,19 @@ async function memberHome(page) {
       ${!me.signed_at ? `<a class="notice act" href="#/contract">${icon('pen-line', 20)}<span><b>${L('وقّع عقد الاشتراك', 'Sign your membership contract')}</b><small>${L('دقيقة واحدة من موبايلك: الشروط والإقرار الصحي', 'One minute: terms and health form')}</small></span>${icon('chevron-left', 18)}</a>` : ''}
       ${s?.freeze?.now ? `<div class="notice">${icon('snowflake', 20)}<span><b>${L('اشتراكك مجمّد', 'Your plan is frozen')}</b><small>${L('لحد', 'until')} ${dateAr(s.freeze.end_date)}</small></span></div>` : ''}
       <div class="quick q4"><button id="in" class="${d.checked_in_today ? 'on' : ''}" ${d.checked_in_today ? 'disabled' : ''}>${icon(d.checked_in_today ? 'circle-check' : 'scan-line', 22)}<span>${d.checked_in_today ? L('اتسجّل حضورك', 'Checked in') : L('سجّل حضوري', 'Check in')}</span></button><a href="#/quick">${icon('timer', 22)}<span>${L('تمرين سريع', 'Quick')}</span></a><a href="#/library">${icon('person-standing', 22)}<span>${L('التمارين', 'Exercises')}</span></a><a href="#/more">${icon('layout-grid', 22)}<span>${L('كل حاجة', 'Everything')}</span></a></div>
-      <div id="today"><div class="card today skel"></div></div>
-      ${sorted.length ? `<div class="ch" style="margin-bottom:-4px"><h2>حصص قريبة</h2><a href="#/classes">الكل</a></div><div class="rail">${sorted.slice(0, 6).map((c) => `<a class="rc" href="#/classes" style="${ph(classPhoto(c))}">${c.mine ? '<span class="tag">محجوزة</span>' : ''}<b>${esc(c.title)}</b><small>${tr(c.day === todayName() ? 'اليوم' : c.day)} ${time12(c.time)}</small></a>`).join('')}</div>` : ''}
-      <div id="mextra" class="mextra"></div>
-      <div class="card subcard">${s && s.started ? `${ring(s.days_left / total, s.days_left, tr('يوم'))}<div class="st"><small>${L('اشتراكك', 'Your plan')} · ${esc(tr(s.plan_name))}</small><b>${L('ينتهي', 'Ends')} ${dateAr(s.end_date)}</b>${(s.days_left <= 7 ? subTag(s) : `<span class="tag ok">${L('ساري', 'Active')}</span>`)}${s.due ? ` <span class="tag warn">${L('عليك', 'Due')} ${money(s.due)}</span>` : ''}</div>`
+      <div id="today" data-sec="today"><div class="card today skel"></div></div>
+      <div data-sec="classes" class="secw">${sorted.length ? `<div class="ch" style="margin-bottom:-4px"><h2>حصص قريبة</h2><a href="#/classes">الكل</a></div><div class="rail">${sorted.slice(0, 6).map((c) => `<a class="rc" href="#/classes" style="${ph(classPhoto(c))}">${c.mine ? '<span class="tag">محجوزة</span>' : ''}<b>${esc(c.title)}</b><small>${tr(c.day === todayName() ? 'اليوم' : c.day)} ${time12(c.time)}</small></a>`).join('')}</div>` : ''}
+      </div>
+      <div id="mextra" class="mextra" data-sec="extras"></div>
+      <div class="card subcard" data-sec="sub">${s && s.started ? `${ring(s.days_left / total, s.days_left, tr('يوم'))}<div class="st"><small>${L('اشتراكك', 'Your plan')} · ${esc(tr(s.plan_name))}</small><b>${L('ينتهي', 'Ends')} ${dateAr(s.end_date)}</b>${(s.days_left <= 7 ? subTag(s) : `<span class="tag ok">${L('ساري', 'Active')}</span>`)}${s.due ? ` <span class="tag warn">${L('عليك', 'Due')} ${money(s.due)}</span>` : ''}</div>`
         : `${ring(0, 0, tr('يوم'))}<div class="st"><small>اشتراكك</small><b>${s ? L('يبدأ ', 'Starts ') + dateAr(s.start_date) : 'لا يوجد اشتراك ساري'}</b><span class="tag bad">${s ? 'لم يبدأ' : 'راجع الاستقبال للتجديد'}</span></div>`}
         <button class="qrbtn" id="qr">${icon('qr-code', 26)}${L('دخول', 'Entry')}</button></div>
-      ${d.coach ? `<div class="card row">${who(d.coach, '', 46, 'مدربك')}<span style="display:flex;gap:8px"><button class="btn ghost sm" id="rate">${icon('star', 15)} ${L('قيّم مدربك', 'Rate')}</button><a class="ibtn" href="tel:${esc(d.coach.phone)}" title="اتصال">${icon('phone', 18)}</a></span></div>` : ''}
-      <a class="promo" href="#/invite" style="${ph('group')}"><span class="kick">${icon('gift', 15)} ${L('هات صاحبك', 'Bring a friend')}</span><b>${L(`صاحبك يتمرن يوم ببلاش، وأنت تاخد ${state.gym.referral_days} يوم هدية`, `Your friend trains free for a day, you get ${state.gym.referral_days} days`)}</b>${icon('chevron-left', 20)}</a>
+      ${d.coach ? `<div class="card row" data-sec="coach">${who(d.coach, '', 46, 'مدربك')}<span style="display:flex;gap:8px"><button class="btn ghost sm" id="rate">${icon('star', 15)} ${L('قيّم مدربك', 'Rate')}</button><a class="ibtn" href="tel:${esc(d.coach.phone)}" title="اتصال">${icon('phone', 18)}</a></span></div>` : ''}
+      <a class="promo" data-sec="promo" href="#/invite" style="${ph('group')}"><span class="kick">${icon('gift', 15)} ${L('هات صاحبك', 'Bring a friend')}</span><b>${L(`صاحبك يتمرن يوم ببلاش، وأنت تاخد ${state.gym.referral_days} يوم هدية`, `Your friend trains free for a day, you get ${state.gym.referral_days} days`)}</b>${icon('chevron-left', 20)}</a>
       ${d.hours.length ? `<div class="card row"><span class="who"><span class="stat-ic" style="margin:0">${icon('clock')}</span><span><small>${L('مواعيد قسمك النهارده', "Your section today")}</small><b>${(() => { const k = new Date(state.today + 'T00:00:00Z').getUTCDay(), rows = d.hours.filter((h) => h.weekday === k); return rows.length ? hoursText(rows) : L('مقفول النهارده', 'Closed today'); })()}</b></span></span><a class="link small" href="#/plan">${L('كل الأيام', 'All days')}</a></div>` : ''}`;
   }
   shell(page, body);
+  if (!page) orderHome();
   on('#in', () => act(() => api('/member/checkin', 'POST'), 'تم تسجيل حضورك، تمرين موفق'));
   on('#qr, #qr2', () => showQr().catch((e) => toast(e.message)));
   on('#addp', () => progressForm(me.id));
@@ -697,6 +705,22 @@ async function route() {
     if ((page === 'templates') && role !== 'member') return await templatesPage();
     if ((page === 'equipment') && role !== 'member') return await equipmentPage();
     if (page === 'account') return accountPage();
+    if (page === 'more') return hubPage();
+    if (page === 'look') return lookPage();
+    if (page === 'feed') return await feedPage();
+    if (page === 'events') return await eventsPage();
+    if (page === 'timer') return timerPage();
+    if (page === 'calm') return calmPage();
+    if (page === 'myex') return await myExPage();
+    if (page === 'book' && role !== 'coach') return await bookPage();
+    if (page === 'rewards' && role !== 'coach') return await rewardsPage();
+    if (role === 'owner' && isFull() && page === 'brand') return await brandPage();
+    if (role === 'owner' && isFull() && page === 'plans') return await plansPage();
+    if (role === 'owner' && isFull() && page === 'fields') return await fieldsPage();
+    if (role === 'member') {
+      const P8 = { build: buildPage, run: runPage, recovery: recoveryPage, injuries: injuriesPage, measures: measuresPage, buddy: buddyPage, grocery: groceryPage, eatout: eatoutPage, guests: guestsPage, card: cardPage };
+      if (P8[page]) return await P8[page]();
+    }
     if (page === 'library') return await libraryPage();
     if (page === 'music') return await musicPage();
     if (page === 'offers') return await offersPage();
@@ -727,7 +751,6 @@ async function route() {
     if (page === 'attendance') return await attendancePage();
     if (page === 'coaches') return await coachesPage();
     if (page === 'money') return arg && arg !== 'payments' ? await financeTab(arg) : await moneyPage();
-    if (page === 'more') return morePage();
     if (page === 'requests') return await requestsPage();
     if (page === 'retention') return await retentionPage();
     if (page === 'settings') return await settingsHub(arg);
@@ -741,8 +764,10 @@ async function route() {
 }
 async function boot() {
   api('/app').then((r) => { state.apk = r.apk; if (state.apk && !state.me) route(); }).catch(() => {});
-  try { const d = await api('/me'); state.me = d.user; state.gym = d.gym; state.today = d.today; state.badge = d.badge; }
+  try { const d = await api('/me'); state.me = d.user; state.gym = d.gym; state.today = d.today; state.badge = d.badge; applyBrand(); }
   catch { state.me = null; }
+  const st = state.me?.prefs?.start;
+  if (st && (!location.hash || location.hash === '#/' || location.hash === '#')) { history.replaceState(null, '', '#/' + st); }
   route();
 }
 let lastMember = '';
