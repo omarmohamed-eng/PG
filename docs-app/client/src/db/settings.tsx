@@ -1,5 +1,5 @@
 // Everything about a view in one small window: layout, columns, filter, sort, groups, colours, and the database's own settings.
-import { useState, type ReactNode } from 'react'
+import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { ArrowDownUp, ArrowLeft, ArrowRight, CalendarDays, ChartColumn, Copy, Eye, EyeOff, FileSpreadsheet, GalleryVerticalEnd, GanttChart, GitBranch, GripVertical, Kanban, Layers, LayoutDashboard, LayoutGrid, Link2, List, ListFilter, ListTree, Lock, MapPinned, MoreHorizontal, Newspaper, Paintbrush, Plus, RefreshCw, Rows3, ShieldCheck, SquarePen, Table2, Trash2, Unlock, X, Zap } from 'lucide-react'
 import { COLORS, LEVELS, type Color, type GroupBy, type Level, type Prop, type Row, type View, type ViewType } from '../../../shared/types.ts'
 import { cellText, CONDS, groupRows, type Kind } from '../../../shared/engine.ts'
@@ -24,6 +24,8 @@ export const VIEWS: [ViewType, any, string, string, string, string][] = [
 export const viewMeta = (t: ViewType) => VIEWS.find((v) => v[0] === t)!
 export const ViewIcon = ({ v, s = 16 }: { v: Pick<View, 'type' | 'icon'>; s?: number }) => { if (v.icon) return <PIcon icon={v.icon} s={s} />; const I = viewMeta(v.type)[1]; return <I size={s} strokeWidth={1.8} /> }
 export const viewName = (v: Pick<View, 'type' | 'name'>) => v.name || L(viewMeta(v.type)[2], viewMeta(v.type)[3])
+
+const ChartSets = lazy(() => import('./chart.tsx').then((m) => ({ default: m.ChartSets })))
 
 type Tab = 'root' | 'layout' | 'props' | 'group' | 'sub' | 'colors' | 'data' | 'access' | 'subitems' | 'deps'
 export const viewPop = (a: Anchor, x: Vw, tab: Tab = 'root') => pop(a, (close) => <ViewSets src={srcOf(x)} start={tab} close={close} />, { w: 316, side: 'bottom-end', id: 'vset:' + x.v.id })
@@ -89,6 +91,7 @@ function Layout({ x }: { x: Vw }) {
   const card = ['board', 'gallery'].includes(t), c = cfg.cover || { from: 'none' as const }
   const files = x.props.filter((p) => p.type === 'files')
   return <div className="vs-b"><Kinds now={t} set={(k) => setType(x, k)} />
+    {t === 'chart' && <Suspense fallback={null}><ChartSets x={x} /></Suspense>}
     {['calendar', 'timeline'].includes(t) && <Row t={t === 'calendar' ? L('اعرض بتاريخ', 'Show calendar by') : L('بداية المدة', 'Show timeline by')}><Pick now={cfg.dateProp || ''} set={(p) => x.set({ dateProp: p })} list={of('date', 'created_time', 'edited_time')} /></Row>}
     {t === 'timeline' && <Row t={L('نهاية المدة', 'End date from')}><Pick now={cfg.endProp || ''} set={(p) => x.set({ endProp: p || undefined })} list={[['', L('نفس العمود', 'Same property')], ...of('date').filter((q) => q[0] !== cfg.dateProp)]} /></Row>}
     {t === 'timeline' && tog(L('الجدول جنب الخط الزمني', 'Show table'), cfg.tlTable !== false, (on) => x.set({ tlTable: on }))}

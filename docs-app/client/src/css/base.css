@@ -43,6 +43,11 @@ html[data-mode=dark] { --f-gray: #a3a09b; --f-brown: #c99a7b; --f-orange: #f2985
 .c-default { --tb: var(--t-default); --tx: var(--x-default); --td: #b0a79d } .c-gray { --tb: var(--t-gray); --tx: var(--x-gray); --td: #a79f96 } .c-brown { --tb: var(--t-brown); --tx: var(--x-brown); --td: #b0815f } .c-orange { --tb: var(--t-orange); --tx: var(--x-orange); --td: #e08a3c } .c-yellow { --tb: var(--t-yellow); --tx: var(--x-yellow); --td: #e0a526 }
 .c-green { --tb: var(--t-green); --tx: var(--x-green); --td: #3f9d6d } .c-blue { --tb: var(--t-blue); --tx: var(--x-blue); --td: #5b8def } .c-purple { --tb: var(--t-purple); --tx: var(--x-purple); --td: #9a6dd7 } .c-pink { --tb: var(--t-pink); --tx: var(--x-pink); --td: #d76a9f } .c-red { --tb: var(--t-red); --tx: var(--x-red); --td: #dd5c52 }
 
+/* Chart colours. Their order keeps neighbours apart for colour-blind readers; it was checked with a tool for both light and dark. */
+:root { --vo: #d9572b; --vu: #3f82dd; --v1: var(--vo); --v2: var(--vu); --v3: #14a085; --v4: #e3a21a; --v5: #e27bab; --v6: #3f8a2b; --v7: #7a55d4; --v8: #c9303f; --vb: #a0694a; --v0: #b5aca2 }
+html[data-mode=dark] { --vo: #e8683a; --vu: #4a92ea; --v3: #1fa58a; --v4: #c99316; --v5: #dd5f9b; --v6: #4fa838; --v7: #9a80ea; --v8: #e85a63; --vb: #b88668; --v0: #74767c }
+html[data-look=classic] { --v1: var(--vu); --v2: var(--vo) }
+
 * { box-sizing: border-box }
 html, body, #root { height: 100%; margin: 0 }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100% }

@@ -336,7 +336,7 @@ export function groupName(p: Prop, key: string, env: Env): { name: string; color
   if (p.type === 'relation') { const t = env.page(key); return { name: t?.title || (ar ? 'من غير عنوان' : 'Untitled'), page: key, icon: t?.icon } }
   if (/^r\d$/.test(key)) return { name: (ar ? REL_AR : REL_EN)[+key[1]] }
   if (/^\d{4}-\d\d-\d\d$/.test(key)) return { name: `${dayName(new Date(parseWall(key)!).getUTCDay(), env.lang, true)} ${fmtDay(parseWall(key)!, env.now, env.lang)}` }
-  if (/^w\d{4}-/.test(key)) { const s = parseWall(key.slice(1))!; return { name: `${fmtDay(s, env.now, env.lang)} → ${fmtDay(s + 6 * DAY, env.now, env.lang)}` } }
+  if (/^w\d{4}-/.test(key)) { const s = parseWall(key.slice(1))!; return { name: fmtDate({ s: wallDay(s), e: wallDay(s + 6 * DAY) }, env.now, env.lang) } }
   if (/^m\d{4}-/.test(key)) { const d = new Date(parseWall(key.slice(1))!); return { name: `${monthName(d.getUTCMonth(), env.lang)} ${d.getUTCFullYear()}` } }
   if (/^q\d{4}-/.test(key)) { const d = new Date(parseWall(key.slice(1))!); return { name: `Q${Math.floor(d.getUTCMonth() / 3) + 1} ${d.getUTCFullYear()}` } }
   if (/^y\d{4}$/.test(key)) return { name: key.slice(1) }
