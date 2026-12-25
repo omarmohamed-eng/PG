@@ -152,7 +152,7 @@ const CSP = (ga: boolean) => `default-src 'self'; script-src 'self' 'wasm-unsafe
 const setFor = (root: PRec, base: string, app: string) => {
   const p = root.pub!
   return {
-    slug: p.slug, root: root.id, base, app, title: root.title, icon: root.icon, theme: p.theme || 'auto', look: p.look || 'dt', search: p.search !== false, crumbs: p.crumbs !== false, dup: !!p.dup && !p.pass, ga: p.ga,
+    slug: p.slug, root: root.id, base, app, title: root.title, icon: root.icon, theme: p.theme || 'auto', look: p.look || 'dt', search: p.search !== false, crumbs: p.crumbs !== false, dup: !!p.dup && !p.pass && !!app, ga: p.ga,
     lang: (root.opt.dir === 'rtl' || root.opt.dir === 'ltr' ? root.opt.dir : dirOf(root.title)) === 'ltr' ? 'en' : 'ar',
     nav: p.nav && root.kind !== 'db' ? kids(root.id).filter((x) => can(levelFor(WEB + root.id, x.id), 'view') && !(x.kind === 'db' && dbs.get(x.id)?.settings.inline) && x.kind !== 'sync').slice(0, 8).map((x) => ({ id: x.id, title: x.title, icon: x.icon, kind: x.kind })) : [],
   }
@@ -217,7 +217,7 @@ export function siteRoutes(app: Express, k: Kit) {
     const root = siteBy(String(req.params.slug))
     if (!root) throw new Deny('not_found', 404)
     limit('wp:' + req.ip, 20, 600000)
-    if (!(await checkPass(String(req.body?.pass || ''), root.pub!.pass || null))) throw new Deny('wrong_password')
+    if (!(await checkPass(String(req.body?.pass || ''), root.pub!.pass || null))) throw new Deny('wrong_pass')
     res.cookie('dsite_' + root.id, passMark(root), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 30 * 864e5, path: '/' })
     return { ok: true }
   }))

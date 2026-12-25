@@ -114,7 +114,7 @@ test('a password covers the pages, the data and the files', async () => {
   assert.equal(r.status, 401); assert.ok(!r.html.includes('أهلا') && !r.html.includes('How to order')); assert.equal(given(r.html).locked, true)
   await refused(() => ask('customer-guide', 'page.open', { id: root.id }), 'site_locked')
   assert.notEqual((await page(pic.url)).status, 200)
-  await refused(() => ask('customer-guide', 'unlock', { pass: 'wrong' }), 'wrong_password')
+  await refused(() => ask('customer-guide', 'unlock', { pass: 'wrong' }), 'wrong_pass')
   const c = (await ask('customer-guide', 'unlock', { pass: 'open sesame' })).cookie[0].split(';')[0]
   assert.equal((await page('/s/customer-guide', { cookie: c })).status, 200)
   assert.equal((await page(pic.url, { cookie: c })).status, 200)
