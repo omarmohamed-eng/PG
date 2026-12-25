@@ -335,6 +335,11 @@ test('writing in a page streams to the person and changes nothing by itself', as
   await nap(80); await boss.call('ai.halt', { id: 'w2' })
   await refused(() => go, 'ai_stopped')
   await refused(() => boss.call('ai.write', { page: p.id, id: 'w3', kind: 'custom' }), 'empty')
+  // Whoever may only comment can still suggest what it writes. Whoever only reads has no use for it.
+  const only = await boss.call('page.create', { ws: boss.ws, space: team, title: 'مقال تاني' }), may = async (level: string) => { await boss.call('share.set', { id: only.id, kind: 'space', sid: team, level }); return mate.call('ai.write', { page: only.id, id: 'w5' + level, kind: 'custom', ask: 'اكتب' }) }
+  answer = () => ({ say: [{ text: 'تمام' }] })
+  assert.equal((await may('comment')).text, 'تمام')
+  await refused(() => may('view'), 'need_comment')
   // Links to pages reach the writer whole; only the tags that frame the request are taken apart.
   let got = ''
   answer = (a) => { got = a.text; return { say: [{ text: 'تمام' }] } }

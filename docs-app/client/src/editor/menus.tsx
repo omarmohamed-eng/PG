@@ -8,6 +8,7 @@ import { schema, bid, cols, table, safeLink } from '../../../shared/schema.ts'
 import { DAY, fmtDate, startOfDay, wallDay } from '../../../shared/dates.ts'
 import type { DateVal } from '../../../shared/types.ts'
 import { fold } from '../../../shared/engine.ts'
+import { copied, tag, wordsOf } from '../../../shared/suggest.ts'
 import { call, copyText } from '../api.ts'
 import { keyOf, L, lang, rtl } from '../i18n.ts'
 import { env, oops, putPage, refOf, S, toast, tryIt, UNTITLED, useT } from '../store.ts'
@@ -65,7 +66,7 @@ export const newDb = (type: string, page = false) => async (ed: Ed) => {
 }
 /** Makes a synced block out of the chosen blocks, or an empty one. */
 export async function makeSynced(ed: Ed, ids: string[]): Promise<string | null> {
-  const bs = roots(ed.state.doc, ids).map((r) => r.node)
+  const bs = copied(roots(ed.state.doc, ids).map((r) => r.node))
   const r = await tryIt(call('sync.new', { host: ed.id, blocks: bs.length ? bs.map((n) => n.toJSON()) : [newBlk().toJSON()] }))
   if (!r) return null
   const n = schema.nodes.synced.create({ id: bid(), sid: r.id })
@@ -137,7 +138,7 @@ const acts = (ed: Ed): Cmd[] => {
     { id: 'a-del', ar: 'امسح البلوك', en: 'Delete', k: 'delete remove', icon: <Trash2 />, sec: 'act', run: () => ed.remove([id]) },
     { id: 'a-dup', ar: 'اعمل نسخة', en: 'Duplicate', k: 'duplicate copy', icon: <Copy />, sec: 'act', run: () => ed.dup([id]) },
     { id: 'a-link', ar: 'انسخ لينك البلوك', en: 'Copy link to block', k: 'copy link', icon: <Link2 />, sec: 'act', run: () => linkTo(ed, id) },
-    { id: 'a-move', ar: 'انقل لصفحة', en: 'Move to', k: 'move', icon: <CornerUpRight />, sec: 'act', run: () => moveBlocks(ed, [id], at(ed)) },
+    ...(ed.o.offer ? [] : [{ id: 'a-move', ar: 'انقل لصفحة', en: 'Move to', k: 'move', icon: <CornerUpRight />, sec: 'act', run: () => moveBlocks(ed, [id], at(ed)) }]),
     { id: 'a-com', ar: 'علّق', en: 'Comment', k: 'comment', icon: <MessageSquare />, sec: 'act', run: () => comment(ed, [id]) },
   ]
 }
@@ -151,7 +152,7 @@ export function moveBlocks(ed: Ed, ids: string[], a: Anchor) {
   pop(a, (close) => <PagePick close={close} kind="page" place={L('انقل البلوكات لصفحة', 'Move blocks to…')} skip={(p) => p.id === ed.id} pick={(p) => { sendBlocks(ed, ids, p.id, p.title) }} />, { w: 320 })
 }
 export async function sendBlocks(ed: Ed, ids: string[], to: string, title?: string) {
-  const bs = roots(ed.state.doc, ids).map((r) => r.node.toJSON())
+  const bs = copied(roots(ed.state.doc, ids).map((r) => r.node)).map((n) => n.toJSON())
   const r = await tryIt(call('page.append', { id: to, blocks: bs, from: ed.id }))
   if (!r) return
   ed.remove(ids)
@@ -217,7 +218,8 @@ function SugBox({ ed }: { ed: Ed }) {
 }
 function slashRows(ed: Ed, q: string): Row[] {
   const f = fold(q.trim())
-  const all = ed.o.local ? cmds().filter((c) => c.sec !== 'db' && !['page', 'button', 'synced', 'crumbs', 'html', 'task'].includes(c.id)) : cmds()
+  // What makes a page, a database or a task of its own cannot wait for an answer, so it is not there while suggesting.
+  const all = ed.o.local || ed.o.offer ? cmds().filter((c) => c.sec !== 'db' && !['page', 'button', 'synced', 'task', ...(ed.o.local ? ['crumbs', 'html'] : ['meet'])].includes(c.id)) : cmds()
   const inCellNow = (() => { const $p = ed.state.selection.$from; for (let d = $p.depth; d; d--) if ($p.node(d).type.name === 'table_cell') return true; return false })()
   let l: Cmd[] = inCellNow ? all.filter((c) => c.sec === 'inline') : all
   if (f) {
@@ -255,7 +257,7 @@ async function atRows(ed: Ed, q: string, k: '@' | '['): Promise<Row[]> {
   }
   const r = S.ws ? await call('search', { ws: S.ws.id, q, titles: true, plain: true, n: 12 }).catch(() => ({ list: [] })) : { list: [] }
   r.list.filter((p: any) => p.id !== ed.id).slice(0, k === '[' ? 12 : 7).forEach((p: any, i: number) => out.push({ id: p.id, icon: <PIcon icon={p.icon} kind={p.kind} s={18} />, text: p.title || UNTITLED(), desc: (p.crumbs || []).map((x: string) => x || UNTITLED()).join(' / ') || undefined, head: i ? undefined : L('صفحات', 'Pages'), run: put(schema.nodes.mention.create({ k: p.kind === 'db' ? 'db' : 'page', id: p.id, text: p.title, uid: bid() })) }))
-  if (q.trim() && !/^\d/.test(q)) out.push({ id: 'new', icon: <FilePlus2 />, text: L(`صفحة جديدة "${q.trim()}" جوه الصفحة دي`, `New "${q.trim()}" page inside this one`), head: L('جديد', 'New'), run: async () => { ed.eat(); const p = await tryIt(call('page.create', { parent: ed.id, title: q.trim(), block: false, ...freshOpt() })); if (p) { putPage(p); putInline(ed, schema.nodes.mention.create({ k: 'page', id: p.id, text: p.title, uid: bid() })) } } })
+  if (q.trim() && !/^\d/.test(q) && !ed.o.offer) out.push({ id: 'new', icon: <FilePlus2 />, text: L(`صفحة جديدة "${q.trim()}" جوه الصفحة دي`, `New "${q.trim()}" page inside this one`), head: L('جديد', 'New'), run: async () => { ed.eat(); const p = await tryIt(call('page.create', { parent: ed.id, title: q.trim(), block: false, ...freshOpt() })); if (p) { putPage(p); putInline(ed, schema.nodes.mention.create({ k: 'page', id: p.id, text: p.title, uid: bid() })) } } })
   return out
 }
 
@@ -311,8 +313,8 @@ export const turnItems = (ed: Ed, ids: string[]): Item[] => {
   const now = f && isText(f.node) ? (f.node.attrs.tog && /^h/.test(f.node.attrs.t) ? 't' + f.node.attrs.t : f.node.attrs.t) : f?.node.type.name === 'pre' ? 'pre' : ''
   return [...TURN.map(([t, icon, ar, en, k]): Item => ({ id: t, text: L(ar, en), icon, find: k, on: t === now, f: () => { ed.turn(ids, t); ed.view.focus() } })),
     { sep: true },
-    { text: L('صفحة لوحدها', 'Page'), icon: <FileText />, find: 'page', f: () => { toPage(ed, ids) } },
-    { text: L('بلوك متزامن', 'Synced block'), icon: <RefreshCw />, find: 'synced', f: () => { makeSynced(ed, ids).then((sid) => { if (sid) copySynced(sid) }) } },
+    ...(ed.o.offer ? [] : [{ text: L('صفحة لوحدها', 'Page'), icon: <FileText />, find: 'page', f: () => { toPage(ed, ids) } },
+      { text: L('بلوك متزامن', 'Synced block'), icon: <RefreshCw />, find: 'synced', f: () => { makeSynced(ed, ids).then((sid) => { if (sid) copySynced(sid) }) } }] as Item[]),
     ...[2, 3, 4].map((n): Item => ({ text: n === 2 ? L('عمودين', '2 columns') : L(`${n} أعمدة`, `${n} columns`), icon: <Columns2 />, find: 'columns', off: ids.length < 2, f: () => { inCols(ed, ids, n) } }))]
 }
 /** Splits the chosen blocks over side-by-side columns. */
@@ -334,8 +336,8 @@ async function toPage(ed: Ed, ids: string[]) {
   for (const id of ids) {
     const f = find(ed.state.doc, id)
     if (!f || !isText(f.node)) continue
-    const kids = kidsOf(f.node)
-    const p = await tryIt(call('page.create', { parent: ed.id, title: lineOf(f.node).textContent.slice(0, 500), blocks: kids.map((k) => k.toJSON()), block: false, ...freshOpt() }))
+    const kids = copied(kidsOf(f.node))
+    const p = await tryIt(call('page.create', { parent: ed.id, title: wordsOf(lineOf(f.node)).slice(0, 500), blocks: kids.map((k) => k.toJSON()), block: false, ...freshOpt() }))
     if (!p) return
     putPage(p)
     ed.edit((tr) => { const g = find(tr.doc, id); if (!g) return false; tr.replaceWith(g.pos, g.pos + g.node.nodeSize, schema.nodes.page.create({ id: bid(), pid: p.id, link: false })); return true })
@@ -359,11 +361,11 @@ export function blockItems(ed: Ed, ids: string[], a: Anchor): Item[] {
     { sep: true },
     { text: L('انسخ لينك البلوك', 'Copy link to block'), icon: <Link2 />, off: ids.length > 1, f: () => { linkTo(ed, ids[0]) } },
     { text: L('انسخ', 'Copy'), icon: <Copy />, hint: keys('Mod+C'), f: async () => { if (await copyBlocks(ed, ids)) toast(L('اتنسخ', 'Copied')) } },
-    ...(edit ? [{ text: L('اعمل نسخة', 'Duplicate'), icon: <Copy />, hint: keys('Mod+D'), f: () => { ed.dup(ids) } }, { text: L('انقل لصفحة', 'Move to'), icon: <CornerUpRight />, f: () => { setTimeout(() => moveBlocks(ed, ids, a)) } }, { text: L('امسح', 'Delete'), icon: <Trash2 />, hint: 'Del', danger: true, f: () => ed.remove(ids) }] as Item[] : []),
+    ...(edit ? [{ text: L('اعمل نسخة', 'Duplicate'), icon: <Copy />, hint: keys('Mod+D'), f: () => { ed.dup(ids) } }, ...(ed.o.offer ? [] : [{ text: L('انقل لصفحة', 'Move to'), icon: <CornerUpRight />, f: () => { setTimeout(() => moveBlocks(ed, ids, a)) } }]), { text: L('امسح', 'Delete'), icon: <Trash2 />, hint: 'Del', danger: true, f: () => ed.remove(ids) }] as Item[] : []),
     ...(ed.o.comment && !ed.o.nested ? [{ sep: true }, { text: L('علّق', 'Comment'), icon: <MessageSquare />, hint: keys('Mod+Shift+M'), f: () => comment(ed, ids) }] as Item[] : []),
     ...(edit && aiOn() ? [{ text: L('اسأل المساعد الذكي', 'Ask AI'), icon: <Sparkles />, f: () => ask(ed, 'edit') } as Item] : []),
     ...(edit && isT ? [{ text: L('شيل التنسيق', 'Clear formatting'), icon: <Eraser />, f: () => { ed.edit((tr) => { for (const r of roots(tr.doc, ids)) for (const m of ['b', 'i', 'u', 's', 'code', 'fg', 'bg', 'link']) tr.removeMark(r.pos, r.pos + r.node.nodeSize, schema.marks[m]); turn(tr, ids, 'p', { c: null }); return true }) } } as Item] : []),
-    ...(S.pub?.tasks && f && isText(f.node) ? [{ text: L('اعمل منه مهمة في Tasks', 'Make a DigiTell task'), icon: <SquareCheckBig />, f: () => { const t = lineOf(f.node).textContent; setTimeout(() => import('../tasks.tsx').then((m) => m.taskPop(a, t, (k) => { ed.edit((tr) => { const g = find(tr.doc, ids[0]); if (!g) return false; const s = g.pos + 2, e = s + lineOf(g.node).content.size; if (e > s) tr.addMark(s, e, schema.marks.link.create({ href: k.url })); else tr.insertText(k.title, s).addMark(s, s + k.title.length, schema.marks.link.create({ href: k.url })); return true }) }, ed.id))) } } as Item] : []),
+    ...(S.pub?.tasks && f && isText(f.node) && !ed.o.offer ? [{ text: L('اعمل منه مهمة في Tasks', 'Make a DigiTell task'), icon: <SquareCheckBig />, f: () => { const t = wordsOf(lineOf(f.node)); setTimeout(() => import('../tasks.tsx').then((m) => m.taskPop(a, t, (k) => { ed.edit((tr) => { const g = find(tr.doc, ids[0]); if (!g) return false; const s = g.pos + 2, e = s + lineOf(g.node).content.size; if (e > s) tr.addMark(s, e, schema.marks.link.create({ href: k.url })); else tr.insertText(k.title, s).addMark(s, s + k.title.length, schema.marks.link.create({ href: k.url })); return true }) }, ed.id))) } } as Item] : []),
   ]
 }
 const shutAll = () => { import('../ui.tsx').then((m) => m.closePops()) }
@@ -445,8 +447,16 @@ hooks.key = (ed, e) => {
   if (k === 'm' && e.shiftKey && ed.o.comment) { e.preventDefault(); if (ed.state.selection.empty) comment(ed, ed.current()); else import('../comments.tsx').then((m) => m.newThread(ed, { sel: true })); return true }
   if (k === 'e' && e.shiftKey && ed.o.edit) { e.preventDefault(); toMath(ed); return true }
   if (e.key === '/' && ed.o.edit) { e.preventDefault(); const ids = ed.current(); if (ids.length) { ed.pick(ids); const el = ed.el(ids[0]); if (el) menu(el, blockItems(ed, ids, el), { w: 260, search: L('ابحث عن أمر', 'Search actions') }) } return true }
-  if (k === 'p' && e.shiftKey && ed.o.edit) { e.preventDefault(); const ids = ed.current(); if (ids.length) moveBlocks(ed, ids, ed.el(ids[0])); return true }
+  if (k === 'p' && e.shiftKey && ed.o.edit) { e.preventDefault(); const ids = ed.current(); if (ed.o.offer) hooks.no?.(ed, 'away'); else if (ids.length) moveBlocks(ed, ids, ed.el(ids[0])); return true }
   return false
+}
+/** The suggestions that the words or the block under the pointer belong to. */
+function tagsAt(ed: Ed, e: HTMLElement): string[] {
+  const l: string[] = []
+  for (let x: HTMLElement | null = e; x && x !== ed.view.dom; x = x.parentElement) if (x.dataset.sug) l.push(x.dataset.sug)
+  if (l.length) return [...new Set(l)]
+  const id = (e.closest('[data-id]') as HTMLElement | null)?.dataset.id
+  return id ? ed.sugs().filter((i) => i.blocks.includes(id)).map(tag) : []
 }
 hooks.click = (ed, e) => {
   const t = e.target as Element
@@ -454,6 +464,12 @@ hooks.click = (ed, e) => {
   if (a && ed.view.dom.contains(a) && ed.state.selection.empty) { e.preventDefault(); follow(a.getAttribute('href') || '', e); return true }
   const c = t.closest?.('.cm') as HTMLElement | null
   if (c && ed.state.selection.empty) { const id = c.dataset.cm!; import('../comments.tsx').then((m) => m.openThread(ed.id, id, c)); return false }
+  const g = ed.state.selection.empty && !ed.agreed ? t.closest?.('ins[data-sug], del[data-sug], .s-ins, .s-del, .s-set') as HTMLElement | null : null
+  if (g && ed.view.dom.contains(g) && !t.closest('button, a, input, [data-act]')) {
+    const l = tagsAt(ed, g)
+    // Whoever is still writing a suggestion does not want its card.
+    if (l.length && !(ed.o.offer && l.every((x) => x.startsWith(S.me?.id + ':')))) { import('../suggested.tsx').then((m) => m.openSugs(ed, l, g)); return false }
+  }
   const i = t.closest?.('[data-act=icon]') as HTMLElement | null
   if (i && ed.o.edit) { const id = (i.closest('[data-b]') as HTMLElement).dataset.id!; pickIcon(i, (x) => ed.attrs(id, { icon: x || 'none' })); return true }
   return false
@@ -462,11 +478,12 @@ hooks.click = (ed, e) => {
 export async function dupBlocks(ed: Ed, ids: string[]) {
   const rs = roots(ed.state.doc, ids)
   const own = rs.filter((r) => ['page', 'db'].includes(r.node.type.name) && !r.node.attrs.link && (r.node.attrs.pid || r.node.attrs.db))
-  if (!own.length) { let n: string[] = []; ed.edit((tr) => { const l = rs[rs.length - 1]; const c = rs.map((r) => linked(fresh(r.node))); tr.insert(l.pos + l.node.nodeSize, c); n = c.map((x) => x.attrs.id); return true }); ed.pick(n); return }
+  if (own.length && ed.o.offer) { hooks.no?.(ed, 'holds'); return }
+  if (!own.length) { let n: string[] = []; ed.edit((tr) => { const l = rs[rs.length - 1]; const c = copied(rs.map((r) => r.node)).map((x) => linked(fresh(x))); if (!l || !c.length) return false; tr.insert(l.pos + l.node.nodeSize, c); n = c.map((x) => x.attrs.id); return true }); if (n.length) ed.pick(n); return }
   const map = new Map<string, string>()
   for (const r of own) { const id = r.node.attrs.pid || r.node.attrs.db; const p = await tryIt(call('page.dup', { id, block: false })); if (!p) return; putPage(p); map.set(id, p.id) }
   let n: string[] = []
-  ed.edit((tr) => { const l = roots(tr.doc, ids).pop(); if (!l) return false; const c = rs.map((r) => { const id = r.node.attrs.pid || r.node.attrs.db; const x = fresh(r.node); return map.has(id) ? x.type.create({ ...x.attrs, [x.type.name === 'page' ? 'pid' : 'db']: map.get(id) }) : linked(x) }); tr.insert(l.pos + l.node.nodeSize, c); n = c.map((x) => x.attrs.id); return true })
+  ed.edit((tr) => { const l = roots(tr.doc, ids).pop(); if (!l) return false; const c = copied(rs.map((r) => r.node)).map((b) => { const id = b.attrs.pid || b.attrs.db; const x = fresh(b); return map.has(id) ? x.type.create({ ...x.attrs, [x.type.name === 'page' ? 'pid' : 'db']: map.get(id) }) : linked(x) }); tr.insert(l.pos + l.node.nodeSize, c); n = c.map((x) => x.attrs.id); return true })
   ed.pick(n)
 }
 const linked = (n: any): any => { if ((n.type.name === 'page' || n.type.name === 'db') && !n.attrs.link) return n.type.create({ ...n.attrs, link: true }); if (n.isLeaf || n.isTextblock) return n; const c: any[] = []; n.forEach((x: any) => { c.push(linked(x)) }); return n.type.create(n.attrs, c, n.marks) }

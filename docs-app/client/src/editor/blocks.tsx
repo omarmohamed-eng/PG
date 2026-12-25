@@ -1,9 +1,11 @@
 // Every block that is more than text: pictures, links, files, code, formulas, pages, buttons, tables and the rest.
 import { createElement, memo, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import type { Node } from 'prosemirror-model'
 import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Bell, Captions, ChevronDown, ChevronLeft, ChevronRight, Code, Copy, Download, Eraser, ExternalLink, Eye, FileText, GripHorizontal, GripVertical, Image as ImageI, Link2, Maximize2, MessageSquare, MoreHorizontal, MousePointerClick, Music, Paintbrush, PanelTop, Pencil, Plus, RefreshCw, Settings2, SquareSplitVertical, Trash2, Unlink, Upload, Video, WrapText, X } from 'lucide-react'
 import { CellSelection, TableMap, addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow, moveTableColumn, moveTableRow } from 'prosemirror-tables'
 import { schema, safeLink } from '../../../shared/schema.ts'
+import { resolve, stays, sugOf, waits } from '../../../shared/suggest.ts'
 import { fmtDate, parseWall, startOfDay } from '../../../shared/dates.ts'
 import { plain } from '../../../shared/render.ts'
 import type { DateVal } from '../../../shared/types.ts'
@@ -15,7 +17,7 @@ import { DatePick, pickIcon, colorItems, cname } from '../pickers.tsx'
 import { copyLink, pageItems } from '../actions.tsx'
 import { agentPath, go, openPage } from '../route.ts'
 import { caretIn, find, fresh as freshNode, fromJ, lineOf, newBlk } from './pm.ts'
-import { openTab, tabAt, VIEWS, type BP, type Ed } from './ed.ts'
+import { openTab, runs, tabAt, VIEWS, type BP, type Ed } from './ed.ts'
 import { LANGS } from './code.ts'
 import { embedOf, fullUrl, isUrl, mediaOf, NAMES } from './embeds.ts'
 import { sendInto } from './clip.ts'
@@ -25,12 +27,15 @@ export const useEd = (ed: Ed, t: Parameters<Ed['on']>[0]) => useSyncExternalStor
 /** Blocks that were just added open their own question ("which file?") by themselves. */
 export const justMade = new Set<string>()
 const once = (id: string) => justMade.delete(id)
+/** Whether anything about a block may change. While somebody suggests, that is so for the blocks they are only suggesting to add. */
+const free = (ed: Ed, n: Node) => !ed.o.offer || sugOf(n)?.ins?.by === S.me?.id
 
 /* ---------- drawing them all ---------- */
-const One = memo(({ ed, p }: { ed: Ed; p: any; v: number; e: boolean }) => createElement(p.C, { ed, node: p.node, id: p.node.attrs.id, pos: p.pos, sel: p.sel, set: (a: any) => { const at = p.pos(); if (at < 0) return; ed.edit((tr) => { const n = tr.doc.nodeAt(at); if (!n) return false; tr.setNodeMarkup(at, null, { ...n.attrs, ...a }, n.marks); return true }) } }))
+const One = memo(({ ed, p }: { ed: Ed; p: any; v: number; /** What this person may do here. */ e: string }) => createElement(p.C, { ed, node: ed.shown(p.node), id: p.node.attrs.id, pos: p.pos, sel: p.sel, set: (a: any) => { const at = p.pos(); if (at < 0) return; ed.edit((tr) => { const n = tr.doc.nodeAt(at); if (!n) return false; tr.setNodeMarkup(at, null, { ...n.attrs, ...a }, n.marks); return true }) } }))
 export function Portals({ ed }: { ed: Ed }) {
   useEd(ed, 'ports')
-  return <>{[...ed.portals.values()].map((p) => createPortal(<Safe><One ed={ed} p={p} v={p.v} e={ed.o.edit} /></Safe>, p.dom, p.key))}</>
+  const e = [ed.o.edit, ed.o.offer, ed.agreed].map(Number).join('')
+  return <>{[...ed.portals.values()].map((p) => createPortal(<Safe><One ed={ed} p={p} v={p.v} e={e} /></Safe>, p.dom, p.key))}</>
 }
 
 /* ---------- shared pieces ---------- */
@@ -59,7 +64,7 @@ const ACC: Record<string, string> = { image: 'image/*', video: 'video/*', audio:
 export function askMedia(ed: Ed, id: string, k: string, el: HTMLElement) {
   const up = async () => { const [f] = await pickFiles(ACC[k]); if (f) sendInto(ed, id, f) }
   if (k === 'file' || !ed.o.edit) { up(); return }
-  pop(el, (close) => <MediaAsk k={k} up={() => { close(); up() }} drop={(f) => { close(); sendInto(ed, id, f) }} link={(u) => { close(); const e = k === 'video' && embedOf(u); if (e && e.kind) { ed.edit((tr) => { const f = find(tr.doc, id); if (f) tr.setNodeMarkup(f.pos, schema.nodes.embed, { id, url: u, kind: e.kind }) }) } else ed.attrs(id, { src: u, k: mediaOf(u) || k, name: decodeURIComponent(u.split(/[?#]/)[0].split('/').pop() || '') }) }} />, { w: 360, side: 'bottom' })
+  pop(el, (close) => <MediaAsk k={k} up={() => { close(); up() }} drop={(f) => { close(); sendInto(ed, id, f) }} link={(u) => { close(); const e = k === 'video' && embedOf(u); if (e && e.kind) { ed.edit((tr) => { const f = find(tr.doc, id); if (f) tr.setNodeMarkup(f.pos, schema.nodes.embed, { id, url: u, kind: e.kind, sug: stays(f.node) }) }) } else ed.attrs(id, { src: u, k: mediaOf(u) || k, name: decodeURIComponent(u.split(/[?#]/)[0].split('/').pop() || '') }) }} />, { w: 360, side: 'bottom' })
 }
 function MediaAsk({ k, up, link, drop }: { k: string; up: () => void; link: (u: string) => void; drop: (f: File) => void }) {
   const [t, setT] = useState<'u' | 'l'>('u')
@@ -142,19 +147,20 @@ function Bookmark({ ed, node, id, set }: BP) {
   const a = node.attrs, edit = ed.o.edit
   const [busy, setBusy] = useState(false)
   const [cap, setCap] = useState(false)
-  useEffect(() => { if (!a.url || a.title || !edit || asked.has(id + a.url)) return; asked.add(id + a.url); setBusy(true); call('link.meta', { url: a.url }).then((m) => { if (!ed.dead) set({ title: m.title || new URL(a.url).hostname, desc: m.desc || '', img: m.img || '', fav: m.fav || '' }) }).catch(() => { if (!ed.dead) set({ title: a.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] }) }).finally(() => setBusy(false)) }, [a.url])
+  const may = edit && free(ed, node)
+  useEffect(() => { if (!a.url || a.title || !may || asked.has(id + a.url)) return; asked.add(id + a.url); setBusy(true); call('link.meta', { url: a.url }).then((m) => { if (!ed.dead) set({ title: m.title || new URL(a.url).hostname, desc: m.desc || '', img: m.img || '', fav: m.fav || '' }) }).catch(() => { if (!ed.dead) set({ title: a.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] }) }).finally(() => setBusy(false)) }, [a.url, may])
   if (!a.url) return edit ? <Blank icon={<Link2 size={19} />} text={L('ضيف لينك موقع', 'Add a web bookmark')} open={once(id)} onClick={(el) => pop(el, (close) => <LinkForm yes={L('اعمل كارت للينك', 'Create bookmark')} go={(url) => { close(); set({ url }) }} />, { w: 360, side: 'bottom' })} /> : null
-  const items: Item[] = [{ text: L('شرح', 'Caption'), icon: <Captions />, f: () => setCap(true) }, { text: L('حدّث البيانات', 'Refresh details'), icon: <RefreshCw />, f: () => { asked.delete(id + a.url); set({ title: '', desc: '', img: '', fav: '' }) } }, { text: L('حوّله لعرض مباشر', 'Turn into embed'), icon: <PanelTop />, f: () => ed.edit((tr) => { const f = find(tr.doc, id); if (f) tr.setNodeMarkup(f.pos, schema.nodes.embed, { id, url: a.url, kind: embedOf(a.url).kind, cap: a.cap }) }) }, { text: L('انسخ اللينك', 'Copy link'), icon: <Copy />, f: () => { copyText(a.url) } }, { sep: true }, kill(ed, id)]
+  const items: Item[] = [{ text: L('شرح', 'Caption'), icon: <Captions />, f: () => setCap(true) }, { text: L('حدّث البيانات', 'Refresh details'), icon: <RefreshCw />, off: !may, f: () => { asked.delete(id + a.url); set({ title: '', desc: '', img: '', fav: '' }) } }, { text: L('حوّله لعرض مباشر', 'Turn into embed'), icon: <PanelTop />, f: () => ed.edit((tr) => { const f = find(tr.doc, id); if (f) tr.setNodeMarkup(f.pos, schema.nodes.embed, { id, url: a.url, kind: embedOf(a.url).kind, cap: a.cap, sug: stays(f.node) }) }) }, { text: L('انسخ اللينك', 'Copy link'), icon: <Copy />, f: () => { copyText(a.url) } }, { sep: true }, kill(ed, id)]
   return <figure className="md bm"><a className="bmk" href={safeLink(a.url)} target="_blank" rel="noopener noreferrer"><span className="bmk-t"><b className="ell" dir="auto">{a.title || (busy ? L('بنجيب البيانات', 'Loading details') : a.url)}</b>{a.desc && <span className="bmk-d" dir="auto">{a.desc}</span>}<span className="bmk-u" dir="ltr">{a.fav && <img src={a.fav} alt="" onError={(e) => { e.currentTarget.style.display = 'none' }} />}<span className="ell">{a.url}</span></span></span>{a.img && <img className="bmk-i" src={a.img} alt="" onError={(e) => { e.currentTarget.style.display = 'none' }} />}</a>
     {edit && <div className="b-tools"><Ib tip={L('خيارات', 'More')} onClick={(e: any) => menu(e.currentTarget, items, { w: 210 })}><MoreHorizontal size={15} /></Ib></div>}<Caption v={a.cap} set={(c) => set({ cap: c })} edit={edit} show={cap} /></figure>
 }
 function Embed({ ed, node, id, set }: BP) {
   const a = node.attrs, edit = ed.o.edit
   const [cap, setCap] = useState(false)
-  if (!a.url) return edit ? <Blank icon={<Code size={19} />} text={a.kind && NAMES[a.kind] ? L(`ضيف لينك ${NAMES[a.kind]}`, `Embed ${NAMES[a.kind]}`) : L('اعرض أي موقع هنا: خرايط، فيجما، يوتيوب', 'Embed anything: maps, Figma, YouTube')} open={once(id)} onClick={(el) => pop(el, (close) => <LinkForm yes={L('اعرضه هنا', 'Embed link')} note={L('PDF، خرايط جوجل، جوجل درايف، يوتيوب وغيرهم', 'PDFs, Google Drive, Google Maps, YouTube and more')} go={(url) => { close(); const k = mediaOf(url); if (k) ed.edit((tr) => { const f = find(tr.doc, id); if (f) tr.setNodeMarkup(f.pos, schema.nodes.media, { id, k, src: url, name: url.split('/').pop() }) }); else set({ url, kind: embedOf(url).kind }) }} />, { w: 360, side: 'bottom' })} /> : null
+  if (!a.url) return edit ? <Blank icon={<Code size={19} />} text={a.kind && NAMES[a.kind] ? L(`ضيف لينك ${NAMES[a.kind]}`, `Embed ${NAMES[a.kind]}`) : L('اعرض أي موقع هنا: خرايط، فيجما، يوتيوب', 'Embed anything: maps, Figma, YouTube')} open={once(id)} onClick={(el) => pop(el, (close) => <LinkForm yes={L('اعرضه هنا', 'Embed link')} note={L('PDF، خرايط جوجل، جوجل درايف، يوتيوب وغيرهم', 'PDFs, Google Drive, Google Maps, YouTube and more')} go={(url) => { close(); const k = mediaOf(url); if (k) ed.edit((tr) => { const f = find(tr.doc, id); if (f) tr.setNodeMarkup(f.pos, schema.nodes.media, { id, k, src: url, name: url.split('/').pop(), sug: stays(f.node) }) }); else set({ url, kind: embedOf(url).kind }) }} />, { w: 360, side: 'bottom' })} /> : null
   const e = embedOf(a.url)
   return <figure className="md emb"><Framed src={e.src} r={e.r} h={a.h || e.h} setH={edit ? (h) => set({ h }) : undefined} title={NAMES[e.kind] || a.url} />
-    <div className="b-tools">{ed.o.comment && <Ib tip={L('علّق', 'Comment')} onClick={() => comment(ed, id)}><MessageSquare size={15} /></Ib>}<Ib tip={L('افتح الأصل', 'Open original')} onClick={() => window.open(safeLink(a.url), '_blank', 'noopener')}><ExternalLink size={15} /></Ib>{edit && <Ib tip={L('خيارات', 'More')} onClick={(ev: any) => menu(ev.currentTarget, [{ text: L('شرح', 'Caption'), icon: <Captions />, f: () => setCap(true) }, { text: L('حوّله لكارت لينك', 'Turn into bookmark'), icon: <Link2 />, f: () => ed.edit((tr) => { const f = find(tr.doc, id); if (f) tr.setNodeMarkup(f.pos, schema.nodes.bookmark, { id, url: a.url, cap: a.cap }) }) }, { text: L('انسخ اللينك', 'Copy link'), icon: <Copy />, f: () => { copyText(a.url) } }, { sep: true }, kill(ed, id)], { w: 210 })}><MoreHorizontal size={15} /></Ib>}</div>
+    <div className="b-tools">{ed.o.comment && <Ib tip={L('علّق', 'Comment')} onClick={() => comment(ed, id)}><MessageSquare size={15} /></Ib>}<Ib tip={L('افتح الأصل', 'Open original')} onClick={() => window.open(safeLink(a.url), '_blank', 'noopener')}><ExternalLink size={15} /></Ib>{edit && <Ib tip={L('خيارات', 'More')} onClick={(ev: any) => menu(ev.currentTarget, [{ text: L('شرح', 'Caption'), icon: <Captions />, f: () => setCap(true) }, { text: L('حوّله لكارت لينك', 'Turn into bookmark'), icon: <Link2 />, f: () => ed.edit((tr) => { const f = find(tr.doc, id); if (f) tr.setNodeMarkup(f.pos, schema.nodes.bookmark, { id, url: a.url, cap: a.cap, sug: stays(f.node) }) }) }, { text: L('انسخ اللينك', 'Copy link'), icon: <Copy />, f: () => { copyText(a.url) } }, { sep: true }, kill(ed, id)], { w: 210 })}><MoreHorizontal size={15} /></Ib>}</div>
     <Caption v={a.cap} set={(c) => set({ cap: c })} edit={edit} show={cap} /></figure>
 }
 
@@ -180,9 +186,10 @@ function MathI({ ed, node, set }: BP) {
 }
 
 /* ---------- contents list, path, and pages inside pages ---------- */
+/** The headings as this person reads them: without what is suggested for those who only read, and with it for others. */
 export function headings(ed: Ed): { id: string; l: number; text: string }[] {
-  const o: { id: string; l: number; text: string }[] = []
-  ed.state.doc.descendants((n) => { if (n.type.name === 'blk' && /^h\d$/.test(n.attrs.t)) { const t = plain(lineOf(n).toJSON().content || []); if (t.trim()) o.push({ id: n.attrs.id, l: +n.attrs.t[1], text: t }) } return !n.isTextblock })
+  const o: { id: string; l: number; text: string }[] = [], doc = ed.state.doc
+  ;(waits(doc) ? resolve(doc, () => (ed.agreed ? 'no' : 'yes')) : doc).descendants((n) => { if (n.type.name === 'blk' && /^h\d$/.test(n.attrs.t)) { const t = plain(lineOf(n).toJSON().content || []); if (t.trim()) o.push({ id: n.attrs.id, l: +n.attrs.t[1], text: t }) } return !n.isTextblock })
   const min = Math.min(...o.map((x) => x.l), 4)
   return o.map((x) => ({ ...x, l: x.l - min }))
 }
@@ -258,8 +265,8 @@ function ButtonB({ ed, node, id, set }: BP) {
   const r = useRef<HTMLDivElement>(null)
   const settings = () => import('../db/acts.tsx').then((m) => m.buttonWin({ label: a.label, icon: a.icon, c: a.c, acts: a.acts, page: ed.id }, (v) => set(v)))
   useEffect(() => { if (once(id)) settings() }, [])
-  const run = async () => { if (!a.acts?.length) { if (ed.o.edit) settings(); return } setBusy(true); await (await import('../db/cells.tsx')).runActs(a.acts, { page: ed.id, block: id }); setBusy(false) }
-  return <div className="btnb" ref={r}><button className={cx('btn line c-' + (a.c || 'default'), a.c && a.c !== 'default' && 'tint')} data-go disabled={busy} onClick={run}>{busy ? <Spin size={16} /> : a.icon ? <PIcon icon={a.icon} s={17} /> : <MousePointerClick size={16} />}<span dir="auto">{a.label || L('زرار جديد', 'New button')}</span></button>{ed.o.edit && <Ib className="b-set" tip={L('إعدادات الزرار', 'Edit button')} onClick={settings}><Settings2 size={15} /></Ib>}</div>
+  const run = async () => { if (!a.acts?.length) { if (ed.o.edit && !ed.o.offer) settings(); return } setBusy(true); await (await import('../db/cells.tsx')).runActs(a.acts, { page: ed.id, block: id }); setBusy(false) }
+  return <div className="btnb" ref={r}><button className={cx('btn line c-' + (a.c || 'default'), a.c && a.c !== 'default' && 'tint')} data-go disabled={busy} onClick={run}>{busy ? <Spin size={16} /> : a.icon ? <PIcon icon={a.icon} s={17} /> : <MousePointerClick size={16} />}<span dir="auto">{a.label || L('زرار جديد', 'New button')}</span></button>{ed.o.edit && !ed.o.offer && <Ib className="b-set" tip={L('إعدادات الزرار', 'Edit button')} onClick={settings}><Settings2 size={15} /></Ib>}</div>
 }
 
 /* ---------- one block shown in several places ---------- */
@@ -274,8 +281,8 @@ function Synced({ ed, node, id }: BP) {
   if (!sid || loop) return <div className="broken"><bdi>{L('البلوك المتزامن ده ماينفعش يتعرض هنا.', 'This synced block cannot be shown here.')}</bdi></div>
   const unsync = async () => { const j = await tryIt(call('page.body', { id: sid })); if (!j) return; ed.edit((tr) => { const f = find(tr.doc, id); if (!f) return false; tr.replaceWith(f.pos, f.pos + f.node.nodeSize, fromJ(j.content || []).map(freshNode)); return true }) }
   const copy = async () => { const { copySynced } = await import('./menus.tsx'); copySynced(sid) }
-  return <div className="syncb" data-live><div className="sync-t"><button className="btn sm" onClick={copy}><Copy size={14} />{L('انسخ وزامن', 'Copy and sync')}</button><button className="btn sm" onClick={(e) => { const el = e.currentTarget; call('page.places', { id: sid }).then((l) => { setN(l); menu(el, l.length ? l.map((p: any) => ({ text: p.title || UNTITLED(), icon: <PIcon icon={p.icon} kind={p.kind} />, f: () => openPage(p.id) })) : [{ text: L('هنا بس', 'Only here'), off: true }], { w: 260 }) }).catch(oops) }}><bdi>{n ? L(`في ${n.length} مكان`, `${n.length} places`) : L('موجود فين؟', 'Where else?')}</bdi></button>{ed.o.edit && <Ib tip={L('فك المزامنة', 'Unsync')} onClick={unsync}><Unlink size={14} /></Ib>}</div>
-    {B ? <B id={sid} edit={ed.o.edit} comment={false} nested={ed} dir={ed.o.dir} /> : <Spin />}</div>
+  return <div className="syncb" data-live><div className="sync-t"><button className="btn sm" onClick={copy}><Copy size={14} />{L('انسخ وزامن', 'Copy and sync')}</button><button className="btn sm" onClick={(e) => { const el = e.currentTarget; call('page.places', { id: sid }).then((l) => { setN(l); menu(el, l.length ? l.map((p: any) => ({ text: p.title || UNTITLED(), icon: <PIcon icon={p.icon} kind={p.kind} />, f: () => openPage(p.id) })) : [{ text: L('هنا بس', 'Only here'), off: true }], { w: 260 }) }).catch(oops) }}><bdi>{n ? L(`في ${n.length} مكان`, `${n.length} places`) : L('موجود فين؟', 'Where else?')}</bdi></button>{ed.o.edit && !ed.o.offer && <Ib tip={L('فك المزامنة', 'Unsync')} onClick={unsync}><Unlink size={14} /></Ib>}</div>
+    {B ? <B id={sid} edit={ed.o.edit && !ed.o.offer} comment={false} nested={ed} dir={ed.o.dir} /> : <Spin />}</div>
 }
 
 /* ---------- code ---------- */
@@ -301,13 +308,13 @@ function LiveHtml({ ed, id, code }: { ed: Ed; id: string; code: string }) {
 }
 function CodeHead({ ed, node, id, set }: BP) {
   const a = node.attrs, edit = ed.o.edit
-  const live = a.lang === 'mermaid' || a.lang === 'html'
+  const live = runs(node)
   const [cap, setCap] = useState(false)
   const text = node.textContent
   const shown = useDefer(text)
   // Someone who can only read sees what the code makes, not the tools around it.
   const bare = !edit && live && a.view === 'preview'
-  return <>{!bare && <div className="code-t"><button className="lang" onClick={(e) => { if (edit) menu(e.currentTarget, LANGS.map(([k, t]) => ({ id: k, text: k === 'plain' ? L('نص عادي', 'Plain text') : t, find: k, on: a.lang === k, f: () => { set({ lang: k, ...(k === 'mermaid' ? { view: 'split' } : {}) }); try { localStorage.setItem('dt:lang', k) } catch { /* private window */ } } })), { search: L('ابحث عن لغة', 'Search languages'), w: 220 }) }}>{LANGS.find(([k]) => k === a.lang)?.[1] || a.lang}{edit && <ChevronDown size={13} />}</button><span className="sp" />
+  return <>{!bare && <div className="code-t"><button className="lang" onClick={(e) => { if (edit) menu(e.currentTarget, LANGS.map(([k, t]) => ({ id: k, text: k === 'plain' ? L('نص عادي', 'Plain text') : t, find: k, on: a.lang === k, f: () => { set({ lang: k, ...(k === 'mermaid' ? { view: 'split' } : {}) }); try { localStorage.setItem('dt:lang', k) } catch { /* private window */ } } })), { search: L('ابحث عن لغة', 'Search languages'), w: 220 }) }}>{LANGS.find(([k]) => k === a.lang)?.[1] || a.lang}{edit && <ChevronDown size={13} />}</button><span className="sp" />{a.lang === 'html' && !live && a.view !== 'code' && <small className="dim">{L('هيشتغل بعد الموافقة', 'Runs once it is accepted')}</small>}
     {live && edit && <Ib tip={L('طريقة العرض', 'View')} onClick={(e: any) => menu(e.currentTarget, ([['code', L('الكود', 'Code')], ['preview', L('النتيجة', 'Preview')], ['split', L('الاتنين', 'Split')]] as const).map(([k, t]) => ({ text: t, icon: k === 'code' ? <Code /> : k === 'preview' ? <Eye /> : <SquareSplitVertical />, on: a.view === k, f: () => set({ view: k }) })), { w: 170 })}>{a.view === 'preview' ? <Eye size={15} /> : a.view === 'split' ? <SquareSplitVertical size={15} /> : <Code size={15} />}</Ib>}
     <Ib tip={L('انسخ الكود', 'Copy code')} onClick={async () => { if (await copyText(text)) toast(L('الكود اتنسخ', 'Code copied')) }}><Copy size={15} /></Ib>
     {edit && <Ib tip={L('خيارات', 'More')} onClick={(e: any) => menu(e.currentTarget, [{ text: L('لف السطور الطويلة', 'Wrap long lines'), icon: <WrapText />, sw: a.wrap, f: () => set({ wrap: !a.wrap }) }, { text: L('شرح', 'Caption'), icon: <Captions />, f: () => setCap(true) }, { sep: true }, kill(ed, id)], { w: 220 })}><MoreHorizontal size={15} /></Ib>}</div>}
@@ -327,7 +334,7 @@ function TabsHead({ ed, node, id }: BP) {
   const drop = (i: number) => { if (node.childCount === 1) { ed.remove([id]); return } ed.edit((tr) => { const f = find(tr.doc, id); if (!f) return false; let p = f.pos + 1; for (let k = 0; k < i; k++) p += f.node.child(k).nodeSize; tr.delete(p, p + f.node.child(i).nodeSize); return true }); openTab(ed, id, Math.max(0, i - 1)) }
   const tabs: any[] = []
   node.forEach((c, _o, i) => { tabs.push([c.attrs, i]) })
-  const opts = (i: number, el: any) => menu(el, [{ text: L('غيّر الاسم', 'Rename'), icon: <Pencil />, f: () => setName(i) }, { text: L('أيقونة', 'Icon'), icon: <ImageI />, f: () => setTimeout(() => pickIcon(el, (icon) => setTab(i, { icon }))) }, { text: L('قدّمه', 'Move earlier'), icon: rtl() ? <ArrowRight /> : <ArrowLeft />, off: !i, f: () => swapT(i, -1) }, { text: L('أخّره', 'Move later'), icon: rtl() ? <ArrowLeft /> : <ArrowRight />, off: i === tabs.length - 1, f: () => swapT(i, 1) }, { sep: true }, { text: L('امسح التاب', 'Delete tab'), icon: <Trash2 />, danger: true, f: () => drop(i) }], { w: 190 })
+  const opts = (i: number, el: any) => menu(el, [...(!free(ed, node) ? [] : [{ text: L('غيّر الاسم', 'Rename'), icon: <Pencil />, f: () => setName(i) }, { text: L('أيقونة', 'Icon'), icon: <ImageI />, f: () => setTimeout(() => pickIcon(el, (icon) => setTab(i, { icon }))) }]), { text: L('قدّمه', 'Move earlier'), icon: rtl() ? <ArrowRight /> : <ArrowLeft />, off: !i, f: () => swapT(i, -1) }, { text: L('أخّره', 'Move later'), icon: rtl() ? <ArrowLeft /> : <ArrowRight />, off: i === tabs.length - 1, f: () => swapT(i, 1) }, { sep: true }, { text: L('امسح التاب', 'Delete tab'), icon: <Trash2 />, danger: true, f: () => drop(i) }], { w: 190 })
   return <div className="tabs-h" role="tablist">{tabs.map(([a, i]) => i === name ? <input key={i} className="inp sm" autoFocus defaultValue={a.label} dir="auto" onFocus={(e) => e.target.select()} onBlur={(e) => { setTab(i, { label: e.target.value }); setName(-1) }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur() }} /> : <button key={i} role="tab" aria-selected={i === at} className={cx(i === at && 'on')} onClick={(e) => { if (i === at && edit) opts(i, e.currentTarget); else openTab(ed, id, i) }} onContextMenu={(e) => { if (edit) { e.preventDefault(); opts(i, e.currentTarget) } }}>{a.icon && <PIcon icon={a.icon} s={16} />}<span dir="auto">{a.label || L('تاب', 'Tab')}</span></button>)}{edit && <Ib tip={L('تاب جديد', 'Add tab')} onClick={add}><Plus size={15} /></Ib>}</div>
 }
 
@@ -387,7 +394,7 @@ function Grid({ ed, node, id, set, pos }: BP) {
     const last = row ? m.height - 1 : m.width - 1
     menu(el, [
       ...(i === 0 ? [{ text: row ? L('صف العناوين', 'Header row') : L('عمود العناوين', 'Header column'), sw: row ? node.attrs.head : node.attrs.hcol, f: () => { const t = n(); set(row ? { head: !t.attrs.head } : { hcol: !t.attrs.hcol }) } } as Item, { sep: true }] : []),
-      { text: L('لون', 'Colour'), icon: <Paintbrush />, subW: 210, sub: () => <ColorSub now={null} set={(c) => mark(axis, i, { bg: c ? c.replace('_background', '') : null })} /> },
+      ...(!free(ed, node) ? [] : [{ text: L('لون', 'Colour'), icon: <Paintbrush />, subW: 210, sub: () => <ColorSub now={null} set={(c) => mark(axis, i, { bg: c ? c.replace('_background', '') : null })} /> } as Item]),
       { text: row ? L('صف فوق', 'Insert above') : L('عمود قبله', 'Insert before'), icon: row ? <ArrowUp /> : rtl() ? <ArrowRight /> : <ArrowLeft />, f: () => on(axis, i, row ? addRowBefore : addColumnBefore) },
       { text: row ? L('صف تحت', 'Insert below') : L('عمود بعده', 'Insert after'), icon: row ? <ArrowDown /> : rtl() ? <ArrowLeft /> : <ArrowRight />, f: () => on(axis, i, row ? addRowAfter : addColumnAfter) },
       ...(row ? [{ text: L('اعمل نسخة', 'Duplicate'), icon: <Copy />, f: () => { dupRow(i) } } as Item] : []),

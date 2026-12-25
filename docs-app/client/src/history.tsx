@@ -11,6 +11,7 @@ import { coverStyle } from './pickers.tsx'
 import { auditText, viaName } from './settings.tsx'
 import { levelName } from './spaces.tsx'
 import { Body } from './editor/body.tsx'
+import { editors } from './editor/ed.ts'
 import { newPage, pageDir } from './actions.tsx'
 
 const dayOf = (t: number) => { const d = new Date(t), n = new Date(); return d.toDateString() === n.toDateString() ? L('النهارده', 'Today') : new Date(+n - 864e5).toDateString() === d.toDateString() ? L('امبارح', 'Yesterday') : d.toLocaleDateString(L('ar-EG-u-nu-latn', 'en-GB'), { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== n.getFullYear() ? { year: 'numeric' } : {}) }) }
@@ -32,7 +33,8 @@ function Versions({ id, close }: { id: string; close: () => void }) {
   const p = S.pages.get(id)
   const may = p?.level === 'full' || p?.level === 'edit'
   const back = async () => {
-    if (!(await ask({ title: L('ترجع الصفحة للنسخة دي؟', 'Restore this version?'), text: L('النسخة الحالية هتتحفظ في القايمة، فتقدر ترجع لها في أي وقت.', 'The current version is kept in this list, so you can come back to it.'), yes: L('رجّعها', 'Restore') }))) return
+    const n = [...editors].find((e) => e.id === id && !e.o.json)?.sugs().length
+    if (!(await ask({ title: L('ترجع الصفحة للنسخة دي؟', 'Restore this version?'), text: L('النسخة الحالية هتتحفظ في القايمة، فتقدر ترجع لها في أي وقت.', 'The current version is kept in this list, so you can come back to it.') + (n ? ' ' + L('الاقتراحات اللي مستنية رد هتتشال.', 'Suggestions that still wait are dropped.') : ''), yes: L('رجّعها', 'Restore') }))) return
     setBusy(true)
     const r = await tryIt(call('page.revert', { id: at }))
     setBusy(false)

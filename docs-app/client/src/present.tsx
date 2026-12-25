@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, Moon, Sun, X } from 'lucide-react'
 import type { J } from '../../shared/schema.ts'
+import { agreed } from '../../shared/suggest.ts'
 import { nameOfSlide, slideAt, slidesOf } from '../../shared/slides.ts'
 import type { PageMeta } from '../../shared/types.ts'
 import { L } from './i18n.ts'
@@ -40,7 +41,7 @@ function Show({ id, ed, close }: { id: string; ed: Ed; close: () => void }) {
   useT('page:' + id); useT('look')
   const route = useRoute() as any, first = useRef(route)
   const p = S.pages.get(id)
-  const [slides, setSlides] = useState(() => slidesOf(ed.json().content || [])), [at, setAt] = useState(0), [way, setWay] = useState<1 | -1>(1)
+  const [slides, setSlides] = useState(() => slidesOf(agreed(ed.json()).content || [])), [at, setAt] = useState(0), [way, setWay] = useState<1 | -1>(1)
   const [quiet, setQuiet] = useState(false), [black, setBlack] = useState(false)
   const root = useRef<HTMLDivElement>(null), now = useRef({ at, slides, black }), rest = useRef<ReturnType<typeof setTimeout>>(undefined)
   now.current = { at, slides, black }
@@ -55,7 +56,7 @@ function Show({ id, ed, close }: { id: string; ed: Ed; close: () => void }) {
     let h: ReturnType<typeof setTimeout> | undefined
     const off = ed.on('doc', () => { clearTimeout(h); h = setTimeout(() => {
       if (ed.dead) return
-      const was = new Map(now.current.slides.map((s) => [JSON.stringify(s), s])), l = slidesOf(ed.json().content || []).map((s) => was.get(JSON.stringify(s)) || s)
+      const was = new Map(now.current.slides.map((s) => [JSON.stringify(s), s])), l = slidesOf(agreed(ed.json()).content || []).map((s) => was.get(JSON.stringify(s)) || s)
       const here = now.current.slides[now.current.at - 1], k = here ? here.map((b) => slideAt(l, b.attrs?.id)).find((n) => n >= 0) : undefined
       setSlides(l); setAt(now.current.at === 0 ? 0 : k !== undefined ? k + 1 : Math.min(now.current.at, l.length))
     }, 600) })

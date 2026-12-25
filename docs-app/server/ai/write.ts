@@ -30,7 +30,8 @@ async function put(c: Ctx, id: string, set: AiSet, o: { kind: string; system: st
 }
 def({
   'ai.write': async (c, a) => {
-    const p = need(c.uid, str(a.page, 40), 'content')
+    // Whoever may only comment can still suggest what it wrote.
+    const p = need(c.uid, str(a.page, 40), 'comment')
     const id = str(a.id, 40), kind = ASKS[a.kind] ? String(a.kind) : 'custom'
     const before = chatText(a.before, 60_000), after = chatText(a.after, 60_000), sel = chatText(a.sel, 60_000), ask = chatText(a.ask, 8000), draft = chatText(a.draft, 60_000)
     if (kind === 'custom' && !ask) return bad('empty')

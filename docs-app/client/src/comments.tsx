@@ -1,36 +1,37 @@
 // Comments: threads on words, blocks, columns and whole pages, with mentions, files, reactions and resolving.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, AtSign, Check, CornerDownLeft, Link2, MessageSquare, MessageSquareText, MoreHorizontal, Paperclip, PencilLine, RotateCcw, SmilePlus, Trash2, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowUp, AtSign, Check, CornerDownLeft, Link2, MoreHorizontal, Paperclip, PencilLine, RotateCcw, SmilePlus, Trash2, X } from 'lucide-react'
 import { fold } from '../../shared/engine.ts'
 import { fmtDate } from '../../shared/dates.ts'
 import type { FileVal } from '../../shared/types.ts'
 import { call, copyText, pickFiles, upload } from './api.ts'
 import { ago, fname, iso, L, lang, size, when } from './i18n.ts'
 import { atWork, bump, env, nameOf, oops, person, S, toast, tryIt, UNTITLED, useT } from './store.ts'
-import { ask, bots, cx, Face, Grow, Ib, menu, people, PIcon, pop, retype, Seg, Spin, touch, type Anchor } from './ui.tsx'
+import { ask, bots, cx, Face, Grow, Ib, menu, people, PIcon, pop, retype, Spin, touch, type Anchor } from './ui.tsx'
 import { news } from './live.ts'
 import { pickIcon } from './pickers.tsx'
 import { pagePath } from './route.ts'
-import { blockAt, find, isText, markWords, outline } from './editor/pm.ts'
+import { blockAt, find, isText, markWords } from './editor/pm.ts'
 import type { Ed } from './editor/ed.ts'
-import { jump, lightbox, PageM, PersonCard, useEd } from './editor/blocks.tsx'
+import { lightbox, PageM, PersonCard } from './editor/blocks.tsx'
 import { isBot } from '../../shared/agents.ts'
 
 export type Part = string | { u: string; n: string } | { p: string; n: string } | { d: string }
 export interface Cmt { id: string; thread: string; by: string | null; ct: number; et: number | null; body: Part[]; files: FileVal[]; reacts: Record<string, string[]> }
-export interface Thread { id: string; page: string; block: string | null; quote: string | null; prop: string | null; by: string | null; ct: number; done: number | null; dby: string | null; comments: Cmt[] }
+export interface Thread { id: string; page: string; block: string | null; quote: string | null; prop: string | null; by: string | null; ct: number; done: number | null; dby: string | null; /** Whose suggestion it is about, and which. */ sug?: string | null; comments: Cmt[] }
 
 /* ---------- what is known ---------- */
 const T = new Map<string, Thread[]>()
 const loading = new Map<string, Promise<any>>()
 export const threadsOf = (page: string) => T.get(page) || []
+export const known = (page: string) => T.has(page)
 export function loadThreads(page: string, fresh = false): Promise<Thread[]> {
   if (T.has(page) && !fresh) return Promise.resolve(T.get(page)!)
   let p = loading.get(page)
   if (!p) { p = call('thread.list', { page }).then((l) => { T.set(page, l); bump('threads:' + page); return l }).finally(() => loading.delete(page)); loading.set(page, p) }
   return p
 }
-function put(t: Thread) { const l = T.get(t.page) || []; const i = l.findIndex((x) => x.id === t.id); T.set(t.page, i < 0 ? [...l, t] : l.map((x) => (x.id === t.id ? t : x))); bump('threads:' + t.page) }
+export function put(t: Thread) { const l = T.get(t.page) || []; const i = l.findIndex((x) => x.id === t.id); T.set(t.page, i < 0 ? [...l, t] : l.map((x) => (x.id === t.id ? t : x))); bump('threads:' + t.page) }
 const drop = (page: string, id: string) => { T.set(page, threadsOf(page).filter((x) => x.id !== id)); bump('threads:' + page) }
 news.thread = (m) => { if (!T.has(m.page)) return; if (m.th) put(m.th); else drop(m.page, m.id) }
 
@@ -108,14 +109,14 @@ function One({ m, t, first, may }: { m: Cmt; t: Thread; first: boolean; may: boo
         {!!Object.keys(m.reacts).length && <div className="cm-r">{Object.entries(m.reacts).map(([e, l]) => <button key={e} className={cx(l.includes(S.me?.id) && 'on')} data-tip={l.map(nameOf).join('\n')} onClick={() => react(e)}>{e} <span className="num">{l.length}</span></button>)}</div>}</>}
     </div></div>
 }
-export function ThreadBox({ t, may, page, reply = true, quote = true, onJump, onDone }: { t: Thread; may: boolean; page: string; reply?: boolean; quote?: boolean; onJump?: () => void; onDone?: () => void }) {
+export function ThreadBox({ t, may, page, reply = true, quote = true, bare, onJump, onDone }: { t: Thread; may: boolean; page: string; reply?: boolean; quote?: boolean; /** Part of something else, which settles it. */ bare?: boolean; onJump?: () => void; onDone?: () => void }) {
   useT('work:' + page)
   const [all, setAll] = useState(t.comments.length <= 4)
   const [write, setWrite] = useState(false)
   const l = all ? t.comments : [t.comments[0], ...t.comments.slice(-2)]
   const done = () => tryIt(call('thread.done', { id: t.id, on: !t.done }).then((x) => { put(x); if (x.done) { onDone?.(); toast(L('المناقشة اتقفلت', 'Marked as resolved'), { act: { label: L('افتحها تاني', 'Reopen'), f: () => tryIt(call('thread.done', { id: t.id, on: false }).then(put)) } }) } }))
   return <div className={cx('thr', t.done && 'done')}>
-    {(quote && t.quote) || onJump || S.me?.id ? <div className="thr-q">{quote && t.quote ? <button className="ell2" dir="auto" onClick={onJump}>{t.quote}</button> : <span className="sp">{t.done ? <small className="dim"><Check size={13} /> {L('اتقفلت بواسطة ', 'Resolved by ') + nameOf(t.dby)}</small> : null}</span>}{S.me?.id && <Ib className="s ok" tip={t.done ? L('افتحها تاني', 'Reopen') : L('خلصت', 'Resolve')} onClick={done}>{t.done ? <RotateCcw size={15} /> : <Check size={16} />}</Ib>}</div> : null}
+    {!bare && ((quote && t.quote) || onJump || S.me?.id) ? <div className="thr-q">{quote && t.quote ? <button className="ell2" dir="auto" onClick={onJump}>{t.quote}</button> : <span className="sp">{t.done ? <small className="dim"><Check size={13} /> {L('اتقفلت بواسطة ', 'Resolved by ') + nameOf(t.dby)}</small> : null}</span>}{S.me?.id && <Ib className="s ok" tip={t.done ? L('افتحها تاني', 'Reopen') : L('خلصت', 'Resolve')} onClick={done}>{t.done ? <RotateCcw size={15} /> : <Check size={16} />}</Ib>}</div> : null}
     {l.map((m, i) => <div key={m.id}>{!all && i === 1 && <button className="thr-more" onClick={() => setAll(true)}><bdi>{L(`${t.comments.length - 3} ردود كمان`, `${t.comments.length - 3} more replies`)}</bdi></button>}<One m={m} t={t} first={m === t.comments[0]} may={may} /></div>)}
     {(atWork.get(page) || []).filter((w) => w.thread === t.id).map((w) => <div key={w.id} className="cm-1 cm-w"><Face id={w.id} s={26} tip={false} /><small className="mut"><Spin size={13} />{L(`${iso(nameOf(w.id))} بيشتغل على ده`, `${iso(nameOf(w.id))} is on it`)}</small></div>)}
     {reply && S.me?.id && (write || !touch ? <div className="thr-r"><Face id={S.me.id} s={26} tip={false} /><Composer page={page} small place={L('اكتب رد', 'Reply')} auto={write} send={async (body, files) => { put(await call('comment.add', { thread: t.id, body, files })) }} /></div> : <button className="thr-more" onClick={() => setWrite(true)}><CornerDownLeft size={14} />{L('رد', 'Reply')}</button>)}
@@ -155,11 +156,11 @@ export function newThread(ed: Ed, o: { sel?: boolean; block?: string }) {
     ed.hold(s.from, s.to)
     pop(rect, (close) => <Fresh page={page} close={close} send={async (body, files) => {
       const h = ed.held()
-      const mine = ed.o.edit || !oneBlock
+      const mine = (ed.o.edit && !ed.o.offer) || !oneBlock
       const at = h && oneBlock ? find(ed.state.doc, a.node.attrs.id) : null
       const t = await call('thread.add', { page, block: a.node.attrs.id, quote, body, files, ...(!mine && h && at ? { from: h[0] - at.pos - 2, to: h[1] - at.pos - 2 } : {}) })
       const n = ed.held()
-      if (mine && n && !ed.dead && ed.o.edit) { ed.stop(); ed.view.dispatch(markWords(ed.state, n[0], n[1], t.id)) }
+      if (mine && n && !ed.dead && ed.o.edit && !ed.o.offer) { ed.stop(); ed.view.dispatch(markWords(ed.state, n[0], n[1], t.id)) }
       put(t)
     }} />, { w: 360, cls: 'cm-pop', onClose: () => ed.release() })
     return
@@ -174,44 +175,11 @@ export function threadOn(a: Anchor, o: { page: string; prop?: string }) { pop(a,
 function Fresh({ page, send, close }: { page: string; send: (b: Part[], f: FileVal[]) => Promise<any>; close: () => void }) { return <div className="thr"><div className="thr-r"><Face id={S.me.id} s={26} tip={false} /><Composer page={page} auto small send={async (b, f) => { await send(b, f); close() }} cancel={close} /></div></div> }
 
 /* ---------- on the page ---------- */
-/** Lights the words with open threads, and shows a small mark beside blocks that have some. */
-export function Marks({ ed, off }: { ed: Ed; off?: boolean }) {
-  useT('threads:' + ed.id); useEd(ed, 'doc')
-  const [, again] = useState(0)
-  useEffect(() => { loadThreads(ed.id).catch(() => {}) }, [ed.id])
-  useEffect(() => { const o = new ResizeObserver(() => again((n) => n + 1)); o.observe(ed.view.dom); return () => o.disconnect() }, [ed])
-  const open = threadsOf(ed.id).filter((t) => !t.done)
-  const css = open.filter((t) => t.quote).map((t) => `.cm[data-cm="${t.id}"]`).join(',')
-  const by = useMemo(() => { const m = new Map<string, Thread[]>(); for (const t of open) if (t.block) m.set(t.block, [...(m.get(t.block) || []), t]); return m }, [open.map((t) => t.id + t.comments.length).join()])
-  const [at, setAt] = useState<{ id: string; top: number; n: number }[]>([])
-  useLayoutEffect(() => {
-    const w = ed.view.dom.closest('.body-w')?.getBoundingClientRect()
-    if (!w) return
-    const l: typeof at = []
-    for (const [id, ts] of by) { const e = ed.el(id); if (!e?.offsetHeight) continue; const r = e.getBoundingClientRect(); let top = r.top - w.top; if (l.length && top < l[l.length - 1].top + 26 && top > l[l.length - 1].top - 26) top = l[l.length - 1].top + 26; l.push({ id, top, n: ts.reduce((s, t) => s + t.comments.length, 0) }) }
-    if (JSON.stringify(l) !== JSON.stringify(at)) setAt(l)
-  })
-  if (off) return null
-  return <>{css && <style>{`${css}{background:var(--cm);box-shadow:0 2px 0 var(--cml)}${litT.id ? `.cm[data-cm="${litT.id}"]{background:var(--cm2)!important}` : ''}`}</style>}
-    {at.map((x) => <button key={x.id} className="cm-m" style={{ top: x.top }} aria-label={L('التعليقات', 'Comments')} onClick={(e) => openThread(ed.id, by.get(x.id)![0].id, e.currentTarget, { ed })}><MessageSquareText size={15} /><span className="num">{x.n}</span></button>)}</>
-}
 /** The talk about the page as a whole, under its title. */
 export function PageTalk({ page, may, force }: { page: string; may: boolean; force?: boolean }) {
   useT('threads:' + page)
   useEffect(() => { loadThreads(page).catch(() => {}) }, [page])
-  const l = threadsOf(page).filter((t) => !t.block && !t.prop && !t.done)
+  const l = threadsOf(page).filter((t) => !t.block && !t.prop && !t.sug && !t.done)
   if (!l.length && !force) return null
   return <section className="talk">{l.map((t) => <ThreadBox key={t.id} t={t} page={page} may={mayFullOn(page)} reply={may} />)}{may && !l.length && <div className="thr-r"><Face id={S.me.id} s={26} tip={false} /><Composer page={page} auto={force} place={L('اكتب تعليق على الصفحة', 'Add a comment to the page')} send={async (body, files) => { put(await call('thread.add', { page, body, files })) }} /></div>}</section>
 }
-export function CommentsPanel({ page, ed, may }: { page: string; ed: Ed | null; may: boolean }) {
-  useT('threads:' + page)
-  const [f, setF] = useState<'open' | 'done'>('open')
-  const [wait, setWait] = useState(!T.has(page))
-  useEffect(() => { loadThreads(page, true).catch(oops).finally(() => setWait(false)) }, [page])
-  const order = useMemo(() => { const m = new Map<string, number>(); if (ed && !ed.dead) outline(ed.state.doc, true).forEach((x, i) => m.set(x.node.attrs.id, i)); return m }, [ed, threadsOf(page).length])
-  const l = threadsOf(page).filter((t) => (f === 'done' ? t.done : !t.done)).sort((a, b) => (a.block ? order.get(a.block) ?? 1e6 : -1) - (b.block ? order.get(b.block) ?? 1e6 : -1) || a.ct - b.ct)
-  return <><div className="row pad-s"><Seg value={f} set={setF} list={[['open', L('مفتوحة', 'Open')], ['done', L('خلصت', 'Resolved')]]} /></div>
-    {may && f === 'open' && <div className="thr-r pad-s"><Face id={S.me.id} s={26} tip={false} /><Composer page={page} small place={L('اكتب تعليق على الصفحة', 'Add a comment to the page')} send={async (body, files) => { put(await call('thread.add', { page, body, files })) }} /></div>}
-    <div className="side-l">{wait ? <div className="loading"><Spin /></div> : !l.length ? <div className="empty"><MessageSquare size={26} /><h3>{f === 'open' ? L('مفيش تعليقات مفتوحة', 'No open comments') : L('مفيش تعليقات خلصت', 'No resolved comments')}</h3>{f === 'open' && <p>{L('أو علّم على أي كلام في الصفحة ودوس "علّق".', 'Or select any words on the page and press Comment.')}</p>}</div> : l.map((t) => <div key={t.id} className="card-t"><ThreadBox t={t} page={page} may={mayFullOn(page)} reply={may && !t.done} onJump={t.block && ed ? () => { jump(ed, t.block!) } : undefined} /></div>)}</div></>
-}
-

@@ -823,6 +823,16 @@ test('the list says what each suggestion is, in the order of the page', () => {
   assert.equal(l[1].block, 'b')
   assert.deepEqual(listSugs(page('p:nothing')), [])
 })
+test('the list says what a change of style puts on and takes off', () => {
+  const style = (from: number, to: number, on: boolean, m: string, a?: any): Command => (s, d) => { d?.(on ? s.tr.addMark(from, to, schema.marks[m].create(a)) : s.tr.removeMark(from, to, schema.marks[m])); return true }
+  let s = suggest(writing('p#a:|hello world'), 'me', style(2, 7, true, 'b'))
+  assert.deepEqual(listSugs(s.doc).map((x) => [x.kind, x.was, x.style]), [['style', 'hello', { on: ['b'], off: [] }]])
+  // Another colour is one thing, not one that goes and one that comes.
+  s = writing('p#a:|hello world'); s = s.apply(s.tr.addMark(2, 7, schema.marks.fg.create({ c: 'red' })).addMark(2, 7, schema.marks.i.create()))
+  s = suggest(s, 'me', (st, d) => { d?.(st.tr.removeMark(2, 7, schema.marks.i).addMark(2, 7, schema.marks.fg.create({ c: 'blue' }))); return true })
+  assert.deepEqual(listSugs(s.doc).map((x) => x.style), [{ on: ['fg'], off: ['i'] }])
+  assert.equal(listSugs(suggest(writing('p#a:|hello'), 'me', ...type('x')).doc)[0].style, undefined)
+})
 
 /* ---------- anything at all ---------- */
 /** The page without what differs from one run to the next. */

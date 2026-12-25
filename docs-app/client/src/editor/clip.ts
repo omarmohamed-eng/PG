@@ -5,6 +5,7 @@ import { CellSelection, handlePaste as pasteCells } from 'prosemirror-tables'
 import { schema, bid, cleanDoc, type J } from '../../../shared/schema.ts'
 import { blocksOf, extKind, fromDom, textOf } from '../../../shared/html2blocks.ts'
 import { toHtml, toMd, type RenderO } from '../../../shared/render.ts'
+import { copied, copiedWords } from '../../../shared/suggest.ts'
 import { fmtDate } from '../../../shared/dates.ts'
 import { upload } from '../api.ts'
 import { lang } from '../i18n.ts'
@@ -13,6 +14,7 @@ import { bots, people } from '../ui.tsx'
 import { pagePath } from '../route.ts'
 import { blockAt, build, cutSel, find, flatten, fresh, fromJ, inCell, insertBlocks, isText, lineOf, picked, place, plainSlice, roots, type Drop } from './pm.ts'
 import { hooks, type Ed } from './ed.ts'
+import { strikeFirst } from './offer.ts'
 import { fullUrl, isUrl } from './embeds.ts'
 
 export const MIME = 'application/x-digitell-docs'
@@ -48,19 +50,21 @@ export function selected(ed: Ed): { bs?: Node[]; inl?: Fragment; cells?: Node } 
   return { bs: build(run) }
 }
 const asLinks = (n: Node): Node => { if ((n.type.name === 'page' || n.type.name === 'db') && !n.attrs.link) return n.type.create({ ...n.attrs, link: true }); if (n.isLeaf || n.isTextblock) return n; const c: Node[] = []; n.forEach((x) => { c.push(asLinks(x)) }); return n.copy(Fragment.fromArray(c)) }
+/** A copy holds the words as they read once everything is accepted. Blocks that are cut take what waits on them along to where they go. */
 export function texts(sel: { bs?: Node[]; inl?: Fragment; cells?: Node }, cut = false): { json: string; md: string; html: string } {
   const o = outside()
-  if (sel.inl) { const j = sel.inl.toJSON() as J[]; const p: J = { type: 'blk', attrs: { t: 'p' }, content: [{ type: 'line', content: j }] }; const t = document.createElement('div'); t.innerHTML = toHtml([p], o); return { json: JSON.stringify({ inl: j }), md: toMd([p], o), html: t.firstElementChild?.innerHTML || '' } }
-  if (sel.cells) { const j = sel.cells.toJSON() as J; return { json: JSON.stringify({ bs: [j], cells: true }), md: (j.content || []).map((r) => (r.content || []).map((c) => (c.content || []).map((l) => (l.content || []).map((x) => x.text || x.attrs?.text || '').join('')).join(' ')).join('\t')).join('\n'), html: toHtml([j], o) } }
-  const bs = (cut ? sel.bs! : sel.bs!.map(asLinks)).map((n) => n.toJSON() as J)
-  return { json: JSON.stringify({ bs, cut }), md: bs.length === 1 && bs[0].type === 'pre' ? (bs[0].content || []).map((x) => x.text).join('') : toMd(bs, o), html: toHtml(bs, o) }
+  if (sel.inl) { const j = (copiedWords(sel.inl).toJSON() || []) as J[]; const p: J = { type: 'blk', attrs: { t: 'p' }, content: [{ type: 'line', content: j }] }; const t = document.createElement('div'); t.innerHTML = toHtml([p], o); return { json: JSON.stringify({ inl: j }), md: toMd([p], o), html: t.firstElementChild?.innerHTML || '' } }
+  if (sel.cells) { const j = copied([sel.cells])[0].toJSON() as J; return { json: JSON.stringify({ bs: [j], cells: true }), md: (j.content || []).map((r) => (r.content || []).map((c) => (c.content || []).map((l) => (l.content || []).map((x) => x.text || x.attrs?.text || '').join('')).join(' ')).join('\t')).join('\n'), html: toHtml([j], o) } }
+  const json = (ns: Node[]) => ns.map((n) => n.toJSON() as J), read = copied(sel.bs!), bs = json(cut ? read : read.map(asLinks))
+  return { json: JSON.stringify({ bs: cut ? json(sel.bs!) : bs, cut }), md: bs.length === 1 && bs[0].type === 'pre' ? (bs[0].content || []).map((x) => x.text).join('') : toMd(bs, o), html: toHtml(bs, o) }
 }
 hooks.copy = (ed, e, cut) => {
   const inner = (e.target as Element)?.closest?.('input,textarea')
   if (inner) return false
   const sel = selected(ed)
   if (!sel || !e.clipboardData) return false
-  const t = texts(sel, cut && ed.o.edit)
+  // While suggesting nothing leaves its place, so what is cut is a copy.
+  const t = texts(sel, cut && ed.o.edit && !ed.o.offer)
   e.clipboardData.setData(MIME, t.json)
   e.clipboardData.setData('text/plain', t.md)
   e.clipboardData.setData('text/html', t.html)
@@ -68,7 +72,8 @@ hooks.copy = (ed, e, cut) => {
   e.preventDefault()
   if (cut && ed.o.edit) {
     const ids = ed.picked()
-    if (ids.length) ed.remove(ids); else if (sel.cells) import('prosemirror-tables').then((m) => ed.run(m.deleteCellSelection)); else ed.edit((tr) => cutSel(tr))
+    ed.stop()
+    if (ids.length) ed.remove(ids); else if (ed.o.offer && ed.run(strikeFirst)) ed.view.focus(); else if (sel.cells) import('prosemirror-tables').then((m) => ed.run(m.deleteCellSelection)); else ed.edit((tr) => cutSel(tr))
   }
   return true
 }
@@ -117,6 +122,8 @@ export function pasteBlocks(ed: Ed, js: J[], o: { keep?: boolean } = {}) {
   let ns = fromJ(cleanDoc(js.map(fix)).content || [])
   if (!ns.length) return
   const clash = o.keep ? ns.some((n) => n.attrs.id && find(ed.state.doc, n.attrs.id)) : !late.length
+  // What waits on a block goes along when the block itself does, and nowhere else.
+  if (!o.keep || clash || ed.o.offer) ns = copied(ns)
   if (clash || !late.length) if (!o.keep || clash) ns = ns.map(fresh)
   const p = ed.picked()
   ed.edit((tr) => {
@@ -137,6 +144,7 @@ hooks.paste = (ed, e) => {
   const cd = e.clipboardData
   if (!cd || !ed.o.edit) return false
   e.preventDefault()
+  if (!(ed.state.selection instanceof CellSelection)) ed.strike()
   const raw = cd.getData('text/plain').replace(/\r\n?/g, '\n')
   const $f = ed.state.selection.$from
   const plain = plainNext.on
@@ -189,12 +197,14 @@ function cellsIn(ed: Ed, t: J): boolean {
 
 /* ---------- files ---------- */
 export async function sendInto(ed: Ed, id: string, f: File) {
+  const raw = !ed.o.offer
   ed.ups.set(id, { p: 0, url: /^(image|video)\//.test(f.type) ? URL.createObjectURL(f) : undefined })
   ed.emit('ups')
   try {
     const r = await upload(f, { ws: S.ws.id, page: ed.id, on: (p) => { const u = ed.ups.get(id); if (u) { u.p = p; ed.emit('ups') } } })
-    if (!ed.dead) ed.attrs(id, { src: r.url, name: r.name, size: r.size, mime: r.mime, k: extKind(r.name, r.mime) })
-  } catch (e) { oops(e); if (!ed.dead) ed.remove([id]) }
+    // It is a suggestion only if it was one when the file was chosen.
+    if (!ed.dead) ed.attrs(id, { src: r.url, name: r.name, size: r.size, mime: r.mime, k: extKind(r.name, r.mime) }, raw)
+  } catch (e) { oops(e); const b = !ed.dead && find(ed.state.doc, id); if (b && !b.node.attrs.src) ed.remove([id]) }
   const u = ed.ups.get(id)
   // The local copy stays a little longer, so the picture does not blink while the real one loads.
   setTimeout(() => { if (u?.url) URL.revokeObjectURL(u.url); ed.ups.delete(id); if (!ed.dead) ed.emit('ups') }, 1500)

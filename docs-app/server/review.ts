@@ -10,6 +10,7 @@ import { onDaily, onTick } from './auto.ts'
 import { onAsked, upToDate } from './docs.ts'
 import { hears, notify } from './notify.ts'
 import { arr, def, str } from './rpc.ts'
+import { toPage } from './rt.ts'
 import { circle, closeTalk, openTalk } from './social.ts'
 
 /** Whoever suggests is left to finish before others hear of it, but not for hours. */
@@ -55,6 +56,7 @@ def({
       }
     })
     for (const s of done) closeTalk(p.id, s, c.uid)
+    if (done.length) toPage(p.id, { t: 'sugs', page: p.id })
     return { n: done.length }
   },
 })

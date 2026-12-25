@@ -10,7 +10,7 @@ import { InputRule, inputRules } from 'prosemirror-inputrules'
 import { CellSelection, columnResizing, goToNextCell, tableEditing, TableView, updateColumnsOnResize } from 'prosemirror-tables'
 import { absolutePositionToRelativePosition, initProseMirrorDoc, redo, relativePositionToAbsolutePosition, undo, yCursorPlugin, ySyncPlugin, ySyncPluginKey, yUndoPlugin, yUndoPluginKey } from 'y-prosemirror'
 import { bid, dirOf, schema, type J, type TextType } from '../../../shared/schema.ts'
-import { answered, listSugs, said, type Item, type No } from '../../../shared/suggest.ts'
+import { answered, listSugs, said, sugOf, waits, type Item, type No } from '../../../shared/suggest.ts'
 import type { Doc } from '../live.ts'
 import { S } from '../store.ts'
 import { keyOf, L, rtl } from '../i18n.ts'
@@ -35,8 +35,8 @@ export const hooks = {
   drop: null as null | ((ed: Ed, e: DragEvent) => boolean),
   click: null as null | ((ed: Ed, e: MouseEvent) => boolean),
   key: null as null | ((ed: Ed, e: KeyboardEvent) => boolean),
-  /** Something was done that cannot be suggested. */
-  no: null as null | ((ed: Ed, why: No) => void),
+  /** Something was done that cannot be suggested. "away" is taking something to another page. */
+  no: null as null | ((ed: Ed, why: No | 'away') => void),
 }
 
 export { dirOf }
@@ -70,6 +70,7 @@ const keepCaret = () => new Plugin<Caret>({
   },
 })
 
+const older = new WeakMap<Node, Node>()
 /** Every page that is open in this tab, for work that ends while another page is showing. */
 export const editors = new Set<Ed>()
 export class Ed {
@@ -108,7 +109,7 @@ export class Ed {
       editable: () => this.o.edit,
       // Room around the line being written when the page scrolls to it: the top bar and the keyboard's own row are close by.
       scrollThreshold: { top: 12, bottom: 28, left: 0, right: 0 }, scrollMargin: { top: 30, bottom: 60, left: 0, right: 0 },
-      attributes: () => ({ class: 'pbody' + (this.o.edit ? '' : ' ro') + (this.o.offer ? ' is-offer' : this.d && !this.o.edit && !this.o.comment ? ' is-agreed' : ''), dir: this.baseDir(), spellcheck: S.me?.prefs?.spell === false ? 'false' : 'true', 'aria-label': L('محتوى الصفحة', 'Page content'), ...(this.o.nested ? { 'data-nested': '1' } : {}) }),
+      attributes: () => ({ class: 'pbody' + (this.o.edit ? '' : ' ro') + (this.o.offer ? ' is-offer' : this.agreed ? ' is-agreed' : ''), dir: this.baseDir(), spellcheck: S.me?.prefs?.spell === false ? 'false' : 'true', 'aria-label': L('محتوى الصفحة', 'Page content'), ...(this.o.nested ? { 'data-nested': '1' } : {}) }),
       nodeViews: this.views(),
       handleKeyDown: (_v, e) => this.key(e),
       handlePaste: (_v, e) => !!hooks.paste?.(this, e),
@@ -151,7 +152,7 @@ export class Ed {
     if (mine && mine.some((i) => !this.sugs().some((x) => x.by === i.by && x.id === i.id))) yUndoPluginKey.getState(this.state)?.undoManager?.clear()
   }
   /** While suggesting: strikes what is selected over several lines, or with "all" any selected words, and leaves the caret after it. */
-  private strike(all = false): boolean {
+  strike(all = false): boolean {
     const s = this.view.state
     if (!this.o.offer) return false
     if (strikeFirst(s, (tr) => this.view.dispatch(tr))) return true
@@ -174,7 +175,25 @@ export class Ed {
     return true
   }
   baseDir(): 'rtl' | 'ltr' { return this.o.dir === 'rtl' || this.o.dir === 'ltr' ? this.o.dir : rtl() ? 'rtl' : 'ltr' }
-  set(o: Partial<EdO>) { const was = this.o; this.o = { ...this.o, ...o }; if (was.edit !== this.o.edit || was.offer !== this.o.offer || was.dir !== this.o.dir || was.comment !== this.o.comment) { this.view.setProps({}); if (was.dir !== this.o.dir) this.emptyDirs(true); this.emit('edit', 'ports') } }
+  set(o: Partial<EdO>) {
+    const was = this.o, plain = this.agreed, now = (this.o = { ...was, ...o })
+    if (was.edit === now.edit && was.offer === now.offer && was.dir === now.dir && was.comment === now.comment) return
+    if (was.offer !== now.offer) this.stop()
+    // Blocks that something is suggested about look different to those who only read.
+    this.view.setProps(plain !== this.agreed && waits(this.state.doc) ? { nodeViews: this.views() } : {})
+    if (was.dir !== now.dir) this.emptyDirs(true)
+    this.emit('edit', 'ports')
+  }
+  /** Whoever only reads sees the page as it was agreed, without what waits on it. */
+  get agreed() { return !!this.d && !this.o.edit && !this.o.comment }
+  /** A block as this person sees it. */
+  shown(n: Node): Node {
+    const g = this.agreed && sugOf(n)?.set
+    if (!g) return n
+    let o = older.get(n)
+    if (!o) older.set(n, (o = n.type.create({ ...n.attrs, ...g.was, id: n.attrs.id }, n.content, n.marks)))
+    return o
+  }
   destroy() { this.dead = true; editors.delete(this); this.view.destroy(); this.portals.clear(); for (const u of this.ups.values()) if (u.url) URL.revokeObjectURL(u.url) }
   get state() { return this.view.state }
   json(): J { return this.view.state.doc.toJSON() as J }
@@ -217,7 +236,8 @@ export class Ed {
   undo() { this.run(undo as any) }
   redo() { this.run(redo as any) }
   el(id: string): HTMLElement | null { return this.view.dom.querySelector(`[data-id="${CSS.escape(id)}"]`) }
-  attrs(id: string, a: Record<string, any>) { this.edit((tr) => { const f = find(tr.doc, id); if (!f) return false; tr.setNodeMarkup(f.pos, null, { ...f.node.attrs, ...a }); return true }, { stop: false }) }
+  /** "raw" changes the page itself, also while this person suggests. */
+  attrs(id: string, a: Record<string, any>, raw = false) { this.edit((tr) => { const f = find(tr.doc, id); if (!f) return false; tr.setNodeMarkup(f.pos, null, { ...f.node.attrs, ...a }); if (raw) tr.setMeta('raw', true); return true }, { stop: false }) }
   picked() { return picked(this.state) }
   pick(ids: string[] | null, a?: string, hd?: string) { this.view.dispatch(pickBlocks(this.state.tr, ids, a, hd)); if (ids?.length && !this.view.hasFocus()) this.view.focus() }
   /** The blocks a command is about: the chosen ones, or the one with the cursor. */
@@ -533,8 +553,8 @@ class TextView implements NodeView {
     this.dom.dataset.b = '1'
     this.paint(n)
   }
-  paint(n: Node) {
-    const a = n.attrs, d = this.dom, line = lineOf(n)
+  paint(b: Node) {
+    const n = this.ed.shown(b), a = n.attrs, d = this.dom, line = lineOf(n)
     if (d.dataset.t !== a.t) d.dataset.t = a.t
     if (d.dataset.id !== a.id) d.dataset.id = a.id || ''
     sameC(d, a.c)
@@ -628,15 +648,18 @@ class HeadView implements NodeView {
     this.paint(n)
     ed.portals.set(key, this.p); ed.emit('ports')
   }
-  paint(n: Node) {
+  paint(b: Node) {
+    const n = this.ed.shown(b)
     this.dom.dataset.id = n.attrs.id || ''
-    if (n.type.name === 'pre') { this.dom.dataset.wrap = n.attrs.wrap ? '1' : '0'; this.dom.dataset.view = n.attrs.lang === 'mermaid' || n.attrs.lang === 'html' ? n.attrs.view : 'code' } else { const at = Math.min(tabAt.get(n.attrs.id) || 0, n.childCount - 1); this.dom.dataset.at = String(at) }
+    if (n.type.name === 'pre') { this.dom.dataset.wrap = n.attrs.wrap ? '1' : '0'; this.dom.dataset.view = runs(n) ? n.attrs.view : 'code' } else { const at = Math.min(tabAt.get(n.attrs.id) || 0, n.childCount - 1); this.dom.dataset.at = String(at) }
   }
   update(n: Node) { if (n.type !== this.node.type) return false; this.node = n; this.paint(n); if (n !== this.p.node) { this.p = { ...this.p, node: n, v: this.p.v + 1 }; this.ed.portals.set(this.p.key, this.p); this.ed.emit('ports') } return true }
   stopEvent(e: Event) { return this.head.contains(e.target as Element) }
   ignoreMutation(m: ViewMutationRecord) { if (m.type === 'selection') return false; return this.head.contains(m.target) || (m.type === 'attributes' && !this.contentDOM.contains(m.target)) || (m.type === 'attributes' && m.target === this.contentDOM) }
   destroy() { this.ed.portals.delete(this.p.key); this.ed.emit('ports') }
 }
+/** Whether code shows what it makes beside itself. HTML that is only suggested does not run before somebody accepted it. */
+export const runs = (n: Node) => n.attrs.lang === 'mermaid' || (n.attrs.lang === 'html' && !sugOf(n)?.ins)
 /** Which tab is open, on this device. */
 export const tabAt = new Map<string, number>()
 export function openTab(ed: Ed, id: string, i: number) { tabAt.set(id, i); const e = ed.el(id); if (e) e.dataset.at = String(i); ed.emit('state') }
@@ -701,7 +724,7 @@ class GridView extends TableView {
     ed.portals.set(key, this.p); ed.emit('ports')
     this.paint(n)
   }
-  paint(n: Node) { this.dom.dataset.id = n.attrs.id || ''; this.table.dataset.head = n.attrs.head ? '1' : '0'; this.table.dataset.hcol = n.attrs.hcol ? '1' : '0'; this.table.dataset.fit = n.attrs.fit ? '1' : '0' }
+  paint(b: Node) { const n = this.ed.shown(b); this.dom.dataset.id = n.attrs.id || ''; this.table.dataset.head = n.attrs.head ? '1' : '0'; this.table.dataset.hcol = n.attrs.hcol ? '1' : '0'; this.table.dataset.fit = n.attrs.fit ? '1' : '0' }
   update(n: Node) { if (n.type !== this.node.type) return false; this.node = n; updateColumnsOnResize(n, this.colgroup as any, this.table, 120); this.paint(n); if (n !== this.p.node) { this.p = { ...this.p, node: n, v: this.p.v + 1 }; this.ed.portals.set(this.p.key, this.p); this.ed.emit('ports') } return true }
   stopEvent(e: Event) { return this.tools.contains(e.target as Element) }
   ignoreMutation(m: ViewMutationRecord) { if (m.type === 'selection') return false; return this.tools.contains(m.target) || (m.type === 'attributes' && !this.contentDOM.contains(m.target)) || this.colgroup.contains(m.target) }

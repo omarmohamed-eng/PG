@@ -8,7 +8,7 @@ import { drag, edgeScroll, Ib, isMac, menu, popOpen, touch } from '../ui.tsx'
 import { moveTo } from '../actions.tsx'
 import { pageDrop } from '../shell.tsx'
 import { caretIn, find, isText, kidsOf, lineOf, move, newBlk, pickBlocks, place, roots, type Drop } from './pm.ts'
-import type { Ed } from './ed.ts'
+import { hooks, type Ed } from './ed.ts'
 import { blockItems, sendBlocks } from './menus.tsx'
 import { dropAt } from './clip.ts'
 
@@ -126,6 +126,7 @@ function dragBlocks(e: React.PointerEvent, ed: Ed, ids: string[], tap: () => voi
     leaf?.classList.remove('into')
     if (!moved) { if (ev) tap(); return }
     if (!ev) return
+    if ((into || l?.page || (l && l.ed !== ed)) && (ed.o.offer || l?.ed.o.offer)) { hooks.no?.(ed.o.offer ? ed : l!.ed, 'away'); return }
     if (into) { sendBlocks(ed, ids, into); return }
     if (!l) return
     if (l.page) { sendBlocks(ed, ids, l.page); return }
@@ -166,7 +167,7 @@ pageDrop.drop = (_ev, id) => {
   if (!l?.to || l.ed.id === id) return
   const b = bid()
   l.ed.edit((tr) => place(tr, [schema.nodes.page.create({ id: b, pid: id, link: true })], l.to!))
-  toast(L(`اتحط لينك لصفحة "${refOf(id)?.title || UNTITLED()}"`, `Linked "${refOf(id)?.title || UNTITLED()}" here`), { act: { label: L('انقلها هنا', 'Move it here'), f: () => { l.ed.remove([b]); moveTo(id, { parent: l.ed.id }) } } })
+  toast(L(`اتحط لينك لصفحة "${refOf(id)?.title || UNTITLED()}"`, `Linked "${refOf(id)?.title || UNTITLED()}" here`), l.ed.o.offer ? {} : { act: { label: L('انقلها هنا', 'Move it here'), f: () => { l.ed.remove([b]); moveTo(id, { parent: l.ed.id }) } } })
 }
 
 /* ---------- the handle ---------- */

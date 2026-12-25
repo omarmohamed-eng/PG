@@ -72,7 +72,7 @@ const Post = memo(function Post({ x, r, props }: { x: { current: Vw }; r: Row; p
   useEffect(() => { if (near) loadThreads(r.id).catch(() => {}) }, [near])
   useEffect(() => { if (!near || r.empty) return; let on = true; const t = setTimeout(() => call('page.body', { id: r.id }).then((d) => on && setDoc(d)).catch(() => {}), doc ? 1500 : 0); return () => { on = false; clearTimeout(t) } }, [near, r.et])
   useEffect(() => { if (!inn.current) return; const o = new ResizeObserver(() => setLong((inn.current?.offsetHeight || 0) > 430)); o.observe(inn.current); return () => o.disconnect() }, [!!doc])
-  const l = threadsOf(r.id).reduce((n, t) => n + (t.done ? 0 : t.comments.length), 0)
+  const l = threadsOf(r.id).reduce((n, t) => n + (t.done || t.sug ? 0 : t.comments.length), 0)
   return <article className="post" data-r={r.id} ref={box}>
     {r.cover && <div className="post-c" style={coverStyle(r.cover)} />}
     <header className="row"><Face id={r.cb} s={32} /><div className="sp"><b className="ell" dir="auto">{nameOf(r.cb)}</b><small className="dim">{ago(r.ct)}</small></div><Ib tip={L('خيارات', 'Options')} onClick={(e: any) => rowMenu(e.currentTarget, x.current, [r.id])}><MoreHorizontal size={17} /></Ib></header>

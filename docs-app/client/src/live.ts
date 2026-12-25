@@ -90,6 +90,7 @@ function take(m: any) {
     case 'views': S.views.set(m.owner, m.views); bump('views:' + m.owner); break
     case 'joined': docs.get(m.id)?.joined(); break
     case 'thread': news.thread(m); bump('threads:' + m.page); break
+    case 'sugs': bump('sugs:' + m.page); break
     case 'notif': if (!m.n.ws || m.n.ws === S.ws?.id) { S.unread = m.unread; bump('inbox') } news.notif(m.n); if (S.me?.prefs.desk || S.me?.prefs.sound) import('./nudge.ts').then((x) => x.nudge(m.n)); break
     case 'unread': if (m.ws === S.ws?.id) { S.unread = m.n; bump('inbox') } break
     case 'team': boot(S.ws?.id).catch(() => {}); break

@@ -9,7 +9,7 @@ import { lite, peopleOf, safeWs, slot, spaceOut } from './pages.ts'
 import { cleanAi } from './ai/client.ts'
 import { cleanBrand, cleanFirst } from './brand.ts'
 import { arr, audit, bad, def, email, limit, methods, obj, oneOf, optStr, secret, sha, str } from './rpc.ts'
-import { conns, endSignIns, send, toUser, toWs } from './rt.ts'
+import { endSignIns, toPage, toUser, toWs } from './rt.ts'
 import { editDoc, upToDate } from './docs.ts'
 import { search } from './find.ts'
 import { hears, noteOut, notify, unread } from './notify.ts'
@@ -19,7 +19,7 @@ import { saidTo } from './keep.ts'
 
 /* ---------- comments ---------- */
 const threadOut = (t: any) => ({ ...t, comments: all('SELECT * FROM comments WHERE thread=? ORDER BY ct', t.id).map((m) => ({ ...m, body: js(m.body, []), files: js(m.files, []), reacts: js(m.reacts, {}) })) })
-const tell = (page: string, thread: string) => { const t = get('SELECT * FROM threads WHERE id=?', thread); for (const c of conns) if (c.docs.has(page) && can(levelFor(c.uid, page, { link: true }), 'view')) send(c, { t: 'thread', page, id: thread, th: t ? threadOut(t) : null }) }
+const tell = (page: string, thread: string) => { const t = get('SELECT * FROM threads WHERE id=?', thread); toPage(page, { t: 'thread', page, id: thread, th: t ? threadOut(t) : null }) }
 /** A comment is a list of parts: plain text, and people or pages mentioned in it. */
 const bodyOf = (b: any): any[] => arr(b, 400).map((x) => (typeof x === 'string' ? x.slice(0, 5000) : x?.u ? { u: String(x.u).slice(0, 40), n: String(x.n || '').slice(0, 100) } : x?.p ? { p: String(x.p).slice(0, 40), n: String(x.n || '').slice(0, 200) } : x?.d ? { d: String(x.d).slice(0, 20) } : '')).filter((x) => x !== '')
 export const bodyText = (b: any[]) => b.map((x) => (typeof x === 'string' ? x : x.u ? '@' + x.n : x.p ? x.n : x.d || '')).join('')

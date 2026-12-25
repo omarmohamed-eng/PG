@@ -78,7 +78,7 @@ async function put() {
   const day = new Date(v.day), two = (n: number) => String(n).padStart(2, '0'), stamp = `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}T${two(day.getHours())}:${two(day.getMinutes())}`
   const more = [...(notes.length ? [tab(L('ملاحظاتي', 'My notes'), notes)] : []), ...(v.said.length ? [tab(L('الكلام كله', 'Transcript'), talk(v.said))] : [])]
   const body: J[] = more.length ? [{ type: 'tabs', attrs: { id: bid() }, content: [tab(L('الملخص', 'Summary'), min), ...more] }] : min
-  const ed = [...editors].find((e) => e.id === v.page && e.o.edit && !e.o.nested && !e.dead)
+  const ed = [...editors].find((e) => e.id === v.page && e.o.edit && !e.o.offer && !e.o.nested && !e.dead)
   const head = ed?.isBlank() ? [] : await richBlocks(`## ${L('اجتماع', 'Meeting')} <mention date="${stamp}">`), all = [...head, ...body]
   try {
     if (ed) {

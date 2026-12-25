@@ -6,6 +6,7 @@ import { TextSelection } from 'prosemirror-state'
 import { ArrowUp, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, CornerDownLeft, FilePlus2, Languages, Lightbulb, List, ListChecks, ListTree, Maximize2, Minimize2, MoreHorizontal, NotebookPen, PenLine, Pilcrow, RefreshCw, Replace, Smile, Sparkles, SpellCheck, Table2, TextQuote, Trash2, TriangleAlert, WandSparkles } from 'lucide-react'
 import type { J } from '../../shared/schema.ts'
 import { diffDocs } from '../../shared/diff.ts'
+import { copied, copiedWords } from '../../shared/suggest.ts'
 import { toHtml } from '../../shared/render.ts'
 import { ApiError, call } from './api.ts'
 import { errText, L, rtl } from './i18n.ts'
@@ -27,12 +28,13 @@ export function AiWriter() {
 /* ---------- what it is about ---------- */
 interface Around { sel: string; js: J[]; before: string; after: string; plain: boolean }
 function around(j: Job): Around {
-  const { ed } = j, doc = ed.state.doc, md = (ns: any[]) => richMd(ns.map((n) => n.toJSON() as J))
+  // It reads what is there with every suggestion accepted.
+  const { ed } = j, doc = ed.state.doc, json = (ns: any[]) => copied(ns).map((n) => n.toJSON() as J), md = (ns: any[]) => richMd(json(ns))
   const rs = j.ids.length ? roots(doc, j.ids) : [], held = ed.held(), at = ed.keptAt() ?? ed.state.selection.to
   const [from, to] = rs.length ? [rs[0].pos, rs[rs.length - 1].pos + rs[rs.length - 1].node.nodeSize] : held || [at, at]
   let js: J[] = []
-  if (rs.length) js = rs.map((r) => r.node.toJSON() as J)
-  else if (held && j.kind !== 'write' && j.kind !== 'sum') { const s = selected(ed); js = s?.bs ? s.bs.map((n) => n.toJSON() as J) : s?.cells ? [s.cells.toJSON() as J] : s?.inl ? [{ type: 'blk', attrs: { t: 'p' }, content: [{ type: 'line', content: s.inl.toJSON() as J[] }] }] : [] }
+  if (rs.length) js = json(rs.map((r) => r.node))
+  else if (held && j.kind !== 'write' && j.kind !== 'sum') { const s = selected(ed); js = s?.bs ? json(s.bs) : s?.cells ? json([s.cells]) : s?.inl ? [{ type: 'blk', attrs: { t: 'p' }, content: [{ type: 'line', content: (copiedWords(s.inl).toJSON() || []) as J[] }] }] : [] }
   const b: any[] = [], a: any[] = []
   let p = 0
   for (const n of childrenOf(doc)) {
@@ -130,7 +132,7 @@ function Writer({ j }: { j: Job }) {
   }
   /** Puts the text in the page, as one step that Ctrl+Z takes back. */
   const take = async (how: 'replace' | 'below' | 'here') => {
-    const hold = (id: string) => (find(ed.state.doc, id)?.node.toJSON() as J) || null
+    const hold = (id: string) => { const n = find(ed.state.doc, id)?.node; return (n && (copied([n])[0]?.toJSON() as J)) || null }
     const ns = fromJ(await richBlocks(text, hold)).map(fresh)
     if (!ns.length || ed.dead) { shutWriter(); return }
     const held = ed.held(), pos = ed.keptAt(), one = ns.length === 1 && isText(ns[0]) && ns[0].attrs.t === 'p' && ns[0].childCount === 1

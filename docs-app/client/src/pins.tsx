@@ -14,7 +14,8 @@ import { Body } from './editor/body.tsx'
 import { L } from './i18n.ts'
 import { usePage } from './page.tsx'
 import { openPage } from './route.ts'
-import { S, UNTITLED, type DbState } from './store.ts'
+import { S, UNTITLED, useT, type DbState } from './store.ts'
+import { suggesting } from './suggested.tsx'
 import { cx, Ib, PIcon, Safe } from './ui.tsx'
 
 /** What stands here is gone or closed. The person who put it here is told; anyone who got it from the company sees nothing. */
@@ -41,10 +42,11 @@ function Shown({ d, v, n }: { d: DbState; v: View; n: number }) {
 }
 export function PinPage({ p }: { p: HomePart }) {
   const id = p.page!, { p: q, err } = usePage(id, true)
+  useT('suggest')
   if (err && !q) return <Gone p={p} text={err.code === 'no_access' ? L('ماعندكش صلاحية للصفحة دي.', 'You do not have access to this page.') : L('الصفحة دي اتمسحت أو اتنقلت.', 'This page was deleted or moved.')} />
   if (q?.trashed) return <Gone p={p} text={L('الصفحة دي في المهملات.', 'This page is in the trash.')} />
   const dir = pageDir(q?.title || '', q)
   return <section className="dw pin-p"><Head icon={q?.icon} kind="page" title={q?.title || UNTITLED()} open={(e) => openPage(id, e)} />
-    <div className="pin-in">{q ? <div className={cx('pg', 'f-' + (q.opt.font || 'sans'), q.opt.small && 'small')} dir={dir}><Body id={id} edit={mayEdit(q) && !q.opt.lock} comment={false} dir={dir} /></div> : <div className="skel" aria-hidden><i /><i /><i /></div>}</div></section>
+    <div className="pin-in">{q ? <div className={cx('pg', 'f-' + (q.opt.font || 'sans'), q.opt.small && 'small')} dir={dir}><Body id={id} edit={mayEdit(q) && !q.opt.lock} offer={suggesting(id)} comment={false} dir={dir} /></div> : <div className="skel" aria-hidden><i /><i /><i /></div>}</div></section>
 }
 export const Pin = ({ p }: { p: HomePart }): ReactNode => <Safe small>{p.db ? <PinView p={p} /> : <PinPage p={p} />}</Safe>

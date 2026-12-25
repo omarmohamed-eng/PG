@@ -1,6 +1,6 @@
 # DigiTell Docs
 
-Pages, databases, templates and a company wiki in one place, on our own server: a block editor people write in together, databases with eleven kinds of view, formulas, automations, forms, published sites, imports from Notion, Excel and Word, exports to PDF and Word, twenty ready templates, meeting notes, tables that follow outside sources, calendar links, pages shown as slides, a browser button that saves any web page, an API, an assistant, and agents that work by themselves at a set time, when something changes, or when somebody calls them. Arabic and English, light and dark, computer and phone.
+Pages, databases, templates and a company wiki in one place, on our own server: a block editor people write in together, databases with eleven kinds of view, formulas, automations, forms, published sites, imports from Notion, Excel and Word, exports to PDF and Word, edits that are only suggested until somebody accepts them, twenty ready templates, meeting notes, tables that follow outside sources, calendar links, pages shown as slides, a browser button that saves any web page, an API, an assistant, and agents that work by themselves at a set time, when something changes, or when somebody calls them. Arabic and English, light and dark, computer and phone.
 
 One Node 22 process with one SQLite file. No outside service is needed. The assistant needs a Claude API key, the map view asks OpenStreetMap for pictures.
 

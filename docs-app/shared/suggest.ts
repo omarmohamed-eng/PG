@@ -18,7 +18,7 @@ export type Kind = keyof Sug
 export type Pick = (w: Who, k: Kind) => 'yes' | 'no' | null
 
 const { blk, line: lineT, kids: kidsT, cols: colsT, tabs: tabsT, table: tableT, pre: preT } = schema.nodes
-const { ins: insM, del: delM } = schema.marks
+const { ins: insM, del: delM, cm: cmM } = schema.marks
 
 /* ---------- what a block says about itself ---------- */
 const known = new Map<string, Sug | null>()
@@ -714,13 +714,15 @@ export interface Item extends Who {
   what: string
   /** What a changed block was and is. */
   set?: { was: Record<string, any>; now: Record<string, any> }
+  /** For a change of style: the marks that words get, and those they lose. */
+  style?: { on: string[]; off: string[] }
 }
 export function listSugs(d: Node): Item[] {
-  const all = new Map<string, Item & { ins: number; del: number; from: number; last: Record<'was' | 'now', { block: string; end: number } | undefined> }>()
+  const all = new Map<string, Item & { ins: number; del: number; from: number; last: Record<'was' | 'now', { block: string; end: number } | undefined>; marks: Record<'was' | 'now', Map<string, Mark>> }>()
   const of = (w: Who, n: Node) => {
     const k = tag(w)
     let i = all.get(k)
-    if (!i) all.set(k, (i = { by: w.by, at: w.at, id: w.id, kind: 'add', was: '', now: '', blocks: [], block: n.attrs.id, what: n.type.name, ins: 0, del: 0, from: 0, last: { was: undefined, now: undefined } }))
+    if (!i) all.set(k, (i = { by: w.by, at: w.at, id: w.id, kind: 'add', was: '', now: '', blocks: [], block: n.attrs.id, what: n.type.name, ins: 0, del: 0, from: 0, last: { was: undefined, now: undefined }, marks: { was: new Map(), now: new Map() } }))
     if (!i.blocks.includes(n.attrs.id)) i.blocks.push(n.attrs.id)
     return i
   }
@@ -734,8 +736,9 @@ export function listSugs(d: Node): Item[] {
   const text = (n: Node): string => (n.isText ? n.text! : n.type.name === 'br' ? ' ' : [n.attrs.text, n.attrs.tex, n.attrs.name, n.attrs.title, n.attrs.label, n.attrs.url].find(Boolean) || partsOf(n).map(text).join(n.type === lineT ? '' : ' ').trim())
   const line = (l: Node, b: Node, pos: number) => l.forEach((n, o) => {
     const g = said(n)
-    if (g.ins) { const i = of(g.ins, b); i.ins++; write(i, 'now', text(n), b.attrs.id, pos + o, pos + o + n.nodeSize) }
-    if (g.del) { const i = of(g.del, b); i.del++; write(i, 'was', text(n), b.attrs.id, pos + o, pos + o + n.nodeSize) }
+    const looks = (i: I, k: 'was' | 'now') => { for (const m of n.marks) if (![insM, delM, cmM].includes(m.type)) i.marks[k].set(m.type.name, m) }
+    if (g.ins) { const i = of(g.ins, b); i.ins++; looks(i, 'now'); write(i, 'now', text(n), b.attrs.id, pos + o, pos + o + n.nodeSize) }
+    if (g.del) { const i = of(g.del, b); i.del++; looks(i, 'was'); write(i, 'was', text(n), b.attrs.id, pos + o, pos + o + n.nodeSize) }
   })
   d.descendants((n, pos) => {
     if (!waits(n)) return false
@@ -749,9 +752,10 @@ export function listSugs(d: Node): Item[] {
     else if (n.type === tableT) n.descendants((l, p) => { if (l.type === lineT) line(l, n, pos + 1 + p + 1); return !l.isTextblock })
     return n.type !== tableT && !n.isTextblock
   })
-  return [...all.values()].map(({ ins, del, from, last: _l, ...i }) => {
+  return [...all.values()].map(({ ins, del, from, last: _l, marks: m, ...i }) => {
     const alike = i.was.replace(/\s/g, '') === i.now.replace(/\s/g, '')
     i.kind = from && from >= ins ? 'move' : ins && del ? (alike ? (i.blocks.length > 1 ? 'lines' : 'style') : 'swap') : ins ? 'add' : del ? 'cut' : 'turn'
+    if (i.kind === 'style') i.style = { on: [...m.now].filter(([k, x]) => !m.was.get(k)?.eq(x)).map(([k]) => k), off: [...m.was.keys()].filter((k) => !m.now.has(k)) }
     return i
   })
 }

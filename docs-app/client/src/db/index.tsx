@@ -32,7 +32,7 @@ export function DbFull({ id, view }: { id: string; view?: string }) {
 }
 export function DbInline({ ed, id, db, link, fresh }: { ed: Ed; id: string; db: string; link?: boolean; fresh?: boolean }) {
   if (!db) return <Source ed={ed} id={id} open={!!fresh} />
-  return <Safe><DbBox db={db} owner={link ? id : db} page={ed.id} mayPage={ed.o.edit} ed={ed} block={id} link={link} /></Safe>
+  return <Safe><DbBox db={db} owner={link ? id : db} page={ed.id} mayPage={ed.o.edit && !ed.o.offer} ed={ed} block={id} link={link} /></Safe>
 }
 /** An empty linked view asks which database it should show. */
 function Source({ ed, id }: { ed: Ed; id: string; open: boolean }) {
@@ -47,7 +47,7 @@ function Source({ ed, id }: { ed: Ed; id: string; open: boolean }) {
     setBusy(false)
   }
   const fresh = async () => { setBusy(true); const p = await tryIt(call('page.create', { parent: ed.id, kind: 'db', view: 'table', inline: true, block: false })); if (p) { putPage(p); freshDb.id = p.id; put({ db: p.id, link: false }) } setBusy(false) }
-  if (!ed.o.edit) return null
+  if (!ed.o.edit || ed.o.offer) return null
   return <div className="dbsrc"><b><bdi>{L('اعرض بيانات من أي جدول؟', 'Which database should this show?')}</bdi></b>{busy ? <Loading /> : <PagePick kind="db" close={() => {}} pick={use} place={L('ابحث عن جدول', 'Search databases')} extra={[{ text: L('جدول جديد فاضي', 'New empty database'), icon: <Plus size={17} />, f: fresh }]} />}</div>
 }
 
@@ -95,7 +95,7 @@ function Title({ o, d, x }: { o: BoxO; d: DbState; x: Vw }) {
     { text: L('انسخ اللينك', 'Copy link'), icon: <Link2 />, f: () => { copyLink(o.db) } },
     ...(may && !o.link ? [{ text: L('كرر الجدول', 'Duplicate database'), icon: <Copy />, f: () => { tryIt(call('page.dup', { id: o.db, content: true })) } } as Item] : []),
     ...(may ? [{ text: L('غيّر الأيقونة', 'Edit icon'), icon: <PencilLine />, f: (el) => { const a = el; setTimeout(() => pickIcon(a?.isConnected ? a : null, (icon) => { tryIt(call('page.set', { id: o.db, icon })).then((r) => r && putPage(r)) })) } } as Item] : []),
-    ...(o.ed?.o.edit ? [{ sep: true } as Item, { text: o.link ? L('شيل العرض من هنا', 'Remove this view') : L('امسح الجدول', 'Delete database'), icon: <Trash2 />, danger: true, f: del } as Item] : []),
+    ...(o.ed?.o.edit && !o.ed.o.offer ? [{ sep: true } as Item, { text: o.link ? L('شيل العرض من هنا', 'Remove this view') : L('امسح الجدول', 'Delete database'), icon: <Trash2 />, danger: true, f: del } as Item] : []),
   ]
   return <div className="dbt">{p.icon && <button className="dbt-i" disabled={!may} onClick={(e) => pickIcon(e.currentTarget, (icon) => { tryIt(call('page.set', { id: o.db, icon })).then((r) => r && putPage(r)) })}><PIcon icon={p.icon} s={21} /></button>}
     {may && !o.link ? <Edit key={o.db} className="dbt-t" value={p.title} place={L('اسم الجدول', 'Untitled database')} start={fresh} set={(t) => { setTitle(o.db, t); bump('page:' + o.db) }} /> : <button className="dbt-t" onClick={(e) => openPage(o.db, e)}>{o.link && <span className="dbt-l"><ArrowUpRight size={16} /></span>}{p.title || UNTITLED()}</button>}

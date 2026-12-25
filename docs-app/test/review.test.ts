@@ -194,6 +194,18 @@ test('whoever suggested hears what became of it, whichever comes first, the chan
   assert.deepEqual(l.sort((a: any, b: any) => a[4] - b[4]), [[mona.id, 'swap', 'three', '3', 0, boss.id], [mona.id, 'add', '', ' big', 1, boss.id]])
   m.close()
 })
+test('whoever has the page open is told that something was answered', async () => {
+  const id = await paper([B('p', 'one two', null, { id: 'one' })]), m = await open(mona, id), a = await open(adam, id), other = await open(adam, await paper([B('p', 'elsewhere')]))
+  m.suggest(by('one'), ...type(' big')); await nap(260); upToDate(id)
+  const told = (o: typeof m) => o.said.filter((x: any) => x.t === 'sugs' && x.page === id).length
+  assert.deepEqual([told(m), told(a)], [0, 0])
+  await decide(boss, id, ' big', true); await nap(40)
+  assert.deepEqual([told(m), told(a), told(other)], [1, 1, 0])
+  // Nothing was answered, so there is nothing to tell.
+  await boss.call('sug.done', { page: id, list: [{ by: mona.id, id: 'nothing' }], ok: true }); await nap(40)
+  assert.equal(told(m), 1)
+  m.close(); a.close(); other.close()
+})
 test('an answer that is taken back at once was never given', async () => {
   const id = await paper([B('p', 'one two', null, { id: 'one' })]), m = await open(mona, id)
   m.suggest(by('one'), ...type(' big')); await nap(260); upToDate(id)

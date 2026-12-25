@@ -16,6 +16,9 @@ export const send = (c: Conn, m: any) => { if (c.sock.readyState === 1) c.sock.s
 export const toUser = (uid: string, m: any) => { for (const c of conns) if (c.uid === uid) send(c, m) }
 export const toWs = (ws: string, m: any, guests = true) => { for (const c of conns) if (c.uid && c.ws === ws && (guests || roleIn(c.uid, ws) !== 'guest')) send(c, m) }
 
+/** To everybody who has a page open and may see it. */
+export const toPage = (page: string, m: any) => { for (const c of conns) if (c.docs.has(page) && can(levelFor(c.uid, page, { link: true }), 'view')) send(c, m) }
+
 /* ---------- what a page looks like to one person ---------- */
 /** Most of these names read from right to left. */
 const arabic = (l: string[]) => l.reduce((n, s) => { const d = dirOf(s); return n + (d === 'rtl' ? 1 : d === 'ltr' ? -1 : 0) }, 0) > 0

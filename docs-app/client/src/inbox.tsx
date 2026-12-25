@@ -1,8 +1,8 @@
 // The inbox: what needs someone's attention, with replies in place.
 import { useEffect, useState } from 'react'
-import { Archive, AtSign, Bell, CheckCheck, ClipboardList, Clock, DatabaseBackup, HandHelping, KeyRound, Mail, MailOpen, MessageSquare, RefreshCw, Share2, Sparkles, UserCheck, UserPlus, Zap } from 'lucide-react'
+import { Archive, AtSign, Bell, CheckCheck, ClipboardList, Clock, DatabaseBackup, HandHelping, KeyRound, Mail, MailOpen, MessageSquare, PencilLine, RefreshCw, Share2, Sparkles, UserCheck, UserPlus, Zap } from 'lucide-react'
 import { call } from './api.ts'
-import { ago, errText, iso, L } from './i18n.ts'
+import { ago, count, errText, iso, L } from './i18n.ts'
 import { nameOf, oops, S, tryIt, UNTITLED, useT, bump, on } from './store.ts'
 import { cx, Face, Ib, Loading, PIcon, Seg } from './ui.tsx'
 import { agentPath, go, openPage } from './route.ts'
@@ -28,6 +28,8 @@ export function noteText(n: any): string {
     case 'link': return L(`${w} عمل لينك باسورد جديد لحسابك`, `${w} made a new password link for your account`)
     case 'backup': return L('النسخة الاحتياطية بتاعة الليلة ماتعملتش', 'Tonight’s backup was not made')
     case 'agent': { const d = n.data; return d.given ? L(`${w} سلّمك المساعد «${d.name}»`, `${w} handed you the agent “${d.name}”`) : d.taken ? L(`${w} سلّم مساعدك «${d.name}» لـ${nameOf(d.taken)}`, `${w} handed your agent “${d.name}” to ${nameOf(d.taken)}`) : d.gone ? L(`${w} مسح مساعدك «${d.gone}»`, `${w} deleted your agent “${d.gone}”`) : d.err ? L(`${w} ماكمّلش شغله`, `${w} could not finish`) : d.cap === 100 ? L(`${w} وصل للحد الشهري ووقف`, `${w} reached its monthly limit and stopped`) : d.cap ? L(`${w} قرّب من الحد الشهري`, `${w} is close to its monthly limit`) : d.chat ? L(`${w} خلّص شغله`, `${w} is done`) : L(`رسالة من ${w}`, `A message from ${w}`) }
+    case 'sug': return count(n.data.n || 1, ['اقتراح جديد', 'اقتراحين جداد', 'اقتراحات جديدة', 'اقتراح جديد'], ['new suggestion', 'new suggestions']) + L(' من ', ' from ') + w
+    case 'sugdone': { const { yes, no } = n.data, c = (x: number) => count(x, ['اقتراح واحد', 'اقتراحين', 'اقتراحات', 'اقتراح'], ['suggestion', 'suggestions']); return L(`رد من ${w}: `, `${w} answered: `) + (yes && no ? L(`اتقبل ${c(yes)} واترفض ${c(no)}`, `${c(yes)} accepted, ${c(no)} rejected`) : yes + no === 1 ? (yes ? L('اقتراحك اتقبل', 'your suggestion was accepted') : L('اقتراحك اترفض', 'your suggestion was rejected')) : yes ? L(`اتقبل ${c(yes)}`, `${c(yes)} accepted`) : L(`اترفض ${c(no)}`, `${c(no)} rejected`)) }
     case 'joined': return L(`${w} ضافك لمساحة ${n.data.ws || ''}`, `${w} added you to ${n.data.ws || ''}`)
   }
   return ''
@@ -38,12 +40,12 @@ export const noteBody = (n: any): string => n.data.text || n.data.msg || (n.kind
 export function openNote(n: any, e: any) {
   const d = n.data
   if (n.kind === 'agent' && d.chat) go('/ai?c=' + d.chat)
-  else if (n.page) openPage(n.page, e, { block: d.block, thread: d.thread })
+  else if (n.page) openPage(n.page, e, { block: d.block, thread: n.kind === 'sug' ? 'open' : n.kind === 'sugdone' ? 'done' : d.thread })
   else if (n.kind === 'agent' && (d.given || isBot(n.by || ''))) go(agentPath(d.given || n.by))
   else return false
   return true
 }
-const ICON: Record<string, any> = { mention: AtSign, comment: MessageSquare, reply: MessageSquare, reminder: Clock, share: Share2, ask: HandHelping, assign: UserCheck, auto: Zap, form: ClipboardList, joined: UserPlus, feed: RefreshCw, link: KeyRound, backup: DatabaseBackup, agent: Sparkles }
+const ICON: Record<string, any> = { mention: AtSign, comment: MessageSquare, reply: MessageSquare, reminder: Clock, share: Share2, ask: HandHelping, assign: UserCheck, auto: Zap, form: ClipboardList, joined: UserPlus, feed: RefreshCw, link: KeyRound, backup: DatabaseBackup, agent: Sparkles, sug: PencilLine, sugdone: PencilLine }
 export function InboxPage() {
   const [f, setF] = useState<'all' | 'unread' | 'arch'>('all'), [list, setList] = useState<any[] | null>(null), [more, setMore] = useState(false)
   useT('inbox')

@@ -97,6 +97,8 @@ const nodes: Record<string, NodeSpec> = {
   emoji: { inline: true, group: 'inline', atom: true, attrs: { src: { default: '' }, name: { default: '' }, ...sug }, toDOM: (n) => ['img', { class: 'cemoji', src: n.attrs.src, alt: n.attrs.name }] },
 }
 
+/** Whose suggestion words belong to, and which. Words that only show a difference between versions have none. */
+const sugName = (a: Record<string, any>) => (a.id ? a.by + ':' + a.id : null)
 const marks: Record<string, MarkSpec> = {
   link: {
     attrs: { href: { default: '' } },
@@ -112,8 +114,8 @@ const marks: Record<string, MarkSpec> = {
   fg: { attrs: { c: { default: 'gray' } }, toDOM: (m) => ['span', { class: 'fg-' + m.attrs.c }, 0] },
   bg: { attrs: { c: { default: 'yellow' } }, toDOM: (m) => ['span', { class: 'bg-' + m.attrs.c }, 0] },
   cm: { attrs: { id: { default: null } }, excludes: '', inclusive: false, toDOM: (m) => ['span', { class: 'cm', 'data-cm': m.attrs.id }, 0] },
-  ins: { attrs: { by: { default: null }, at: { default: 0 }, id: { default: null } }, inclusive: false, toDOM: (m) => ['ins', { 'data-sug': m.attrs.id }, 0] },
-  del: { attrs: { by: { default: null }, at: { default: 0 }, id: { default: null } }, inclusive: false, toDOM: (m) => ['del', { 'data-sug': m.attrs.id }, 0] },
+  ins: { attrs: { by: { default: null }, at: { default: 0 }, id: { default: null } }, inclusive: false, toDOM: (m) => ['ins', { 'data-sug': sugName(m.attrs) }, 0] },
+  del: { attrs: { by: { default: null }, at: { default: 0 }, id: { default: null } }, inclusive: false, toDOM: (m) => ['del', { 'data-sug': sugName(m.attrs) }, 0] },
 }
 
 export const schema = new Schema({ nodes, marks })
