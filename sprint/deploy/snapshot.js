@@ -10,4 +10,13 @@ fs.mkdirSync(path.dirname(to), { recursive: true });
 const db = new DatabaseSync(process.env.DB_FILE || 'data/sprint.db');
 db.exec(`VACUUM INTO '${to.replaceAll("'", "''")}'`);
 db.close();
+// The copies made before a new version: the last ten are enough.
+const dir = path.dirname(to),
+  at = (f) => fs.statSync(path.join(dir, f)).mtimeMs;
+const old = fs
+  .readdirSync(dir)
+  .filter((f) => /^before-.*\.db$/.test(f))
+  .sort((a, b) => at(b) - at(a))
+  .slice(10);
+for (const f of old) fs.rmSync(path.join(dir, f));
 console.log(`${to}: ${Math.round(fs.statSync(to).size / 1024)} KB`);

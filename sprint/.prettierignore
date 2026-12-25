@@ -1,0 +1,6 @@
+node_modules
+data
+web/build
+web/public
+web/img
+package-lock.json

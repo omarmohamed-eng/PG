@@ -5,13 +5,14 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
 # A version that fails its own tests never becomes an image.
-RUN node build.js && npm test && npm prune --omit=dev --no-audit --no-fund
+RUN node build.js --check && node build.js && npm test && npm prune --omit=dev --no-audit --no-fund
 
 FROM node:22-slim
 ENV NODE_ENV=production PORT=3000 TRUST_PROXY=1 DB_FILE=/app/data/sprint.db
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/web/build ./web/build
+COPY --from=build /app/web/ar.js ./web/ar.js
 COPY --from=build /app/server ./server
 COPY --from=build /app/shared ./shared
 COPY --from=build /app/deploy/snapshot.js ./deploy/snapshot.js

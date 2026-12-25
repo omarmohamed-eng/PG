@@ -75,4 +75,6 @@ if ! healthy "$NAME"; then
 fi
 start_demo "$IMAGE"
 note "live $V"
+# The last five versions stay ready to use. Docker itself refuses to remove one that a container still needs.
+docker images --format '{{.Repository}}:{{.Tag}}' "$NAME" | tail -n +6 | xargs -r docker rmi >/dev/null 2>&1 || true
 say "Version $V is live"

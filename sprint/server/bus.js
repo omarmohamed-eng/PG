@@ -3,26 +3,48 @@ import { afterCommit, get } from './db.js';
 const listeners = [];
 export const on = (fn) => listeners.push(fn);
 /** Something happened. Automation, notifications and live pages listen. */
-export const emit = (e) => afterCommit(() => { for (const fn of listeners) fn(e); });
+export const emit = (e) =>
+  afterCommit(() => {
+    for (const fn of listeners) fn(e);
+  });
 
 const clients = new Set();
 export function subscribe(res, userId) {
-  const c = { res, userId }; clients.add(c);
+  const c = { res, userId };
+  clients.add(c);
   res.write('retry: 3000\n\n: hi\n\n');
   const t = setInterval(() => res.write(': ping\n\n'), 25000);
-  res.on('close', () => { clearInterval(t); clients.delete(c); });
+  res.on('close', () => {
+    clearInterval(t);
+    clients.delete(c);
+  });
 }
 const send = (c, d) => c.res.write(`data: ${JSON.stringify(d)}\n\n`);
 let batch = null;
 /** Tell open pages which items changed. Ids only: each page asks for what its person may see. */
 export function touched(ids) {
   afterCommit(() => {
-    if (!batch) { batch = new Set(); setTimeout(() => { const b = [...batch]; batch = null; for (const c of clients) send(c, { kind: 'items', ids: b }); }, 60).unref(); }
+    if (!batch) {
+      batch = new Set();
+      setTimeout(() => {
+        const b = [...batch];
+        batch = null;
+        for (const c of clients) send(c, { kind: 'items', ids: b });
+      }, 60).unref();
+    }
     for (const id of ids) batch.add(id);
   });
 }
-export const metaChanged = (projectId = null) => afterCommit(() => { for (const c of clients) send(c, { kind: 'meta', projectId }); });
-export const poke = (userId, d = { kind: 'inbox' }) => afterCommit(() => { for (const c of clients) if (c.userId === userId) send(c, d); });
+export const metaChanged = (projectId = null) =>
+  afterCommit(() => {
+    for (const c of clients) send(c, { kind: 'meta', projectId });
+  });
+export const poke = (userId, d = { kind: 'inbox' }) =>
+  afterCommit(() => {
+    for (const c of clients) if (c.userId === userId) send(c, d);
+  });
 export const online = () => [...new Set([...clients].map((c) => c.userId))];
-export const closeAll = () => { for (const c of clients) c.res.end(); };
-export const userName = (id) => id ? get('SELECT name FROM users WHERE id=?', id)?.name || '' : '';
+export const closeAll = () => {
+  for (const c of clients) c.res.end();
+};
+export const userName = (id) => (id ? get('SELECT name FROM users WHERE id=?', id)?.name || '' : '');

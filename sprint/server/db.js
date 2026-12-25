@@ -103,17 +103,40 @@ export let db;
 export let dataDir;
 const cache = new Map();
 
-const bind = (v) => v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v instanceof Date ? v.toISOString()
-  : v !== null && typeof v === 'object' && !(v instanceof Uint8Array) ? JSON.stringify(v) : v;
-const st = (sql) => { let s = cache.get(sql); if (!s) { s = db.prepare(sql); if (cache.size > 900) cache.clear(); cache.set(sql, s); } return s; };
+const bind = (v) =>
+  v === undefined
+    ? null
+    : typeof v === 'boolean'
+      ? v
+        ? 1
+        : 0
+      : v instanceof Date
+        ? v.toISOString()
+        : v !== null && typeof v === 'object' && !(v instanceof Uint8Array)
+          ? JSON.stringify(v)
+          : v;
+const st = (sql) => {
+  let s = cache.get(sql);
+  if (!s) {
+    s = db.prepare(sql);
+    if (cache.size > 900) cache.clear();
+    cache.set(sql, s);
+  }
+  return s;
+};
 export const all = (sql, ...p) => st(sql).all(...p.map(bind));
 export const get = (sql, ...p) => st(sql).get(...p.map(bind));
 export const run = (sql, ...p) => st(sql).run(...p.map(bind));
-export const val = (sql, ...p) => { const r = get(sql, ...p); return r ? Object.values(r)[0] : undefined; };
+export const val = (sql, ...p) => {
+  const r = get(sql, ...p);
+  return r ? Object.values(r)[0] : undefined;
+};
 
 export function insert(table, row) {
   const k = Object.keys(row).filter((x) => row[x] !== undefined);
-  return Number(run(`INSERT INTO ${table} (${k.join(',')}) VALUES (${k.map(() => '?').join(',')})`, ...k.map((x) => row[x])).lastInsertRowid);
+  return Number(
+    run(`INSERT INTO ${table} (${k.join(',')}) VALUES (${k.map(() => '?').join(',')})`, ...k.map((x) => row[x])).lastInsertRowid,
+  );
 }
 export function update(table, id, row) {
   const k = Object.keys(row).filter((x) => row[x] !== undefined);
@@ -123,29 +146,62 @@ export function update(table, id, row) {
 let depth = 0;
 let waiting = [];
 /** Runs fn once the current transaction is saved, or at once outside one. Dropped if it is rolled back. */
-export const afterCommit = (fn) => { if (depth) waiting.push(fn); else fn(); };
+export const afterCommit = (fn) => {
+  if (depth) waiting.push(fn);
+  else fn();
+};
 /** Runs fn in a transaction; nested calls use savepoints. fn must be synchronous. */
 export function tx(fn) {
-  const name = `s${depth}`, mark = waiting.length;
-  db.exec(depth ? `SAVEPOINT ${name}` : 'BEGIN IMMEDIATE'); depth++;
+  const name = `s${depth}`,
+    mark = waiting.length;
+  db.exec(depth ? `SAVEPOINT ${name}` : 'BEGIN IMMEDIATE');
+  depth++;
   try {
-    const r = fn(); depth--; db.exec(depth ? `RELEASE ${name}` : 'COMMIT');
-    if (!depth && waiting.length) { const w = waiting; waiting = []; for (const f of w) f(); }
+    const r = fn();
+    depth--;
+    db.exec(depth ? `RELEASE ${name}` : 'COMMIT');
+    if (!depth && waiting.length) {
+      const w = waiting;
+      waiting = [];
+      for (const f of w) f();
+    }
     return r;
-  } catch (e) { depth--; waiting.length = mark; db.exec(depth ? `ROLLBACK TO ${name}; RELEASE ${name}` : 'ROLLBACK'); throw e; }
+  } catch (e) {
+    depth--;
+    waiting.length = mark;
+    db.exec(depth ? `ROLLBACK TO ${name}; RELEASE ${name}` : 'ROLLBACK');
+    throw e;
+  }
 }
 
-export const J = (s, d) => { if (s == null || s === '') return d; try { return JSON.parse(s); } catch { return d; } };
+export const J = (s, d) => {
+  if (s == null || s === '') return d;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return d;
+  }
+};
 /** The item with this key. A key it had before a move or a rename still finds it. */
-export const idOfKey = (key) => val('SELECT id FROM items WHERE key=?', String(key)) ?? val('SELECT item_id FROM old_keys WHERE key=?', String(key)) ?? null;
-export const rekey = (id, from, to) => { run('INSERT OR REPLACE INTO old_keys VALUES (?,?)', from, id); run('DELETE FROM old_keys WHERE key=?', to); };
+export const idOfKey = (key) =>
+  val('SELECT id FROM items WHERE key=?', String(key)) ?? val('SELECT item_id FROM old_keys WHERE key=?', String(key)) ?? null;
+export const rekey = (id, from, to) => {
+  run('INSERT OR REPLACE INTO old_keys VALUES (?,?)', from, id);
+  run('DELETE FROM old_keys WHERE key=?', to);
+};
 export const setting = (key, d) => J(val('SELECT value FROM settings WHERE key=?', key), d);
-export const setSetting = (key, v) => run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value', key, JSON.stringify(v));
+export const setSetting = (key, v) =>
+  run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value', key, JSON.stringify(v));
 
 export function open(file) {
-  dataDir = file === ':memory:' ? path.join(process.env.TMPDIR || '/tmp', `sprint-${process.pid}-${Math.random().toString(36).slice(2)}`) : path.dirname(path.resolve(file));
+  dataDir =
+    file === ':memory:'
+      ? path.join(process.env.TMPDIR || '/tmp', `sprint-${process.pid}-${Math.random().toString(36).slice(2)}`)
+      : path.dirname(path.resolve(file));
   fs.mkdirSync(path.join(dataDir, 'files'), { recursive: true });
-  cache.clear(); depth = 0; waiting = [];
+  cache.clear();
+  depth = 0;
+  waiting = [];
   db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   db.function('norm', { deterministic: true }, (s) => norm(s));
@@ -160,7 +216,11 @@ function grow() {
   const cols = (d, table) => d.prepare(`PRAGMA table_info(${table})`).all();
   for (const { name } of fresh.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all()) {
     const have = new Set(cols(db, name).map((c) => c.name));
-    for (const c of cols(fresh, name)) if (!have.has(c.name)) db.exec(`ALTER TABLE ${name} ADD COLUMN ${c.name} ${c.type}${c.dflt_value == null ? '' : `${c.notnull ? ' NOT NULL' : ''} DEFAULT ${c.dflt_value}`}`);
+    for (const c of cols(fresh, name))
+      if (!have.has(c.name))
+        db.exec(
+          `ALTER TABLE ${name} ADD COLUMN ${c.name} ${c.type}${c.dflt_value == null ? '' : `${c.notnull ? ' NOT NULL' : ''} DEFAULT ${c.dflt_value}`}`,
+        );
   }
   fresh.close();
 }
