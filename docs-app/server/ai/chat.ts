@@ -1,10 +1,11 @@
 // Conversations with the assistant. A run goes on here, on the server: closing the tab does not stop it,
 // and every tab the person has open follows along.
+import { isBot, type AgentCause, type May } from '../../shared/agents.ts'
 import { bulk, type AiChat, type AiPart, type AiRef, type AiSrc, type AiStep, type AiTurn } from '../../shared/ai.ts'
 import { dayName, toWall, wallDay, wallTime } from '../../shared/dates.ts'
 import { all, get, js, newId, run as sql, tx } from '../db.ts'
-import { Deny, levelFor, roleIn } from '../access.ts'
-import { dbs, isRow, pages, spaces, users, wss, type PRec } from '../store.ts'
+import { Deny, levelFor, roleIn, spaceLevel, working } from '../access.ts'
+import { agents, dbs, isRow, pages, spaces, users, wss, type AgentRec, type PRec } from '../store.ts'
 import { envFor } from '../compute.ts'
 import { toUser } from '../rt.ts'
 import { audit, def, sha, type Ctx } from '../rpc.ts'
@@ -12,19 +13,31 @@ import { check, opBy, OPS, type Op } from '../api/tools.ts'
 import { explain, runOp } from '../api/run.ts'
 import { chatText } from './text.ts'
 import { find, iconIn, type Api } from '../api/shape.ts'
-import { aiError, aiPace, aiSet, askText, badJson, base, clientOf, record, type AiSet, type BlockIn, type Message, type MsgIn } from './client.ts'
-import { talkRules, TITLE } from './words.ts'
+import { aiError, aiPace, aiSet, aiSetBot, askText, badJson, base, clientOf, mayCall, record, spentBy, type AiSet, type BlockIn, type Message, type MsgIn } from './client.ts'
+import { agentRules, talkRules, TITLE } from './words.ts'
+import { NOTE } from './note.ts'
 import { takeFile, whole } from './files.ts'
 import { before, undo, type Undo } from './undo.ts'
 
 const STEPS = 60, FULL = 800_000, WAIT = 30 * 60_000, MANY = 25
 
 /* ---------- what is kept ---------- */
-interface ChatRec { id: string; ws: string; user: string; title: string; page: string | null; model: string; setup: string; free: string[]; size: number; box: string | null; ct: number; et: number }
+interface ChatRec { id: string; ws: string; user: string; title: string; page: string | null; model: string; setup: string; free: string[]; size: number; box: string | null; ct: number; et: number; agent?: string | null; cause?: AgentCause | null; usd?: number }
 /** Fixed when a conversation starts: what Claude is told and which tools it has. Changing either later would make it lose its thread. */
 interface Setup { system: string; tools: any[]; model: string }
 type Backs = Record<string, { list: Undo[]; done?: number; told?: boolean }>
-interface Run {
+/** The work of an agent: what started it, and whom it works for. */
+export interface Job {
+  a: AgentRec; cause: AgentCause
+  /** The person who asked. The agent then sees no more than they do. */
+  by: string | null
+  /** Pages that person showed it by asking there. */
+  shown: string[]
+  /** Nobody is there to answer a question. */
+  alone: boolean
+}
+export interface Run {
+  job?: Job; usd: number
   chat: ChatRec; turn: string; uid: string; c: Api; set: AiSet; setup: Setup; deep: boolean; may: boolean
   past: MsgIn[]; api: MsgIn[]; parts: AiPart[]; backs: Backs; stop: AbortController
   asks: Map<string, (v: 'yes' | 'no' | 'all' | 'late') => void>
@@ -34,9 +47,9 @@ interface Run {
 }
 const live = new Map<string, Run>()
 
-const chatRec = (id: string): ChatRec | null => { const r = get('SELECT * FROM ai_chats WHERE id=?', id); return r ? ({ ...r, free: js(r.free, []) } as any) : null }
+const chatRec = (id: string): ChatRec | null => { const r = get('SELECT * FROM ai_chats WHERE id=?', id); return r ? ({ ...r, free: js(r.free, []), cause: js(r.cause) } as any) : null }
 function mine(c: Ctx, id: any): ChatRec { const r = typeof id === 'string' ? chatRec(id) : null; if (!r || r.user !== c.uid || !roleIn(c.uid, r.ws)) throw new Deny('not_found', 404); return r }
-const chatOut = (r: ChatRec): AiChat => { const l = live.get(r.id); return { id: r.id, title: r.title, page: r.page, ct: r.ct, et: r.et, size: r.size, model: r.model, ...(l ? { live: true, ...(l.asks.size ? { ask: true } : {}) } : {}) } }
+const chatOut = (r: ChatRec): AiChat => { const l = live.get(r.id); return { id: r.id, title: r.title, page: r.page, ct: r.ct, et: r.et, size: r.size, model: r.model, ...(r.agent ? { agent: r.agent } : {}), ...(r.cause ? { cause: r.cause } : {}), ...(l ? { live: true, ...(l.asks.size ? { ask: true } : {}) } : {}) } }
 const turnOut = (r: any): AiTurn => { const l = live.get(r.chat); return { id: r.id, role: r.role, ct: r.ct, parts: l?.turn === r.id ? l!.parts : js(r.parts, []), ...(l?.turn === r.id ? { live: true } : {}) } }
 const keep = (r: Run, on = true) => sql('UPDATE ai_turns SET parts=?,api=?,undo=?,live=? WHERE id=?', JSON.stringify(r.parts), JSON.stringify(r.api), JSON.stringify(r.backs), on ? 1 : null, r.turn)
 
@@ -83,6 +96,7 @@ export function about(c: Api, op: string, a: any): Partial<AiStep> {
     case 'update_rows': return { ...refs(list(a.rows).map((r) => r?.id)), what: [...new Set(list(a.rows).flatMap((r) => [...(r?.title !== undefined ? ['title'] : []), ...Object.keys(r?.properties || {})]))].slice(0, 8) }
     case 'update_database': return { ...one(a.id), what: [...list(a.add_columns), ...list(a.change_columns)].map((x) => cut(x?.name, 60)).concat(list(a.remove_columns).map((x) => cut(x, 60)), list(a.add_views).map((v) => cut(v?.name || v?.type, 60)), list(a.remove_views).map((x) => cut(x, 60))).filter(Boolean).slice(0, 8) }
     case 'add_comment': return { ...one(a.page), q: cut(a.text, 1000) }
+    case 'send_note': return { ...(a.page ? one(a.page) : {}), q: cut(a.text, 1000), what: list(a.to).slice(0, 8).map((x) => cut(x, 80)) }
     case 'move_page': return { ...one(a.id), to: a.to === 'private' ? { id: '', title: '' } : team(a.to) || ref(a.to) }
     case 'move_to_trash': return { ...refs(list(a.ids)), ...(a.restore ? { what: ['restore'] } : {}) }
   }
@@ -105,6 +119,7 @@ function risky(c: Api, op: string, a: any): string | null {
   switch (op) {
     case 'move_to_trash': return a.restore ? null : 'trash'
     case 'add_comment': return 'comment'
+    case 'send_note': return 'tell'
     case 'update_rows': return a.rows?.length > MANY ? 'many' : null
     case 'update_database': {
       if (a.remove_columns?.length) return 'columns'
@@ -128,6 +143,7 @@ const NO: Record<string, string> = {
   late: 'The person did not answer, so this was not done.',
   stop: 'The person stopped the assistant before this was done.',
   lost: 'The app restarted before this was done.',
+  alone: 'You do not have your owner\'s permission for this step, and nobody is there to ask, so it was not done. Do not try another way to do the same thing. Say in your report what you would have done.',
 }
 async function step(r: Run, b: { id: string; name: string; input: any }): Promise<Result> {
   let i = r.parts.findIndex((p) => p.k === 'step' && p.id === b.id)
@@ -135,7 +151,7 @@ async function step(r: Run, b: { id: string; name: string; input: any }): Promis
   const p = r.parts[i] as AiStep
   const set = (x: Partial<AiStep>) => { Object.assign(p, x); show(r, i) }
   const fail = (text: string, st: 'bad' | 'no' = 'bad'): Result => { set({ st, len: undefined, ...(st === 'bad' ? { err: text.slice(0, 500) } : {}) }); return { type: 'tool_result', tool_use_id: b.id, is_error: true, content: text } }
-  const op: Op | undefined = opBy(b.name)
+  const op: Op | undefined = opBy(b.name) || (r.job && b.name === NOTE.name ? NOTE : undefined)
   if (r.stop.signal.aborted) return fail(NO.stop, 'no')
   if (!op) return fail(`There is no tool called "${b.name}".`)
   const a = b.input && typeof b.input === 'object' ? b.input : {}
@@ -143,7 +159,8 @@ async function step(r: Run, b: { id: string; name: string; input: any }): Promis
   set({ st: 'run', len: undefined, ...about(r.c, op.name, a) })
   if (op.write && !r.may) return fail(NO.off, 'no')
   const why = op.write ? risky(r.c, op.name, a) : null
-  if (why && !r.chat.free.includes(why)) {
+  if (why && !r.chat.free.includes(why) && !agents.get(r.job?.a.id || '')?.may.includes(why as May)) {
+    if (r.job?.alone) return fail(NO.alone, 'no')
     set({ st: 'ask', why }); keep(r)
     const said = await new Promise<'yes' | 'no' | 'all' | 'late'>((ok) => {
       const t = setTimeout(() => ok('late'), WAIT)
@@ -224,11 +241,12 @@ async function answer(r: Run): Promise<Message> {
       const m = await st.finalMessage()
       for (const b of m.content as any[]) if (b.type === 'server_tool_use') { const i = r.parts.findIndex((p) => p.k === 'web' && p.id === b.id), p = r.parts[i] as any; if (p) { p.q = String(b.input?.query || ''); show(r, i) } }
       r.raw = ''
-      record(r.set, 'chat', m.usage)
+      const usd = record(r.set, r.job ? 'agent' : 'chat', m.usage)
+      r.usd += usd
       const u = m.usage
       r.chat.size = u.input_tokens + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + u.output_tokens
       if (m.container?.id) r.chat.box = m.container.id
-      sql('UPDATE ai_chats SET size=?,box=?,et=? WHERE id=?', r.chat.size, r.chat.box, (r.chat.et = Date.now()), r.chat.id)
+      sql('UPDATE ai_chats SET size=?,box=?,et=?,usd=usd+? WHERE id=?', r.chat.size, r.chat.box, (r.chat.et = Date.now()), usd, r.chat.id)
       return m
     } catch (e: any) {
       if (r.stop.signal.aborted) throw e
@@ -251,6 +269,7 @@ async function go(r: Run) {
   try {
     for (let n = 0, waits = 0; ; n++) {
       if (n >= STEPS) { end = 'ai_long'; break }
+      if (n && r.job?.a.cap && spentBy(r.job.a.id, r.chat.ws) >= r.job.a.cap) { end = 'agent_cap'; break }
       const m = await answer(r)
       const why = m.stop_reason
       if (why === 'refusal') { end = 'ai_refused'; skip = true; break }
@@ -291,7 +310,11 @@ function finish(r: Run, end: string | null, skip = false) {
   if (skip) sql('UPDATE ai_turns SET skip=1 WHERE chat=? AND n>=(SELECT max(n) FROM ai_turns WHERE chat=? AND role=\'user\')', r.chat.id, r.chat.id)
   sql('UPDATE ai_chats SET et=? WHERE id=?', (r.chat.et = Date.now()), r.chat.id)
   toUser(r.uid, { t: 'ai', chat: r.chat.id, turn: r.turn, end: end || 'ok', size: r.chat.size, title: r.chat.title, len: bulk(r.parts) })
+  if (r.job) for (const f of onEnd) f(r, r.job, end)
 }
+/** Called when an agent has finished, with the code of what went wrong if something did. */
+export const onEnd: ((r: Run, j: Job, end: string | null) => void)[] = []
+export const isLive = (chat: string) => live.has(chat)
 /** Every tool call must have its answer in the conversation, also when the app stopped in the middle. */
 export function mend(api: MsgIn[]): MsgIn[] {
   const m = api.at(-1)
@@ -308,13 +331,13 @@ export function aiBoot() {
 }
 
 /* ---------- the question ---------- */
-const tools = (web: boolean): any[] => [
-  ...OPS.map((o) => ({ name: o.name, description: o.desc, input_schema: o.input, eager_input_streaming: true })),
+const tools = (web: boolean, agent = false): any[] => [
+  ...[...OPS, ...(agent ? [NOTE] : [])].map((o) => ({ name: o.name, description: o.desc, input_schema: o.input, eager_input_streaming: true })),
   // Claude reads the results itself, without running code of its own to sift them.
   ...(web ? [{ type: 'web_search_20260318', name: 'web_search', max_uses: 8, allowed_callers: ['direct'] }] : []),
 ]
-function setupFor(s: AiSet): { hash: string; setup: Setup } {
-  const setup: Setup = { system: talkRules({ ws: wss.get(s.ws)!.name, notes: s.notes, web: s.web }), tools: tools(s.web), model: s.model }
+function setupFor(s: AiSet, a?: AgentRec): { hash: string; setup: Setup } {
+  const ws = wss.get(s.ws)!.name, setup: Setup = { system: a ? agentRules({ name: a.name, ws, job: a.job, notes: s.notes, web: s.web }) : talkRules({ ws, notes: s.notes, web: s.web }), tools: tools(s.web, !!a), model: s.model }
   const data = JSON.stringify(setup), hash = sha(data)
   sql('INSERT OR IGNORE INTO ai_setups(hash,data) VALUES(?,?)', hash, data)
   return { hash, setup }
@@ -328,12 +351,40 @@ function contextOf(c: Ctx, ws: string, o: { page: PRec | null; about: PRec[]; se
     open_page: o.page ? say(o.page) : null, ...(o.about.length ? { attached_pages: o.about.map(say) } : {}), ...(o.sel ? { selected_text: o.sel } : {}), may_change: o.may,
     ...(o.undone.length ? { changes_the_person_took_back: o.undone } : {}),
   }
-  return `<context>\n${JSON.stringify(data, null, 1).replace(/</g, '\\u003c')}\n</context>`
+  return boxed('context', data)
 }
+/** Facts from the app, in a form that no text inside them can break out of. */
+export const boxed = (tag: string, data: any) => `<${tag}>\n${JSON.stringify(data, null, 1).replace(/</g, '\\u003c')}\n</${tag}>`
+const WHY: Record<AgentCause['k'], string> = {
+  every: 'the clock', rows: 'changes in a database', talk: 'a new comment', mention: 'a person mentioned you', reply: 'a person answered your comment', assign: 'a person gave you this row',
+  hand: 'a person pressed "run now"', auto: 'an automation or a button', chat: 'a person is talking with you',
+}
+/** The same for an agent: its places as they are at this moment, what it was allowed, and who is there. */
+function contextFor(j: Job, o: { page: PRec | null; about: PRec[]; sel: string; may: boolean; undone: string[] }): string {
+  const { a } = j, e = envFor(a.ws, j.by || a.by), now = toWall(Date.now(), e.tz), who = users.get(j.by || '')
+  const say = (p: PRec) => ({ id: p.id, title: p.title || 'Untitled', type: p.kind === 'db' ? 'database' : isRow(p) ? 'row' : 'page' })
+  const places = a.places.map((x) => {
+    const p = pages.get(x.id), s = spaces.get(x.id), l = x.k === 'space' ? (s && !s.arch ? spaceLevel(a.id, s) : 'none') : p && !p.trashed ? levelFor(a.id, x.id) : 'none'
+    return l === 'none' ? null : { ...(p ? say(p) : { id: x.id, title: s!.name, type: 'team' }), you_may: l }
+  }).filter(Boolean)
+  return boxed('context', {
+    now: `${dayName(new Date(now).getUTCDay(), 'en')} ${wallDay(now)} ${wallTime(now)}`, time_zone: e.tz, app_language: e.lang === 'en' ? 'English' : 'Arabic', you: a.name, your_owner: users.get(a.by)?.name,
+    started_by: WHY[j.cause.k], somebody_is_here: !j.alone, ...(who ? { person: { name: who.name, role: roleIn(who.id, a.ws), ...(who.id === a.by ? { is_your_owner: true } : {}) } } : {}),
+    your_places: places, allowed_without_asking: a.may, ...(j.alone ? {} : { may_change: o.may }),
+    ...(o.page ? { [j.alone ? 'page' : 'open_page']: say(o.page) } : {}), ...(o.about.length ? { attached_pages: o.about.map(say) } : {}), ...(o.sel ? { selected_text: o.sel } : {}),
+    ...(o.undone.length ? { changes_the_person_took_back: o.undone } : {}),
+  })
+}
+/** Runs something as the agent, for as long as it takes. */
+export const as = <T,>(j: Pick<Job, 'a' | 'by' | 'shown'>, f: () => T): T => working.run({ bot: j.a.id, by: j.by, shown: j.shown }, f)
+export const apiOf = (j: Pick<Job, 'a' | 'by'>, c?: Ctx): Api => ({ uid: j.a.id, ip: c?.ip || '', ua: c?.ua || '', via: 'api', app: 'ai', origin: c?.origin || process.env.PUBLIC_URL || '', ws: j.a.ws, scope: 'write', key: 'ai:' + j.a.id, env: { ...envFor(j.a.ws, j.by || j.a.by), me: j.a.id }, brief: true })
+/** An agent this person may talk to. */
+function agentFor(uid: string, id: string): AgentRec { const a = agents.get(id); if (!a || a.gone) throw new Deny('agent_gone', 404); if (!mayCall(uid, a)) throw new Deny('agent_no'); return a }
 async function begin(c: Ctx, a: any) {
   const old = a.chat ? mine(c, a.chat) : null
-  const ws = old?.ws || String(a.ws || '')
-  const set = aiSet(c.uid, ws)
+  const bot = old?.agent || (isBot(a.agent) ? a.agent : null), rec = bot ? agentFor(c.uid, bot) : undefined
+  const ws = old?.ws || rec?.ws || String(a.ws || '')
+  const set = rec ? aiSetBot(rec) : aiSet(c.uid, ws)
   aiPace(c.uid)
   const text = chatText(a.text), files: string[] = Array.isArray(a.files) ? a.files.slice(0, 10).map(String) : []
   if (!text && !files.length) throw new Deny('empty', 400)
@@ -345,9 +396,9 @@ async function begin(c: Ctx, a: any) {
   const page = seen(c, ws, a.page), about_: PRec[] = (Array.isArray(a.about) ? a.about : []).slice(0, 20).map((x: any) => seen(c, ws, x)).filter(Boolean)
   const sel = typeof a.sel === 'string' ? a.sel.slice(0, 20_000) : '', may = a.may !== false, deep = !!a.deep
   const now = Date.now()
-  const { hash, setup } = old ? { hash: old.setup, setup: js(get('SELECT data FROM ai_setups WHERE hash=?', old.setup)?.data, null) as Setup } : setupFor(set)
+  const { hash, setup } = old ? { hash: old.setup, setup: js(get('SELECT data FROM ai_setups WHERE hash=?', old.setup)?.data, null) as Setup } : setupFor(set, rec)
   if (!setup) throw new Deny('not_found', 404)
-  const chat: ChatRec = old || { id: newId(), ws, user: c.uid, title: text.replace(/\s+/g, ' ').slice(0, 60) || got[0].part.name, page: page?.id || null, model: setup.model, setup: hash, free: [], size: 0, box: null, ct: now, et: now }
+  const chat: ChatRec = old || { id: newId(), ws, user: c.uid, title: text.replace(/\s+/g, ' ').slice(0, 60) || got[0].part.name, page: page?.id || null, model: setup.model, setup: hash, free: [], size: 0, box: null, ct: now, et: now, agent: rec?.id }
   // What the person took back since the last question, so the assistant does not think it is still there.
   const undone: string[] = []
   if (old) for (const t of all('SELECT id,parts,undo FROM ai_turns WHERE chat=? AND undo<>\'{}\'', old.id)) {
@@ -358,24 +409,41 @@ async function begin(c: Ctx, a: any) {
   const n = (get('SELECT max(n) n FROM ai_turns WHERE chat=?', chat.id)?.n ?? -1) + 1
   const past = old ? all('SELECT api FROM ai_turns WHERE chat=? AND skip IS NULL ORDER BY n', chat.id).flatMap((t) => js(t.api, []) as MsgIn[]) : []
   const parts: AiPart[] = [...(page || about_.length ? [{ k: 'about' as const, on: [...(page ? [page] : []), ...about_].map(refTo) }] : []), ...(sel ? [{ k: 'sel' as const, s: sel.slice(0, 2000) }] : []), ...got.map((g) => g.part), ...(text ? [{ k: 'text' as const, s: text }] : [])]
-  const ask: MsgIn = { role: 'user', content: [...got.map((g) => g.block as BlockIn), { type: 'text', text: contextOf(c, ws, { page, about: about_, sel, may, undone }) }, { type: 'text', text: text || 'See the attached files.' }] }
-  const q = newId(), t = newId()
-  tx(() => {
-    if (!old) sql('INSERT INTO ai_chats(id,ws,user,title,page,model,setup,ct,et) VALUES(?,?,?,?,?,?,?,?,?)', chat.id, ws, c.uid, chat.title, chat.page, chat.model, hash, now, now)
-    sql('INSERT INTO ai_turns(id,chat,n,role,parts,api,ct) VALUES(?,?,?,?,?,?,?)', q, chat.id, n, 'user', JSON.stringify(parts), JSON.stringify([ask]), now)
-    sql('INSERT INTO ai_turns(id,chat,n,role,live,ct) VALUES(?,?,?,?,1,?)', t, chat.id, n + 1, 'assistant', now)
-  })
-  const r = start(c, chat, t, setup, set, { past: [...past, ask], deep, may })
-  const turns: AiTurn[] = [{ id: q, role: 'user', parts, ct: now }, { id: t, role: 'assistant', parts: [], ct: now, live: true }]
-  toUser(c.uid, { t: 'ai', chat: chat.id, start: turns, info: chatOut(chat) })
+  const job: Job | undefined = rec && { a: rec, cause: { k: 'chat', by: c.uid }, by: c.uid, shown: [page, ...about_].flatMap((p) => (p ? [p.id] : [])), alone: false }
+  const told = { page, about: about_, sel, may, undone }
+  const ask: MsgIn = { role: 'user', content: [...got.map((g) => g.block as BlockIn), { type: 'text', text: job ? as(job, () => contextFor(job, told)) : contextOf(c, ws, told) }, { type: 'text', text: text || 'See the attached files.' }] }
+  const { r, turns } = put(c, chat, { fresh: !old, n, parts, ask, past, setup, set, deep, may, job })
   if (!old && text) name(r, text)
   return { chat: chatOut(chat), turns }
 }
-function start(c: Ctx, chat: ChatRec, turn: string, setup: Setup, set: AiSet, o: { past: MsgIn[]; deep: boolean; may: boolean }): Run {
-  const api: Api = { uid: c.uid, ip: c.ip, ua: c.ua, via: 'api', app: 'ai', origin: c.origin, ws: chat.ws, scope: 'write', key: 'ai:' + c.uid, env: envFor(chat.ws, c.uid), brief: true }
-  const r: Run = { chat, turn, uid: c.uid, c: api, set: { ...set, model: setup.model }, setup, ...o, api: [], parts: [], backs: {}, stop: new AbortController(), asks: new Map(), out: new Map(), timer: null, raw: '' }
+/** Writes the question down, and begins the answer. */
+function put(c: Ctx, chat: ChatRec, o: { fresh: boolean; n: number; parts: AiPart[]; ask: MsgIn; past: MsgIn[]; setup: Setup; set: AiSet; deep: boolean; may: boolean; job?: Job }): { r: Run; turns: AiTurn[] } {
+  const q = newId(), t = newId(), now = Date.now()
+  tx(() => {
+    if (o.fresh) sql('INSERT INTO ai_chats(id,ws,user,title,page,model,setup,ct,et,agent,cause) VALUES(?,?,?,?,?,?,?,?,?,?,?)', chat.id, chat.ws, chat.user, chat.title, chat.page, chat.model, chat.setup, now, now, chat.agent || null, chat.cause ? JSON.stringify(chat.cause) : null)
+    sql('INSERT INTO ai_turns(id,chat,n,role,parts,api,ct) VALUES(?,?,?,?,?,?,?)', q, chat.id, o.n, 'user', JSON.stringify(o.parts), JSON.stringify([o.ask]), now)
+    sql('INSERT INTO ai_turns(id,chat,n,role,live,ct) VALUES(?,?,?,?,1,?)', t, chat.id, o.n + 1, 'assistant', now)
+  })
+  const r = start(c, chat, t, o.setup, o.set, { past: [...o.past, o.ask], deep: o.deep, may: o.may, job: o.job })
+  const turns: AiTurn[] = [{ id: q, role: 'user', parts: o.parts, ct: now }, { id: t, role: 'assistant', parts: [], ct: now, live: true }]
+  toUser(chat.user, { t: 'ai', chat: chat.id, start: turns, info: chatOut(chat) })
+  return { r, turns }
+}
+/** An agent goes to work by itself. What it does is kept as a conversation of its owner, who can read it, take steps back and go on from there. */
+export function launch(j: Job, title: string, event: string): string {
+  const { a } = j, set = aiSetBot(a), { hash, setup } = setupFor(set, a), now = Date.now()
+  const page = j.cause.on?.id ? pages.get(j.cause.on.id) || null : null
+  const chat: ChatRec = { id: newId(), ws: a.ws, user: a.by, title: title.slice(0, 80), page: page?.id || null, model: setup.model, setup: hash, free: [], size: 0, box: null, ct: now, et: now, agent: a.id, cause: j.cause }
+  const ask: MsgIn = { role: 'user', content: [{ type: 'text', text: contextFor(j, { page, about: [], sel: '', may: true, undone: [] }) }, { type: 'text', text: event }] }
+  put({ uid: a.by, ip: '', ua: '', origin: process.env.PUBLIC_URL || '' }, chat, { fresh: true, n: 0, parts: [{ k: 'cause', c: j.cause }], ask, past: [], setup, set, deep: a.deep, may: true, job: j })
+  return chat.id
+}
+function start(c: Ctx, chat: ChatRec, turn: string, setup: Setup, set: AiSet, o: { past: MsgIn[]; deep: boolean; may: boolean; job?: Job }): Run {
+  const api: Api = o.job ? apiOf(o.job, c) : { uid: c.uid, ip: c.ip, ua: c.ua, via: 'api', app: 'ai', origin: c.origin, ws: chat.ws, scope: 'write', key: 'ai:' + c.uid, env: envFor(chat.ws, c.uid), brief: true }
+  const r: Run = { chat, turn, uid: chat.user, c: api, set: { ...set, model: setup.model }, setup, ...o, usd: 0, api: [], parts: [], backs: {}, stop: new AbortController(), asks: new Map(), out: new Map(), timer: null, raw: '' }
   live.set(chat.id, r)
-  void go(r).catch((e) => { console.error('ai run', e); finish(r, 'ai_failed') })
+  const work = () => { void go(r).catch((e) => { console.error('ai run', e); finish(r, 'ai_failed') }) }
+  if (o.job) as(o.job, work); else working.exit(work)
   return r
 }
 /** A better name than the first words, asked for on the side. If it fails, the first words stay. */
@@ -389,6 +457,8 @@ function name(r: Run, text: string) {
   }).catch(() => {})
 }
 export const stopAll = (uid: string, ws: string) => { for (const r of live.values()) if (r.uid === uid && r.chat.ws === ws) halt(r) }
+/** Stops what an agent is doing by itself. Conversations people have with it go on. */
+export const stopJobs = (bot: string) => { for (const r of live.values()) if (r.job?.a.id === bot && r.job.alone) halt(r) }
 function halt(r: Run) { r.stop.abort(); for (const f of [...r.asks.values()]) f('no') }
 
 def({
@@ -397,7 +467,7 @@ def({
   'ai.chats': (c, a) => {
     if (!roleIn(c.uid, a.ws)) throw new Deny('not_member', 403)
     const q = String(a.q || '').trim(), like = '%' + q.replace(/[%_\\]/g, '\\$&') + '%'
-    return all(`SELECT * FROM ai_chats WHERE user=? AND ws=? ${q ? "AND (title LIKE ? ESCAPE '\\' OR id IN (SELECT chat FROM ai_turns WHERE parts LIKE ? ESCAPE '\\'))" : ''} ORDER BY et DESC LIMIT 200`, c.uid, a.ws, ...(q ? [like, like] : [])).map((r) => chatOut({ ...r, free: [] } as any))
+    return all(`SELECT * FROM ai_chats WHERE user=? AND ws=? AND cause IS NULL ${q ? "AND (title LIKE ? ESCAPE '\\' OR id IN (SELECT chat FROM ai_turns WHERE parts LIKE ? ESCAPE '\\'))" : ''} ORDER BY et DESC LIMIT 200`, c.uid, a.ws, ...(q ? [like, like] : [])).map((r) => chatOut({ ...r, free: [], cause: null } as any))
   },
   'ai.stop': (c, a) => { const r = live.get(mine(c, a.chat).id); if (r) halt(r); return { ok: true } },
   'ai.answer': (c, a) => {
@@ -425,7 +495,7 @@ def({
   'ai.again': (c, a) => {
     const chat = mine(c, a.chat)
     if (live.has(chat.id)) throw new Deny('ai_running', 409)
-    const set = aiSet(c.uid, chat.ws)
+    const rec = chat.agent ? agentFor(c.uid, chat.agent) : undefined, set = rec ? aiSetBot(rec) : aiSet(c.uid, chat.ws)
     aiPace(c.uid)
     const [last, q] = all('SELECT * FROM ai_turns WHERE chat=? ORDER BY n DESC LIMIT 2', chat.id)
     if (last?.role !== 'assistant' || q?.role !== 'user') throw new Deny('not_found', 404)
@@ -434,7 +504,7 @@ def({
     const t = newId(), now = Date.now()
     tx(() => { sql('DELETE FROM ai_turns WHERE id=?', last.id); sql('UPDATE ai_turns SET skip=NULL WHERE id=?', q.id); sql('INSERT INTO ai_turns(id,chat,n,role,live,ct) VALUES(?,?,?,?,1,?)', t, chat.id, last.n, 'assistant', now) })
     const past = all('SELECT api FROM ai_turns WHERE chat=? AND skip IS NULL AND n<? ORDER BY n', chat.id, last.n).flatMap((x) => js(x.api, []) as MsgIn[])
-    start(c, chat, t, setup, set, { past, deep: !!a.deep, may: a.may !== false })
+    start(c, chat, t, setup, set, { past, deep: !!a.deep, may: a.may !== false, job: rec && { a: rec, cause: { k: 'chat', by: c.uid }, by: c.uid, shown: chat.page ? [chat.page] : [], alone: false } })
     const turn: AiTurn = { id: t, role: 'assistant', parts: [], ct: now, live: true }
     toUser(c.uid, { t: 'ai', chat: chat.id, start: [turn], gone: last.id })
     return { turn, gone: last.id }

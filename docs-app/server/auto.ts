@@ -1,12 +1,13 @@
 // Automations, buttons, repeating templates and reminders.
 import type { Action, Automation, FilterGroup, Prop, Row, Trigger } from '../shared/types.ts'
-import { filterOk, leafOk, cellText } from '../shared/engine.ts'
+import { filterOk, leafOk, cellText, type Env } from '../shared/engine.ts'
+import { isBot } from '../shared/agents.ts'
 import { toText, type FV } from '../shared/formula.ts'
 import { DAY, addMonths, fromWall, startOfDay, toWall, wallDay, wallTime } from '../shared/dates.ts'
 import { B, walkDoc } from '../shared/schema.ts'
 import { all, get, js, newId, run } from './db.ts'
 import { can, Deny, levelFor, need } from './access.ts'
-import { dbs, isRow, kids, pages, savePage, users, views, type PRec } from './store.ts'
+import { agents, dbs, isRow, kids, pages, savePage, someone, users, views, type PRec } from './store.ts'
 import { addRow, cleanVal, setVals } from './data.ts'
 import { fed, hooks, purge } from './pages.ts'
 import { appendBlocks, indexTitle, readDoc, setReminder } from './docs.ts'
@@ -18,6 +19,7 @@ import { sendMail } from './mail.ts'
 import { inTrash } from './store.ts'
 import { keptFrom, limited } from './keep.ts'
 import { hookOf } from './webhooks.ts'
+import { mayCall } from './ai/client.ts'
 
 const autoOut = (r: any): Automation => ({ id: r.id, db: r.db, name: r.name, on: !!r.active, any: r.any, triggers: js(r.triggers, []), view: r.view, actions: js(r.actions, []), by: r.by, last: r.last, err: r.err })
 const byDb = new Map<string, Automation[]>()
@@ -38,6 +40,18 @@ hooks.edited = (p, from, c) => wait(p, from, false, c)
 hooks.added = (p, c) => wait(p, {}, true, c)
 export async function flushWaits() { for (const id of [...waits.keys()]) await go(id) }
 
+/** Whether what happened to a row is what somebody waits for. `hide` holds the columns they do not see, and hear nothing about. */
+export function fits(o: { any?: 'any' | 'all'; triggers: Trigger[] }, props: Prop[], row: Row, hide: Set<string>, w: { added: boolean; from: Record<string, any>; by: string | null }, env: Env): boolean {
+  const is = (t: Trigger) => {
+    if (t.k === 'added') return w.added
+    if (t.k !== 'edited') return false
+    if (t.p === '*') return Object.keys(w.from).some((k) => !hide.has(k))
+    if (hide.has(t.p)) return false
+    if (!(t.p in w.from) && !(w.added && t.c)) return false
+    return !t.c || leafOk({ p: t.p, c: t.c, v: t.v }, props, row, { ...env, me: w.by })
+  }
+  return o.any === 'all' ? o.triggers.every(is) : o.triggers.some(is)
+}
 async function go(id: string) {
   const w = waits.get(id)
   waits.delete(id)
@@ -47,26 +61,18 @@ async function go(id: string) {
   const d = dbs.get(p.parent)
   if (!d) return
   const env = envFor(p.ws), calc = new Calc(env)
-  const hit = (t: Trigger, row: Row, hide: Set<string>) => {
-    if (t.k === 'added') return w.added
-    if (t.k !== 'edited') return false
-    if (t.p === '*') return Object.keys(w.from).some((k) => !hide.has(k))
-    if (hide.has(t.p)) return false
-    if (!(t.p in w.from) && !(w.added && t.c)) return false
-    return !t.c || leafOk({ p: t.p, c: t.c, v: t.v }, d.props, row, { ...env, me: w.c.uid })
-  }
   for (const a of autosOf(p.parent)) {
     if (!a.on || !a.triggers.length || a.triggers[0].k === 'every') continue
     // Whoever made it hears no more about the row than they can see.
-    const hide = keptFrom(a.by, p.parent, p.id), row = rowOut(p, calc, hide), is = (t: Trigger) => hit(t, row, hide)
-    if (!(a.any === 'all' ? a.triggers.every(is) : a.triggers.some(is))) continue
+    const hide = keptFrom(a.by, p.parent, p.id), row = rowOut(p, calc, hide)
+    if (!fits(a, d.props, row, hide, { added: w.added, from: w.from, by: w.c.uid }, env)) continue
     const v = a.view ? views.get(a.view) : null
     if (v?.cfg.filter && !filterOk(v.cfg.filter, d.props, row, env)) continue
     await runAuto(a, p, w.c.uid)
   }
 }
 async function runAuto(a: Automation, p: PRec | null, who: string | null) {
-  const c: Ctx = { uid: a.by, ip: '', ua: '', via: 'auto', origin: process.env.PUBLIC_URL || '' }
+  const c: Ctx = { uid: a.by, ip: '', ua: '', via: 'auto', origin: process.env.PUBLIC_URL || '', ...(isBot(who) ? { bot: true } : {}) }
   let err: string | null = null
   try {
     if (!can(levelFor(a.by, a.db), 'edit')) throw new Deny('maker_lost_access')
@@ -122,7 +128,7 @@ export async function runActions(acts: Action[], r: Run): Promise<Out> {
       if (/^(title|page|الصفحة)$/i.test(body)) return r.page?.title || ''
       if (/^(url|link|لينك)$/i.test(body)) return r.page ? `${r.c.origin || process.env.PUBLIC_URL || ''}/p/${r.page.id}` : ''
       if (/^(today|النهارده)$/i.test(body)) return wallDay(env.now)
-      if (/^(me|person|انا|أنا)$/i.test(body)) return users.get(r.who || r.c.uid)?.name || ''
+      if (/^(me|person|انا|أنا)$/i.test(body)) return someone(r.who || r.c.uid)?.name || ''
       return ''
     } catch { return '' }
   })
@@ -193,6 +199,7 @@ export async function runActions(acts: Action[], r: Run): Promise<Out> {
       case 'insert': { if (!r.page) break; need(r.c.uid, r.page.id, 'content'); const bl = JSON.parse(JSON.stringify(a.blocks || []).replace(/"([^"]*\{\{[^"]*\}\}[^"]*)"/g, (_m, s) => JSON.stringify(fill(JSON.parse(`"${s}"`))))); const fresh = bl.map(reId); appendBlocks(r.page.id, fresh.length ? fresh : [B('p')], r.c.uid, a.where === 'top' ? 'top' : a.where === 'above' && r.block ? { before: r.block } : a.where === 'below' && r.block ? { after: r.block } : 'bottom'); break }
       case 'open': { if (a.page) out.open = a.page; else if (a.url) out.url = fill(a.url); break }
       case 'task': { const { makeTask } = await import('./tasks.ts'); await makeTask(r.c.uid, { title: fill(a.title) || r.page?.title || '', description: r.page ? `${process.env.PUBLIC_URL || ''}/p/${r.page.id}` : '' }); break }
+      case 'agent': { if (r.c.bot) break; const { sendAgent } = await import('./ai/agents.ts'); sendAgent(r.c.uid, a.id, { page: r.page?.id, note: fill(a.note || '') }); break }
       case 'confirm': break
     }
   }
@@ -219,7 +226,10 @@ export function nextRun(t: Every, after: number, tz: string): number {
   }
   return fromWall(addMonths(now, 12), tz)
 }
+/** Called with the clock, every few seconds. */
+export const onTick: ((now: number) => void)[] = []
 export async function tick(now = Date.now()) {
+  for (const f of onTick) f(now)
   for (const r of all('SELECT * FROM reminders WHERE done IS NULL AND at<=? LIMIT 500', now)) {
     run('UPDATE reminders SET done=? WHERE id=?', now, r.id)
     const p = pages.get(r.page)
@@ -263,7 +273,7 @@ function save(a: Automation, ws: string) {
   byDb.delete(a.db)
 }
 export function putAuto(a: Omit<Automation, 'id'>, ws: string) { const n = { ...a, id: newId() }; save(n, ws); return n }
-const ACTS = ['set', 'addPage', 'editPages', 'notify', 'mail', 'webhook', 'insert', 'open', 'confirm', 'archive', 'var', 'task']
+const ACTS = ['set', 'addPage', 'editPages', 'notify', 'mail', 'webhook', 'insert', 'open', 'confirm', 'archive', 'var', 'task', 'agent']
 
 def({
   'auto.list': (c, a) => { need(c.uid, str(a.db, 40), 'edit'); return autosOf(a.db).map((x) => ({ ...x, next: get('SELECT next FROM autos WHERE id=?', x.id)?.next })) },
@@ -275,6 +285,7 @@ def({
     const triggers = arr(a.triggers ?? old?.triggers ?? [], 20) as Trigger[]
     const actions = arr(a.actions ?? old?.actions ?? [], 50) as Action[]
     if (triggers.some((t) => !['added', 'edited', 'every'].includes(t.k)) || actions.some((x) => !ACTS.includes(x.k))) return bad('bad_value')
+    for (const x of actions) if (x.k === 'agent' && !old?.actions.some((q) => q.k === 'agent' && q.id === x.id)) { const g = agents.get(x.id); if (!g || !mayCall(c.uid, g)) return bad('agent_no') }
     if (triggers.some((t) => t.k === 'every')) { if (triggers.length > 1) return bad('every_alone'); if (actions.some((x) => x.k === 'set')) return bad('every_no_set') }
     const n: Automation = { id: old?.id || newId(), db, name: a.name != null ? str(a.name, 200) : old?.name || '', on: a.on ?? old?.on ?? true, any: oneOf(a.any ?? old?.any, ['any', 'all'] as const, 'any'), triggers, view: a.view === undefined ? old?.view : a.view, actions, by: old?.by || c.uid, last: old?.last, err: null }
     if (old && (a.actions || a.triggers)) n.by = c.uid

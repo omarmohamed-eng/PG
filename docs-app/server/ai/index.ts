@@ -6,7 +6,9 @@ import { limit } from '../rpc.ts'
 import { aiKey, MAIN, MODELS, tryKey, usage } from './client.ts'
 import './write.ts'
 import './fill.ts'
+import './crew.ts'
 export { aiBoot } from './chat.ts'
+export { agentBoot } from './agents.ts'
 
 def({
   /** Whether the key, the account behind it and the chosen model really answer. */

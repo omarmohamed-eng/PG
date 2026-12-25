@@ -7,7 +7,7 @@ import { blocksOf } from '../../shared/html2blocks.ts'
 import { treeOf } from '../import/html.ts'
 import { can, levelFor } from '../access.ts'
 import { get } from '../db.ts'
-import { pages, roles, users } from '../store.ts'
+import { pages, roles, someone, users } from '../store.ts'
 import { readDoc, snap, writeDoc } from '../docs.ts'
 import { fileIn, fileOut, find, personIn, say, titleOf, urlOf, type Api } from './shape.ts'
 
@@ -20,7 +20,7 @@ function outO(c: Api): RenderO {
     rich: true,
     page: (id) => { const p = pages.get(id); return !p || p.ws !== c.ws ? null : { title: sees(c, id) ? titleOf(p) : 'No access', href: urlOf(c, id) } },
     file: (src) => fileOut(c, src),
-    user: (id, text) => users.get(id)?.name || text,
+    user: (id, text) => someone(id)?.name || text,
     date: (d) => (d?.s ? d.s + (d.e ? ' → ' + d.e : '') : ''),
     sync: (id) => (pages.has(id) && sees(c, id) ? readDoc(id) : null),
   }

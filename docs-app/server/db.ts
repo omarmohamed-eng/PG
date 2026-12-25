@@ -96,6 +96,17 @@ ALTER TABLE jobs ADD COLUMN undo TEXT;
 `, `
 CREATE TABLE cals(id TEXT PRIMARY KEY, ws TEXT NOT NULL, view TEXT NOT NULL DEFAULT '', by TEXT NOT NULL, mine INTEGER, ct INTEGER, seen INTEGER, UNIQUE(by, ws, view));
 CREATE INDEX cals_view ON cals(view);
+`, `
+CREATE TABLE agents(id TEXT PRIMARY KEY, ws TEXT NOT NULL, name TEXT NOT NULL, icon TEXT, by TEXT NOT NULL, active INTEGER, conf TEXT NOT NULL DEFAULT '{}', ct INTEGER, et INTEGER, last INTEGER, err TEXT, gone INTEGER, wait TEXT);
+CREATE INDEX agents_ws ON agents(ws);
+CREATE TABLE agent_olds(id TEXT PRIMARY KEY, agent TEXT NOT NULL, by TEXT, ct INTEGER, data TEXT NOT NULL);
+CREATE INDEX agent_olds_agent ON agent_olds(agent, ct);
+ALTER TABLE ai_chats ADD COLUMN agent TEXT;
+ALTER TABLE ai_chats ADD COLUMN cause TEXT;
+ALTER TABLE ai_chats ADD COLUMN done TEXT;
+ALTER TABLE ai_chats ADD COLUMN usd REAL NOT NULL DEFAULT 0;
+CREATE INDEX ai_chats_agent ON ai_chats(agent, ct);
+CREATE INDEX ai_use_user ON ai_use(user, ct);
 `]
 const ver = () => (sql.prepare('PRAGMA user_version').get() as any).user_version as number
 for (let v = ver(); v < MIGRATIONS.length; v++) {

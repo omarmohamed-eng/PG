@@ -9,7 +9,7 @@ import { readPlace } from '../../shared/place.ts'
 import { compile, toStored, toShown } from '../../shared/formula.ts'
 import { kvGet, kvSet } from '../db.ts'
 import { can, Deny, levelFor, roleIn } from '../access.ts'
-import { chain, dbs, isRow, pages, roles, spaces, users, type PRec } from '../store.ts'
+import { chain, dbs, isRow, pages, roles, someone, spaces, users, type PRec } from '../store.ts'
 import { secret, type Ctx } from '../rpc.ts'
 import type { Moved } from '../data.ts'
 
@@ -82,7 +82,7 @@ export function pageOut(c: Api, p: PRec): any {
 
 /* ---------- people ---------- */
 export function personOut(c: Api, id?: string | null): any {
-  const u = id ? users.get(id) : null
+  const u = someone(id)
   if (!u) return null
   return c.brief ? u.name : { id: u.id, name: u.name, ...(roleIn(c.uid, c.ws) === 'guest' ? {} : { email: u.email }) }
 }

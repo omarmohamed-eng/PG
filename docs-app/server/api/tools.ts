@@ -2,11 +2,12 @@
 // and the assistant inside the app uses it too. Each one goes through the same calls the browser makes, so a program
 // can never do more than the person who connected it.
 import type { AggFn, Prop, Row, ViewType } from '../../shared/types.ts'
+import { isBot } from '../../shared/agents.ts'
 import { AGGS, aggregate, cellText, columnKind, filterOk, fold, groupRows, rowsIn, sortRows } from '../../shared/engine.ts'
 import type { J } from '../../shared/schema.ts'
 import { can, canSeeSpace, hiddenProps, levelFor, spaceLevel } from '../access.ts'
 import { all as rowsOf, get, newId } from '../db.ts'
-import { dbs, isRow, kids, pages, roles, spaces, users, viewList, type PRec } from '../store.ts'
+import { agents, dbs, isRow, kids, pages, roles, someone, spaces, users, viewList, type PRec } from '../store.ts'
 import { methods } from '../rpc.ts'
 import { Calc } from '../compute.ts'
 import { nextColor, openDb } from '../data.ts'
@@ -20,11 +21,11 @@ import { columnBy, columnIn, columnOut, filterIn, find, findDb, iconIn, iconOut,
 export interface Schema { type?: string | string[]; description?: string; properties?: Record<string, Schema>; required?: string[]; items?: Schema; enum?: any[]; minimum?: number; maximum?: number; maxItems?: number; default?: any; additionalProperties?: boolean | Schema; examples?: any[] }
 export interface Op { name: string; title: string; desc: string; input: Schema; write?: boolean; bins?: boolean; again?: boolean; run: (c: Api, a: any) => any }
 
-const S = (description: string, more: Schema = {}): Schema => ({ type: 'string', description, ...more })
+export const S = (description: string, more: Schema = {}): Schema => ({ type: 'string', description, ...more })
 const Num = (description: string, minimum = 1, maximum = 100): Schema => ({ type: 'integer', description, minimum, maximum })
 const Yes = (description: string): Schema => ({ type: 'boolean', description })
-const List = (items: Schema, description: string, maxItems = 100): Schema => ({ type: 'array', items, description, maxItems })
-const O = (properties: Record<string, Schema>, required: string[] = [], description?: string): Schema => ({ type: 'object', properties, ...(required.length ? { required } : {}), additionalProperties: false, ...(description ? { description } : {}) })
+export const List = (items: Schema, description: string, maxItems = 100): Schema => ({ type: 'array', items, description, maxItems })
+export const O = (properties: Record<string, Schema>, required: string[] = [], description?: string): Schema => ({ type: 'object', properties, ...(required.length ? { required } : {}), additionalProperties: false, ...(description ? { description } : {}) })
 const Any = (description: string): Schema => ({ description })
 const call = (c: Api, m: string, a: any) => methods[m](c, a)
 
@@ -53,13 +54,15 @@ export function check(s: Schema, v: any, at = ''): void {
 /* ---------- places ---------- */
 /** Where a new page goes: inside a page, in a team, or in the person's private pages. */
 function placeOf(c: Api, v: any): { parent?: string; space?: string; ws?: string } {
-  if (v == null || v === '' || v === 'private') return { ws: c.ws }
+  if (v == null || v === '' || v === 'private') return isBot(c.uid) ? say('need_place', `You have no private pages. Say where it goes with "in" or "to": one of your places, or a page inside them. Your places: ${given(c).map((p) => `${p.title} (${p.id})`).join(', ') || 'none'}.`) : { ws: c.ws }
   const s = String(v).trim()
   const team = spaces.get(s) || [...spaces.values()].find((x) => x.ws === c.ws && !x.arch && canSeeSpace(c.uid, x) && fold(x.name) === fold(s))
   if (team && team.ws === c.ws && canSeeSpace(c.uid, team)) return { space: team.id }
   if (!/\/p\/|^[\w-]{12,40}$/.test(s)) return say('no_such_place', `"${s}" is neither a page id or link, nor a team. Teams: ${teams(c).map((t) => t.title).join(', ') || 'none'}. Leave it out to use the private pages.`)
   return { parent: find(c, s, 'page', 'content').id }
 }
+/** The pages an agent was given one by one. */
+const given = (c: Api) => (agents.get(c.uid)?.places || []).filter((x) => x.k === 'page').map((x) => pages.get(x.id)).filter((p): p is PRec => !!p && seen(c, p)).map((p) => listed(c, p))
 const teams = (c: Api) => [...spaces.values()].filter((x) => x.ws === c.ws && !x.arch && canSeeSpace(c.uid, x)).sort((a, b) => (a.pos < b.pos ? -1 : 1)).map((x) => ({ id: x.id, title: x.name, type: 'team', ...(can(spaceLevel(c.uid, x), 'content') ? {} : { read_only: true }) }))
 const seen = (c: Api, p: PRec) => !p.trashed && !p.tpl && p.kind !== 'sync' && can(levelFor(c.uid, p.id, { link: true }), 'view')
 const listed = (c: Api, p: PRec) => ({ id: p.id, type: kindName(p), title: titleOf(p), ...(p.icon ? { icon: iconOut(p.icon) } : {}), ...(p.kind === 'db' ? { rows: kids(p.id).length } : kids(p.id).some((k) => seen(c, k)) ? { has_pages: true } : {}) })
@@ -148,7 +151,7 @@ function setRows(c: Api, list: { p: PRec; r: any }[], make: boolean) {
 }
 
 /* ---------- comments ---------- */
-function commentIn(c: Api, text: string): any[] {
+export function commentIn(c: Api, text: string): any[] {
   const us = [...(roles.get(c.ws) || new Map()).keys()].map((id) => users.get(id)!).filter((u) => u?.name).sort((a, b) => b.name.length - a.name.length)
   const out: any[] = []
   let left = text
@@ -238,7 +241,7 @@ export const OPS: Op[] = [
       const inside = (key: string) => kids(key).filter((k) => seen(c, k)).slice(0, 200).map((k) => listed(c, k))
       const ts = teams(c).filter((t) => !a.in || t.id === a.in)
       if (a.in && !ts.length) return say('not_found', 'There is no such team here, or this account cannot see it.', 404)
-      return { teams: ts.map((t) => ({ ...t, pages: inside('s:' + t.id) })), ...(a.in ? {} : { private: inside('w:' + c.ws).filter((k) => pages.get(k.id)!.owner === c.uid), shared: sharedWith(c.uid, c.ws).filter((p) => seen(c, p)).slice(0, 100).map((p) => listed(c, p)) }) }
+      return { teams: ts.map((t) => ({ ...t, pages: inside('s:' + t.id) })), ...(a.in ? {} : isBot(c.uid) ? { your_pages: given(c) } : { private: inside('w:' + c.ws).filter((k) => pages.get(k.id)!.owner === c.uid), shared: sharedWith(c.uid, c.ws).filter((p) => seen(c, p)).slice(0, 100).map((p) => listed(c, p)) }) }
     },
   },
   {
@@ -263,7 +266,7 @@ export const OPS: Op[] = [
   {
     name: 'list_people', title: 'List people', desc: 'The people of this workspace with their emails, for person columns, mentions and comments.',
     input: O({ query: S('Part of a name or email') }),
-    run: (c, a) => { const q = fold(a.query || ''); return { me: users.get(c.uid)?.name, people: (peopleOf(c.ws, c.uid) as any[]).filter((u) => !q || fold(u.name).includes(q) || (u.email || '').toLowerCase().includes(q)).map((u) => ({ id: u.id, name: u.name, ...(u.email ? { email: u.email } : {}), ...(u.title ? { title: u.title } : {}), role: u.role })) } },
+    run: (c, a) => { const q = fold(a.query || ''); return { me: someone(c.uid)?.name, people: (peopleOf(c.ws, c.uid) as any[]).filter((u) => !q || fold(u.name).includes(q) || (u.email || '').toLowerCase().includes(q)).map((u) => ({ id: u.id, name: u.name, ...(u.email ? { email: u.email } : {}), ...(u.title ? { title: u.title } : {}), role: u.role })) } },
   },
   {
     name: 'create_page', title: 'Create a page', write: true, desc: `Create a page, in a team, inside another page, or in the private pages of the person when "in" is left out. For a row of a database use add_rows. ${MD}`,

@@ -11,7 +11,7 @@ import { cleanAi } from './ai/client.ts'
 import { arr, audit, bad, def, email, limit, obj, oneOf, optStr, secret, sha, str } from './rpc.ts'
 import { conns, endSignIns, send, toUser, toWs } from './rt.ts'
 import { editDoc } from './docs.ts'
-import { noteOut, notify, unread } from './notify.ts'
+import { hears, noteOut, notify, unread } from './notify.ts'
 import { byEmail, join, mainWs, newWs, wsOf } from './auth.ts'
 import { sendMail } from './mail.ts'
 import { saidTo } from './keep.ts'
@@ -22,16 +22,35 @@ const tell = (page: string, thread: string) => { const t = get('SELECT * FROM th
 /** A comment is a list of parts: plain text, and people or pages mentioned in it. */
 const bodyOf = (b: any): any[] => arr(b, 400).map((x) => (typeof x === 'string' ? x.slice(0, 5000) : x?.u ? { u: String(x.u).slice(0, 40), n: String(x.n || '').slice(0, 100) } : x?.p ? { p: String(x.p).slice(0, 40), n: String(x.n || '').slice(0, 200) } : x?.d ? { d: String(x.d).slice(0, 20) } : '')).filter((x) => x !== '')
 export const bodyText = (b: any[]) => b.map((x) => (typeof x === 'string' ? x : x.u ? '@' + x.n : x.p ? x.n : x.d || '')).join('')
+/** Called when somebody has said something on a page. */
+export const onSaid: ((page: string, thread: string, by: string, body: any[]) => void)[] = []
 function ping(page: string, thread: string, by: string, body: any[], isNew: boolean) {
   const p = pages.get(page)!
   const text = bodyText(body).slice(0, 300)
   const told = new Set([by])
-  for (const x of body) if (x.u && !told.has(x.u) && can(levelFor(x.u, page), 'view')) { told.add(x.u); notify(x.u, { kind: 'mention', page, by, data: { thread, text } }) }
-  for (const r of all('SELECT DISTINCT by FROM comments WHERE thread=?', thread)) if (r.by && !told.has(r.by) && can(levelFor(r.by, page), 'view')) { told.add(r.by); notify(r.by, { kind: 'reply', page, by, data: { thread, text } }) }
+  for (const x of body) if (x.u && !told.has(x.u) && hears(x.u, page)) { told.add(x.u); notify(x.u, { kind: 'mention', page, by, data: { thread, text } }) }
+  for (const r of all('SELECT DISTINCT by FROM comments WHERE thread=?', thread)) if (r.by && !told.has(r.by) && hears(r.by, page)) { told.add(r.by); notify(r.by, { kind: 'reply', page, by, data: { thread, text } }) }
   const near = new Set<string>()
   if (isNew) { if (p.cb) near.add(p.cb); if (isRow(p)) for (const x of dbs.get(p.parent!)!.props) if (x.type === 'person') for (const u of (p.props[x.id] as string[]) || []) near.add(u) }
   for (const f of all("SELECT user FROM follows WHERE page=? AND lvl='all'", page)) near.add(f.user)
   for (const u of near) if (!told.has(u) && can(levelFor(u, page), 'view')) { told.add(u); notify(u, { kind: 'comment', page, by, data: { thread, text } }) }
+  for (const f of onSaid) f(page, thread, by, body)
+}
+function openThread(page: string, by: string, body: any[], o: { block?: string | null; quote?: string | null; prop?: string | null; files?: any[] } = {}): string {
+  const id = newId(), now = Date.now()
+  tx(() => {
+    run('INSERT INTO threads(id,page,block,quote,prop,by,ct) VALUES(?,?,?,?,?,?,?)', id, page, o.block || null, o.quote || null, o.prop || null, by, now)
+    run('INSERT INTO comments(id,thread,by,ct,body,files) VALUES(?,?,?,?,?,?)', newId(), id, by, now, JSON.stringify(body), JSON.stringify((o.files || []).slice(0, 20)))
+  })
+  return id
+}
+/** An agent's answer to somebody who asked it on a page: under their comment, or in a thread of its own. It has the right to answer where it was asked. */
+export function reply(page: string, by: string, body: any[], o: { thread?: string | null; block?: string | null; quote?: string | null }) {
+  let id = o.thread && get('SELECT id FROM threads WHERE id=? AND page=?', o.thread, page)?.id
+  const isNew = !id
+  if (id) { run('INSERT INTO comments(id,thread,by,ct,body,files) VALUES(?,?,?,?,?,?)', newId(), id, by, Date.now(), JSON.stringify(bodyOf(body)), '[]'); run('UPDATE threads SET done=NULL,dby=NULL WHERE id=?', id) } else id = openThread(page, by, bodyOf(body), o)
+  ping(page, id, by, bodyOf(body), isNew)
+  tell(page, id)
 }
 def({
   'thread.list': (c, a) => { const p = need(c.uid, str(a.page, 40), 'view', { link: true }); return all('SELECT * FROM threads WHERE page=? ORDER BY ct', p.id).map(threadOut) },
@@ -40,11 +59,7 @@ def({
     const body = bodyOf(a.body)
     if (!body.length && !a.files?.length) return bad('empty')
     limit('cm:' + c.uid, 200, 600000)
-    const id = newId(), now = Date.now()
-    tx(() => {
-      run('INSERT INTO threads(id,page,block,quote,prop,by,ct) VALUES(?,?,?,?,?,?,?)', id, p.id, optStr(a.block, 40), optStr(a.quote, 1000), optStr(a.prop, 40), c.uid, now)
-      run('INSERT INTO comments(id,thread,by,ct,body,files) VALUES(?,?,?,?,?,?)', newId(), id, c.uid, now, JSON.stringify(body), JSON.stringify((a.files || []).slice(0, 20)))
-    })
+    const id = openThread(p.id, c.uid, body, { block: optStr(a.block, 40), quote: optStr(a.quote, 1000), prop: optStr(a.prop, 40), files: a.files })
     // Marks the words the comment is about, on the server, so people who may only comment can do it too.
     if (a.block && a.from != null && a.to > a.from) editDoc(p.id, c.uid, (tr) => {
       let at = -1, len = 0

@@ -159,6 +159,8 @@ export const dbOut = (id: string, uid: string | null, l: Level) => { const d = d
 /** The column a rollup reads on the other side, so its values can be drawn the way that column draws them. */
 const farOf = (d: DbRec, p: Prop) => { const rel = d.props.find((q) => q.id === p.rollup?.rel); const t = rel?.relation ? dbs.get(rel.relation.db)?.props.find((q) => q.id === p.rollup?.prop) : null; return t ? { type: t.type, opts: t.opts, num: t.num, date: t.date, name: t.name } : undefined }
 
+/** What other parts of the app add to the first answer a browser gets. */
+export const bootMore: ((uid: string, ws: string) => Record<string, any>)[] = []
 /** Home of a page: puts someone where they left off. */
 def({
   boot: (c, a) => {
@@ -180,7 +182,7 @@ def({
       ws: { ...safeWs(w, isAdmin(c.uid, ws), c.uid), role, main: mainWs()?.id === ws },
       people: peopleOf(ws, c.uid), groups: role === 'guest' ? [] : [...groups.values()].filter((g) => g.ws === ws),
       spaces: sp.map((s) => spaceOut(c.uid, s)), roots, favs: favsOf(c.uid, ws), recents: recent(c.uid, ws), unread: unread(c.uid, ws),
-      emojis: all('SELECT id,name,src FROM emojis WHERE ws=? ORDER BY name', ws),
+      emojis: all('SELECT id,name,src FROM emojis WHERE ws=? ORDER BY name', ws), ...Object.assign({}, ...bootMore.map((f) => f(c.uid, ws))),
     }
   },
   'page.kids': (c, a) => {

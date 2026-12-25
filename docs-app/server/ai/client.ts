@@ -1,7 +1,7 @@
 // The way out to Claude: whose key pays, which model answers, what every call cost, and what went wrong in words the app knows.
 import Anthropic from '@anthropic-ai/sdk'
 import { all, get, run } from '../db.ts'
-import { users, wss } from '../store.ts'
+import { someone, users, wss, type AgentRec } from '../store.ts'
 import { Deny, isAdmin, roleIn } from '../access.ts'
 import { wsTz } from '../compute.ts'
 import { fromWall, startOfMonth, toWall } from '../../shared/dates.ts'
@@ -31,6 +31,7 @@ export function aiFor(uid: string | null, ws: string): boolean {
 }
 export function monthStart(ws: string): number { const tz = wsTz(ws); return fromWall(startOfMonth(toWall(Date.now(), tz)), tz) }
 export const spent = (ws: string): number => get('SELECT coalesce(sum(usd),0) n FROM ai_use WHERE ws=? AND ct>=?', ws, monthStart(ws))!.n
+export const spentBy = (uid: string, ws: string): number => get('SELECT coalesce(sum(usd),0) n FROM ai_use WHERE user=? AND ws=? AND ct>=?', uid, ws, monthStart(ws))!.n
 export function aiSet(uid: string, ws: string): AiSet {
   if (!aiFor(uid, ws)) throw new Deny('ai_off', 403)
   const s = wss.get(ws)!.settings.ai || {}
@@ -43,12 +44,23 @@ export function aiSetAuto(uid: string, ws: string): AiSet | null {
   if (!aiKey(ws) || s.on === false || !(s.on || process.env.ANTHROPIC_API_KEY) || (s.cap && spent(ws) >= s.cap)) return null
   return { ws, uid, key: aiKey(ws), model: MODELS[s.model || ''] ? s.model! : MAIN, cap: s.cap || 0, web: false, notes: (s.notes || '').trim() }
 }
+/** For an agent: it works for its owner, so it stops when they may not use the assistant any more. What it costs is counted for the agent itself. */
+export function aiSetBot(a: AgentRec): AiSet {
+  const o = users.get(a.by), r = roleIn(a.by, a.ws)
+  if (!o || o.off || !r || r === 'guest') throw new Deny('agent_owner', 403)
+  const s = aiSet(a.by, a.ws)
+  if (a.cap && spentBy(a.id, a.ws) >= a.cap) throw new Deny('agent_cap', 403)
+  return { ...s, uid: a.id, model: MODELS[a.model] ? a.model : s.model, web: s.web && a.web }
+}
+export const mayMake = (uid: string, ws: string) => { const w = wss.get(ws)?.settings.ai?.agents; return aiFor(uid, ws) && w !== 'off' && (w !== 'admins' || isAdmin(uid, ws)) }
+/** Who may give an agent work: its owner, and the team if the owner opened it to them. Each of them needs the assistant for themselves. */
+export const mayCall = (uid: string | null, a: AgentRec) => !!uid && !a.gone && (uid === a.by || (a.on && a.open === 'team')) && aiFor(uid, a.ws)
 /** The settings as an administrator may save them. Fields that are not sent stay as they were. */
 export function cleanAi(was: any, x: any): any {
   const n = { ...(was || {}), ...x }
   return {
     on: !!n.on, ...(n.key ? { key: String(n.key).trim().slice(0, 300) } : {}), ...(MODELS[n.model] && n.model !== MAIN ? { model: n.model } : {}), ...(+n.cap > 0 ? { cap: Math.min(+n.cap, 1e6) } : {}),
-    ...(n.who === 'admins' ? { who: 'admins' } : {}), ...(n.web ? { web: true } : {}), ...(String(n.notes || '').trim() ? { notes: String(n.notes).slice(0, 6000) } : {}),
+    ...(n.who === 'admins' ? { who: 'admins' } : {}), ...(['admins', 'off'].includes(n.agents) ? { agents: n.agents } : {}), ...(n.web ? { web: true } : {}), ...(String(n.notes || '').trim() ? { notes: String(n.notes).slice(0, 6000) } : {}),
   }
 }
 export const aiPace = (uid: string) => limit('ai:' + uid, 80, 10 * 60_000)
@@ -92,7 +104,7 @@ export function usage(ws: string) {
   const from = monthStart(ws)
   const rows = all('SELECT user u,kind,count(*) n,sum(usd) usd FROM ai_use WHERE ws=? AND ct>=? GROUP BY user,kind', ws, from)
   const by = new Map<string, { u: string; name: string; n: number; usd: number }>()
-  for (const r of rows) { const x = by.get(r.u) || { u: r.u, name: users.get(r.u)?.name || '', n: 0, usd: 0 }; if (r.kind !== 'title') x.n += r.n; x.usd += r.usd; by.set(r.u, x) }
+  for (const r of rows) { const x = by.get(r.u) || { u: r.u, name: someone(r.u)?.name || '', n: 0, usd: 0 }; if (r.kind !== 'title') x.n += r.n; x.usd += r.usd; by.set(r.u, x) }
   const kinds: Record<string, { n: number; usd: number }> = {}
   for (const r of rows) { const k = (kinds[r.kind] ||= { n: 0, usd: 0 }); k.n += r.n; k.usd += r.usd }
   const months = all("SELECT strftime('%Y-%m',ct/1000,'unixepoch') m,sum(usd) usd FROM ai_use WHERE ws=? GROUP BY m ORDER BY m DESC LIMIT 12", ws)

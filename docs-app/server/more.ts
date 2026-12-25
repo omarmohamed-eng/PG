@@ -10,7 +10,7 @@ import { oauthRoutes, sweep } from './api/keys.ts'
 import { mcpRoutes } from './api/mcp.ts'
 import { restRoutes } from './api/rest.ts'
 import { onDaily } from './auto.ts'
-import { aiBoot } from './ai/index.ts'
+import { agentBoot, aiBoot } from './ai/index.ts'
 import './feeds/index.ts'
 import './hello.ts'
 import { feedBoot } from './feeds/run.ts'
@@ -31,6 +31,7 @@ export function extra(app: Express, k: Kit) {
   onDaily(sweep)
   importBoot()
   aiBoot()
+  agentBoot()
   feedBoot()
   backupRoutes(app)
   if (process.env.NODE_ENV !== 'test') setInterval(() => { nightly().catch((e) => console.error('backup', e)) }, 300000).unref()

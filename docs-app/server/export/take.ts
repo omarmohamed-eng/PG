@@ -7,7 +7,7 @@ import { can, levelFor } from '../access.ts'
 import { envFor } from '../compute.ts'
 import { openDb } from '../data.ts'
 import { readDoc } from '../docs.ts'
-import { dbs, kids, pages, spaces, users, viewList, wss, type PRec } from '../store.ts'
+import { dbs, kids, pages, someone, spaces, viewList, wss, type PRec } from '../store.ts'
 import { bad } from '../rpc.ts'
 
 /** A page that comes along. "own" is whether it gets a place of its own: a row that holds nothing but its columns is already whole in its table. */
@@ -80,7 +80,7 @@ export class Take {
   read: (id: string) => J = readDoc
   body(id: string): J[] { return this.read(id).content || [] }
   synced(id: string): J | null { const p = pages.get(id); return p && !p.trashed && this.sees(id) ? this.read(id) : null }
-  user(id: string, text: string) { return users.get(id)?.name || text }
+  user(id: string, text: string) { return someone(id)?.name || text }
   name(p: PRec) { return p.title || (this.env.lang === 'ar' ? 'من غير عنوان' : 'Untitled') }
   /** The direction a page is read in. */
   dir(p: PRec): 'rtl' | 'ltr' { return p.opt.dir === 'rtl' || p.opt.dir === 'ltr' ? p.opt.dir : dirOf(p.title) || (this.env.lang === 'ar' ? 'rtl' : 'ltr') }

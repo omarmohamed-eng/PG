@@ -2,13 +2,14 @@
 // permissions, relations and formulas never wait for a query.
 import type { DbData, DbSettings, Icon, Level, PageMeta, Prop, User, Val, View } from '../shared/types.ts'
 import { all, get, js, newId, run } from './db.ts'
+import { FRESH, type AgentConf } from '../shared/agents.ts'
 
 export type Role = 'owner' | 'admin' | 'member' | 'guest'
 export interface URec extends User { pass: string | null; prefs: any; ct: number; seen: number | null; off: number }
 export interface Ws { id: string; name: string; icon: Icon; settings: WsSettings; ct: number }
 export interface WsSettings {
   noPublic?: boolean; noGuests?: boolean; noExport?: boolean; noCopyOut?: boolean; membersInvite?: boolean; noApi?: boolean; /** False: a company account needs an invitation too. */ autoJoin?: boolean
-  domains?: string[]; home?: string; lang?: string; ai?: { key?: string; model?: string; on?: boolean; /** Dollars a month, all people together. */ cap?: number; who?: 'members' | 'admins'; web?: boolean; notes?: string }
+  domains?: string[]; home?: string; lang?: string; ai?: { key?: string; model?: string; on?: boolean; /** Dollars a month, all people together. */ cap?: number; who?: 'members' | 'admins'; web?: boolean; notes?: string; /** Who may make agents. Everyone with the assistant, unless it says otherwise. */ agents?: 'admins' | 'off' }
   smtp?: { host: string; port: number; user?: string; pass?: string; from: string }
   trashDays?: number; sso?: { on?: boolean; issuer?: string; id?: string; secret?: string }; site?: { home?: string; name?: string }
 }
@@ -21,6 +22,8 @@ export interface Group { id: string; ws: string; name: string; icon: Icon; users
 export interface PRec extends PageMeta { props: Record<string, Val>; img: string | null; empty: boolean; tby: string | null }
 export interface Grant { page: string; kind: 'user' | 'group' | 'space' | 'ws' | 'link'; sid: string; level: Level; until: number | null }
 export interface DbRec extends DbData { next: number }
+/** An agent works for the person in "by" and never reaches further than they do. */
+export interface AgentRec extends AgentConf { id: string; ws: string; name: string; icon: Icon; by: string; on: boolean; ct: number; et: number; last: number | null; err: string | null; gone: number | null }
 
 export const users = new Map<string, URec>()
 export const wss = new Map<string, Ws>()
@@ -35,6 +38,14 @@ export const viewsOf = new Map<string, Set<string>>()
 export const grants = new Map<string, Grant[]>()
 /** Which rows point at a page through a relation, so their formulas can be refreshed when it changes. */
 export const relIn = new Map<string, Set<string>>()
+/** Agents, by an id that starts with "bot:". They are kept apart from accounts, so nothing meant for people opens to them by accident. */
+export const agents = new Map<string, AgentRec>()
+/** The name and picture behind an id, whether it is a person's or an agent's. */
+export function someone(id: string | null | undefined): User | undefined {
+  if (!id) return undefined
+  const a = agents.get(id)
+  return a ? { id, name: a.name, email: '', bot: true, icon: a.icon } : users.get(id)
+}
 
 /** Where each page sits in "kidsOf", to move it when its parent changes. */
 const placeOf = new Map<string, string>()
@@ -61,6 +72,7 @@ export function loadAll() {
   for (const u of all('SELECT * FROM users')) users.set(u.id, { ...u, prefs: js(u.prefs, {}) })
   for (const w of all('SELECT * FROM ws')) wss.set(w.id, { ...w, icon: js(w.icon), settings: js(w.settings, {}) })
   for (const m of all('SELECT * FROM members')) { let r = roles.get(m.ws); if (!r) roles.set(m.ws, (r = new Map())); r.set(m.user, m.role) }
+  for (const a of all('SELECT * FROM agents')) agents.set(a.id, { ...FRESH, ...js(a.conf, {}), id: a.id, ws: a.ws, name: a.name, icon: js(a.icon), by: a.by, on: !!a.active, ct: a.ct, et: a.et, last: a.last, err: a.err, gone: a.gone })
   for (const g of all('SELECT * FROM groups')) groups.set(g.id, { ...g, icon: js(g.icon), users: js(g.users, []) })
   for (const s of all('SELECT * FROM spaces')) spaces.set(s.id, { ...s, icon: js(s.icon), settings: js(s.settings, {}), members: js(s.members, []) })
   for (const d of all('SELECT * FROM dbs')) dbs.set(d.id, { id: d.id, props: js(d.props, []), settings: js(d.settings, {}), next: d.next })
@@ -83,6 +95,13 @@ export function saveUser(u: URec) {
   run(`INSERT INTO users(id,name,email,avatar,color,pass,prefs,ct,seen,off) VALUES(?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET name=excluded.name,email=excluded.email,avatar=excluded.avatar,color=excluded.color,pass=excluded.pass,prefs=excluded.prefs,seen=excluded.seen,off=excluded.off`,
   u.id, u.name, u.email, u.avatar, u.color, u.pass, j(u.prefs || {}), u.ct, u.seen, u.off || 0)
+}
+export function saveAgent(a: AgentRec) {
+  agents.set(a.id, a)
+  const conf = Object.fromEntries((Object.keys(FRESH) as (keyof AgentConf)[]).map((k) => [k, a[k]]))
+  run(`INSERT INTO agents(id,ws,name,icon,by,active,conf,ct,et,last,err,gone) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET name=excluded.name,icon=excluded.icon,by=excluded.by,active=excluded.active,conf=excluded.conf,et=excluded.et,last=excluded.last,err=excluded.err,gone=excluded.gone`,
+  a.id, a.ws, a.name, j(a.icon), a.by, a.on, j(conf), a.ct, a.et, a.last, a.err, a.gone)
 }
 export function saveWs(w: Ws) {
   wss.set(w.id, w)

@@ -6,13 +6,13 @@ import { parseWall, wallDay, wallTime, DAY } from '../shared/dates.ts'
 import { parseNumber } from '../shared/numbers.ts'
 import { newId, run, tx } from './db.ts'
 import { can, Deny, hiddenProps, holders, levelFor, need, reaches, seesViews } from './access.ts'
-import { dbs, dropView, inTrash, isRow, kids, pages, propNew, relIn, saveDb, savePage, saveView, users, viewList, views, type DbRec, type PRec, wss } from './store.ts'
+import { agents, dbs, dropView, inTrash, isRow, kids, pages, propNew, relIn, saveDb, savePage, saveView, someone, users, viewList, views, type DbRec, type PRec, wss } from './store.ts'
 import { copyTree, dbOut, hooks, makePage, metaOutOf, onNewDb, relRefs, slot, titleFed } from './pages.ts'
 import { audit, bad, def, obj, oneOf, str, arr, type Ctx } from './rpc.ts'
 import { dbChanged, rowOut, rowsStale, touch, viewsChanged } from './rt.ts'
 import { Calc, envFor, wsTz } from './compute.ts'
 import { indexTitle, readDoc, remindAt, setReminder, writeDoc } from './docs.ts'
-import { notify } from './notify.ts'
+import { hears, notify } from './notify.ts'
 import { keptFrom, vet } from './keep.ts'
 
 const L = (ws: string, ar: string, en: string) => (envFor(ws).lang === 'en' ? en : ar)
@@ -95,7 +95,7 @@ export function cleanVal(x: Prop, v: any, d: DbRec, o: { make?: boolean } = {}):
       if (!ok(s?.s)) return null
       return { s: s.s, ...(ok(s.e) && s.e !== s.s ? { e: s.e } : {}), ...(typeof s.rem === 'string' && s.rem !== 'none' ? { rem: s.rem.slice(0, 20) } : {}) }
     }
-    case 'person': { const l = [...new Set((Array.isArray(v) ? v : [v]).map(String))].filter((id) => users.has(id)); return l.length ? (x.person?.limit === 1 ? l.slice(-1) : l) : null }
+    case 'person': { const l = [...new Set((Array.isArray(v) ? v : [v]).map(String))].filter((id) => users.has(id) || (agents.has(id) && agents.get(id)!.ws === pages.get(d.id)?.ws)); return l.length ? (x.person?.limit === 1 ? l.slice(-1) : l) : null }
     case 'relation': { const l = [...new Set((Array.isArray(v) ? v : [v]).map(String))].filter((id) => pages.get(id)?.parent === x.relation?.db); return l.length ? (x.relation?.limit === 1 ? l.slice(-1) : l) : null }
     case 'files': { const l = (Array.isArray(v) ? v : [v]).filter((f) => f?.url && /^(\/f\/|https?:)/.test(f.url)).map((f) => ({ url: String(f.url).slice(0, 3000), name: String(f.name || '').slice(0, 300), ...(f.size ? { size: +f.size } : {}), ...(f.mime ? { mime: String(f.mime).slice(0, 100) } : {}) })); return l.length ? l.slice(0, 200) : null }
     case 'place': return v?.lat != null && v?.lon != null ? { name: String(v.name || '').slice(0, 300), ...(v.addr ? { addr: String(v.addr).slice(0, 500) } : {}), lat: +v.lat, lon: +v.lon } : null
@@ -140,7 +140,7 @@ export function setVals(p: PRec, vals: Record<string, any>, c: Ctx, o: SetOpts =
   if (o.quiet || p.tpl) return true
   for (const k in old) {
     const x = d.props.find((q) => q.id === k)
-    if (x?.type === 'person' && !o.sync) { const had = (old[k] as string[]) || []; for (const u of (next[k] as string[]) || []) if (!had.includes(u) && u !== c.uid && x.person?.notify !== false && can(levelFor(u, p.id), 'view')) notify(u, { kind: 'assign', page: p.id, by: c.uid, data: { prop: x.name } }) }
+    if (x?.type === 'person' && !o.sync) { const had = (old[k] as string[]) || []; for (const u of (next[k] as string[]) || []) if (!had.includes(u) && u !== c.uid && x.person?.notify !== false && hears(u, p.id)) notify(u, { kind: 'assign', page: p.id, by: c.uid, data: { prop: x.name } }) }
     if (x?.type === 'date') { const v: any = next[k]; const who = d.props.filter((q) => q.type === 'person').flatMap((q) => (p.props[q.id] as string[]) || []); for (const u of new Set(who.length ? who : [c.uid])) setReminder(p.id, `p:${k}:${u}`, u, v ? remindAt(v, wsTz(p.ws)) : null, x.name); if (!o.noShift) shift(p, d, k, old[k], v, c, o.moved) }
   }
   hooks.edited(p, old, c)
@@ -240,7 +240,7 @@ export const SYSTEM: Ctx = { uid: '', ip: '', ua: '', via: 'auto', origin: '' }
 /** Words in a template's title that become today's date or the person's name. */
 export function fillTitle(t: string, uid: string | null, ws: string): string {
   const e = envFor(ws, uid)
-  return t.replace(/@(today|النهارده|اليوم)/gi, wallDay(e.now)).replace(/@(now|دلوقتي|الآن)/gi, wallTime(e.now).replace('T', ' ')).replace(/@(me|أنا|انا)(?![\p{L}])/giu, (uid && users.get(uid)?.name) || '')
+  return t.replace(/@(today|النهارده|اليوم)/gi, wallDay(e.now)).replace(/@(now|دلوقتي|الآن)/gi, wallTime(e.now).replace('T', ' ')).replace(/@(me|أنا|انا)(?![\p{L}])/giu, someone(uid)?.name || '')
 }
 
 /* ---------- changing a column's type ---------- */

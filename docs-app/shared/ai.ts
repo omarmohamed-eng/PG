@@ -1,5 +1,6 @@
 // What a conversation with the assistant looks like to the person.
 import type { Icon } from './types.ts'
+import type { AgentCause } from './agents.ts'
 
 export interface AiRef { id: string; title: string; icon?: Icon; kind?: 'page' | 'db'; row?: boolean }
 export interface AiSrc { url: string; title: string }
@@ -32,8 +33,10 @@ export type AiPart =
   | { k: 'sel'; s: string }
   | { k: 'about'; on: AiRef[] }
   | { k: 'end'; code: string }
+  /** What started an agent that works by itself. */
+  | { k: 'cause'; c: AgentCause }
 export interface AiTurn { id: string; role: 'user' | 'assistant'; parts: AiPart[]; ct: number; live?: boolean }
-export interface AiChat { id: string; title: string; page: string | null; ct: number; et: number; /** Tokens the last question read. */ size: number; model: string; live?: boolean; ask?: boolean }
+export interface AiChat { id: string; title: string; page: string | null; ct: number; et: number; /** Tokens the last question read. */ size: number; model: string; live?: boolean; ask?: boolean; /** The agent this conversation is with, and what started it if nobody did. */ agent?: string; cause?: AgentCause }
 
 /** How much there is in an answer, to tell whether all of it has arrived. */
 export const bulk = (parts: AiPart[]) => parts.reduce((n, p) => n + 1 + ('s' in p ? p.s.length : 0), 0)

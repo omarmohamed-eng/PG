@@ -294,6 +294,8 @@ export type Action =
   | { k: 'archive'; db?: string; filter?: FilterGroup }
   | { k: 'var'; name: string; f: string }
   | { k: 'task'; title: string; f?: string }
+  /** Gives an agent work, about the page and with a note. */
+  | { k: 'agent'; id: string; note?: string }
 
 export interface Automation {
   id: string
@@ -315,5 +317,7 @@ export interface User {
   email: string
   avatar?: string | null
   color?: string
+  /** An agent, which has an icon where a person has a photo. */
   bot?: boolean
+  icon?: Icon
 }

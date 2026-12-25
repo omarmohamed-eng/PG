@@ -4,7 +4,7 @@ import type { Prop, Row } from '../shared/types.ts'
 import { aggregate, optOf, type Env } from '../shared/engine.ts'
 import { compile, FErr, runFormula, type FCtx, type FPage, type FV } from '../shared/formula.ts'
 import { parseWall, toWall } from '../shared/dates.ts'
-import { dbs, pages, relIn, users, wss, type PRec } from './store.ts'
+import { dbs, pages, relIn, someone, users, wss, type PRec } from './store.ts'
 
 export const wsTz = (ws: string) => (wss.get(ws)?.settings as any)?.tz || process.env.TZ_NAME || 'Asia/Riyadh'
 export const wsLang = (ws: string) => wss.get(ws)?.settings.lang || 'ar'
@@ -14,7 +14,7 @@ export function envFor(ws: string, uid?: string | null): Env {
   const tz = u?.prefs?.tz || wsTz(ws)
   return {
     me: uid || null, tz, now: toWall(Date.now(), tz), lang: u?.prefs?.lang || wsLang(ws), weekStart: u?.prefs?.weekStart ?? 0,
-    user: (id) => users.get(id), page: (id) => { const p = pages.get(id); return p && !p.trashed ? p : undefined },
+    user: someone, page: (id) => { const p = pages.get(id); return p && !p.trashed ? p : undefined },
   }
 }
 
@@ -24,7 +24,7 @@ export class Calc {
   env: Env
   constructor(env: Env) { this.env = env }
 
-  person(id: string): FV { const u = users.get(id); return u ? { k: 'person', id, name: u.name, email: u.email } : null }
+  person(id: string): FV { const u = someone(id); return u ? { k: 'person', id, name: u.name, email: u.email } : null }
   value(p: PRec, x: Prop): FV {
     const v: any = p.props[x.id]
     switch (x.type) {

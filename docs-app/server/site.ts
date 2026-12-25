@@ -18,7 +18,7 @@ import { copyTree, lite, sawPage, target } from './pages.ts'
 import { audit, checkPass, def, limit, methods, str, type Ctx } from './rpc.ts'
 import { metaOut, touch } from './rt.ts'
 import { search, snippet } from './social.ts'
-import { dbs, inTrash, isRow, kids, pages, saveDb, savePage, users, type PRec } from './store.ts'
+import { dbs, inTrash, isRow, kids, pages, saveDb, savePage, someone, type PRec } from './store.ts'
 import type { Kit } from './more.ts'
 
 const DIST = path.resolve(import.meta.dirname, '../dist')
@@ -73,7 +73,7 @@ const bodyFor = (id: string, uid: string) => Buffer.from(Y.encodeStateAsUpdate(p
 /** Names of the people an answer speaks of. */
 function named(ids: Iterable<string>) {
   const out: Record<string, any> = {}
-  for (const id of ids) { const u = users.get(id); if (u) out[id] = { id, name: u.name, avatar: u.avatar, color: u.color } }
+  for (const id of ids) { const u = someone(id); if (u) out[id] = { id, name: u.name, avatar: u.avatar, color: u.color, ...(u.bot ? { bot: true, icon: u.icon } : {}) } }
   return out
 }
 function dbFor(d: any) { const { rowAccess: _r, sync: _s, ...settings } = d.settings; return { ...d, settings, props: d.props.map(({ access: _a, ...p }: any) => (p.button ? { ...p, button: { ...p.button, actions: [] } } : p)) } }

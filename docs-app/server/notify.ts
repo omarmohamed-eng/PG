@@ -1,10 +1,18 @@
 // The inbox: mentions, replies, reminders, assignments, access requests and automation messages.
+import type { Level } from '../shared/types.ts'
+import { isBot } from '../shared/agents.ts'
 import { get, js, newId, run } from './db.ts'
+import { can, levelFor } from './access.ts'
 import { pages } from './store.ts'
 import { toUser } from './rt.ts'
 
 export interface Note { kind: string; page?: string | null; ws?: string; by?: string | null; data?: any }
+/** Agents have no inbox. News for one is work for it. */
+export const calls: ((bot: string, n: Note) => void)[] = []
+/** People hear about pages they can open. An agent hears whenever it is called, and says so itself if the page is closed to it. */
+export const hears = (user: string, page: string, l: Level = 'view') => isBot(user) || can(levelFor(user, page), l)
 export function notify(user: string, n: Note) {
+  if (isBot(user)) { for (const f of calls) f(user, n); return }
   const p = n.page ? pages.get(n.page) : null
   const ws = n.ws || p?.ws || null
   // Someone who turned a page's news off still hears about direct mentions and reminders.
