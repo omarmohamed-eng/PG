@@ -4,6 +4,7 @@ import { Fragment, type Mark, type Node, type ResolvedPos, Slice } from 'prosemi
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Command, type EditorState, type Transaction } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
 import { LISTY, bid, schema, type J, type TextType } from '../../../shared/schema.ts'
+import { stays, taken, wordsOf } from '../../../shared/suggest.ts'
 
 const { blk, line: lineT, kids: kidsT, pre, cols: colsT, col: colT } = schema.nodes
 /** Turns an address that ends at the caret into a link. Punctuation after it stays out. */
@@ -145,6 +146,25 @@ export function cutSel(tr: Transaction): Transaction {
   const e = s + span.reduce((x, n) => x + n.nodeSize, 0)
   tr.replaceWith(s, e, build(next))
   return caretIn(tr, a.node.attrs.id, $from.parentOffset)
+}
+/** Takes out what is selected and leaves every line where it is, instead of joining the first and the last. */
+export function cutLines(tr: Transaction): Transaction {
+  const sel = tr.selection, { $from, $to, from, to } = sel, cells = '$anchorCell' in sel
+  if (sel.empty || sel instanceof NodeSelection || (!cells && $from.sameParent($to))) return cutSel(tr)
+  const whole: string[] = [], parts: [number, number][] = []
+  /** Where the last letter inside a block ends. */
+  const end = (n: Node, pos: number): number => (n.isTextblock || n.isLeaf ? pos + n.nodeSize - (n.isLeaf ? 0 : 1) : end(n.lastChild!, pos + n.nodeSize - 1 - n.lastChild!.nodeSize))
+  for (const r of sel.ranges) tr.doc.nodesBetween(r.$from.pos, r.$to.pos, (n, pos) => {
+    if (!cells && n.type.spec.group === 'block' && pos > from && end(n, pos) <= to) { whole.push(n.attrs.id); return false }
+    if (!n.isTextblock) return true
+    const a = Math.max(r.$from.pos, pos + 1), b = Math.min(r.$to.pos, pos + n.nodeSize - 1)
+    if (b > a) parts.push([a, b])
+    return false
+  })
+  const at = cells ? parts[0]?.[0] ?? from : from
+  for (const [a, b] of parts.sort((x, y) => y[0] - x[0])) tr.delete(a, b)
+  removeIds(tr, whole)
+  return caret(tr, at)
 }
 /** Puts two neighbouring pieces of text with the same style together again. */
 const joinText = (f: Fragment) => { const out: Node[] = []; f.forEach((n) => { const l = out[out.length - 1]; if (l?.isText && n.isText && l.sameMarkup(n)) out[out.length - 1] = schema.text(l.text! + n.text!, l.marks); else out.push(n) }); return Fragment.fromArray(out) }
@@ -316,8 +336,9 @@ export const del: Command = (state, dispatch) => {
   if (!isText(nx.node)) { if (nx.node.type.name === 'divider') removeAt(tr, nx.pos); else if (!lineOf(f.node).content.size && !kidsOf(f.node).length) { removeAt(tr, f.pos); caret(tr, f.pos) } else if (nx.node.isAtom) tr.setSelection(NodeSelection.create(tr.doc, nx.pos)); dispatch?.(tr); return true }
   const ks = kidsOf(nx.node), text = lineOf(nx.node).content
   if (ks.length) tr.replaceWith(nx.pos, nx.pos + nx.node.nodeSize, ks); else removeAt(tr, nx.pos)
-  tr.insert($from.pos, text)
-  dispatch?.(tr.setSelection(TextSelection.create(tr.doc, $from.pos)))
+  // Taking the last block out of a column can move everything before it, so the place is looked up again.
+  tr.insert(find(tr.doc, f.node.attrs.id)!.pos + 2 + $from.parentOffset, text)
+  dispatch?.(caretIn(tr, f.node.attrs.id, $from.parentOffset))
   return true
 }
 
@@ -330,15 +351,16 @@ export function turn(tr: Transaction, ids: string[], to: Into, attrs: any = {}):
     const f = find(tr.doc, id)
     if (!f) continue
     if (to === 'pre' || to === 'math') {
-      const s = isText(f.node) ? lineOf(f.node).textBetween(0, lineOf(f.node).content.size, '\n', '\n') : f.node.type === pre ? f.node.textContent : null
+      const s = isText(f.node) ? wordsOf(lineOf(f.node)) : f.node.type === pre ? f.node.textContent : null
       if (s == null) continue
-      const n = to === 'pre' ? pre.create({ id, lang: attrs.lang || 'plain' }, s ? schema.text(s) : null) : schema.nodes.math.create({ id, tex: s })
+      const sug = stays(f.node)
+      const n = to === 'pre' ? pre.create({ id, sug, lang: attrs.lang || 'plain' }, s ? schema.text(s) : null) : schema.nodes.math.create({ id, sug, tex: s })
       tr.replaceWith(f.pos, f.pos + f.node.nodeSize, [n, ...kidsOf(f.node)])
       continue
     }
     if (f.node.type === pre || f.node.type.name === 'math') {
       const lines = (f.node.type === pre ? f.node.textContent : f.node.attrs.tex).split('\n')
-      tr.replaceWith(f.pos, f.pos + f.node.nodeSize, lines.map((l: string, i: number) => newBlk(t, l ? schema.text(l) : null, { ...(i ? {} : { id }), tog, ...attrs })))
+      tr.replaceWith(f.pos, f.pos + f.node.nodeSize, lines.map((l: string, i: number) => newBlk(t, l ? schema.text(l) : null, { ...(i ? {} : { id }), sug: stays(f.node), tog, ...attrs })))
       continue
     }
     if (!isText(f.node)) continue
@@ -399,6 +421,7 @@ function endOf(tr: Transaction, n: Node): Transaction { return n.attrs.id ? care
 export interface Drop { id: string; how: 'before' | 'after' | 'inside' | 'left' | 'right' }
 export function move(tr: Transaction, ids: string[], to: Drop): boolean {
   const rs = roots(tr.doc, ids)
+  tr.setMeta('moved', rs.map((r) => r.node.attrs.id))
   if (!rs.length || rs.some((r) => { const t = find(tr.doc, to.id); return !t || (t.pos >= r.pos && t.pos < r.pos + r.node.nodeSize) })) return false
   return place(tr, rs.map((r) => r.node), to, () => removeIds(tr, ids))
 }
@@ -439,8 +462,8 @@ export function duplicate(tr: Transaction, ids: string[]): string[] {
   const rs = roots(tr.doc, ids)
   if (!rs.length) return []
   const l = rs[rs.length - 1]
-  const c = rs.map((r) => fresh(r.node))
-  tr.insert(l.pos + l.node.nodeSize, c)
+  const c = taken(rs.map((r) => r.node)).map(fresh)
+  if (c.length) tr.insert(l.pos + l.node.nodeSize, c)
   return c.map((n) => n.attrs.id)
 }
 
@@ -515,7 +538,7 @@ const same = (m: Mark, a: any) => !a || Object.keys(a).every((k) => m.attrs[k] =
 export function allMarked(state: EditorState, name: string, attrs: any = null): boolean {
   const { from, to } = state.selection
   let any = false, all = true
-  state.doc.nodesBetween(from, to, (n) => { if (n.isInline && n.type.name !== 'br') { any = true; if (!n.marks.some((m) => m.type.name === name && same(m, attrs))) all = false } return true })
+  state.doc.nodesBetween(from, to, (n) => { if (n.isInline && n.type.name !== 'br' && !schema.marks.del.isInSet(n.marks)) { any = true; if (!n.marks.some((m) => m.type.name === name && same(m, attrs))) all = false } return true })
   return any && all
 }
 export const lineBreak: Command = (state, dispatch) => {

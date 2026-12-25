@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EditorState, TextSelection } from 'prosemirror-state'
 import type { Command } from 'prosemirror-state'
+import { flat, lines, writing } from './suggested.ts'
 import { B, cleanDoc, cols, schema, type J } from '../shared/schema.ts'
 import { backspace, between, blockSelection, cutSel, del, duplicate, enter, find, folds, idKeeper, indentCmd, insertBlocks, linkUrl, markWords, move, outdentCmd, outline, picked, pickBlocks, removeIds, swap, turn, fromJ } from '../client/src/editor/pm.ts'
 
@@ -252,4 +253,17 @@ test('an address that was just typed becomes a link, without the punctuation aft
   assert.deepEqual(said('https://example.com/a_(b)'), ['https://example.com/a_(b) > https://example.com/a_(b)'])
   assert.deepEqual(said('شوف https://example.com/a،'), ['https://example.com/a > https://example.com/a'])
   assert.equal(said('no address here'), null); assert.equal(said('https://'), null); assert.equal(said('https://example.com and more'), null)
+})
+
+test('Delete at the end of a column joins the text of the next one, whatever becomes of the columns', () => {
+  const s = run(writing(`
+    p:above
+    cols:
+      col:
+        p:left|
+      col:
+        p:right`), del)
+  assert.equal(lines(s.doc, { caret: s }), flat(`
+    p:above
+    p:left|right`))
 })

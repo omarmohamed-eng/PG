@@ -11,9 +11,11 @@ const atom = (attrs: Record<string, any>, extra: Partial<NodeSpec> = {}): NodeSp
   atom: true,
   selectable: true,
   draggable: false,
-  attrs: Object.fromEntries(Object.entries({ id: null, ...attrs }).map(([k, v]) => [k, { default: v }])),
+  attrs: Object.fromEntries(Object.entries({ id: null, sug: null, ...attrs }).map(([k, v]) => [k, { default: v }])),
   ...extra,
 })
+/** What is suggested about a block or about something in a line that is not text, see suggest.ts. In text it is the marks "ins" and "del". */
+const sug = { sug: { default: null } }
 
 const nodes: Record<string, NodeSpec> = {
   doc: { content: 'block+' },
@@ -31,6 +33,7 @@ const nodes: Record<string, NodeSpec> = {
       icon: { default: null },
       st: { default: null },
       al: { default: null },
+      ...sug,
     },
     toDOM: (n) => ['div', { 'data-t': n.attrs.t }, 0],
   },
@@ -46,7 +49,7 @@ const nodes: Record<string, NodeSpec> = {
     marks: '',
     code: true,
     defining: true,
-    attrs: { id: { default: null }, lang: { default: 'plain' }, cap: { default: '' }, wrap: { default: true }, view: { default: 'code' } },
+    attrs: { id: { default: null }, lang: { default: 'plain' }, cap: { default: '' }, wrap: { default: true }, view: { default: 'code' }, ...sug },
     toDOM: () => ['pre', ['code', 0]],
   },
   divider: atom({}, { toDOM: () => ['hr'] }),
@@ -60,16 +63,16 @@ const nodes: Record<string, NodeSpec> = {
   db: atom({ db: null, link: false }, { toDOM: (n) => ['div', { 'data-db': n.attrs.db }] }),
   button: atom({ label: '', icon: null, c: 'default', acts: [] }, { toDOM: (n) => ['div', { 'data-button': n.attrs.label }] }),
   synced: atom({ sid: null }, { toDOM: (n) => ['div', { 'data-synced': n.attrs.sid }] }),
-  cols: { group: 'block', content: 'col+', isolating: true, attrs: { id: { default: null } }, toDOM: () => ['div', { class: 'cols' }, 0] },
+  cols: { group: 'block', content: 'col+', isolating: true, attrs: { id: { default: null }, ...sug }, toDOM: () => ['div', { class: 'cols' }, 0] },
   col: { content: 'block+', isolating: true, attrs: { w: { default: 1 } }, toDOM: (n) => ['div', { class: 'col', style: `flex-grow:${+n.attrs.w || 1}` }, 0] },
-  tabs: { group: 'block', content: 'tab+', isolating: true, attrs: { id: { default: null }, k: { default: null }, meta: { default: null } }, toDOM: () => ['div', { class: 'tabs' }, 0] },
+  tabs: { group: 'block', content: 'tab+', isolating: true, attrs: { id: { default: null }, k: { default: null }, meta: { default: null }, ...sug }, toDOM: () => ['div', { class: 'tabs' }, 0] },
   tab: { content: 'block+', isolating: true, attrs: { label: { default: '' }, icon: { default: null } }, toDOM: () => ['div', { class: 'tab' }, 0] },
   table: {
     group: 'block',
     content: 'table_row+',
     tableRole: 'table',
     isolating: true,
-    attrs: { id: { default: null }, head: { default: false }, hcol: { default: false }, fit: { default: false } },
+    attrs: { id: { default: null }, head: { default: false }, hcol: { default: false }, fit: { default: false }, ...sug },
     toDOM: () => ['table', ['tbody', 0]],
   },
   table_row: { content: 'table_cell*', tableRole: 'row', toDOM: () => ['tr', 0] },
@@ -81,17 +84,17 @@ const nodes: Record<string, NodeSpec> = {
     toDOM: (n) => ['td', { colspan: n.attrs.colspan, rowspan: n.attrs.rowspan, ...(n.attrs.bg ? { 'data-bg': n.attrs.bg } : {}), ...(n.attrs.al ? { style: 'text-align:' + n.attrs.al } : {}) }, 0],
   },
   text: { group: 'inline' },
-  br: { inline: true, group: 'inline', selectable: false, linebreakReplacement: true, toDOM: () => ['br'], parseDOM: [{ tag: 'br' }] },
+  br: { inline: true, group: 'inline', selectable: false, linebreakReplacement: true, attrs: { ...sug }, toDOM: () => ['br'], parseDOM: [{ tag: 'br' }] },
   mention: {
     inline: true,
     group: 'inline',
     atom: true,
     selectable: true,
-    attrs: { k: { default: 'page' }, id: { default: null }, text: { default: '' }, d: { default: null }, uid: { default: null } },
+    attrs: { k: { default: 'page' }, id: { default: null }, text: { default: '' }, d: { default: null }, uid: { default: null }, ...sug },
     toDOM: (n) => ['span', { 'data-mention': n.attrs.k, 'data-id': n.attrs.id }, n.attrs.text || ''],
   },
-  imath: { inline: true, group: 'inline', atom: true, selectable: true, attrs: { tex: { default: '' } }, toDOM: (n) => ['span', { 'data-math': n.attrs.tex }, n.attrs.tex] },
-  emoji: { inline: true, group: 'inline', atom: true, attrs: { src: { default: '' }, name: { default: '' } }, toDOM: (n) => ['img', { class: 'cemoji', src: n.attrs.src, alt: n.attrs.name }] },
+  imath: { inline: true, group: 'inline', atom: true, selectable: true, attrs: { tex: { default: '' }, ...sug }, toDOM: (n) => ['span', { 'data-math': n.attrs.tex }, n.attrs.tex] },
+  emoji: { inline: true, group: 'inline', atom: true, attrs: { src: { default: '' }, name: { default: '' }, ...sug }, toDOM: (n) => ['img', { class: 'cemoji', src: n.attrs.src, alt: n.attrs.name }] },
 }
 
 const marks: Record<string, MarkSpec> = {
@@ -109,7 +112,7 @@ const marks: Record<string, MarkSpec> = {
   fg: { attrs: { c: { default: 'gray' } }, toDOM: (m) => ['span', { class: 'fg-' + m.attrs.c }, 0] },
   bg: { attrs: { c: { default: 'yellow' } }, toDOM: (m) => ['span', { class: 'bg-' + m.attrs.c }, 0] },
   cm: { attrs: { id: { default: null } }, excludes: '', inclusive: false, toDOM: (m) => ['span', { class: 'cm', 'data-cm': m.attrs.id }, 0] },
-  ins: { attrs: { by: { default: null }, at: { default: 0 }, id: { default: null } }, inclusive: true, excludes: 'del', toDOM: (m) => ['ins', { 'data-sug': m.attrs.id }, 0] },
+  ins: { attrs: { by: { default: null }, at: { default: 0 }, id: { default: null } }, inclusive: false, toDOM: (m) => ['ins', { 'data-sug': m.attrs.id }, 0] },
   del: { attrs: { by: { default: null }, at: { default: 0 }, id: { default: null } }, inclusive: false, toDOM: (m) => ['del', { 'data-sug': m.attrs.id }, 0] },
 }
 
