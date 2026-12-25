@@ -86,3 +86,9 @@ test('single sign-on lets in who the company’s provider names, and nobody on a
   // The secret stays on the server.
   assert.equal(JSON.stringify(await omar.start()).includes('shh'), false); assert.equal(JSON.stringify(await mona.start()).includes('127.0.0.1:4422'), false)
 })
+test('an address inside our own network is known in every spelling', async () => {
+  const { privateIp } = await import('../server/rpc.ts')
+  const host = (u: string) => new URL(u).hostname.replace(/^\[|\]$/g, '')
+  for (const u of ['http://127.0.0.1', 'http://2130706433', 'http://0x7f.1', 'http://10.1.2.3', 'http://172.18.0.4', 'http://192.168.1.1', 'http://169.254.169.254', 'http://100.64.0.1', 'http://0.0.0.0', 'http://[::1]', 'http://[::]', 'http://[::ffff:127.0.0.1]', 'http://[::ffff:7f00:1]', 'http://[::127.0.0.1]', 'http://[::ffff:0:172.18.0.4]', 'http://[64:ff9b::7f00:1]', 'http://[2002:7f00:1::]', 'http://[2001:0:4136:e378::]', 'http://[fc00::1]', 'http://[fe80::1]', 'http://[fec0::1]', 'http://[ff02::1]']) assert.equal(privateIp(host(u)), true, u)
+  for (const u of ['http://8.8.8.8', 'http://45.87.80.62', 'http://172.32.0.1', 'http://[2606:4700:4700::1111]', 'http://[2001:4860:4860::8888]', 'http://[::ffff:8.8.8.8]']) assert.equal(privateIp(host(u)), false, u)
+})

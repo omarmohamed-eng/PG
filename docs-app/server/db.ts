@@ -77,6 +77,8 @@ CREATE TABLE feed_rows(feed TEXT NOT NULL, key TEXT NOT NULL, page TEXT NOT NULL
 CREATE INDEX feed_rows_page ON feed_rows(page);
 `, `
 CREATE TABLE pass_links(id TEXT PRIMARY KEY, user TEXT NOT NULL, by TEXT, ct INTEGER, until INTEGER);
+`, `
+CREATE TABLE hooks(id TEXT PRIMARY KEY, page TEXT NOT NULL, by TEXT, ct INTEGER, data TEXT);
 `]
 const ver = () => (sql.prepare('PRAGMA user_version').get() as any).user_version as number
 for (let v = ver(); v < MIGRATIONS.length; v++) {

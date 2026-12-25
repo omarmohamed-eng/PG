@@ -5,6 +5,7 @@ import { dirOf } from '../shared/schema.ts'
 import { can, hiddenProps, levelFor, reaches, roleIn, seesViews } from './access.ts'
 import { Calc, envFor, readersOf } from './compute.ts'
 import { get } from './db.ts'
+import { plainButton } from './keep.ts'
 import { dbs, grants, isRow, kidsOf, pages, viewList, type PRec } from './store.ts'
 
 export interface Conn { sock: WebSocket; uid: string | null; sid?: string; ws: string | null; docs: Set<string>; watch: Set<string>; alive: boolean; name?: string }
@@ -101,7 +102,7 @@ export function dbChanged(id: string) {
   for (const c of conns) if (c.watch.has(id) && reaches(c.uid, id)) {
     const l = levelFor(c.uid, id, { link: true })
     const { hide, fixed } = hiddenProps(c.uid, id, l)
-    send(c, { t: 'db', db: { id, props: d.props.filter((p) => !hide.has(p.id)), settings: settingsOut(id), fixed: [...fixed] } })
+    send(c, { t: 'db', db: { id, props: d.props.filter((p) => !hide.has(p.id)).map(can(l, 'edit') ? (p) => p : plainButton), settings: settingsOut(id), fixed: [...fixed] } })
   }
 }
 /** Tables being filled from outside at this moment, with the number of rows read so far. */

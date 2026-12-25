@@ -14,6 +14,7 @@ import { editDoc } from './docs.ts'
 import { noteOut, notify, unread } from './notify.ts'
 import { byEmail, join, mainWs, newWs, wsOf } from './auth.ts'
 import { sendMail } from './mail.ts'
+import { saidTo } from './keep.ts'
 
 /* ---------- comments ---------- */
 const threadOut = (t: any) => ({ ...t, comments: all('SELECT * FROM comments WHERE thread=? ORDER BY ct', t.id).map((m) => ({ ...m, body: js(m.body, []), files: js(m.files, []), reacts: js(m.reacts, {}) })) })
@@ -243,7 +244,7 @@ def({
     if (a.kind) { w.push('kind LIKE ?'); v.push(String(a.kind).replace(/[%_]/g, '') + '%') }
     if (a.before) { w.push('id<?'); v.push(a.before) }
     if (a.from) { w.push('ct>=?'); v.push(a.from) }
-    return all(`SELECT * FROM audit WHERE ${w.join(' AND ')} ORDER BY id DESC LIMIT ${Math.min(2000, a.n || 100)}`, ...v).map((x) => { const p = x.page ? pages.get(x.page) : null; return { ...x, data: js(x.data), title: p && can(levelFor(c.uid, p.id), 'view') ? p.title : p ? '•' : '' } })
+    return all(`SELECT * FROM audit WHERE ${w.join(' AND ')} ORDER BY id DESC LIMIT ${Math.max(1, Math.min(2000, Math.floor(+a.n) || 100))}`, ...v).map((x) => { const p = x.page ? pages.get(x.page) : null; return { ...x, data: saidTo(c.uid, x.page, js(x.data)), title: p && can(levelFor(c.uid, p.id), 'view') ? p.title : p ? '•' : '' } })
   },
   'emoji.set': (c, a) => { needRole(c.uid, a.ws); if (!/^\/f\//.test(a.src || '')) return bad('bad_value'); const id = newId(); run('INSERT INTO emojis(id,ws,name,src,by,ct) VALUES(?,?,?,?,?,?)', id, a.ws, str(a.name, 60).trim() || 'emoji', str(a.src, 300), c.uid, Date.now()); toWs(a.ws, { t: 'team' }); return { id } },
   'emoji.drop': (c, a) => { const e = get('SELECT * FROM emojis WHERE id=?', str(a.id, 40)); if (!e) return { ok: true }; needRole(c.uid, e.ws, e.by === c.uid ? 'member' : 'admin'); run('DELETE FROM emojis WHERE id=?', a.id); toWs(e.ws, { t: 'team' }); return { ok: true } },

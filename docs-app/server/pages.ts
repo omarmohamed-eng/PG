@@ -15,6 +15,7 @@ import { byEmail, mainWs, prefsOut, userOut, wsOf } from './auth.ts'
 import { sendMail } from './mail.ts'
 import { cloneFile } from './files.ts'
 import { aiFor } from './ai/client.ts'
+import { plainButton, saidTo, seenOf, vet } from './keep.ts'
 
 export const between = (a: string | null | undefined, b: string | null | undefined): string => {
   try { return generateKeyBetween(a || null, b || null) } catch { try { return generateKeyBetween(a || null, null) } catch { return generateKeyBetween(null, null) } }
@@ -115,6 +116,9 @@ export function copyTree(root: string, to: { ws: string; parent?: string | null;
 }
 const dbsUnder = (root: string) => { const s = new Set([root]); for (const p of below(root)) if (p.kind === 'db') s.add(p.id); return s }
 
+/** Page options a person sets. What the app notes there for itself is not among them. */
+const ownOpt = (o: any) => { const { shelf: _s, template: _t, form: _f, ...rest } = obj(o, 4000); return rest }
+
 /* ---------- opening ---------- */
 export const lite = (p: PRec) => ({ id: p.id, title: p.title, icon: p.icon, kind: p.kind, parent: p.parent, ...(isRow(p) ? { row: true } : {}), ...(p.trashed ? { trashed: p.trashed } : {}) })
 /** Counts someone reading a published page. */
@@ -151,7 +155,7 @@ export function recent(uid: string, ws: string, n = 20) {
 export function favsOf(uid: string, ws: string): PageMeta[] {
   return all('SELECT page,pos FROM favs WHERE user=? ORDER BY pos', uid).map((f) => pages.get(f.page)).filter((p): p is PRec => !!p && p.ws === ws && !inTrash(p.id) && can(levelFor(uid, p.id, { link: true }), 'view')).map((p) => metaOut(p, uid))
 }
-export const dbOut = (id: string, uid: string | null, l: Level) => { const d = dbs.get(id)!; const { hide, fixed } = hiddenProps(uid, id, l); return { id, props: d.props.filter((p) => !hide.has(p.id)).map((p) => (p.type === 'rollup' ? { ...p, far: farOf(d, p) } : p)), settings: settingsOut(id), fixed: [...fixed] } }
+export const dbOut = (id: string, uid: string | null, l: Level) => { const d = dbs.get(id)!; const { hide, fixed } = hiddenProps(uid, id, l); return { id, props: d.props.filter((p) => !hide.has(p.id)).map((p) => (p.type === 'rollup' ? { ...p, far: farOf(d, p) } : p.button && !can(l, 'edit') ? plainButton(p) : p)), settings: settingsOut(id), fixed: [...fixed] } }
 /** The column a rollup reads on the other side, so its values can be drawn the way that column draws them. */
 const farOf = (d: DbRec, p: Prop) => { const rel = d.props.find((q) => q.id === p.rollup?.rel); const t = rel?.relation ? dbs.get(rel.relation.db)?.props.find((q) => q.id === p.rollup?.prop) : null; return t ? { type: t.type, opts: t.opts, num: t.num, date: t.date, name: t.name } : undefined }
 
@@ -220,9 +224,10 @@ def({
     const kind = oneOf(a.kind, ['page', 'db'] as const, 'page')
     const to = target(c, a)
     if (to.parent && dbs.has(to.parent)) return bad('use_row_create')
+    if (kind === 'db' && Array.isArray(a.props)) { const t = { id: 'new', props: a.props as Prop[] }; for (const x of t.props) vet(c.uid, t, x) }
     let p!: PRec
     tx(() => {
-      p = makePage(c.uid, { ...to, kind, title: optStr(a.title) || '', icon: a.icon, cover: a.cover, opt: a.opt, blocks: a.blocks, before: a.before, after: a.after, top: a.top })
+      p = makePage(c.uid, { ...to, kind, title: optStr(a.title) || '', icon: a.icon ? cleanIcon(a.icon) : null, cover: a.cover ? cleanCover(a.cover) : null, opt: a.opt ? ownOpt(a.opt) : undefined, blocks: a.blocks, before: a.before, after: a.after, top: a.top })
       if (kind === 'db') newDb(p, a)
     })
     if (to.parent && a.block !== false) addChildBlock(to.parent, p, c.uid)
@@ -242,7 +247,7 @@ def({
     if (a.title !== undefined) p.title = str(a.title, 2000, 'title').replace(/[\r\n]+/g, ' ')
     if (a.icon !== undefined) p.icon = a.icon ? cleanIcon(a.icon) : null
     if (a.cover !== undefined) p.cover = a.cover ? cleanCover(a.cover) : null
-    if (a.opt) p.opt = { ...p.opt, ...obj(a.opt, 4000) }
+    if (a.opt) p.opt = { ...p.opt, ...ownOpt(a.opt) }
     p.et = Date.now(); p.eb = c.uid
     savePage(p)
     if (p.title !== old) { indexTitle(p); if (isRow(p)) hooks.edited(p, { title: old }, c) }
@@ -371,7 +376,7 @@ def({
   },
   'page.activity': (c, a) => {
     const p = need(c.uid, str(a.id, 40), 'view')
-    return all("SELECT id,user,kind,data,ct,via FROM audit WHERE page=? AND kind NOT IN('page.view') AND ct<? ORDER BY ct DESC,id DESC LIMIT 60", p.id, a.before || 9e15).map((x) => ({ ...x, data: js(x.data) }))
+    return all("SELECT id,user,kind,data,ct,via FROM audit WHERE page=? AND kind NOT IN('page.view') AND ct<? ORDER BY ct DESC,id DESC LIMIT 60", p.id, a.before || 9e15).map((x) => ({ ...x, data: saidTo(c.uid, p.id, js(x.data)) })).filter((x) => x.kind !== 'row.set' || !x.data?.to || Object.keys(x.data.to).length)
   },
   'page.stats': (c, a) => {
     const p = need(c.uid, str(a.id, 40), 'view')
@@ -392,7 +397,7 @@ def({
   /* ---------- versions ---------- */
   // The newest one is the page as it stands.
   'page.history': (c, a) => { const p = need(c.uid, str(a.id, 40), 'content'); if (!p.empty || isRow(p)) keep(p, p.eb || p.cb); return all('SELECT id,ct,by,title,note FROM snaps WHERE page=? ORDER BY ct DESC LIMIT 500', p.id) },
-  'page.version': (c, a) => { const s = snapRead(str(a.id, 40)); if (!s) throw new Deny('not_found', 404); const p = need(c.uid, s.page, 'content'); if (isRow(p)) for (const k of hiddenProps(c.uid, p.parent!, levelFor(c.uid, p.id)).hide) delete s.data.props[k]; return { id: s.id, ct: s.ct, by: s.by, ...s.data } },
+  'page.version': (c, a) => { const s = snapRead(str(a.id, 40)); if (!s) throw new Deny('not_found', 404); const p = need(c.uid, s.page, 'content'); return { id: s.id, ct: s.ct, by: s.by, ...s.data, ...(isRow(p) ? { props: seenOf(c.uid, p, s.data.props) } : {}) } },
   'page.revert': (c, a) => {
     const s = snapRead(str(a.id, 40))
     if (!s) throw new Deny('not_found', 404)

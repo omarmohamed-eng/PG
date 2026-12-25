@@ -66,7 +66,8 @@ export class Calc {
       return r
     } finally { this.busy.delete(k) }
   }
-  ctx(p: PRec): FCtx {
+  /** With `keep`, columns kept from the person who wrote the formula are as good as missing. */
+  ctx(p: PRec, keep?: (db: string) => Set<string>): FCtx {
     return {
       now: this.env.now, lang: this.env.lang, page: { k: 'page', id: p.id },
       title: (id) => pages.get(id)?.title || '',
@@ -75,14 +76,14 @@ export class Calc {
         const d = t?.parent ? dbs.get(t.parent) : null
         if (!t || !d) return null
         const x = name.startsWith('#') ? d.props.find((q) => q.id === name.slice(1)) : d.props.find((q) => q.name === name) || (name === 'Name' ? d.props.find((q) => q.type === 'title') : undefined)
-        if (!x) throw new FErr('no_prop:' + name)
+        if (!x || keep?.(d.id).has(x.id)) throw new FErr('no_prop:' + name)
         return this.value(t, x)
       },
     }
   }
-  formula(p: PRec, src: string): FV {
+  formula(p: PRec, src: string, keep?: (db: string) => Set<string>): FV {
     if (!src.trim()) return null
-    return runFormula(compile(src), this.ctx(p))
+    return runFormula(compile(src), this.ctx(p, keep))
   }
   rollup(p: PRec, x: Prop): FV {
     const d = p.parent ? dbs.get(p.parent) : null

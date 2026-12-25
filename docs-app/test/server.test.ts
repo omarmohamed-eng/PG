@@ -1,5 +1,6 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
+import http from 'node:http'
 import * as Y from 'yjs'
 import { boot, invited, nap, Person, refused } from './kit.ts'
 import { B, N, T, docText } from '../shared/schema.ts'
@@ -416,4 +417,78 @@ test('a linked view tells nobody about the page it is on, and gives no rights ov
   const gone = (await boss.call('view.drop', { id: open.id })).undo
   assert.equal((await boss.call('view.back', { view: gone })).cfg.form.who, 'web')
   await refused(() => mona.call('view.back', { view: { ...gone, id: 'madeupview0001' } }), 'need_edit')
+})
+test('a column kept from somebody stays kept in formulas, rollups, steps, previews and the activity', async () => {
+  const space = (await boss.call('boot')).spaces[0].id, name = { id: 'title', type: 'title', name: 'Name' }
+  const pay = await boss.call('page.create', { ws: boss.ws, space, kind: 'db', title: 'Pay', props: [name, { id: 'cost', type: 'number', name: 'Cost', access: { view: [boss.id], edit: [boss.id] } }, { id: 'note', type: 'text', name: 'Note' }, { id: 'twice', type: 'formula', name: 'Twice', formula: { src: 'prop("#cost") * 2' } }] })
+  await boss.call('share.set', { id: pay.id, kind: 'space', sid: space, level: 'edit' })
+  const r = await boss.call('row.add', { db: pay.id, title: 'One', props: { cost: 7331 } })
+  const none = (x: any) => assert.doesNotMatch(JSON.stringify(x), /7331|7332/)
+
+  // What its owner chose to show through a formula is shown.
+  assert.equal((await mona.call('db.open', { id: pay.id })).rows[0].c.twice, 14662)
+  // What she writes herself cannot read it.
+  for (const src of ['prop("Cost")', 'prop("#cost")', "prop('Cost') + 1"]) { const o = await mona.call('formula.test', { db: pay.id, src, row: r.id }); assert.match(o.err, /^no_prop/); none(o) }
+  assert.equal((await boss.call('formula.test', { db: pay.id, src: 'prop("Cost")', row: r.id })).v, 7331)
+  await refused(() => mona.call('prop.add', { db: pay.id, type: 'formula', prop: { formula: { src: 'prop("Cost") / 1' } } }), 'hidden_column')
+  await refused(() => mona.call('prop.set', { db: pay.id, id: 'twice', patch: { formula: { src: 'prop("#cost")' } } }), 'hidden_column')
+  await mona.call('prop.set', { db: pay.id, id: 'twice', patch: { name: 'Double' } })
+  for (const m of ['prop.drop', 'prop.dup']) await refused(() => mona.call(m, { db: pay.id, id: 'cost' }), 'bad_value')
+  await refused(() => mona.call('prop.set', { db: pay.id, id: 'cost', patch: { type: 'text' } }), 'not_found')
+
+  // Nor can a table of her own that points at this one.
+  const rel = { id: 'rel', type: 'relation', name: 'Pay row', relation: { db: pay.id } }, sum = { rel: 'rel', prop: 'cost', fn: 'sum' }
+  const own = await mona.call('page.create', { ws: mona.ws, kind: 'db', title: 'Mine', props: [name, rel] })
+  await mona.call('row.add', { db: own.id, title: 'x', props: { rel: [r.id] } })
+  await refused(() => mona.call('prop.add', { db: own.id, type: 'rollup', prop: { rollup: sum } }), 'hidden_column')
+  await mona.call('prop.add', { db: own.id, type: 'rollup', name: 'Notes', prop: { rollup: { ...sum, prop: 'note', fn: 'show_original' } } })
+  const far = 'prop("Pay row").map(current.prop("Cost"))'
+  await refused(() => mona.call('prop.add', { db: own.id, type: 'formula', prop: { formula: { src: far } } }), 'hidden_column')
+  none(await mona.call('formula.test', { db: own.id, src: far }))
+  await refused(() => mona.call('prop.back', { db: own.id, undo: { at: 1, vals: [], prop: { id: 'sneak', type: 'formula', name: 'Sneak', formula: { src: far } } } }), 'hidden_column')
+  await refused(() => mona.call('page.create', { ws: mona.ws, kind: 'db', title: 'Mine 2', props: [name, rel, { id: 'sum', type: 'rollup', name: 'Sum', rollup: sum }] }), 'hidden_column')
+  const secret = await boss.call('page.create', { ws: boss.ws, kind: 'db', title: 'Closed', props: [name] })
+  await refused(() => mona.call('page.create', { ws: mona.ws, kind: 'db', title: 'Mine 3', props: [name, { ...rel, relation: { db: secret.id } }] }), 'no_access')
+  await refused(() => mona.call('prop.set', { db: own.id, id: 'rel', patch: { relation: { db: secret.id } } }), 'no_access')
+
+  // The list of what changed on the page leaves it out.
+  await boss.call('row.set', { id: r.id, props: { cost: 7332, note: 'raise' } })
+  const news = await mona.call('page.activity', { id: r.id })
+  assert.match(JSON.stringify(news), /raise/); none(news)
+  assert.match(JSON.stringify(await boss.call('page.activity', { id: r.id })), /7332/)
+
+  // Steps read no more than the person who wrote them, whoever sets them off.
+  const heard: string[] = [], hook = http.createServer((q, s) => { let t = String(q.headers['x-key'] || ''); q.on('data', (d) => { t += d }); q.on('end', () => { heard.push(t); s.end('ok') }) }).listen(0, '127.0.0.1')
+  await new Promise((ok) => hook.once('listening', ok))
+  const url = `http://127.0.0.1:${(hook.address() as any).port}/in`, send = { k: 'webhook', url, headers: [{ k: 'x-key', v: 'very-secret' }] }
+  const tell = { k: 'notify', to: [mona.id], msg: 'now {{Cost}} {{= prop("Cost")}} {{Note}}' }
+  await mona.call('auto.set', { db: pay.id, name: 'Any change', triggers: [{ k: 'edited', p: '*' }], actions: [send, tell] })
+  await mona.call('auto.set', { db: pay.id, name: 'Cost only', triggers: [{ k: 'edited', p: 'cost' }], actions: [{ ...tell, msg: 'the cost moved' }] })
+  await boss.call('row.set', { id: r.id, props: { cost: 7331, note: 'again' } })
+  await nap(200)
+  const got = JSON.stringify(await mona.call('notif.list', { ws: mona.ws }))
+  assert.match(got, /now +again/); assert.doesNotMatch(got, /the cost moved/); none(got)
+  assert.equal(heard.length, 1); assert.match(heard[0], /very-secret.*"again"/s); none(heard)
+  const btn = (await mona.call('prop.add', { db: pay.id, type: 'button', name: 'Send', prop: { button: { label: 'Send', actions: [send], by: boss.id } } })).prop
+  await boss.call('button.run', { page: r.id, prop: btn.id })
+  assert.equal(heard.length, 2); none(heard)
+
+  // An address and its key go only to people who can change the button.
+  await boss.call('share.set', { id: pay.id, kind: 'space', sid: space, level: 'content' })
+  assert.doesNotMatch(JSON.stringify(await mona.call('db.open', { id: pay.id })), /very-secret|127\.0\.0\.1/)
+  await refused(() => mona.call('auto.list', { db: pay.id }), 'need_edit')
+  assert.match(JSON.stringify(await boss.call('db.open', { id: pay.id })), /very-secret/)
+
+  // In the text of a page, which every reader receives whole, the button holds a name for them.
+  const p = await boss.call('page.create', { ws: boss.ws, space, title: 'Desk' })
+  await boss.call('share.set', { id: p.id, kind: 'space', sid: space, level: 'view' })
+  const kept = await boss.call('hook.put', { page: p.id, url, headers: send.headers })
+  assert.deepEqual(await boss.call('hook.get', { id: kept.id }), { url, headers: send.headers })
+  await refused(() => mona.call('hook.get', { id: kept.id }), 'need_content')
+  await refused(() => mona.call('hook.put', { page: p.id, url }), 'need_content')
+  const made = await boss.call('page.create', { ws: boss.ws, space, title: 'Desk 2', blocks: [{ type: 'button', attrs: { id: 'btnblock01', label: 'Go', acts: [{ k: 'webhook', url: new URL(url).origin, hook: kept.id }] } }] })
+  await boss.call('share.set', { id: made.id, kind: 'space', sid: space, level: 'view' })
+  await mona.call('button.run', { page: made.id, block: 'btnblock01' })
+  assert.match(heard[2], /very-secret/)
+  hook.close()
 })

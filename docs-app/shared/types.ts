@@ -37,7 +37,8 @@ export interface Prop {
   /** Sent with rollups: how the column on the other side looks. Never saved. */
   far?: { type: PropType; name: string; opts?: Opt[]; num?: Prop['num']; date?: Prop['date'] }
   uid?: { prefix?: string }
-  button?: { label?: string; color?: Color; actions: Action[] }
+  /** `by` is who wrote the steps, set by the server. */
+  button?: { label?: string; color?: Color; actions: Action[]; by?: string }
   ai?: { kind: 'summary' | 'keywords' | 'translate' | 'custom'; prompt?: string; lang?: string; auto?: boolean }
   /** Who may see or change this column. Missing means everyone who can open the database. */
   access?: { view?: string[]; edit?: string[] }
@@ -283,7 +284,8 @@ export type Action =
   | { k: 'editPages'; db: string; filter?: FilterGroup; vals: { p: string; op?: string; v?: any; f?: string }[] }
   | { k: 'notify'; to: string[]; toProp?: string; msg: string }
   | { k: 'mail'; to: string; subject: string; body: string }
-  | { k: 'webhook'; url: string; props?: string[]; headers?: { k: string; v: string }[] }
+  /** In the text of a page the address and keys are kept on the server, under the name in `hook`. */
+  | { k: 'webhook'; url: string; props?: string[]; headers?: { k: string; v: string }[]; hook?: string }
   | { k: 'insert'; blocks: any[]; where?: 'above' | 'below' | 'top' | 'bottom' }
   | { k: 'open'; page?: string; url?: string }
   | { k: 'confirm'; msg: string; yes?: string; no?: string }

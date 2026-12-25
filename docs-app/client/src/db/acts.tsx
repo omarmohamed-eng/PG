@@ -5,7 +5,8 @@ import { COLORS, type Action, type FilterGroup, type Prop } from '../../../share
 import { toShown, toStored } from '../../../shared/formula.ts'
 import { fmtDate } from '../../../shared/dates.ts'
 import { optOf } from '../../../shared/engine.ts'
-import { env, loadDb, nameOf, S, useT, type DbState } from '../store.ts'
+import { call } from '../api.ts'
+import { env, loadDb, nameOf, oops, S, useT, type DbState } from '../store.ts'
 import { L, lang, iso } from '../i18n.ts'
 import { cx, Face, Ib, menu, modal, PIcon, pop, Seg, Spin, Sw, Tag, type Anchor, type Item } from '../ui.tsx'
 import { cname, DatePick, PagePick, PeoplePick, pickIcon } from '../pickers.tsx'
@@ -227,11 +228,24 @@ export function sayAct(a: Action, scope: Scope): string {
 
 /* ---------- the window behind a button ---------- */
 export interface Btn { label?: string; icon?: any; c?: string; acts?: Action[]; page: string; db?: string }
-export function buttonWin(b: Btn, set: (v: { label: string; icon?: any; c?: string; acts: Action[] }) => void) {
+type Hooked = Extract<Action, { k: 'webhook' }>
+/** Everyone who reads a page receives its whole text, so a button there holds only the site of a webhook. The full address and its keys come from the server for whoever changes them, and go back there. */
+const takeHooks = (l: Action[]) => Promise.all(l.map(async (a) => (a.k === 'webhook' && a.hook ? { ...a, ...((await call('hook.get', { id: a.hook }).catch(() => null)) || {}) } : a)))
+const putHooks = (l: Action[], was: Action[], page: string) => Promise.all(l.map(async (a): Promise<Action> => {
+  if (a.k !== 'webhook' || lacks(a)) return a
+  const { headers, ...rest } = a, old = (was as Hooked[]).find((x) => x.hook && x.hook === a.hook)
+  let hook = old?.url === a.url && JSON.stringify(old.headers || []) === JSON.stringify(headers || []) ? old.hook : undefined
+  // One that could not be saved keeps its earlier address, or waits to be written again.
+  if (!hook) try { hook = (await call('hook.put', { page, url: a.url, headers })).id } catch (e) { oops(e); if (!old) return { ...rest, url: '' }; hook = old.hook }
+  return { ...rest, url: new URL(a.url).origin, hook }
+}))
+export async function buttonWin(b: Btn, set: (v: { label: string; icon?: any; c?: string; acts: Action[] }) => void) {
+  const acts = b.db ? b.acts || [] : await takeHooks(b.acts || [])
   // A button in the text of a row can use the row's columns too.
   const up = b.db || (S.pages.get(b.page)?.parent && S.dbs.has(S.pages.get(b.page)!.parent!) ? S.pages.get(b.page)!.parent! : undefined)
-  const now = { v: { label: b.label || '', icon: b.icon, c: b.c, acts: b.acts || [] } }, was = JSON.stringify(now.v)
-  modal((close) => <ButtonWin now={now} scope={{ db: up, page: b.page, kind: b.db ? 'row' : 'page' }} icons={!b.db} close={close} />, { cls: 'mid stw', onClose: () => { if (JSON.stringify(now.v) !== was) set(now.v) } })
+  const now = { v: { label: b.label || '', icon: b.icon, c: b.c, acts } }, was = JSON.stringify(now.v)
+  const save = async () => { if (JSON.stringify(now.v) !== was) set(b.db ? now.v : { ...now.v, acts: await putHooks(now.v.acts, acts, b.page) }) }
+  modal((close) => <ButtonWin now={now} scope={{ db: up, page: b.page, kind: b.db ? 'row' : 'page' }} icons={!b.db} close={close} />, { cls: 'mid stw', onClose: save })
 }
 function ButtonWin({ now, scope, icons, close }: { now: { v: any }; scope: Scope; icons: boolean; close: () => void }) {
   const [v, setV] = useState(now.v), put = (o: any) => { now.v = { ...now.v, ...o }; setV(now.v) }

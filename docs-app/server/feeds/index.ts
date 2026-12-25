@@ -120,7 +120,8 @@ def({
     const meta = methods['page.create'](c, { ...to, kind: 'db', title: optStr(a.title, 2000) || k.h.title, icon: a.icon === undefined ? ICON[k.kind] : a.icon, props, views: viewsFor(k.kind, props, low), inline: !!a.inline, before: a.before, after: a.after, top: a.top, block: a.block })
     tx(() => {
       const d = dbs.get(meta.id)!
-      for (const p of d.props) { const s = props.find((q) => q.id === p.id)?.sync; if (s) p.sync = s }
+      // Its choices are the ones the source has, not those every new status column starts with.
+      for (const p of d.props) { const s = props.find((q) => q.id === p.id)?.sync; if (s) { p.sync = s; if (p.type === 'status') p.opts = [] } }
       d.settings.sync = { kind: k.kind, every, ...(conf.keep ? { keep: true } : {}) }
       saveDb(d)
       run('INSERT INTO feeds(id,db,ws,kind,conf,secret,by,every,next,map,ct,et) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', id, d.id, k.ws, k.kind, JSON.stringify(conf), typed(k.key) ? seal(k.key) : null, c.uid, every, now, JSON.stringify(m), now, now)

@@ -13,6 +13,7 @@ import { dbChanged, rowOut, rowsStale, touch, viewsChanged } from './rt.ts'
 import { Calc, envFor, wsTz } from './compute.ts'
 import { indexTitle, readDoc, remindAt, setReminder, writeDoc } from './docs.ts'
 import { notify } from './notify.ts'
+import { keptFrom, vet } from './keep.ts'
 
 const L = (ws: string, ar: string, en: string) => (envFor(ws).lang === 'en' ? en : ar)
 export const statusOpts = (ar: boolean) => [
@@ -26,7 +27,7 @@ onNewDb((p, a) => {
   const given: Prop[] | null = Array.isArray(a.props) ? a.props : null
   const props = given ? given.map(({ sync: _s, ...x }) => ({ ...x, id: x.id || (x.type === 'title' ? 'title' : newId(6)) }) as Prop) : [propNew('title', ar ? 'الاسم' : 'Name'), propNew('multi', ar ? 'وسوم' : 'Tags', { opts: [] })]
   if (!props.some((x) => x.type === 'title')) props.unshift(propNew('title', ar ? 'الاسم' : 'Name'))
-  for (const x of props) if (x.type === 'status' && !x.opts?.length) x.opts = statusOpts(ar)
+  for (const x of props) { if (x.type === 'status' && !x.opts?.length) x.opts = statusOpts(ar); if (x.button) x.button = { ...x.button, by: p.cb || undefined } }
   saveDb({ id: p.id, props, settings: { inline: !!a.inline, ...(a.settings || {}), sync: undefined }, next: 1 })
   const list = Array.isArray(a.views) && a.views.length ? a.views : [{ type: a.view || 'table' }]
   let pos: string | null = null
@@ -327,6 +328,8 @@ def({
     if (type === 'status' && !x.opts?.length) x.opts = statusOpts(ar)
     if ((type === 'select' || type === 'multi') && !x.opts) x.opts = []
     if (type === 'relation') { const t = a.prop?.relation?.db; if (!t || !dbs.has(t)) return bad('need_db'); need(c.uid, t, 'view'); x.relation = { db: t, ...(a.prop.relation.limit ? { limit: 1 } : {}) }; if (a.two) twoWay(c, d, x, a.backName) }
+    if (x.button) x.button.by = c.uid
+    vet(c.uid, d, x)
     const i = a.after ? d.props.findIndex((q) => q.id === a.after) : -1
     if (i >= 0) d.props.splice(i + 1, 0, x); else d.props.push(x)
     saveDb(d)
@@ -342,7 +345,7 @@ def({
     const optsOnly = Object.keys(a.patch || {}).join() === 'opts' && !!a.addOnly
     const { p, d } = dbNeed(c, id, optsOnly ? 'content' : 'edit')
     const i = d.props.findIndex((x) => x.id === a.id)
-    if (i < 0) return bad('not_found')
+    if (i < 0 || keptFrom(c.uid, id).has(a.id)) return bad('not_found')
     const x = d.props[i]
     const patch = checkProp(c, d, { ...obj(a.patch, 200000), type: a.patch.type || x.type })
     if (optsOnly && (x.opts || []).some((o) => !patch.opts?.some((q) => q.id === o.id))) throw new Deny('need_edit')
@@ -352,6 +355,8 @@ def({
     if (patch.name !== undefined) { patch.name = String(patch.name).trim().slice(0, 200) || x.name; if (d.props.some((q) => q.id !== x.id && q.name === patch.name)) return bad('same_name') }
     const next: Prop = { ...x, ...patch, id: x.id, type: x.type }
     for (const k in patch) if ((patch as any)[k] === null) delete (next as any)[k]
+    if (next.button && patch.button) next.button = { ...next.button, by: JSON.stringify(next.button.actions) === JSON.stringify(x.button?.actions) ? x.button?.by : c.uid }
+    vet(c.uid, d, { ...next, type: (a.patch.type || x.type) as PropType }, x)
     if (a.patch.type && a.patch.type !== x.type) {
       const type = oneOf(a.patch.type as PropType, PROP_TYPES)
       if (x.type === 'title' || type === 'title') return bad('bad_value')
@@ -387,7 +392,7 @@ def({
   'prop.drop': (c, a) => {
     const { p, d } = dbNeed(c, str(a.db, 40), 'edit')
     const x = d.props.find((q) => q.id === a.id)
-    if (!x || x.type === 'title') return bad('bad_value')
+    if (!x || x.type === 'title' || keptFrom(c.uid, d.id).has(x.id)) return bad('bad_value')
     const vals = kids(d.id).filter((r) => r.props[x.id] != null).map((r) => [r.id, r.props[x.id]])
     const at = d.props.indexOf(x)
     dropProps(d, [x.id])
@@ -398,7 +403,10 @@ def({
     const { p, d } = dbNeed(c, str(a.db, 40), 'edit')
     const u = obj(a.undo, 5e6)
     if (d.props.some((q) => q.id === u.prop.id)) return bad('bad_value')
-    const x: Prop = { ...u.prop, ...(u.prop.relation ? { relation: { ...u.prop.relation, back: undefined } } : {}) }
+    const x: Prop = { ...checkProp(c, d, { ...u.prop, type: oneOf(u.prop.type, PROP_TYPES) }), id: str(u.prop.id, 40), name: str(u.prop.name, 200), ...(u.prop.relation ? { relation: { ...u.prop.relation, back: undefined } } : {}) }
+    if (x.type === 'title' || (x.access && !can(levelFor(c.uid, d.id), 'full'))) return bad('bad_value')
+    if (x.button) x.button.by = c.uid
+    vet(c.uid, d, x)
     d.props.splice(u.at, 0, x)
     tx(() => { saveDb(d); for (const [id, v] of u.vals) { const r = pages.get(id); if (r?.parent === d.id) { const n = cleanVal(x, v, d); if (n != null) { r.props[x.id] = n; savePage(r) } } } })
     audit(c, p.ws, 'prop.back', d.id, { name: x.name }); dbChanged(d.id); rowsStale(d.id)
@@ -408,7 +416,7 @@ def({
   'prop.dup': (c, a) => {
     const { d } = dbNeed(c, str(a.db, 40), 'edit')
     const x = d.props.find((q) => q.id === a.id)
-    if (!x || x.type === 'title') return bad('bad_value')
+    if (!x || x.type === 'title' || keptFrom(c.uid, d.id).has(x.id)) return bad('bad_value')
     const n: Prop = { ...structuredClone(x), id: newId(6), name: uniq(d, x.name) }
     delete n.sync
     if (n.relation) delete n.relation.back
@@ -420,14 +428,14 @@ def({
   /** Checks a formula before it is saved, and says what it gives for a real row. */
   'formula.test': (c, a) => {
     const { p, d } = dbNeed(c, str(a.db, 40), 'view')
-    const calc = new Calc(envFor(p.ws, c.uid))
-    const r = (a.row && pages.get(a.row)?.parent === d.id && pages.get(a.row)) || kids(d.id)[0]
+    const calc = new Calc(envFor(p.ws, c.uid)), open = (q?: PRec) => !!q && can(levelFor(c.uid, q.id, { link: true }), 'view')
+    const at = a.row ? pages.get(a.row) : undefined, r = at?.parent === d.id && open(at) ? at : kids(d.id).find(open)
     try {
       const src = toStored(str(a.src, 20000), d.props)
       compile(src)
       const me = d.props.find((x) => x.id === a.id)
       if (me && propsUsed(src).includes(me.id)) return { err: 'circle', at: 0 }
-      return { ok: true, v: r ? calc.formula(r, src) : null, title: r?.title }
+      return { ok: true, v: r ? calc.formula(r, src, (db) => keptFrom(c.uid, db)) : null, title: r?.title }
     } catch (e: any) { return { err: e.message, at: e.at ?? 0 } }
   },
   'row.add': (c, a) => {
@@ -435,10 +443,10 @@ def({
     const { d } = dbNeed(c, db, 'content')
     const list = a.rows ? arr(a.rows, 2000) : [a]
     if (a.tpl || list[0].isTpl) if (list[0].isTpl) dbNeed(c, db, 'edit')
-    const { fixed } = hiddenProps(c.uid, db, levelFor(c.uid, db))
+    const { fixed, hide } = hiddenProps(c.uid, db, levelFor(c.uid, db))
     const out = list.map((r) => { const props = { ...(r.props || {}) }; for (const k of fixed) delete props[k]; return addRow(db, { ...r, props, tpl: r.tpl === undefined ? (r.isTpl ? null : d.settings.defTpl) : r.tpl, icon: r.icon, ct: undefined, et: undefined, cb: undefined }, c) })
     const calc = new Calc(envFor(pages.get(db)!.ws, c.uid))
-    const res = out.map((p) => rowOut(p, calc, new Set()))
+    const res = out.map((p) => rowOut(p, calc, hide))
     return a.rows ? res : res[0]
   },
   'row.set': (c, a) => {

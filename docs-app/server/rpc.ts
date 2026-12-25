@@ -51,9 +51,22 @@ export function limit(key: string, max: number, ms: number) {
 export const unlimit = (key: string) => hits.delete(key)
 
 /* ---------- calling other addresses safely ---------- */
+/** The eight parts of an IPv6 address, however short it is written. */
+function parts6(ip: string): number[] {
+  const s = ip.replace(/%.*$/, '').replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/, (_m, a, b, c, d) => ((+a << 8) | +b).toString(16) + ':' + ((+c << 8) | +d).toString(16))
+  const [h, t] = s.split('::'), first = h ? h.split(':') : [], last = t ? t.split(':') : []
+  return (t === undefined ? first : [...first, ...Array(8 - first.length - last.length).fill('0'), ...last]).map((x) => parseInt(x, 16))
+}
+/** Whether an address belongs to our own network, or is anything but an ordinary public one. */
 export function privateIp(ip: string): boolean {
-  if (ip.startsWith('::ffff:')) ip = ip.slice(7)
-  if (isIP(ip) === 6) { const l = ip.toLowerCase(); return l === '::1' || l === '::' || /^f[cd]/.test(l) || /^fe[89ab]/.test(l) || l.startsWith('64:ff9b') || l.startsWith('2002:') }
+  if (isIP(ip) === 6) {
+    const g = parts6(ip)
+    // An IPv4 address written as IPv6 is judged as what it is.
+    if (g[5] === 0xffff && g.slice(0, 5).every((x) => !x)) return privateIp([g[6] >> 8, g[6] & 255, g[7] >> 8, g[7] & 255].join('.'))
+    // Public ones start with 2 or 3, except for tunnels that end at an IPv4 address.
+    return (g[0] & 0xe000) !== 0x2000 || g[0] === 0x2002 || (g[0] === 0x2001 && g[1] < 0x200)
+  }
+  if (!isIP(ip)) return true
   const [a, b] = ip.split('.').map(Number)
   return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19))
 }

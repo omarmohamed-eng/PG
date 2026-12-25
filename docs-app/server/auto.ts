@@ -16,6 +16,8 @@ import { notify } from './notify.ts'
 import { rowOut, touch } from './rt.ts'
 import { sendMail } from './mail.ts'
 import { inTrash } from './store.ts'
+import { keptFrom, limited } from './keep.ts'
+import { hookOf } from './webhooks.ts'
 
 const autoOut = (r: any): Automation => ({ id: r.id, db: r.db, name: r.name, on: !!r.active, any: r.any, triggers: js(r.triggers, []), view: r.view, actions: js(r.actions, []), by: r.by, last: r.last, err: r.err })
 const byDb = new Map<string, Automation[]>()
@@ -44,18 +46,20 @@ async function go(id: string) {
   if (!w || !p?.parent || p.trashed) return
   const d = dbs.get(p.parent)
   if (!d) return
-  const env = envFor(p.ws)
-  const row = rowOut(p, new Calc(env), new Set())
-  const hit = (t: Trigger) => {
+  const env = envFor(p.ws), calc = new Calc(env)
+  const hit = (t: Trigger, row: Row, hide: Set<string>) => {
     if (t.k === 'added') return w.added
     if (t.k !== 'edited') return false
-    if (t.p === '*') return Object.keys(w.from).length > 0
+    if (t.p === '*') return Object.keys(w.from).some((k) => !hide.has(k))
+    if (hide.has(t.p)) return false
     if (!(t.p in w.from) && !(w.added && t.c)) return false
     return !t.c || leafOk({ p: t.p, c: t.c, v: t.v }, d.props, row, { ...env, me: w.c.uid })
   }
   for (const a of autosOf(p.parent)) {
     if (!a.on || !a.triggers.length || a.triggers[0].k === 'every') continue
-    if (!(a.any === 'all' ? a.triggers.every(hit) : a.triggers.some(hit))) continue
+    // Whoever made it hears no more about the row than they can see.
+    const hide = keptFrom(a.by, p.parent, p.id), row = rowOut(p, calc, hide), is = (t: Trigger) => hit(t, row, hide)
+    if (!(a.any === 'all' ? a.triggers.every(is) : a.triggers.some(is))) continue
     const v = a.view ? views.get(a.view) : null
     if (v?.cfg.filter && !filterOk(v.cfg.filter, d.props, row, env)) continue
     await runAuto(a, p, w.c.uid)
@@ -74,7 +78,8 @@ async function runAuto(a: Automation, p: PRec | null, who: string | null) {
 }
 
 /* ---------- actions ---------- */
-export interface Run { page: PRec | null; c: Ctx; who: string | null; db?: string; block?: string }
+/** `writer` is who wrote the steps, when that is not the person they run as; null when nobody can tell. */
+export interface Run { page: PRec | null; c: Ctx; who: string | null; db?: string; block?: string; writer?: string | null }
 export interface Out { open?: string; url?: string; made: string[] }
 function fvToVal(x: Prop, v: FV): any {
   const list = Array.isArray(v) ? v : v == null ? [] : [v]
@@ -94,9 +99,16 @@ export async function runActions(acts: Action[], r: Run): Promise<Out> {
   const ws = r.page?.ws || pages.get(r.db!)!.ws
   const env = envFor(ws, r.c.uid || null)
   const calc = () => new Calc(env)
+  const kept = new Map<string, Set<string>>()
+  /** Columns these steps must not read: a button that someone else presses gives its writer nothing they could not see themselves. */
+  const keep = (db: string) => {
+    let s = kept.get(db)
+    if (!s) { const at = r.page?.parent === db ? r.page.id : null; kept.set(db, (s = new Set([...keptFrom(r.c.uid, db, at), ...(r.writer === undefined ? [] : r.writer ? keptFrom(r.writer, db, at) : limited(db))]))) }
+    return s
+  }
   const wrap = (src: string) => (vars.length ? `lets(${vars.map(([n, f]) => `${n}, (${f})`).join(', ')}, ${src})` : src)
   const blank = { ...(pages.get(r.db || '') || {}), id: '', parent: null } as unknown as PRec
-  const evalF = (src: string): FV => calc().formula(r.page || blank, wrap(src))
+  const evalF = (src: string): FV => calc().formula(r.page || blank, wrap(src), keep)
   const fctx = { ...calc().ctx(r.page || blank) }
   /** "{{Name}}" becomes a value of the page, "{{= formula}}" a worked-out one. */
   const fill = (s: string) => String(s || '').replace(/\{\{\s*(=?)\s*([\s\S]*?)\s*\}\}/g, (_m, eq, body) => {
@@ -106,7 +118,7 @@ export async function runActions(acts: Action[], r: Run): Promise<Out> {
       if (v) return toText(evalF(body), fctx)
       const d = r.page?.parent ? dbs.get(r.page.parent) : null
       const x = d?.props.find((q) => q.name === body || '#' + q.id === body)
-      if (x && r.page) return cellText(x, rowOut(r.page, calc(), new Set()) as Row, env)
+      if (x && r.page) return keep(d!.id).has(x.id) ? '' : cellText(x, rowOut(r.page, calc(), keep(d!.id)) as Row, env)
       if (/^(title|page|الصفحة)$/i.test(body)) return r.page?.title || ''
       if (/^(url|link|لينك)$/i.test(body)) return r.page ? `${r.c.origin || process.env.PUBLIC_URL || ''}/p/${r.page.id}` : ''
       if (/^(today|النهارده)$/i.test(body)) return wallDay(env.now)
@@ -137,7 +149,7 @@ export async function runActions(acts: Action[], r: Run): Promise<Out> {
     }
     return res
   }
-  const pick = (db: string, f?: FilterGroup) => { const c2 = calc(); return kids(db).filter((q) => can(levelFor(r.c.uid, q.id), 'content') && filterOk(f, dbs.get(db)!.props, rowOut(q, c2, new Set()), env)) }
+  const pick = (db: string, f?: FilterGroup) => { const c2 = calc(); return kids(db).filter((q) => can(levelFor(r.c.uid, q.id), 'content') && filterOk(f, dbs.get(db)!.props, rowOut(q, c2, keep(db)), env)) }
   for (const a of acts) {
     switch (a.k) {
       case 'var': { if (/^[\p{L}_][\p{L}\p{N}_]*$/u.test(a.name)) vars.push([a.name, a.f]); break }
@@ -168,10 +180,13 @@ export async function runActions(acts: Action[], r: Run): Promise<Out> {
       case 'mail': { const to = fill(a.to).split(/[,\s;]+/).filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)).slice(0, 20); if (!to.length) throw new Deny('no_email'); limit('mail:' + ws, 300, 3600000); for (const e of to) if (!(await sendMail(ws, e, fill(a.subject).slice(0, 300), fill(a.body)))) throw new Deny('mail_not_set_up'); break }
       case 'webhook': {
         limit('hook:' + ws, 1200, 3600000)
+        const h = a.hook ? hookOf(a.hook) : { url: a.url, headers: a.headers || [], by: undefined }
+        if (!h) throw new Deny('no_hook')
         const d = r.page?.parent ? dbs.get(r.page.parent) : null
-        const row = r.page && d ? rowOut(r.page, calc(), new Set()) : null
-        const props = d && row ? Object.fromEntries(d.props.filter((x) => !a.props?.length || a.props.includes(x.id)).map((x) => [x.name, { type: x.type, value: x.type === 'title' ? row.title : row.props[x.id] ?? row.c?.[x.id] ?? null, text: cellText(x, row, env) }])) : {}
-        const res = await safeFetch(fill(a.url), { method: 'POST', headers: { 'content-type': 'application/json', ...Object.fromEntries((a.headers || []).filter((h) => /^[\w-]+$/.test(h.k)).map((h) => [h.k, h.v])) }, body: JSON.stringify({ event: 'automation', at: new Date().toISOString(), page: r.page ? { id: r.page.id, title: r.page.title, url: `${r.c.origin || process.env.PUBLIC_URL || ''}/p/${r.page.id}`, properties: props } : null }), ms: 10000 })
+        const hide = d ? new Set([...keep(d.id), ...(h.by ? keptFrom(h.by, d.id, r.page!.id) : [])]) : new Set<string>()
+        const row = r.page && d ? rowOut(r.page, calc(), hide) : null
+        const props = d && row ? Object.fromEntries(d.props.filter((x) => !hide.has(x.id) && (!a.props?.length || a.props.includes(x.id))).map((x) => [x.name, { type: x.type, value: x.type === 'title' ? row.title : row.props[x.id] ?? row.c?.[x.id] ?? null, text: cellText(x, row, env) }])) : {}
+        const res = await safeFetch(fill(h.url), { method: 'POST', headers: { 'content-type': 'application/json', ...Object.fromEntries(h.headers.filter((q) => /^[\w-]+$/.test(q.k)).map((q) => [q.k, q.v])) }, body: JSON.stringify({ event: 'automation', at: new Date().toISOString(), page: r.page ? { id: r.page.id, title: r.page.title, url: `${r.c.origin || process.env.PUBLIC_URL || ''}/p/${r.page.id}`, properties: props } : null }), ms: 10000 })
         if (res.status >= 400) throw new Deny('webhook_' + res.status)
         break
       }
@@ -251,7 +266,7 @@ export function putAuto(a: Omit<Automation, 'id'>, ws: string) { const n = { ...
 const ACTS = ['set', 'addPage', 'editPages', 'notify', 'mail', 'webhook', 'insert', 'open', 'confirm', 'archive', 'var', 'task']
 
 def({
-  'auto.list': (c, a) => { need(c.uid, str(a.db, 40), 'view'); return autosOf(a.db).map((x) => ({ ...x, next: get('SELECT next FROM autos WHERE id=?', x.id)?.next })) },
+  'auto.list': (c, a) => { need(c.uid, str(a.db, 40), 'edit'); return autosOf(a.db).map((x) => ({ ...x, next: get('SELECT next FROM autos WHERE id=?', x.id)?.next })) },
   'auto.runs': (c, a) => { const x = get('SELECT db FROM autos WHERE id=?', str(a.id, 40)) || bad('not_found'); need(c.uid, x.db, 'edit'); return all('SELECT * FROM auto_runs WHERE auto=? ORDER BY ct DESC LIMIT 50', a.id).map((r) => ({ ...r, title: r.page ? pages.get(r.page)?.title || '' : '' })) },
   'auto.set': (c, a) => {
     const db = str(a.db, 40)
@@ -271,11 +286,11 @@ def({
   'button.run': async (c, a) => {
     const p = need(c.uid, str(a.page, 40), 'view')
     limit('btn:' + c.uid, 120, 60000)
-    let acts: Action[] = []
-    if (a.prop) acts = dbs.get(p.parent!)?.props.find((x) => x.id === a.prop)?.button?.actions || []
+    let acts: Action[] = [], writer: string | null = null
+    if (a.prop) { const b = dbs.get(p.parent!)?.props.find((x) => x.id === a.prop)?.button; acts = b?.actions || []; writer = b?.by || null }
     else walkDoc(readDoc(p.id), (n) => { if (n.type === 'button' && n.attrs!.id === a.block) acts = n.attrs!.acts || [] })
     const host = p.kind === 'sync' && p.parent ? pages.get(p.parent)! : p
-    return runActions(acts, { page: a.prop ? p : host.id === p.id ? p : p, c: { ...c, via: undefined }, who: c.uid, block: a.block })
+    return runActions(acts, { page: a.prop ? p : host.id === p.id ? p : p, c: { ...c, via: undefined }, who: c.uid, block: a.block, writer })
   },
   'tpl.repeat': (c, a) => {
     const t = pages.get(str(a.id, 40))

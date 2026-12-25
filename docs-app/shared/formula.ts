@@ -582,6 +582,18 @@ export function toShown(src: string, props: { id: string; name: string }[]): str
     return p ? `prop("${p.name.replace(/(["\\])/g, '\\$1')}")` : m
   })
 }
+/** The columns a formula names: on its own page, and on the pages it reaches from there. */
+export function columnsIn(src: string): { near: Set<string>; far: Set<string> } {
+  const near = new Set<string>(), far = new Set<string>()
+  const walk = (n: any) => {
+    if (!n || typeof n !== 'object') return
+    if (Array.isArray(n)) { n.forEach(walk); return }
+    if (n.n === 'prop') (n.of ? far : near).add(n.v)
+    for (const k in n) if (typeof n[k] === 'object') walk(n[k])
+  }
+  try { walk(compile(src)) } catch { /* a broken formula reads nothing */ }
+  return { near, far }
+}
 export function propsUsed(src: string): string[] {
   return [...src.matchAll(/prop\("#([^"]+)"\)/g)].map((m) => m[1])
 }
