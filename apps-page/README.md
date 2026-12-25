@@ -2,7 +2,7 @@
 
 One page that shows every app and opens it, at its own address, apart from the hub. Node 22, no packages.
 
-- `apps.json`: the list. To add an app, add a line, an icon in `public/icons.js` and a picture in `public/covers/<id>.jpg`. The id is small letters only. `"like": "Jira"` writes "بديل Jira" on the card. `"soon": true` shows it without a link. The pictures of internal apps and client dashboards are drawings, without real data.
+- `apps.json`: the list. To add an app, add a line, an icon in `public/icons.js` and a picture in `public/covers/<id>.jpg`. The id is small letters only. `"like": "Jira"` writes "بديل Jira" on the card, with the logo from `like/jira.svg` in the data volume when it is there. Other companies' logos stay out of this public repository. `"soon": true` shows it without a link. The pictures of internal apps and client dashboards are drawings, without real data.
 - `extra.json` in the data volume: more groups and apps in the same format, for client dashboards. Client names never go in this public repository. A change to it needs a restart of the container.
 - Sign-in is checked by DigiTell Tasks. No password is kept here. Only emails in `ALLOWED_EMAILS` come in. The other apps still ask for their own sign-in.
 - Each person has their own pinned apps and last opened app.

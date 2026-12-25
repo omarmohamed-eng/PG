@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -96,4 +96,18 @@ test('the list on the server is added, and a broken one does not stop the page',
   assert.ok(good.apps.some((a) => a.id === 'qca' && a.cover));
   assert.ok(good.groups.findIndex((g) => g.id === 'client') < good.groups.findIndex((g) => g.id === 'sell'));
   for (const bad of ['{', JSON.stringify({ groups: [], apps: [one] })]) assert.ok(!(await start(bad)).apps.some((a) => a.id === 'qca'));
+});
+test('logos come from the server folder, after a sign-in only', async () => {
+  assert.equal((await get('/like/jira.svg')).status, 401);
+  const dir = mkdtempSync(join(tmpdir(), 'apps-'));
+  mkdirSync(join(dir, 'like'));
+  writeFileSync(join(dir, 'like/jira.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const s = makeServer({ DATA_DIR: dir, DEMO: '1', CHECK_APPS: '0' }), u = await up(s);
+  const by = Object.fromEntries((await (await fetch(`${u}/api/apps`)).json()).apps.map((a) => [a.id, a]));
+  assert.deepEqual([by.sprint.logo, by.docs.logo, by.gym.logo], [true, false, false]);
+  const r = await fetch(`${u}/like/jira.svg`);
+  assert.deepEqual([r.status, r.headers.get('content-type')], [200, 'image/svg+xml']);
+  for (const p of ['/like/notion.svg', '/like/..%2fapps.db', '/like/other.svg']) assert.equal((await fetch(u + p)).status, 404);
+  s.close();
+  s.closeAllConnections();
 });

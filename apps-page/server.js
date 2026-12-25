@@ -116,6 +116,9 @@ export function makeServer(env = process.env) {
   };
   const coverOf = (id) => [join(dataDir, 'covers', `${id}.jpg`), join(here, 'public/covers', `${id}.jpg`)].find(existsSync);
 
+  // Logos of the products our apps replace: files on the server only, seen after a sign-in.
+  const logoOf = (a) => a.like && [join(dataDir, 'like', `${a.like.toLowerCase()}.svg`)].find(existsSync);
+
   async function handle(req, res) {
     const path = decodeURIComponent(new URL(req.url, 'http://x').pathname), get = req.method === 'GET' || req.method === 'HEAD';
     if (path === '/healthz') return send(res, 200, { ok: true });
@@ -150,7 +153,7 @@ export function makeServer(env = process.env) {
         return send(res, 200, {
           me: { name: me.name, email: me.email },
           groups: catalog.groups,
-          apps: catalog.apps.map((a) => ({ ...a, cover: !!coverOf(a.id), down: (fails.get(a.id) || 0) >= 2 })),
+          apps: catalog.apps.map((a) => ({ ...a, cover: !!coverOf(a.id), logo: !!logoOf(a), down: (fails.get(a.id) || 0) >= 2 })),
           recent: db.prepare('SELECT app FROM opens WHERE email=? ORDER BY at DESC').all(me.email).map((x) => x.app).filter((x) => ids.has(x)),
           pins: db.prepare('SELECT app FROM pins WHERE email=? ORDER BY at').all(me.email).map((x) => x.app).filter((x) => ids.has(x)),
         });
@@ -165,6 +168,11 @@ export function makeServer(env = process.env) {
       return send(res, 404, { error: 'not_found' });
     }
     if (!get) return send(res, 405, { error: 'method' });
+    if (path.startsWith('/like/')) {
+      if (!whoIs(req)) return send(res, 401, { error: 'sign_in' });
+      const a = catalog.apps.find((x) => x.like && path === `/like/${x.like.toLowerCase()}.svg`), f = a && logoOf(a);
+      return f ? file(req, res, f, 'private, no-cache') : send(res, 404, { error: 'not_found' });
+    }
     const cover = /^\/covers\/([a-z]+)\.jpg$/.exec(path);
     if (path.startsWith('/covers')) {
       // Pictures show what is inside the apps, so they need a sign-in too.

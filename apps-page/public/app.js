@@ -45,7 +45,7 @@ function signIn(msg = '') {
 }
 
 function card(a) {
-  const inner = `<div class="cv ${a.id === 'fakkarni' && a.cover ? 'tall' : ''}">${a.id === 'fakkarni' && a.cover ? `<img src="/covers/${a.id}.jpg" alt="">` : a.cover ? '' : icons[a.icon]}</div>${a.like ? `<span class="like">بديل ${esc(a.like)}</span>` : ''}
+  const inner = `<div class="cv ${a.id === 'fakkarni' && a.cover ? 'tall' : ''}">${a.id === 'fakkarni' && a.cover ? `<img src="/covers/${a.id}.jpg" alt="">` : a.cover ? '' : icons[a.icon]}</div>${a.like ? `<span class="like">${a.logo ? `<img src="/like/${esc(a.like.toLowerCase())}.svg" alt="">` : ''}بديل ${esc(a.like)}</span>` : ''}
     <div class="t"><div class="ti">${icons[a.icon]}</div><div><b>${esc(a.name)}</b>${a.soon ? '<span class="sn">قريب</span>' : a.down ? '<span class="bad">مش شغال دلوقتي</span>' : `<span>${esc(a.about)}</span>`}</div></div>`;
   const pinned = D.pins.includes(a.id), st = `--c:${a.color};${a.id === 'fakkarni' ? '' : pic(a)}`;
   if (a.soon) return `<div class="k" style="${st}"><div class="no">${inner}</div></div>`;
