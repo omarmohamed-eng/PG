@@ -9,7 +9,7 @@ import { addRefs, bump, knowPeople, loadDb, local, nameOf, on, oops, putPage, S,
 import { ask, cx, drag, Face, Faces, Grow, Ib, keys, Loading, menu, PIcon, pop, popOpen, Safe, Seg, Sw, touch, useSize, winOpen, type Item, MenuOf } from './ui.tsx'
 import { closeDoc, openDoc, presence, unwatch, watch } from './live.ts'
 import { go, leaving, openPage, pagePath, setQuery, useRoute } from './route.ts'
-import { copyLink, dup, fresh, mayEdit, mayFull, movePop, newPage, setPage, setTitle, spaceIcon, star, trash } from './actions.tsx'
+import { copyLink, dup, fresh, mayEdit, mayFull, movePop, setPage, setTitle, spaceIcon, star, trash } from './actions.tsx'
 import { CoverPick, coverStyle, pickIcon, randomCover } from './pickers.tsx'
 import { look } from './look.ts'
 import { EMBED, SITE, texts as texts0 } from './sitecfg.ts'
@@ -25,7 +25,8 @@ import { caretIn, fromJ, isText, kidsOf, lineOf, newBlk, toTitle } from './edito
 import { dirOf, type Ed } from './editor/ed.ts'
 import { marquee } from './editor/handle.tsx'
 import { mdBlocks, texts } from './editor/clip.ts'
-import { DbFull, freshDb } from './db/index.tsx'
+import { DbFull } from './db/index.tsx'
+import { newDb } from './editor/menus.tsx'
 import { RowChips, RowProps, type RowOf } from './db/props.tsx'
 import { peekList } from './db/open.ts'
 import { dropKept, KeptBar, keepWin } from './kept.tsx'
@@ -337,8 +338,7 @@ function Starters({ ed, p, db }: { ed: Ed; p: PageMeta; db: string | null }) {
   useEd(ed, 'doc'); useT('db:' + (db || ''))
   if (!ed.isBlank() || p.trashed) return null
   const tpls = db ? S.dbs.get(db)?.tpls || [] : []
-  const view = (t: string) => async () => { const n = await newPage({ parent: p.id }, { kind: 'db', open: false, view: { type: t }, title: '' }); if (n) freshDb.id = n.id }
-  const list: [ReactNode, string, () => void][] = [[<LayoutTemplate />, L('قالب جاهز', 'Template'), () => go('/templates?to=' + p.id)], [<Table2 />, L('جدول', 'Table'), view('table')], [<SquareKanban />, L('لوحة', 'Board'), view('board')], [<ListChecks />, L('قايمة مهام', 'To-do list'), () => { const b = fromJ([B('todo'), B('todo'), B('todo')]); ed.insert(b, { focus: false }); ed.focus(b[0].attrs.id) }], [<Upload />, L('استيراد', 'Import'), () => go('/import?to=' + p.id)]]
+  const list: [ReactNode, string, () => void][] = [[<LayoutTemplate />, L('قالب جاهز', 'Template'), () => go('/templates?to=' + p.id)], [<Table2 />, L('جدول', 'Table'), () => { newDb('table')(ed) }], [<SquareKanban />, L('لوحة', 'Board'), () => { newDb('board')(ed) }], [<ListChecks />, L('قايمة مهام', 'To-do list'), () => { const b = fromJ([B('todo'), B('todo'), B('todo')]); ed.insert(b, { focus: false }); ed.focus(b[0].attrs.id) }], [<Upload />, L('استيراد', 'Import'), () => go('/import?to=' + p.id)]]
   return <div className="starts nomarq">
     {!!tpls.length && <><small>{L('ابدأ من قالب الجدول', 'Start from a template of this database')}</small><div>{tpls.map((t) => <button key={t.id} onClick={() => tryIt(call('row.applyTpl', { id: p.id, tpl: t.id }))}><PIcon icon={t.icon} s={17} /><span dir="auto">{t.title || UNTITLED()}</span></button>)}</div></>}
     <small>{L('اكتب على طول، أو ابدأ بـ', 'Just start writing, or begin with')}</small>

@@ -28,7 +28,7 @@ function ticks(z: Zoom, a: number, b: number, ws: number): { up: Tick[]; low: Ti
   }
   if (z === 'year') { for (let t = startOfMonth(a); t < b; t = addMonths(t, 1)) low.push({ t, n: addMonths(t, 1) - t, text: monthName(new Date(t).getUTCMonth(), lang, true) }); for (let t = startOfYear(a); t < b; t = addMonths(t, 12)) up.push({ t, n: addMonths(t, 12) - t, text: String(new Date(t).getUTCFullYear()) }); return { up, low } }
   if (z === 'quarter') for (let t = startOfWeek(a, ws); t < b; t += 7 * DAY) low.push({ t, n: 7 * DAY, text: String(num(t)) })
-  else for (let t = startOfDay(a); t < b; t += DAY) low.push({ t, n: DAY, text: PX[z] > 100 ? `${dayName(dow(t), lang)} ${num(t)}` : PX[z] > 60 ? `${dayName(dow(t), lang, true).replace(/^ال/, '').slice(0, 3)} ${num(t)}` : String(num(t)), off: [5, 6].includes(dow(t)), big: dow(t) === ws })
+  else for (let t = startOfDay(a); t < b; t += DAY) low.push({ t, n: DAY, text: PX[z] > 100 ? `${dayName(dow(t), lang)} ${num(t)}` : PX[z] > 60 ? `${dayName(dow(t), lang, true).slice(0, 3)} ${num(t)}` : String(num(t)), off: [5, 6].includes(dow(t)), big: dow(t) === ws })
   for (let t = startOfMonth(a); t < b; t = addMonths(t, 1)) up.push({ t, n: addMonths(t, 1) - t, text: monthYear(t) })
   return { up, low }
 }

@@ -120,7 +120,7 @@ const EN_M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'A
 const AR_D = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']
 const EN_D = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 export const monthName = (m: number, lang = 'ar', short = false) => (lang === 'ar' ? AR_M[m] : short ? EN_M[m].slice(0, 3) : EN_M[m])
-export const dayName = (d: number, lang = 'ar', short = false) => (lang === 'ar' ? AR_D[d] : short ? EN_D[d].slice(0, 3) : EN_D[d])
+export const dayName = (d: number, lang = 'ar', short = false) => (lang === 'ar' ? (short ? AR_D[d].slice(2) : AR_D[d]) : short ? EN_D[d].slice(0, 3) : EN_D[d])
 
 export function clock(ms: number, lang = 'ar', h24 = false): string {
   const d = new Date(ms)

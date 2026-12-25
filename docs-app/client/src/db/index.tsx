@@ -86,7 +86,8 @@ function DbShown({ o, d, tabs, n }: { o: BoxO; d: DbState; tabs: View[]; n: numb
 function Title({ o, d, x }: { o: BoxO; d: DbState; x: Vw }) {
   useT('page:' + o.db)
   const p = S.pages.get(o.db) || d.page, may = x.mayDb || (x.full && !d.db.settings.locked)
-  const fresh = freshDb.id === o.db
+  // A database that was just made starts with the cursor in its name.
+  const [fresh] = useState(() => freshDb.id === o.db)
   useEffect(() => { if (fresh) freshDb.id = '' }, [])
   const del = () => { const ed = o.ed!; ed.edit((tr) => { const f = find(tr.doc, o.block!); if (!f) return false; const $p = tr.doc.resolve(f.pos); if ($p.parent.childCount > 1) tr.delete(f.pos, f.pos + f.node.nodeSize); else tr.replaceWith(f.pos, f.pos + f.node.nodeSize, schema.nodes.blk.createAndFill()!); return true }) }
   const items: Item[] = [
@@ -97,6 +98,6 @@ function Title({ o, d, x }: { o: BoxO; d: DbState; x: Vw }) {
     ...(o.ed?.o.edit ? [{ sep: true } as Item, { text: o.link ? L('شيل العرض من هنا', 'Remove this view') : L('امسح الجدول', 'Delete database'), icon: <Trash2 />, danger: true, f: del } as Item] : []),
   ]
   return <div className="dbt">{p.icon && <button className="dbt-i" disabled={!may} onClick={(e) => pickIcon(e.currentTarget, (icon) => { tryIt(call('page.set', { id: o.db, icon })).then((r) => r && putPage(r)) })}><PIcon icon={p.icon} s={21} /></button>}
-    {may && !o.link ? <Edit key={o.db + (fresh ? '1' : '')} className="dbt-t" value={p.title} place={L('اسم الجدول', 'Untitled database')} start={fresh} set={(t) => { setTitle(o.db, t); bump('page:' + o.db) }} /> : <button className="dbt-t" onClick={(e) => openPage(o.db, e)}>{o.link && <span className="dbt-l"><ArrowUpRight size={16} /></span>}{p.title || UNTITLED()}</button>}
+    {may && !o.link ? <Edit key={o.db} className="dbt-t" value={p.title} place={L('اسم الجدول', 'Untitled database')} start={fresh} set={(t) => { setTitle(o.db, t); bump('page:' + o.db) }} /> : <button className="dbt-t" onClick={(e) => openPage(o.db, e)}>{o.link && <span className="dbt-l"><ArrowUpRight size={16} /></span>}{p.title || UNTITLED()}</button>}
     <span className="dbt-b"><Ib className="s" tip={L('افتحه كصفحة', 'Open as page')} onClick={(e: any) => openPage(o.db, e)}><ArrowUpRight size={16} /></Ib><Ib className="s" tip={L('خيارات', 'Options')} onClick={(e: any) => menu(e.currentTarget, items, { w: 230 })}><MoreHorizontal size={16} /></Ib></span></div>
 }

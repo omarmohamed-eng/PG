@@ -29,7 +29,7 @@ onNewDb((p, a) => {
   saveDb({ id: p.id, props, settings: { inline: !!a.inline, ...(a.settings || {}), sync: undefined }, next: 1 })
   const list = Array.isArray(a.views) && a.views.length ? a.views : [{ type: a.view || 'table' }]
   let pos: string | null = null
-  for (const v of list) { const x = newView(p.id, p.id, v.type, { name: v.name, cfg: v.cfg, icon: v.icon, by: p.cb || undefined, pos: slot(pos ? [{ id: '', pos }] : []) }); pos = x.pos }
+  for (const v of list) { const x = newView(p.id, p.id, oneOf(v.type, VIEW_TYPES), { name: v.name, cfg: v.cfg, icon: v.icon, by: p.cb || undefined, pos: slot(pos ? [{ id: '', pos }] : []) }); pos = x.pos }
   if (a.rows) for (let i = 0; i < Math.min(50, a.rows); i++) addRow(p.id, {}, null)
 })
 

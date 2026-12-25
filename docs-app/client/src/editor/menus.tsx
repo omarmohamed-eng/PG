@@ -52,7 +52,7 @@ async function subPage(ed: Ed) {
   f.id = p.id
   setTimeout(() => go(pagePath(p.id)), 60)
 }
-const newDb = (type: string, page = false) => async (ed: Ed) => {
+export const newDb = (type: string, page = false) => async (ed: Ed) => {
   const id = bid()
   const wait = newBlk('p', schema.text(L('بنعمل الجدول…', 'Making the database…')))
   ed.insert([wait], { focus: false })
