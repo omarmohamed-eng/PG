@@ -1,0 +1,23 @@
+name: Fakkarni iOS publish once
+on:
+  push:
+    branches: [claude/project-thread-kf3yk6]
+    paths: ['.github/workflows/fakkarni-ios-once.yml']
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 51699181093
+          github-token: ${{ github.token }}
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create fakkarni-ios --target "$GITHUB_SHA" --prerelease --title "Fakkarni iPhone app (unsigned)" --notes "Latest iPhone build of Fakkarni. It must be signed with an Apple account before it installs."
+          gh release upload fakkarni-ios fakkarni-unsigned.ipa iphone.png --clobber
