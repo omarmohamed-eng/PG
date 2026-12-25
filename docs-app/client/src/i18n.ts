@@ -1,13 +1,15 @@
 // Every sentence is written twice, side by side, so neither language is ever missing one.
+import { SITE } from './sitecfg.ts'
+
 export type Lang = 'ar' | 'en'
 const saved = (() => { try { return localStorage.getItem('lang') } catch { return null } })()
-export let lang: Lang = saved === 'en' || saved === 'ar' ? saved : (navigator.language || '').startsWith('en') ? 'en' : 'ar'
+export let lang: Lang = SITE?.lang ? SITE.lang : saved === 'en' || saved === 'ar' ? saved : (navigator.language || '').startsWith('en') ? 'en' : 'ar'
 export const L = (ar: string, en: string) => (lang === 'ar' ? ar : en)
 export const rtl = () => lang === 'ar'
 export function setLang(l: Lang, reload = true) {
   const was = lang
   lang = l
-  try { localStorage.setItem('lang', l) } catch { /* private window */ }
+  if (!SITE) try { localStorage.setItem('lang', l) } catch { /* private window */ }
   document.documentElement.lang = l
   document.documentElement.dir = l === 'ar' ? 'rtl' : 'ltr'
   if (reload && was !== l) location.reload()

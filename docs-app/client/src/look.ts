@@ -1,10 +1,12 @@
 // The three looks: the DigiTell look, the classic look, and dark for either.
+import { SITE } from './sitecfg.ts'
 import { bump, local, S, savePrefs, setLocal } from './store.ts'
 
 export type Look = 'dt' | 'classic'
 export type Mode = 'light' | 'dark' | 'auto'
 const dark = matchMedia('(prefers-color-scheme: dark)')
-export const look = { v: local<Look>('look', 'dt'), mode: local<Mode>('mode', 'light'), high: local<boolean>('high', false) }
+// A published page has the look its owner chose; a visitor can still switch the light.
+export const look = SITE ? { v: SITE.look || 'dt' as Look, mode: local<Mode>('site-mode', SITE.theme || 'auto'), high: local<boolean>('high', false) } : { v: local<Look>('look', 'dt'), mode: local<Mode>('mode', 'light'), high: local<boolean>('high', false) }
 export const isDark = () => look.mode === 'dark' || (look.mode === 'auto' && dark.matches)
 export function paint() {
   const h = document.documentElement
@@ -16,6 +18,7 @@ export function paint() {
 }
 export function setLook(p: Partial<{ v: Look; mode: Mode; high: boolean }>) {
   Object.assign(look, p)
+  if (SITE) { setLocal('site-mode', look.mode); paint(); return }
   setLocal('look', look.v); setLocal('mode', look.mode); setLocal('high', look.high)
   paint()
   if (S.me) savePrefs({ look: look.v, mode: look.mode, high: look.high })

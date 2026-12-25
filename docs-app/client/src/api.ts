@@ -1,5 +1,6 @@
 // Calls to the server.
 import { errText, L } from './i18n.ts'
+import { SITE } from './sitecfg.ts'
 
 export class ApiError extends Error { code: string; status: number; constructor(code: string, status: number) { super(errText(code)); this.code = code; this.status = status } }
 async function read(r: Response) {
@@ -13,7 +14,7 @@ export async function post(url: string, body: any = {}): Promise<any> {
   return read(r)
 }
 export const getJson = async (url: string) => { try { return await read(await fetch(url, { credentials: 'same-origin' })) } catch (e) { if (e instanceof ApiError) throw e; throw new ApiError('offline', 0) } }
-export const call = <T = any>(method: string, args: any = {}): Promise<T> => post('/api/m/' + method, args)
+export const call = <T = any>(method: string, args: any = {}): Promise<T> => post(SITE && !method.startsWith('form.') ? `/api/w/${encodeURIComponent(SITE.slug)}/${method}` : '/api/m/' + method, args).catch((e) => { if (SITE && e?.code === 'site_locked') location.reload(); throw e })
 
 export interface Up { id: string; url: string; name: string; size: number; mime: string }
 /** Sends a file's bytes as they are, saying how much has gone. */

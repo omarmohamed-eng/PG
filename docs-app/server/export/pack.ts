@@ -150,6 +150,12 @@ export async function printDoc(t: Take, roots: Leaf[], o: { size: string; wide: 
   const h = head(t, roots[0])
   return doc(h.title, h.dir, po.lang, parts.join(''), `${PRINT}@page{size:${o.size} ${o.wide ? 'landscape' : 'portrait'};margin:16mm 15mm 17mm;@bottom-center{content:counter(page) " / " counter(pages);font:8.5pt Inter,sans-serif;color:#968d83}}`)
 }
+/** One page as it stands in the answer to a visitor, for search engines and for browsers without scripts. */
+export function webBody(t: Take, l: Leaf, href: (id: string) => string): string {
+  const o = opts(t, { file: (s) => s, href, page: (id) => { const p = kindOf(t, id); return p && { title: t.name(p), icon: p.icon, href: href(id), db: p.kind === 'db', own: true } } })
+  const v = l.p.kind === 'db' ? t.view(l.p.id, l.p.id, 200) : null
+  return article(head(t, l), v ? dbTable({ ...v, whole: true }, o) : blocks(t.body(l.p.id), o), o)
+}
 export const inlineDb = (t: Take, id: string) => !!t.open(id)?.db.settings.inline
 
 /* ---------- Markdown and CSV ---------- */

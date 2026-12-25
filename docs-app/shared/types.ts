@@ -233,8 +233,14 @@ export interface PubCfg {
   dup?: boolean
   index?: boolean
   until?: number | null
-  home?: boolean
   theme?: 'auto' | 'light' | 'dark'
+  look?: 'dt' | 'classic'
+  /** The pages right under this one, as links along the top. */
+  nav?: boolean
+  /** An address of its own that points at this server. */
+  host?: string
+  /** Addresses it had before; they still lead here. */
+  old?: string[]
   search?: boolean
   crumbs?: boolean
   ga?: string

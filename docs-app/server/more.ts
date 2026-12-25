@@ -2,6 +2,7 @@
 import type { Express, Request, Response } from 'express'
 import { formRoutes } from './forms.ts'
 import { exportRoutes } from './export/index.ts'
+import { siteRoutes } from './site.ts'
 import { importBoot, importRoutes } from './import/jobs.ts'
 import { who } from './auth.ts'
 
@@ -10,5 +11,6 @@ export function extra(app: Express, k: Kit) {
   formRoutes(app, k)
   importRoutes(app, k, who)
   exportRoutes(app, k)
+  siteRoutes(app, k)
   importBoot()
 }

@@ -4,7 +4,7 @@ import type { DbSettings, Level, PageMeta, Prop, View } from '../shared/types.ts
 import { LEVELS } from '../shared/types.ts'
 import { emptyDoc, walkDoc, type J } from '../shared/schema.ts'
 import { all, get, js, newId, run, tx } from './db.ts'
-import { can, canSeeSpace, Deny, hiddenProps, isAdmin, levelFor, need, needRole, roleIn, spaceLevel, spaceRole } from './access.ts'
+import { can, canSeeSpace, Deny, hiddenProps, isAdmin, levelFor, need, needRole, roleIn, spaceLevel, spaceRole, WEB } from './access.ts'
 import { below, byPos, chain, dbs, dropGrant, dropPage, grants, groups, inTrash, isRow, kids, pages, roles, saveDb, savePage, saveView, setGrant, spaces, users, viewsOf, views, wss, type DbRec, type PRec } from './store.ts'
 import { addChildBlock, indexTitle, loose, putDoc, readDoc, removeChildBlock, snap, snapRead, writeDoc } from './docs.ts'
 import { arr, audit, bad, def, email, hashPass, limit, obj, oneOf, optStr, secret, sha, str, type Ctx } from './rpc.ts'
@@ -13,6 +13,7 @@ import { Calc, envFor } from './compute.ts'
 import { notify, unread } from './notify.ts'
 import { byEmail, prefsOut, userOut, wsOf } from './auth.ts'
 import { sendMail } from './mail.ts'
+import { cloneFile } from './files.ts'
 
 export const between = (a: string | null | undefined, b: string | null | undefined): string => {
   try { return generateKeyBetween(a || null, b || null) } catch { try { return generateKeyBetween(a || null, null) } catch { return generateKeyBetween(null, null) } }
@@ -42,34 +43,68 @@ export function makePage(uid: string | null, o: NewPage): PRec {
 
 /* ---------- copying ---------- */
 /** Copies a page with everything under it. Links, relations, views and buttons inside the copy point at the copies. */
-export function copyTree(root: string, to: { ws: string; parent?: string | null; space?: string | null; owner?: string | null; after?: string; tpl?: boolean; title?: string; props?: any }, uid: string, o: { rows?: boolean; all?: boolean } = {}): string {
-  const inside = dbsUnder(root)
-  const src = [pages.get(root)!, ...below(root)].filter((p) => p.id === root || (!inTrash(p.id) && (o.all || p.kind === 'sync' || can(levelFor(uid, p.id, { link: true }), 'view'))))
+/** Actions that reach outside the page. They stay behind when a stranger copies a published page. */
+const REACHES = new Set(['webhook', 'mail', 'notify', 'task'])
+export interface CopyO { rows?: boolean; all?: boolean; /** Copies what this reader sees, when it is not the person copying. */ as?: string }
+export function copyTree(root: string, to: { ws: string; parent?: string | null; space?: string | null; owner?: string | null; after?: string; tpl?: boolean; title?: string; props?: any }, uid: string, o: CopyO = {}): string {
+  const inside = dbsUnder(root), me = o.as || uid, from = pages.get(root)!.ws, moved = to.ws !== from || !!o.as
+  const src = [pages.get(root)!, ...below(root)].filter((p) => p.id === root || (!inTrash(p.id) && (o.all || (p.kind === 'sync' && !o.as) || can(levelFor(me, p.id, { link: true }), 'view'))))
     .filter((p) => o.rows !== false || p.tpl || p.id === root || !(p.parent && inside.has(p.parent)))
+  // Columns someone may not see are not copied for them either.
+  const hide = new Map<string, Set<string>>()
+  for (const p of src) if (dbs.has(p.id)) hide.set(p.id, o.all ? new Set() : hiddenProps(me, p.id, levelFor(me, p.id, { link: true })).hide)
   const map = new Map<string, string>()
   for (const p of src) map.set(p.id, newId())
+  const safe = (acts: any) => (o.as && Array.isArray(acts) ? acts.filter((x: any) => !REACHES.has(x?.k)) : acts)
   const bodies = new Map<string, J>()
-  for (const p of src) { const d = readDoc(p.id); bodies.set(p.id, d); walkDoc(d, (n) => { if (n.attrs?.id && n.type !== 'mention') map.set(n.attrs.id, newId()); if (n.type === 'mention' && n.attrs?.uid) map.set(n.attrs.uid, newId()) }) }
+  for (const p of src) {
+    const d = readDoc(p.id)
+    bodies.set(p.id, d)
+    walkDoc(d, (n) => {
+      if (n.attrs?.id && n.type !== 'mention') map.set(n.attrs.id, newId())
+      if (n.type === 'mention' && n.attrs?.uid) map.set(n.attrs.uid, newId())
+      // Comments stay with the original.
+      if (n.marks?.length) n.marks = n.marks.filter((m) => m.type !== 'cm')
+      if (n.type === 'button') n.attrs!.acts = safe(n.attrs!.acts)
+    })
+  }
   const vs: View[] = []
   for (const k of [...map.keys()]) for (const v of viewsOf.get(k) || []) { vs.push(views.get(v)!); map.set(v, newId()) }
-  const re = <T>(x: T): T => (x == null ? x : JSON.parse(JSON.stringify(x).replace(/"([0-9a-z]{10,20})"/g, (m, id) => (map.has(id) ? `"${map.get(id)}"` : m))))
+  const files = new Map<string, string>()
+  const file = (id: string) => { if (!files.has(id)) files.set(id, cloneFile(id, { ws: to.ws, page: map.get(root)!, uid, as: me }) || id); return files.get(id)! }
+  const re = <T>(x: T): T => {
+    if (x == null) return x
+    const t = JSON.stringify(x).replace(/"([0-9a-z]{10,20})"/g, (m, id) => (map.has(id) ? `"${map.get(id)}"` : m))
+    return JSON.parse(moved ? t.replace(/\/f\/([0-9a-z]{16})(?=[/"?])/g, (_m, id) => '/f/' + file(id)) : t)
+  }
   const now = Date.now()
   tx(() => {
     for (const p of src) {
       const d = dbs.get(p.id)
       if (!d) continue
-      const props = re(d.props).map((x: Prop) => (x.type === 'relation' && x.relation && !map.has(d.props.find((q) => q.id === x.id)!.relation!.db) ? { ...x, relation: { ...x.relation, back: undefined } } : x))
+      const props = re(d.props.filter((x) => !hide.get(p.id)!.has(x.id))).map((x: Prop) => {
+        if (x.type === 'relation' && x.relation && !map.has(d.props.find((q) => q.id === x.id)!.relation!.db)) x = { ...x, relation: { ...x.relation, back: undefined } }
+        if (x.button) x = { ...x, button: { ...x.button, actions: safe(x.button.actions) } }
+        if (moved && x.access) { const { access: _a, ...rest } = x; x = rest }
+        return x
+      })
       const st: DbSettings = re(d.settings)
       delete st.sync
+      if (moved) delete st.rowAccess
       saveDb({ id: map.get(p.id)!, props, settings: st, next: d.next })
     }
     for (const p of src) {
-      const top = p.id === root
+      const top = p.id === root, d = p.parent ? dbs.get(p.parent) : undefined
       const n: PRec = { ...re(p), id: map.get(p.id)!, ws: to.ws, ct: now, et: now, cb: uid, eb: uid, trashed: null, tby: null, pub: null, verify: null, restricted: false, owner: uid }
-      if (top) { n.parent = to.parent || null; n.space = to.parent ? null : to.space || null; n.owner = to.owner === undefined ? uid : to.owner; n.tpl = !!to.tpl; if (to.title != null) n.title = to.title; n.pos = slot(sibs(n), { after: to.after }); if (to.props) n.props = { ...n.props, ...to.props } }
+      if (d && !top) {
+        for (const k of hide.get(p.parent!) || []) delete n.props[k]
+        // People who are not in the other workspace mean nothing there.
+        if (to.ws !== from) for (const x of d.props) if (x.type === 'person' && Array.isArray(n.props[x.id])) n.props[x.id] = (n.props[x.id] as string[]).filter((u) => roleIn(u, to.ws))
+      }
+      if (top) { n.parent = to.parent || null; n.space = to.parent ? null : to.space || null; n.owner = to.owner === undefined ? uid : to.owner; n.tpl = !!to.tpl; if (to.title != null) n.title = to.title; if (d && n.parent !== p.parent) n.props = {}; n.pos = slot(sibs(n), { after: to.after }); if (to.props) n.props = { ...n.props, ...to.props } }
       savePage(n)
     }
-    for (const v of vs) saveView({ ...re(v), id: map.get(v.id)!, by: uid })
+    for (const v of vs) { const n = { ...re(v), id: map.get(v.id)!, by: uid }; if (o.as && n.cfg?.form) n.cfg = { ...n.cfg, form: { ...n.cfg.form, who: 'none', notify: undefined } }; saveView(n) }
     for (const p of src) putDoc(map.get(p.id)!, re(bodies.get(p.id)!), null)
   })
   return map.get(root)!
@@ -78,6 +113,8 @@ const dbsUnder = (root: string) => { const s = new Set([root]); for (const p of 
 
 /* ---------- opening ---------- */
 export const lite = (p: PRec) => ({ id: p.id, title: p.title, icon: p.icon, kind: p.kind, parent: p.parent, ...(isRow(p) ? { row: true } : {}), ...(p.trashed ? { trashed: p.trashed } : {}) })
+/** Counts someone reading a published page. */
+export const sawPage = (page: string, visitor: string) => { run('INSERT INTO visits(page,user,day,n,at) VALUES(?,?,?,1,?) ON CONFLICT(page,user,day) DO UPDATE SET n=n+1,at=excluded.at', page, WEB + visitor, new Date().toISOString().slice(0, 10), Date.now()) }
 export function refsOf(ids: Iterable<string>, uid: string | null): Record<string, any> {
   const out: Record<string, any> = {}
   for (const id of ids) { const p = pages.get(id); if (!p || out[id]) continue; out[id] = can(levelFor(uid, id, { link: true }), 'view') ? lite(p) : { id, none: true } }
@@ -150,7 +187,8 @@ def({
     const p = need(c.uid, str(a.id, 40), 'view', { link: true })
     const l = levelFor(c.uid, p.id, { link: true })
     const now = Date.now()
-    if (c.uid && !a.peek && p.kind !== 'sync') {
+    if (c.visitor) sawPage(p.id, c.visitor)
+    else if (c.uid && !a.peek && p.kind !== 'sync') {
       run('INSERT INTO recents(user,page,at) VALUES(?,?,?) ON CONFLICT(user,page) DO UPDATE SET at=excluded.at', c.uid, p.id, now)
       const day = new Date().toISOString().slice(0, 10)
       run('INSERT INTO visits(page,user,day,n,at) VALUES(?,?,?,1,?) ON CONFLICT(page,user,day) DO UPDATE SET n=n+1,at=excluded.at', p.id, c.uid, day, now)
@@ -454,7 +492,11 @@ def({
       const slug = String(s.slug ?? p.pub?.slug ?? '').toLowerCase().trim().replace(/[^\p{L}\p{N}-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80) || p.id
       for (const x of pages.values()) if (x.id !== p.id && x.pub?.slug === slug) return bad('slug_taken')
       const pass = s.pass === '•' ? p.pub?.pass : s.pass ? await hashPass(String(s.pass)) : undefined
-      p.pub = { on: true, slug, dup: !!s.dup, index: !!s.index, until: s.until || null, theme: s.theme || 'auto', search: s.search !== false, crumbs: s.crumbs !== false, desc: String(s.desc || '').slice(0, 400), ga: /^G-[A-Z0-9]{4,20}$/.test(s.ga || '') ? s.ga : undefined, ...(pass ? { pass } : {}) }
+      const host = String(s.host || '').toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '').trim()
+      if (host && (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(host) || c.origin.includes('//' + host))) return bad('bad_host')
+      if (host) for (const x of pages.values()) if (x.id !== p.id && x.pub?.host === host) return bad('host_taken')
+      const old = [...new Set([...(p.pub?.old || []), ...(p.pub?.slug && p.pub.slug !== slug ? [p.pub.slug] : [])])].filter((x) => x !== slug).slice(-8)
+      p.pub = { on: true, slug, dup: !!s.dup, index: !!s.index, until: s.until || null, theme: oneOf(s.theme, ['auto', 'light', 'dark'] as const, 'auto'), look: s.look === 'classic' ? 'classic' : undefined, nav: !!s.nav, search: s.search !== false, crumbs: s.crumbs !== false, desc: String(s.desc || '').slice(0, 400), ga: /^G-[A-Z0-9]{4,20}$/.test(s.ga || '') ? s.ga : undefined, host: host || undefined, old: old.length ? old : undefined, ...(pass ? { pass } : {}) }
     }
     savePage(p); audit(c, p.ws, p.pub!.on ? 'page.publish' : 'page.unpublish', p.id, { slug: p.pub!.slug }); touch(p.id)
     return metaOut(p, c.uid)

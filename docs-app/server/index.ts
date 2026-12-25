@@ -20,6 +20,7 @@ import './social.ts'
 import './places.ts'
 import { htmlBlock, HTML_CSP } from './blocks.ts'
 import { extra } from './more.ts'
+import { siteHosts, siteOf } from './site.ts'
 
 loadAll()
 const app = express()
@@ -51,6 +52,7 @@ const own = (req: Request, _res: Response, next: NextFunction) => {
 }
 const json = express.json({ limit: '30mb' })
 
+siteHosts(app, { wrap, own, json, originOf })
 app.get('/api/public', wrap((req) => ({ ok: true, setup: users.size === 0, code: users.size === 0 && process.env.NODE_ENV === 'production', pm: !!process.env.PM_LOGIN_URL, sso: ssoOn(), me: !!who(req.headers.cookie), name: 'DigiTell Docs', tasks: tasksOn(), tasksUrl: process.env.TASKS_PUBLIC_URL || null })))
 app.post('/api/login', own, json, wrap(login))
 app.post('/api/setup', own, json, wrap(setup))
@@ -82,7 +84,7 @@ app.post('/api/upload', own, wrap(async (req) => {
 app.get(['/f/:id', '/f/:id/:name'], (req, res, next) => { try { sendFile(req, res, who(req.headers.cookie)?.uid || null) } catch (e) { next(e) } })
 app.get('/x/:page/:block', (req, res, next) => {
   try {
-    const h = htmlBlock(who(req.headers.cookie)?.uid || null, String(req.params.page), String(req.params.block))
+    const page = String(req.params.page), h = htmlBlock(siteOf(req, page) || who(req.headers.cookie)?.uid || null, page, String(req.params.block))
     if (h == null) throw new Deny('not_found', 404)
     res.setHeader('Content-Security-Policy', HTML_CSP)
     res.setHeader('Cache-Control', 'no-store')

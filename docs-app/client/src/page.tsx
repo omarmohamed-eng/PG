@@ -5,13 +5,15 @@ import { atLeast, type Cover, type PageMeta, type PageOpt, type Row } from '../.
 import { B, docText } from '../../shared/schema.ts'
 import { call, copyText } from './api.ts'
 import { ago, count, L, rtl, when } from './i18n.ts'
-import { addRefs, bump, loadDb, local, nameOf, on, oops, putPage, S, setLocal, toast, tryIt, UNTITLED, useT } from './store.ts'
+import { addRefs, bump, knowPeople, loadDb, local, nameOf, on, oops, putPage, S, setLocal, toast, tryIt, UNTITLED, useT } from './store.ts'
 import { ask, cx, drag, Face, Faces, Grow, Ib, Loading, menu, PIcon, pop, popOpen, Safe, Seg, Sw, touch, useSize, winOpen, type Item, MenuOf } from './ui.tsx'
 import { closeDoc, openDoc, presence, unwatch, watch } from './live.ts'
 import { go, leaving, openPage, pagePath, setQuery, useRoute } from './route.ts'
 import { copyLink, dup, fresh, mayEdit, mayFull, movePop, newPage, setPage, setTitle, spaceIcon, star, trash } from './actions.tsx'
 import { CoverPick, coverStyle, pickIcon, randomCover } from './pickers.tsx'
 import { look } from './look.ts'
+import { SITE, texts as texts0 } from './sitecfg.ts'
+import { SiteTop } from './sitebar.tsx'
 import { side } from './shell.tsx'
 import { sharePop } from './share.tsx'
 import { followOf, followItems, historyWin, Updates } from './history.tsx'
@@ -31,12 +33,15 @@ interface Open { page: PageMeta; crumbs: any[]; space: string | null; mine: bool
 const opened = new Map<string, Open>()
 type Panel = '' | 'talk' | 'news' | 'views'
 
+/** A published page brings its first answer with it. */
+function first(id: string, peek?: boolean): Promise<any> { const o = SITE?.open; if (o?.page.id === id) { SITE!.open = undefined; return Promise.resolve(o) } return call('page.open', { id, peek }) }
 /** Fetches a page and keeps it current while it is on screen. */
 function usePage(id: string, peek?: boolean) {
   useT('page:' + id)
   const [, re] = useState(0), [err, setErr] = useState<any>(null)
-  const load = useCallback(() => call('page.open', { id, peek }).then((r: Open) => {
-    addRefs((r as any).refs)
+  const load = useCallback(() => first(id, peek).then((r: Open) => {
+    addRefs((r as any).refs); knowPeople((r as any).people)
+    if ((r as any).doc) texts0.set(id, (r as any).doc)
     opened.set(id, r)
     followOf.set(id, r.follow as any)
     if (r.row) { S.pages.set(id, { ...r.page, ...r.row, level: r.page.level }); S.refs.delete(id); bump('page:' + id) } else putPage(r.page)
@@ -52,7 +57,7 @@ export function PageScreen({ id }: { id: string }) {
   const r = useRoute() as any
   useT('page:' + id)
   const p = S.pages.get(id)
-  useEffect(() => { document.title = (p?.title || UNTITLED()) + ' · DigiTell Docs'; return () => { document.title = 'DigiTell Docs' } }, [p?.title])
+  useEffect(() => { if (SITE) { document.title = (p?.title || UNTITLED()) + (id !== SITE.root && SITE.title ? ' · ' + SITE.title : ''); return } document.title = (p?.title || UNTITLED()) + ' · DigiTell Docs'; return () => { document.title = 'DigiTell Docs' } }, [p?.title])
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'u' && p?.parent) { e.preventDefault(); go(pagePath(p.parent)) } }
     addEventListener('keydown', k); return () => removeEventListener('keydown', k)
@@ -110,10 +115,10 @@ function View({ id, peek, thread, hash, view, bar }: { id: string; peek?: boolea
           {p.cover && <CoverBox p={p} may={head} />}
           <Head p={p} o={o} ed={ed} may={head} talkOk={talkOk} onTalk={() => setTalk(true)} row={db ? { id, db, def: o.db, may } : undefined} />
           {db && <Safe><RowProps id={id} db={db} def={o.db} may={may} /></Safe>}
-          {p.opt.comments !== 'off' && <Safe><PageTalk key={String(talk)} page={id} may={talkOk} force={talk} /></Safe>}
+          {p.opt.comments !== 'off' && !SITE && <Safe><PageTalk key={String(talk)} page={id} may={talkOk} force={talk} /></Safe>}
           {isDb ? <Safe><DbPage id={id} view={view} /></Safe> : <div className="body-a">
             <Body id={id} edit={may} comment={talkOk} dir={dir} onEd={setEd} />
-            {ed && <Marks ed={ed} off={p.opt.comments === 'off'} />}
+            {ed && !SITE && <Marks ed={ed} off={p.opt.comments === 'off'} />}
             {ed && may && <Starters ed={ed} p={p} db={db} />}
             <Loose o={o} id={id} />
             <div className="tail" onPointerDown={(e) => { if (touch && e.target === e.currentTarget) { e.preventDefault(); tail() } }} />
@@ -136,6 +141,8 @@ function Top({ id, p, o, ed, panel, setPanel, bar, peek }: { id: string; p: Page
   useT('tree'); useT('threads:' + id)
   const me = !!S.me?.id
   const n = threadsOf(id).filter((t) => !t.done).length
+  if (SITE && !peek) return <SiteTop id={id} crumbs={<Crumbs p={p} o={o} />} />
+  if (SITE) return <div className="topbar">{bar}</div>
   return <div className="topbar">{bar || <Crumbs p={p} o={o} />}
     {p.opt.lock && <button className="chip lk" onClick={() => { if (mayEdit(p)) setPage(id, { opt: { lock: false } }).then((r) => r && toast(L('القفل اتفتح', 'Unlocked'), { act: { label: L('اقفلها تاني', 'Lock again'), f: () => { setPage(id, { opt: { lock: true } }) } } })) }}><Lock size={13} />{L('مقفولة', 'Locked')}</button>}
     {p.verify && <span className="vf" data-tip={L('موثقة من ', 'Verified by ') + nameOf(p.verify.by) + '\n' + (p.verify.until ? L('لحد ', 'Until ') + when(p.verify.until) : when(p.verify.at))}><BadgeCheck size={17} /></span>}
@@ -245,7 +252,7 @@ function Head({ p, o, ed, may, talkOk, onTalk, row }: { p: PageMeta; o: Open; ed
     {acts}
     <div className="p-t">
       {p.icon && <button className="p-icon" disabled={!may} aria-label={L('غيّر الأيقونة', 'Change icon')} onClick={icon}><PIcon icon={p.icon} s={look.v === 'classic' ? 62 : 36} /></button>}
-      <div className="sp"><Title p={p} may={may} ed={ed} />{p.kind === 'db' ? <Descr id={p.id} may={may} /> : row ? <Safe small><RowChips {...row} /></Safe> : <Chips p={p} o={o} />}</div>
+      <div className="sp"><Title p={p} may={may} ed={ed} />{p.kind === 'db' ? <Descr id={p.id} may={may} /> : row ? <Safe small><RowChips {...row} /></Safe> : SITE ? null : <Chips p={p} o={o} />}</div>
     </div>
   </header>
 }

@@ -1,6 +1,6 @@
 // Who can do what. The nearest rule for the same person, group or space wins, and someone who fits several rules gets the highest.
 import { LEVELS, type Level } from '../shared/types.ts'
-import { dbs, grants, groups, isRow, pages, roles, spaces, wss, type PRec, type Role, type Space } from './store.ts'
+import { dbs, grants, groups, inTrash, isRow, pages, roles, spaces, wss, type PRec, type Role, type Space } from './store.ts'
 
 export class Deny extends Error {
   status: number
@@ -31,7 +31,23 @@ export function spaceLevel(uid: string | null, s: Space): Level {
 }
 export const canSeeSpace = (uid: string | null, s: Space) => { const r = roleIn(uid, s.ws); return !!r && r !== 'guest' && (s.kind !== 'private' || !!spaceRole(uid, s)) }
 
+/* Someone reading a published page goes by this name, followed by the id of the page that was published. They see it and what is under it, and nothing else. */
+export const WEB = 'web:'
+export const siteLive = (p: PRec | undefined): p is PRec => !!p?.pub?.on && !(p.pub.until && p.pub.until < Date.now()) && !wss.get(p.ws)?.settings.noPublic && !inTrash(p.id)
+function siteLevel(root: string, id: string): Level {
+  if (!siteLive(pages.get(root))) return 'none'
+  let cur = pages.get(id)
+  for (let n = 0; cur && n < 100; n++) {
+    if (cur.trashed || cur.tpl) return 'none'
+    if (cur.id === root) return 'view'
+    if (cur.restricted) return 'none'
+    cur = cur.parent ? pages.get(cur.parent) : undefined
+  }
+  return 'none'
+}
+
 export function levelFor(uid: string | null, id: string, o: { link?: boolean } = {}): Level {
+  if (uid?.startsWith(WEB)) return siteLevel(uid.slice(WEB.length), id)
   let cur: PRec | undefined = pages.get(id)
   if (!cur) return 'none'
   const ws = cur.ws

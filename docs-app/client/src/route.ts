@@ -1,5 +1,6 @@
 // Addresses and the row of open tabs. Each tab remembers its own address; the browser's back button works across them.
 import type { Icon } from '../../shared/types.ts'
+import { SITE } from './sitecfg.ts'
 import { bump, local, S, setLocal, useT } from './store.ts'
 
 export interface Tab { k: number; path: string }
@@ -10,7 +11,7 @@ export type Route =
 
 export const R = { tabs: [] as Tab[], at: 0, path: location.pathname + location.search + location.hash }
 let nk = Date.now() % 1e9
-const saved = local<{ tabs: Tab[]; at: number }>('tabs', { tabs: [], at: 0 })
+const saved = SITE ? { tabs: [], at: 0 } : local<{ tabs: Tab[]; at: number }>('tabs', { tabs: [], at: 0 })
 R.tabs = (saved.tabs || []).filter((t) => typeof t?.path === 'string').slice(0, 30)
 {
   const same = R.tabs.find((t) => t.path === R.path)
@@ -19,12 +20,13 @@ R.tabs = (saved.tabs || []).filter((t) => typeof t?.path === 'string').slice(0, 
   else if (cur && location.pathname === '/') { R.at = cur.k; R.path = cur.path; history.replaceState({ tab: cur.k }, '', cur.path) } else if (cur) { R.at = cur.k; cur.path = R.path } else { const t = { k: ++nk, path: R.path }; R.tabs.push(t); R.at = t.k }
   history.replaceState({ tab: R.at }, '')
 }
-const keep = () => setLocal('tabs', { tabs: R.tabs.filter((t) => !t.path.startsWith('/join/')), at: R.at })
+const keep = () => { if (!SITE) setLocal('tabs', { tabs: R.tabs.filter((t) => !t.path.startsWith('/join/')), at: R.at }) }
 export const leaving: { f: (() => void)[] } = { f: [] }
 
 export function parse(path = R.path): Route {
   const u = new URL(path, location.origin)
   const p = u.pathname.split('/').filter(Boolean)
+  if (SITE) return { name: 'page', id: /(?:^|-)([0-9a-z]{16})$/.exec(u.pathname.slice(SITE.base ? encodeURI(decodeURI(SITE.base)).length : 0))?.[1] || SITE.root, view: u.searchParams.get('v') || undefined, peek: u.searchParams.get('peek') || undefined, mode: u.searchParams.get('m') || undefined, hash: u.hash.slice(1) || undefined }
   if (p[0] === 'p' && p[1]) return { name: 'page', id: p[1], view: u.searchParams.get('v') || undefined, peek: u.searchParams.get('peek') || undefined, mode: u.searchParams.get('m') || undefined, thread: u.searchParams.get('c') || undefined, hash: u.hash.slice(1) || undefined }
   if (p[0] === 'join' && p[1]) return { name: 'join', token: p[1] }
   if (['inbox', 'trash', 'templates', 'import', 'ai', 'spaces'].includes(p[0])) return { name: p[0] as 'inbox' }
@@ -69,7 +71,10 @@ export function setQuery(q: Record<string, string | null | undefined>, replace =
   for (const k in q) if (q[k]) u.searchParams.set(k, q[k]!); else u.searchParams.delete(k)
   go(u.pathname + u.search + u.hash, { replace })
 }
-export const pagePath = (id: string, o: { view?: string; block?: string; thread?: string } = {}) => `/p/${id}${o.view || o.thread ? '?' + new URLSearchParams({ ...(o.view ? { v: o.view } : {}), ...(o.thread ? { c: o.thread } : {}) }) : ''}${o.block ? '#' + o.block : ''}`
+const slugOf = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '')
+/** The same address the server gives a page of a site: its title, then its id. */
+const sitePath = (id: string) => (id === SITE!.root ? SITE!.base || '/' : `${SITE!.base}/${[slugOf((S.pages.get(id) || S.refs.get(id) || SITE!.nav.find((n) => n.id === id))?.title || ''), id].filter(Boolean).join('-')}`)
+export const pagePath = (id: string, o: { view?: string; block?: string; thread?: string } = {}) => `${SITE ? sitePath(id) : '/p/' + id}${o.view || o.thread ? '?' + new URLSearchParams({ ...(o.view ? { v: o.view } : {}), ...(o.thread ? { c: o.thread } : {}) }) : ''}${o.block ? '#' + o.block : ''}`
 /** Opens a page, in a new tab when Ctrl or the middle button was used. */
 export const openPage = (id: string, e?: { ctrlKey?: boolean; metaKey?: boolean; button?: number; shiftKey?: boolean } | null, o: { view?: string; block?: string; thread?: string } = {}) => {
   const p = pagePath(id, o)

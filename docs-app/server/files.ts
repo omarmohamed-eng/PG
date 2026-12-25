@@ -6,8 +6,8 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Transform } from 'node:stream'
 import { all, FILES, get, newId, run } from './db.ts'
-import { can, Deny, levelFor, roleIn } from './access.ts'
-import { chain, pages } from './store.ts'
+import { can, Deny, levelFor, roleIn, WEB } from './access.ts'
+import { chain, pages, type PRec } from './store.ts'
 
 const MAX = +(process.env.MAX_FILE_MB || 512) * 1024 * 1024
 const MIME: Record<string, string> = {
@@ -53,24 +53,31 @@ export const readFile = (url: string): { data: Buffer; name: string; mime: strin
 }
 export const filePath = (id: string) => fileAt(id)
 
-/** On a published page, or a page anyone with the link can open. */
-export function isPublic(id: string): boolean {
+/** The mark a visitor's browser keeps after giving a published page's password. It stops working when the password changes. */
+export const passMark = (p: PRec) => createHash('sha256').update(`site:${p.id}:${p.pub?.pass}`).digest('hex').slice(0, 40)
+export const unlocked = (cookie: string | undefined, p: PRec) => !p.pub?.pass || !!cookie?.includes(`dsite_${p.id}=${passMark(p)}`)
+/** On a published page this visitor can read, or on a page anyone with the link can open. */
+export function isPublic(id: string, cookie?: string): boolean {
   if (can(levelFor(null, id, { link: true }), 'view')) return true
-  return chain(id).some((p) => p.pub?.on && !p.trashed && !(p.pub.until && p.pub.until < Date.now()))
+  return chain(id).some((p) => p.pub?.on && can(levelFor(WEB + p.id, id), 'view') && unlocked(cookie, p))
 }
-const openCache = new Map<string, number>()
-function publicFile(f: any): boolean {
-  if (f.open || (f.page && pages.has(f.page) && isPublic(f.page))) return true
-  const at = openCache.get(f.id)
-  if (at && Date.now() - at < 600000) return true
-  const like = `%/f/${f.id}/%`
-  const used = [...all('SELECT id FROM docs WHERE json LIKE ? LIMIT 50', like), ...all('SELECT id FROM pages WHERE cover LIKE ? OR icon LIKE ? OR props LIKE ? OR img LIKE ? LIMIT 50', like, like, like, like)]
-  if (used.some((d) => pages.has(d.id) && isPublic(d.id))) { openCache.set(f.id, Date.now()); return true }
-  return false
+/** The pages a file is used on, looked up again after ten minutes. */
+const usedOn = new Map<string, { at: number; ids: string[] }>()
+function publicFile(f: any, cookie?: string): boolean {
+  if (f.open || (f.page && pages.has(f.page) && isPublic(f.page, cookie))) return true
+  let u = usedOn.get(f.id)
+  if (!u || Date.now() - u.at > 600000 || !u.ids.some((id) => isPublic(id, cookie))) {
+    if (u && Date.now() - u.at < 3000) return false
+    const like = `%/f/${f.id}/%`
+    u = { at: Date.now(), ids: [...all('SELECT id FROM docs WHERE json LIKE ? LIMIT 50', like), ...all('SELECT id FROM pages WHERE cover LIKE ? OR icon LIKE ? OR props LIKE ? OR img LIKE ? LIMIT 50', like, like, like, like)].map((d) => d.id) }
+    usedOn.set(f.id, u)
+    if (usedOn.size > 5000) usedOn.delete(usedOn.keys().next().value!)
+  }
+  return u.ids.some((id) => pages.has(id) && isPublic(id, cookie))
 }
-function mayFile(f: any, uid: string | null): boolean {
+function mayFile(f: any, uid: string | null, cookie?: string): boolean {
   const role = f && uid ? roleIn(uid, f.ws) : null
-  return !!f && ((!!role && role !== 'guest') || (!!uid && f.by === uid) || (!!uid && !!f.page && can(levelFor(uid, f.page, { link: true }), 'view')) || !!role || publicFile(f))
+  return !!f && ((!!role && role !== 'guest') || (!!uid && f.by === uid) || (!!uid && !!f.page && can(levelFor(uid, f.page, { link: true }), 'view')) || !!role || publicFile(f, cookie))
 }
 /** A file as this person may open it, for putting into something they take with them. */
 export function fileFor(url: string, uid: string | null): { id: string; name: string; mime: string; size: number; path: string } | null {
@@ -78,9 +85,19 @@ export function fileFor(url: string, uid: string | null): { id: string; name: st
   const f = id ? get('SELECT * FROM files WHERE id=?', id) : null
   return f && mayFile(f, uid) && fs.existsSync(fileAt(f.id)) ? { id: f.id, name: f.name, mime: f.mime, size: f.size, path: fileAt(f.id) } : null
 }
+/** The same file again under a new id, for a copy that lives somewhere else. Files never change, so both can share the space on disk. */
+export function cloneFile(id: string, o: { ws: string; page: string | null; uid: string | null; as: string | null }): string | null {
+  const f = fileFor(`/f/${id}/`, o.as)
+  if (!f) return null
+  const n = newId(), to = fileAt(n)
+  fs.mkdirSync(path.dirname(to), { recursive: true })
+  try { fs.linkSync(f.path, to) } catch { fs.copyFileSync(f.path, to) }
+  record(n, o.ws, o.page, f.name, f.size, o.uid, get('SELECT sha FROM files WHERE id=?', id)?.sha || '')
+  return n
+}
 export function sendFile(req: Request, res: Response, uid: string | null) {
   const f = get('SELECT * FROM files WHERE id=?', String(req.params.id))
-  if (!mayFile(f, uid) || !fs.existsSync(fileAt(f.id))) throw new Deny('not_found', 404)
+  if (!mayFile(f, uid, req.headers.cookie) || !fs.existsSync(fileAt(f.id))) throw new Deny('not_found', 404)
   const show = /^(image|video|audio)\//.test(f.mime) || f.mime === 'application/pdf' || f.mime === 'text/plain'
   res.setHeader('X-Content-Type-Options', 'nosniff')
   // A picture file can carry scripts; shown on its own it gets no rights at all.

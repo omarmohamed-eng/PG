@@ -28,14 +28,16 @@ export class Take {
   env: Env
   origin: string
   all = new Map<string, Leaf>()
+  /** For showing on the web rather than taking away. */
+  web: boolean
   private got = new Map<string, ReturnType<typeof openDb> | null>()
-  constructor(uid: string | null, ws: string, o: { sub: boolean; origin: string }) { this.uid = uid; this.ws = ws; this.sub = o.sub; this.origin = o.origin; this.env = envFor(ws, uid) }
+  constructor(uid: string | null, ws: string, o: { sub: boolean; origin: string; web?: boolean }) { this.web = !!o.web; this.uid = uid; this.ws = ws; this.sub = o.sub; this.origin = o.origin; this.env = envFor(ws, uid) }
 
   sees(id: string) { return can(levelFor(this.uid, id, { link: true }), 'view') }
   /** The pages from these down, in the order people see them. */
   tree(roots: PRec[]): Leaf[] {
     const go = (p: PRec, up: Leaf | null): Leaf | null => {
-      if (this.all.has(p.id) || p.trashed || p.kind === 'sync' || !this.sees(p.id) || !mayLeave(p)) return null
+      if (this.all.has(p.id) || p.trashed || p.kind === 'sync' || !this.sees(p.id) || !(this.web || mayLeave(p))) return null
       if (this.all.size >= MAX) return bad('too_many')
       const l: Leaf = { p, up, kids: [], row: !!up && up.p.kind === 'db', own: true, path: '', dir: '' }
       this.all.set(p.id, l)

@@ -76,6 +76,9 @@ export function refOf(id: string): Ref | undefined {
 }
 export function addRefs(m: Record<string, Ref> | undefined) { if (!m) return; for (const k in m) { S.refs.set(k, m[k]); bump('page:' + k) } }
 
+/** Names that came with a page, for someone who is not in the workspace. */
+export function knowPeople(m?: Record<string, any>) { if (!m) return; let n = 0; for (const k in m) if (!S.people.has(k)) { S.people.set(k, m[k]); n++ } if (n) bump('team') }
+
 /* ---------- pages and trees ---------- */
 export const keyOf = (p: { parent: string | null; space: string | null; owner?: string | null }) => p.parent || (p.space ? 's:' + p.space : p.owner === S.me?.id ? 'me' : 'x')
 const byPos = (a?: PageMeta, b?: PageMeta) => (!a || !b ? 0 : a.pos < b.pos ? -1 : a.pos > b.pos ? 1 : 0)
@@ -133,7 +136,7 @@ export function loadDb(id: string, owner = id, fresh = false): Promise<DbState> 
       S.dbs.set(id, st)
       if (!S.pages.has(id)) S.pages.set(id, r.page)
       S.views.set(owner, r.views)
-      addRefs(r.refs)
+      addRefs(r.refs); knowPeople(r.people)
       bump('db:' + id, 'views:' + owner, 'page:' + id)
       return st
     }).finally(() => loading.delete(k))

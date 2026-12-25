@@ -13,7 +13,9 @@ import './css/db.css'
 import './css/views.css'
 import './css/wins.css'
 import { createRoot } from 'react-dom/client'
+import { SITE } from './sitecfg.ts'
 
 const root = createRoot(document.getElementById('root')!), form = /^\/form\/([\w-]+)/.exec(location.pathname)?.[1]
 if (form) Promise.all([import('./fill.tsx'), import('./ui.tsx')]).then(([{ FillPage }, { PopLayer, Safe, TipLayer, ToastLayer }]) => root.render(<Safe><FillPage id={form} /><PopLayer /><ToastLayer /><TipLayer /></Safe>))
+else if (SITE) import('./site.tsx').then(({ Site }) => root.render(<Site />))
 else import('./app.tsx').then(({ Root }) => root.render(<Root />))

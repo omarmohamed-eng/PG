@@ -6,7 +6,7 @@ import { isIP } from 'node:net'
 import { run } from './db.ts'
 import { Deny } from './access.ts'
 
-export interface Ctx { uid: string; ip: string; ua: string; /** Set when the call comes from the public API, an automation or a public form. */ via?: 'api' | 'auto' | 'form'; origin: string }
+export interface Ctx { uid: string; ip: string; ua: string; /** Set when the call comes from the public API, an automation or a public form. */ via?: 'api' | 'auto' | 'form'; origin: string; /** A mark for someone reading a published page, new every day. */ visitor?: string }
 export const methods: Record<string, (c: Ctx, a: any) => any> = {}
 export const def = (m: Record<string, (c: Ctx, a: any) => any>) => { Object.assign(methods, m) }
 

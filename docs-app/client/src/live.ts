@@ -4,6 +4,8 @@ import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwareness
 import { S, boot, bump, dropPage, loadDb, putPage, putRow, reloadDb, toast } from './store.ts'
 import { call } from './api.ts'
 import { L } from './i18n.ts'
+import { SITE, texts } from './sitecfg.ts'
+import { knowPeople } from './store.ts'
 
 let sock: WebSocket | null = null
 let tries = 0
@@ -28,7 +30,15 @@ export class Doc {
     this.aw.on('update', ({ added, updated, removed }: any, o: any) => { if (o !== this) this.send(3, encodeAwarenessUpdate(this.aw, [...added, ...updated, ...removed])) })
   }
   send(kind: number, b: Uint8Array) { if (sock?.readyState === 1) sock.send(frame(this.id, kind, b) as any) }
-  start() { say({ t: 'join', id: this.id }) }
+  start() { if (SITE) this.read(); else say({ t: 'join', id: this.id }) }
+  /** A published page is read once, not followed. */
+  async read() {
+    let t = texts.get(this.id)
+    if (!t) { const r = await call('site.doc', { id: this.id }).catch(() => null); if (!r) return; knowPeople(r.people); t = r.doc as string; texts.set(this.id, t) }
+    Y.applyUpdate(this.doc, Uint8Array.from(atob(t), (c) => c.charCodeAt(0)), this)
+    this.synced = true
+    bump('doc:' + this.id)
+  }
   got(kind: number, b: Uint8Array) {
     if (kind === 0) this.send(1, Y.encodeStateAsUpdate(this.doc, b))
     else if (kind === 1 || kind === 2) {
@@ -86,6 +96,7 @@ function take(m: any) {
   }
 }
 export function connect() {
+  if (SITE) return
   if (stopped || (sock && sock.readyState < 2)) return
   const s = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/live?ws=${S.ws?.id || ''}`)
   s.binaryType = 'arraybuffer'
