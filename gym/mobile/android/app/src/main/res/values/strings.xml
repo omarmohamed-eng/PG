@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">صالتي</string>
+    <string name="title_activity_main">صالتي</string>
+    <string name="package_name">co.digitell.gym</string>
+    <string name="custom_url_scheme">co.digitell.gym</string>
+</resources>
