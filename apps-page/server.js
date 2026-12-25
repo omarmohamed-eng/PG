@@ -14,9 +14,25 @@ const DEMO_PERSON = { email: 'demo@example.com', name: 'عمر' };
 
 export function makeServer(env = process.env) {
   const catalog = JSON.parse(readFileSync(env.APPS_FILE || join(here, 'apps.json'), 'utf8'));
-  const ids = new Set(catalog.apps.map((a) => a.id));
   const dataDir = env.DATA_DIR || join(here, 'data');
   mkdirSync(dataDir, { recursive: true });
+  // Client dashboards are listed in a file on the server only, because this code is public. Their groups come before what we sell.
+  const extra = join(dataDir, 'extra.json');
+  if (existsSync(extra)) {
+    try {
+      const x = JSON.parse(readFileSync(extra, 'utf8')), at = catalog.groups.findIndex((g) => g.id === 'sell');
+      const groups = catalog.groups.toSpliced(at < 0 ? catalog.groups.length : at, 0, ...x.groups), known = new Set(catalog.apps.map((a) => a.id));
+      for (const a of x.apps) {
+        if (!/^[a-z]+$/.test(a.id) || known.has(a.id) || !a.name || !/^https:\/\//.test(a.url) || !groups.some((g) => g.id === a.group)) throw new Error(`bad entry: ${a.id}`);
+        known.add(a.id);
+      }
+      catalog.groups = groups;
+      catalog.apps.push(...x.apps);
+    } catch (e) {
+      console.error('[extra.json] left out:', e.message);
+    }
+  }
+  const ids = new Set(catalog.apps.map((a) => a.id));
   const db = new DatabaseSync(join(dataDir, 'apps.db'));
   db.exec(`PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, expires_at INTEGER NOT NULL);

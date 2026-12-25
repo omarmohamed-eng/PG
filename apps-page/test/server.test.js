@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -78,6 +78,22 @@ test('the list is complete', async () => {
     assert.ok(icons[a.icon], a.icon);
     assert.ok(c.groups.some((g) => g.id === a.group));
     assert.match(a.url, /^https:\/\//);
-    assert.doesNotMatch(a.url, /hub\.digi-tell\.co/);
+    assert.match(a.id, /^[a-z]+$/);
+    assert.ok(existsSync(new URL(`../public/covers/${a.id}.jpg`, import.meta.url)), `${a.id} has a picture`);
   }
+});
+test('the list on the server is added, and a broken one does not stop the page', async () => {
+  const start = async (text) => {
+    const dir = mkdtempSync(join(tmpdir(), 'apps-'));
+    writeFileSync(join(dir, 'extra.json'), text);
+    const s = makeServer({ DATA_DIR: dir, DEMO: '1', CHECK_APPS: '0' }), d = await (await fetch(`${await up(s)}/api/apps`)).json();
+    s.close();
+    s.closeAllConnections();
+    return d;
+  };
+  const one = { id: 'qca', group: 'client', name: 'Client page', about: '', icon: 'tags', color: '#333333', url: 'https://example.com' };
+  const good = await start(JSON.stringify({ groups: [{ id: 'client', name: 'Client' }], apps: [one] }));
+  assert.ok(good.apps.some((a) => a.id === 'qca' && a.cover));
+  assert.ok(good.groups.findIndex((g) => g.id === 'client') < good.groups.findIndex((g) => g.id === 'sell'));
+  for (const bad of ['{', JSON.stringify({ groups: [], apps: [one] })]) assert.ok(!(await start(bad)).apps.some((a) => a.id === 'qca'));
 });

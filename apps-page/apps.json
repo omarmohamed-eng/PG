@@ -1,24 +1,28 @@
 {
   "groups": [
-    { "id": "sell", "name": "منتجات للبيع" },
-    { "id": "work", "name": "شغل الشركة" },
-    { "id": "me", "name": "شخصي" }
+    {"id": "work", "name": "شغل الشركة"},
+    {"id": "price", "name": "مقارنة الأسعار"},
+    {"id": "sell", "name": "منتجات للبيع"},
+    {"id": "me", "name": "شخصي"}
   ],
   "apps": [
-    { "id": "clinic", "group": "sell", "name": "عيادتي", "about": "إدارة العيادات", "icon": "stethoscope", "color": "#1d6b7c", "url": "https://clinic.digi-tell.co", "words": "clinic doctor عيادة عيادات دكتور" },
-    { "id": "gym", "group": "sell", "name": "الجيم", "about": "المالك والمدرب والعضو", "icon": "dumbbell", "color": "#5f7d12", "url": "https://gym.digi-tell.co", "words": "gym fitness نادي رياضة" },
-    { "id": "logistics", "group": "sell", "name": "دربك", "about": "الشحنات من أولها لآخرها", "icon": "truck", "color": "#14705a", "url": "https://logistics.digi-tell.co", "words": "logistics darbak لوجستيات شحن توصيل" },
-    { "id": "school", "group": "sell", "name": "جرس", "about": "المدير والمشرف والمدرس", "icon": "school", "color": "#8e2f2a", "url": "https://school.45-87-80-62.sslip.io", "words": "school مدرسة مدارس" },
-    { "id": "quarry", "group": "sell", "name": "متر", "about": "حسابات المحاجر", "icon": "pickaxe", "color": "#a87508", "url": "https://quarry.45-87-80-62.sslip.io", "words": "quarry محجر محاجر محاسبة" },
-    { "id": "booking", "group": "sell", "name": "الحجوزات", "about": "مواعيد العملاء", "icon": "calendar-check", "color": "#27406b", "url": "https://booking.45-87-80-62.sslip.io/app", "words": "booking calendly حجز مواعيد" },
-    { "id": "support", "group": "sell", "name": "سامعك", "about": "خدمة العملاء", "icon": "headset", "color": "#17617f", "url": "https://support.45-87-80-62.sslip.io", "words": "support zendesk خدمة عملاء تذاكر" },
-    { "id": "gate", "group": "sell", "name": "DigiTell Gate", "about": "فحص الحملة قبل الإرسال", "icon": "shield-check", "color": "#4b5563", "url": "https://gate.digi-tell.co", "words": "جيت فحص حملات" },
-    { "id": "engage", "group": "sell", "name": "DigiTell Engage", "about": "منصة حملات", "icon": "send", "color": "#a3406a", "url": "https://engage.digi-tell.co", "words": "braze انجيدج حملات رسايل" },
-    { "id": "tasks", "group": "work", "name": "DigiTell Tasks", "about": "تاسكات الفريق والمكتب", "icon": "circle-check-big", "color": "#c9531f", "url": "https://tasks.digi-tell.co", "words": "asana تاسك مهام" },
-    { "id": "chat", "group": "work", "name": "شات الفريق", "about": "كلام ومكالمات، جوه Tasks", "icon": "messages-square", "color": "#7a4a3a", "url": "https://tasks.digi-tell.co", "words": "chat slack رسايل" },
-    { "id": "sprint", "group": "work", "name": "DigiTell Sprint", "about": "مشاريع السوفت وير", "icon": "kanban", "color": "#2f5fb3", "url": "https://sprint.45-87-80-62.sslip.io", "words": "jira سبرنت برمجة" },
-    { "id": "sales", "group": "work", "name": "المبيعات", "about": "متابعة العملاء والصفقات", "icon": "phone-call", "color": "#b3472e", "url": "https://sales.45-87-80-62.sslip.io", "words": "sales crm hubspot مكالمات" },
-    { "id": "docs", "group": "work", "name": "DigiTell Docs", "about": "صفحات وجداول وقوالب", "icon": "notebook-text", "color": "#8a7a5c", "url": "https://docs.45-87-80-62.sslip.io", "words": "notion ملاحظات مستندات" },
-    { "id": "fakkarni", "group": "me", "name": "فكرني", "about": "المصاريف والاشتراكات", "icon": "wallet", "color": "#5b4bb5", "url": "https://fakkarni.45-87-80-62.sslip.io", "words": "money مصاريف اشتراكات فلوس دهب" }
+    {"id": "tasks", "group": "work", "name": "DigiTell Tasks", "about": "تاسكات الفريق ومشاريع العملاء", "icon": "circle-check-big", "color": "#c9531f", "url": "https://tasks.digi-tell.co", "words": "asana اسنه اسانا تاسك تاسكات مهام", "like": "Asana", "wide": "office"},
+    {"id": "sprint", "group": "work", "name": "DigiTell Sprint", "about": "مشاريع السوفت وير", "icon": "kanban", "color": "#2f5fb3", "url": "https://sprint.digi-tell.co", "words": "jira جيرا سبرنت برمجة", "like": "Jira"},
+    {"id": "docs", "group": "work", "name": "DigiTell Docs", "about": "صفحات وجداول وقوالب", "icon": "notebook-text", "color": "#8a7a5c", "url": "https://docs.digi-tell.co", "words": "notion نوشن ملاحظات مستندات", "like": "Notion"},
+    {"id": "chat", "group": "work", "name": "شات الفريق", "about": "كلام ومكالمات وملفات", "icon": "messages-square", "color": "#7a4a3a", "url": "https://tasks.digi-tell.co/#/chat", "words": "chat slack سلاك رسايل", "like": "Slack"},
+    {"id": "zoom", "group": "work", "name": "أوض Zoom", "about": "مين في أنهي أوضة، وتدخل منها", "icon": "video", "color": "#2d6cc0", "url": "https://tasks.digi-tell.co/#/rooms", "words": "zoom زوم اجتماعات ميتنج rooms اوض"},
+    {"id": "office", "group": "work", "name": "المكتب 3D", "about": "الشركة كلها على شاشة واحدة", "icon": "building-2", "color": "#5d6b2f", "url": "https://tasks.digi-tell.co/#/office", "words": "office مكتب شركة"},
+    {"id": "sales", "group": "work", "name": "المبيعات", "about": "متابعة العملاء والصفقات", "icon": "phone-call", "color": "#b3472e", "url": "https://sales.digi-tell.co", "words": "sales crm hubspot هاب سبوت مكالمات عملاء", "like": "HubSpot"},
+    {"id": "radar", "group": "price", "name": "رادار الأسعار", "about": "أسعار المنتجات في بنده والدانوب ونون وغيرهم", "icon": "radar", "color": "#0f766e", "url": "https://radar.digi-tell.co", "words": "radar price prices مقارنة اسعار المنتجات بنده الدانوب نينجا نون التميمي نايس ون فيسز عروض"},
+    {"id": "clinic", "group": "sell", "name": "عيادتي", "about": "إدارة العيادات", "icon": "stethoscope", "color": "#1d6b7c", "url": "https://clinic.digi-tell.co", "words": "clinic doctor عيادة عيادات دكتور"},
+    {"id": "gym", "group": "sell", "name": "الجيم", "about": "المالك والمدرب والعضو", "icon": "dumbbell", "color": "#5f7d12", "url": "https://gym.digi-tell.co", "words": "gym fitness نادي رياضة"},
+    {"id": "logistics", "group": "sell", "name": "دربك", "about": "الشحنات من أولها لآخرها", "icon": "truck", "color": "#14705a", "url": "https://logistics.digi-tell.co", "words": "logistics darbak لوجستيات شحن توصيل"},
+    {"id": "school", "group": "sell", "name": "جرس", "about": "المدير والمشرف والمدرس", "icon": "school", "color": "#8e2f2a", "url": "https://school.digi-tell.co", "words": "school مدرسة مدارس"},
+    {"id": "quarry", "group": "sell", "name": "متر", "about": "حسابات المحاجر", "icon": "pickaxe", "color": "#a87508", "url": "https://quarry.digi-tell.co", "words": "quarry محجر محاجر محاسبة"},
+    {"id": "booking", "group": "sell", "name": "الحجوزات", "about": "مواعيد العملاء", "icon": "calendar-check", "color": "#27406b", "url": "https://booking.digi-tell.co/app", "words": "booking calendly كاليندلي حجز مواعيد", "like": "Calendly"},
+    {"id": "support", "group": "sell", "name": "سامعك", "about": "خدمة العملاء", "icon": "headset", "color": "#17617f", "url": "https://support.digi-tell.co", "words": "support zendesk زندسك خدمة عملاء تذاكر", "like": "Zendesk"},
+    {"id": "gate", "group": "sell", "name": "DigiTell Gate", "about": "فحص الحملة قبل الإرسال", "icon": "shield-check", "color": "#4b5563", "url": "https://gate.digi-tell.co", "words": "جيت فحص حملات"},
+    {"id": "engage", "group": "sell", "name": "DigiTell Engage", "about": "منصة حملات", "icon": "send", "color": "#a3406a", "url": "https://engage.digi-tell.co", "words": "braze بريز انجيدج حملات رسايل", "like": "Braze"},
+    {"id": "fakkarni", "group": "me", "name": "فكرني", "about": "المصاريف والاشتراكات", "icon": "wallet", "color": "#5b4bb5", "url": "https://fakkarni.digi-tell.co", "words": "money مصاريف اشتراكات فلوس دهب"}
   ]
 }

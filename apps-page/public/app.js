@@ -18,7 +18,8 @@ const logo = '<img class="logo l" src="/logo-light.png" alt="DigiTell"><img clas
 let D, tab = localStorage.tab || 'all', q = '', menu = false;
 
 // Arabic is typed in many ways: one form for alef, yeh and teh marbuta, and no marks.
-const norm = (s) => s.toLowerCase().replace(/[\u064b-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+const norm = (s) => s.toLowerCase().replace(/[\u064b-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/(^|\s)ال(?=\S{3})/g, '$1').replace(/ة/g, 'ه');
+const groupName = (a) => D.groups.find((g) => g.id === a.group).name;
 const pic = (a) => (a.cover ? `--pic:url(/covers/${a.id}.jpg);` : '');
 
 function signIn(msg = '') {
@@ -44,7 +45,7 @@ function signIn(msg = '') {
 }
 
 function card(a) {
-  const inner = `<div class="cv ${a.id === 'fakkarni' && a.cover ? 'tall' : ''}">${a.id === 'fakkarni' && a.cover ? `<img src="/covers/${a.id}.jpg" alt="">` : a.cover ? '' : icons[a.icon]}</div>
+  const inner = `<div class="cv ${a.id === 'fakkarni' && a.cover ? 'tall' : ''}">${a.id === 'fakkarni' && a.cover ? `<img src="/covers/${a.id}.jpg" alt="">` : a.cover ? '' : icons[a.icon]}</div>${a.like ? `<span class="like">بديل ${esc(a.like)}</span>` : ''}
     <div class="t"><div class="ti">${icons[a.icon]}</div><div><b>${esc(a.name)}</b>${a.soon ? '<span class="sn">قريب</span>' : a.down ? '<span class="bad">مش شغال دلوقتي</span>' : `<span>${esc(a.about)}</span>`}</div></div>`;
   const pinned = D.pins.includes(a.id), st = `--c:${a.color};${a.id === 'fakkarni' ? '' : pic(a)}`;
   if (a.soon) return `<div class="k" style="${st}"><div class="no">${inner}</div></div>`;
@@ -53,18 +54,18 @@ function card(a) {
 }
 function list() {
   const words = norm(q).split(/\s+/).filter(Boolean), by = (id) => D.apps.find((a) => a.id === id);
-  const hit = D.apps.filter((a) => (tab === 'all' || a.group === tab || words.length) && words.every((w) => norm(`${a.name} ${a.about} ${a.words || ''} ${a.id}`).includes(w)));
+  const hit = D.apps.filter((a) => (tab === 'all' || a.group === tab || words.length) && words.every((w) => norm(`${a.name} ${a.about} ${a.words || ''} ${a.like || ''} ${groupName(a)} ${a.id}`).includes(w)));
   if (words.length) return hit.length ? `<h2>نتيجة البحث</h2><div class="g">${hit.map(card).join('')}</div>` : '<p class="none">مفيش أبلكيشن بالاسم ده.</p>';
   let out = '';
   const pins = tab === 'all' ? D.pins.map(by).filter((a) => a && !a.soon) : [];
   if (tab === 'all') {
     const last = D.recent.map(by).find((a) => a && !a.soon), a = last || by('tasks');
-    out += `<section class="hero" style="--c:${a.color};${pic(a)}"><h1>${last ? 'كمّل في' : 'ابدأ بـ'} ${esc(a.name)}</h1><p>${last ? 'آخر أبلكيشن فتحته. ' : ''}${esc(a.about)}</p><a class="go" href="${esc(a.url)}" target="_blank" rel="noopener" data-open="${a.id}">افتح</a></section>`;
+    out += `<section class="hero" style="--c:${a.color};${pic(a.wide ? { cover: 1, id: a.wide } : a)}"><h1>${last ? 'كمّل في' : 'ابدأ بـ'} ${esc(a.name)}</h1><p>${last ? 'آخر أبلكيشن فتحته. ' : ''}${esc(a.about)}</p><a class="go" href="${esc(a.url)}" target="_blank" rel="noopener" data-open="${a.id}">افتح</a></section>`;
     if (pins.length) out += `<h2>المثبتة</h2><div class="g">${pins.map(card).join('')}</div>`;
   }
   for (const g of D.groups) {
     const l = hit.filter((a) => a.group === g.id && !pins.includes(a));
-    if (l.length) out += `<h2>${esc(g.name)}</h2><div class="g">${l.map(card).join('')}</div>`;
+    if (l.length) out += `<h2>${esc(g.name)} <small>${l.length}</small></h2><div class="g">${l.map(card).join('')}</div>`;
   }
   return out;
 }
