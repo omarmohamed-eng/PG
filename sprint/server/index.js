@@ -20,6 +20,7 @@ import { FIELDS, FUNCS, compile } from './jql.js';
 import { rpc } from './mcp.js';
 import * as Est from './estimate.js';
 import * as Plans from './plans.js';
+import * as Promises from './promises.js';
 import * as P from './projects.js';
 import * as Q from './quality.js';
 import * as R from './reports.js';
@@ -707,6 +708,14 @@ export function makeApp() {
   });
   S('/plans/:id/scenarios/:s/stage', (c, q) => Plans.stage(c, q.params.id, q.params.s, q.body.changes));
   S('/plans/:id/scenarios/:s/commit', (c, q) => Plans.commit(c, q.params.id, q.params.s, q.body.ids));
+  S('/plans/:id/promises', (c, q) => ({ id: Promises.keep(c, q.params.id, q.body) }));
+  G('/plans/:id/promises/:n', (c, q) => Promises.read(c.user, q.params.id, q.params.n));
+  U('/plans/:id/promises/:n', (c, q) => {
+    Promises.rename(c, q.params.id, q.params.n, q.body);
+  });
+  X('/plans/:id/promises/:n', (c, q) => {
+    Promises.drop(c, q.params.id, q.params.n);
+  });
   // ---- running the company account
   G('/admin/settings', (c) => D.adminSettings(c.user));
   U('/admin/settings', (c, q) => {

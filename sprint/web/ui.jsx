@@ -240,6 +240,11 @@ addEventListener(
   true,
 );
 
+// Enter in a small window closes it and the button behind it gets the focus back. The same press must not press that button too.
+let pressed = null;
+addEventListener('keydown', (e) => (pressed = e.target), true);
+addEventListener('keypress', (e) => e.key === 'Enter' && e.target !== pressed && e.preventDefault(), true);
+
 /** A floating panel beside an element (or a point). On a phone it comes up from the bottom. */
 export function Pop({ at: a, onClose, children, align = 'start', side, width, class: c, sheet = true }) {
   const ref = useRef(),

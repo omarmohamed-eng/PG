@@ -2,10 +2,11 @@
 import { all, get, insert, run, setSetting, tx, update } from './db.js';
 import * as Plans from './plans.js';
 import * as P from './projects.js';
+import * as Promises from './promises.js';
 import * as Q from './quality.js';
 import * as items from './items.js';
 import * as W from './workspace.js';
-import { addDays, boxList, isWorkday, startOf, today, token } from './util.js';
+import { addDays, boxList, dayOf, isWorkday, startOf, today, token } from './util.js';
 
 let r = 7;
 const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647,
@@ -1186,6 +1187,36 @@ function build() {
   const move = O.GYM.made[4][0];
   Plans.stage(cx, pl, sc, { [move]: { start: addDays(t, 36), due: addDays(t, 44) }, [E.rx]: { due: addDays(t, 58) } });
   Plans.stage(cx, pl, best, { [E.pay]: { due: addDays(t, 24) } });
+
+  // ---- what the plan promised twelve working days ago, and what moved since
+  const said = at(back(t, 12), 11),
+    pm = Promises.keep(cx, pl, { name: 'Agreed with the clinics' }),
+    was = get('SELECT dates, releases FROM promises WHERE id=?', pm),
+    dates = JSON.parse(was.dates),
+    vers = JSON.parse(was.releases);
+  for (const i of all('SELECT id FROM items WHERE created_at>?', said)) delete dates[i.id];
+  all(
+    `SELECT i.id, i.resolved_at d FROM items i JOIN types x ON x.id=i.type_id WHERE i.project_id IN (${p.id},${O.GYM.id},${O.LOG.id}) AND x.level=0 AND i.created_at<? AND i.resolved_at>?`,
+    said,
+    said,
+  ).forEach((i, n) => {
+    const end = addDays(dayOf(i.d), [1, 0, 2, -2, 1, 0][n % 6]);
+    dates[i.id] = [addDays(end, -4), end];
+  });
+  const moved = (id, who, ...steps) => {
+    const end = get('SELECT due_date d FROM items WHERE id=?', id).d,
+      first = addDays(end, -steps.reduce((n, [days]) => n + days, 0));
+    let due = first;
+    for (const [days, ago] of steps) items.log({ user: U[who], at: at(back(t, ago), 12) }, id, 'due', due, (due = addDays(due, days)));
+    dates[id] = [dates[id][0] < first ? dates[id][0] : addDays(first, -4), first];
+  };
+  moved(E.pay, 'karim', [4, 7], [5, 2]);
+  moved(O.GYM.made[4][0], 'youssef', [3, 3]);
+  moved(O.GYM.made[6][0], 'youssef', [-2, 5]);
+  moved(O.LOG.made[4][0], 'hana', [6, 4]);
+  moved(O.LOG.made[5][0], 'hana', [2, 6]);
+  vers[V['2.5']] = addDays(vers[V['2.5']], -5);
+  update('promises', pm, { dates, releases: vers, created_at: said });
 
   // ---- what is waiting for people
   run('DELETE FROM notifications');

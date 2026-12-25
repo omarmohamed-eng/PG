@@ -5,6 +5,7 @@ import { Icon, hue } from './ui.jsx';
 import { Key, TypeIcon } from './bits.jsx';
 import { drag } from './dnd.js';
 import { addDays, daysBetween, dow, maxDay, minDay } from '../shared/dates.js';
+import { datesIn } from '../shared/plan.js';
 
 export const ZOOM = { weeks: 27, months: 9, quarters: 3.4 };
 const RH = 38; // height of a row
@@ -16,18 +17,11 @@ const nextMonth = (d) => {
 };
 
 /** The dates to draw for an item. soft says they are not its own: 'sprint', 'kids', 'start' or 'due'. */
-export function datesOf(i, kids = []) {
-  if (i.start && i.due) return { start: i.start, due: i.due < i.start ? i.start : i.due };
-  if (i.due) return { start: addDays(i.due, ty(i.typeId)?.level > 0 ? -13 : -2), due: i.due, soft: 'start' };
-  if (i.start) return { start: i.start, due: addDays(i.start, ty(i.typeId)?.level > 0 ? 13 : 2), soft: 'due' };
-  const s = i.sprintId && S.idx.sprints.get(i.sprintId);
-  if (s?.start && s.end) return { start: s.start, due: s.end, soft: 'sprint' };
-  const k = kids.filter(Boolean);
-  return k.length ? { start: minDay(...k.map((x) => x.start)), due: maxDay(...k.map((x) => x.due)), soft: 'kids' } : null;
-}
+export const datesOf = (i, kids) => datesIn(i, kids, { big: ty(i.typeId)?.level > 0, sprint: S.idx.sprints.get(i.sprintId) });
 
 /**
- * rows: [{ i, deep, kids, open, at: {start, due, soft} | null, color, changed, warn } | { head, key, n, open }]
+ * rows: [{ i, deep, kids, open, at: {start, due, soft} | null, color, changed, warn, note, base } | { head, key, n, open }]
+ *   base: other dates to draw as a thin line under the bar, { start, due, tip, slip }, where slip is the day it runs late to
  * cells: extra columns beside the title, [{ id, w, head, cell(row) }]
  * bands: [{ id, from, to, label, state, on }] drawn under the dates; flags: [{ day, label, on }]
  * extra: rows fixed at the bottom, [{ key, h, left, right(x, px) }]
@@ -327,7 +321,7 @@ export function Gantt({
         data-tip={
           move
             ? undefined
-            : `${r.i.key} ${lbl}\n${fmtDay(w.start)} – ${fmtDay(w.due)}${w.soft === 'sprint' ? `\n${t('Dates of its sprint')}` : w.soft === 'kids' ? `\n${t('Dates of what is under it')}` : ''}${r.warn ? `\n${r.warn}` : ''}`
+            : `${r.i.key} ${lbl}\n${fmtDay(w.start)} – ${fmtDay(w.due)}${w.soft === 'sprint' ? `\n${t('Dates of its sprint')}` : w.soft === 'kids' ? `\n${t('Dates of what is under it')}` : ''}${r.warn ? `\n${r.warn}` : ''}${r.note ? `\n${r.note}` : ''}`
         }
         onClick={() => openItem(r.i.key)}
         onPointerDown={grab(r, 'move')}
@@ -360,15 +354,19 @@ export function Gantt({
       </div>
     );
   };
-  const base = (r, n) =>
-    r.base && (
-      <i
-        key={`b${r.i.id}`}
-        class="gbase"
-        style={{ left: x(r.base.start), width: x(r.base.due) + px - x(r.base.start), top: n * RH + 33 }}
-        data-tip={`${t('Now')}: ${fmtRange(r.base.start, r.base.due)}`}
-      />
+  const base = (r, n) => {
+    if (!r.base) return null;
+    const { start, due, slip, tip = `${t('Now')}: ${fmtRange(start, due)}` } = r.base,
+      top_ = n * RH + 33;
+    return (
+      <>
+        <i key={`b${r.i.id}`} class="gbase" style={{ left: x(start), width: x(due) + px - x(start), top: top_ }} data-tip={tip} />
+        {slip > due && (
+          <i key={`s${r.i.id}`} class="gbase slip" style={{ left: x(due) + px, width: x(slip) - x(due), top: top_ }} data-tip={tip} />
+        )}
+      </>
     );
+  };
   const list = rows.slice(a, z),
     dir = isRtl() ? 'rtl' : 'ltr';
   return (

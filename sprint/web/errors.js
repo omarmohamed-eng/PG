@@ -98,6 +98,8 @@ export function errText(e, t) {
     last_owner: () => t('The account needs at least one owner.'),
     last_scenario: () => t('A plan needs at least one scenario.'),
     too_many_scenarios: () => t('A plan can hold up to 10 scenarios.'),
+    too_many_promises: () => t('A plan keeps up to 12 promises. Delete an old one first.'),
+    nothing_to_promise: () => t('Nothing in this plan has a date yet, so there is nothing to promise.'),
     level_in_use: () => t('Items still use this level. Change them first.'),
     board_empty: () => t('A board needs at least one column.'),
     options_needed: () => t('A list needs at least one choice.'),

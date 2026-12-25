@@ -63,6 +63,7 @@ import { drag } from './dnd.js';
 import { JqlBox } from './search.jsx';
 import { toggleStar } from './shell.jsx';
 import { Stat } from './charts.jsx';
+import { Against, PromiseMenu, Slip, keepPromise, slipTip, usePromise } from './promises.jsx';
 import { DEFAULT_POINTS, blocks, capacity, clashes, schedule } from '../shared/plan.js';
 import { addDays, daysBetween } from '../shared/dates.js';
 
@@ -303,7 +304,8 @@ function Plan({ id, tab }) {
   useEffect(() => {
     if (sc) setCh(sc.changes);
   }, [d, sc?.id]);
-  const items = useMemo(() => (d?.items || []).map((i) => (ch[i.id] ? { ...i, ...ch[i.id] } : i)), [d, ch]);
+  const items = useMemo(() => (d?.items || []).map((i) => (ch[i.id] ? { ...i, ...ch[i.id] } : i)), [d, ch]),
+    pro = usePromise(id, d, items);
   const facts = useMemo(() => {
     if (!d) return null;
     const teams = d.config.teams.map(team).filter(Boolean),
@@ -372,7 +374,7 @@ function Plan({ id, tab }) {
   };
   const n = Object.keys(ch).length,
     edit_ = d.canEdit,
-    props = { d, items, facts, stage: edit_ ? stage : null, ch };
+    props = { d, items, facts, stage: edit_ ? stage : null, ch, pro, again };
   const Body = { timeline: Lines, board: Program, links: Links, summary: Facts }[tab] || Lines,
     over = facts.cap.reduce((a, r) => a + r.load.filter((x) => x > r.capacity * 1.02).length, 0);
   return (
@@ -388,6 +390,7 @@ function Plan({ id, tab }) {
           <h1 class="cut">{d.name}</h1>
           {d.access === 'private' && <Icon n="lock" s={16} />}
           <span class="sp" />
+          {tab === 'timeline' && <PromiseMenu d={d} pro={pro} may={edit_} changes={n} again={again} />}
           <Scenarios d={d} sc={sc} again={again} pick={setSid} can={edit_} />
           {n > 0 && (
             <Btn
@@ -419,6 +422,18 @@ function Plan({ id, tab }) {
               button={(b) => <Ib n="ellipsis" label={t('More actions')} {...b} />}
               items={[
                 { icon: 'settings-2', label: t('Settings of the plan'), onClick: () => edit(d).then((r) => r && again()) },
+                {
+                  icon: 'handshake',
+                  label: t("Save today's dates as promised"),
+                  about: t('To see later what moved'),
+                  onClick: async () => {
+                    const r = await keepPromise(d, n);
+                    if (r) {
+                      await again();
+                      pro.choose(r);
+                    }
+                  },
+                },
                 n > 0 && {
                   icon: 'undo-2',
                   label: t('Throw away all changes'),
@@ -658,7 +673,7 @@ function Review({ d, sc, ch, done }) {
 }
 
 // ---- the timeline of a plan
-function Lines({ d, items, facts, stage, ch, over }) {
+function Lines({ d, items, facts, stage, ch, over, pro }) {
   const [zoom, setZoom] = usePref('zoom', 'months'),
     [group, setGroup] = useLocal(`plan.group.${d.id}`, 'project'),
     [open, setOpen] = useLocal(`plan.open.${d.id}`, {}),
@@ -672,7 +687,14 @@ function Lines({ d, items, facts, stage, ch, over }) {
   const keep = (i) =>
     (!q || matches(i, q)) &&
     (!who.length || who.includes(i.teamId ?? 0)) &&
-    (!only || (only === 'changed' ? !!ch[i.id] : only === 'clash' ? wrong.has(i.id) : !i.start || !i.due));
+    (!only ||
+      (only === 'changed'
+        ? !!ch[i.id]
+        : only === 'clash'
+          ? wrong.has(i.id)
+          : only === 'later'
+            ? pro.at?.items.get(i.id)?.state === 'later'
+            : !i.start || !i.due));
   const hot = !!q || who.length > 0 || !!only;
   const rows = useMemo(() => {
     const opts = {
@@ -680,7 +702,15 @@ function Lines({ d, items, facts, stage, ch, over }) {
       keep: (i) => (hot ? keep(i) : true),
       extra: (i) => {
         const r = real.get(i.id),
-          c = ch[i.id];
+          c = ch[i.id],
+          x = pro.on && pro.at.items.get(i.id),
+          w = x?.was && pro.p.dates[i.id];
+        if (w)
+          return {
+            changed: !!c,
+            note: slipTip(x),
+            base: x.by ? { start: w[0], due: w[1], tip: slipTip(x), slip: x.state === 'later' ? x.end : null } : null,
+          };
         return { changed: !!c, base: c && ('start' in c || 'due' in c) && r.start && r.due ? { start: r.start, due: r.due } : null };
       },
     };
@@ -725,7 +755,7 @@ function Lines({ d, items, facts, stage, ch, over }) {
       );
     const { epics, loose } = treeRows(items, opts);
     return [...epics, ...loose];
-  }, [items, group, open, q, who, only, ch, d, facts]);
+  }, [items, group, open, q, who, only, ch, d, facts, pro.on, pro.at]);
   const toggle = (k) => {
     const r = rows.find((y) => (y.head ? y.key : y.i.id) === k);
     setOpen({ ...open, [k]: !r?.open });
@@ -805,6 +835,7 @@ function Lines({ d, items, facts, stage, ch, over }) {
         ),
     },
   ];
+  if (pro.on) cells.push({ id: 'moved', w: 88, head: t('Moved'), cell: ({ i }) => <Slip x={pro.at.items.get(i.id)} /> });
   const extra =
     cap && facts.teams.length
       ? [
@@ -904,7 +935,8 @@ function Lines({ d, items, facts, stage, ch, over }) {
             { id: 'changed', label: t('Changed here') },
             { id: 'clash', label: t('Dates that clash') },
             { id: 'empty', label: t('Without dates') },
-          ]}
+            pro.on && { id: 'later', label: t('Later than promised') },
+          ].filter(Boolean)}
           onChange={setOnly}
           label={t('Show only')}
         />
@@ -1163,7 +1195,7 @@ function Links({ d, items, facts }) {
 }
 
 // ---- the plan in numbers
-function Facts({ d, items, facts, over }) {
+function Facts({ d, items, facts, over, stage, ch, pro, again }) {
   const leaf = items.filter((i) => lv(i) === 0),
     done = leaf.filter((i) => cat(i) === 'done').length,
     late = leaf.filter((i) => i.due && i.due < today() && cat(i) !== 'done').length,
@@ -1218,6 +1250,7 @@ function Facts({ d, items, facts, over }) {
           <Stat label={t('Without dates')} value={num(none)} />
         </div>
       </section>
+      <Against d={d} pro={pro} may={!!stage} ch={ch} again={again} />
       <section class="panel">
         <h3>{t('The big goals')}</h3>
         {!eps.length ? (

@@ -345,6 +345,25 @@ button.tw:hover {
   background: var(--mut);
   opacity: 0.6;
 }
+.gbase.slip {
+  background: var(--s-crit);
+  opacity: 1;
+  border-radius: 0 2px 2px 0;
+}
+.slipx {
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--mut);
+}
+.slipx.later {
+  color: var(--bad);
+}
+.slipx.early {
+  color: var(--ok);
+}
+.slipx.none {
+  color: var(--warn);
+}
 .gbar.soft {
   background: repeating-linear-gradient(
     135deg,
@@ -733,6 +752,9 @@ button.tw:hover {
 }
 .was s {
   color: var(--mut);
+}
+.was.one_ {
+  flex-wrap: nowrap;
 }
 [dir='rtl'] .was svg {
   transform: scaleX(-1);

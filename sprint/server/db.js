@@ -87,6 +87,7 @@ CREATE INDEX IF NOT EXISTS runs_rule ON automation_runs (automation_id, at);
 CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, item_id INTEGER, actor_id INTEGER, data TEXT NOT NULL DEFAULT '{}', read_at TEXT, at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS notifications_user ON notifications (user_id, read_at, at);
 CREATE TABLE IF NOT EXISTS plans (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, name TEXT NOT NULL, config TEXT NOT NULL, access TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS promises (id INTEGER PRIMARY KEY, plan_id INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE, name TEXT NOT NULL, by_id INTEGER, dates TEXT NOT NULL, releases TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS scenarios (id INTEGER PRIMARY KEY, plan_id INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE, name TEXT NOT NULL, color INTEGER NOT NULL DEFAULT 0, changes TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS goals (id INTEGER PRIMARY KEY, name TEXT NOT NULL, owner_id INTEGER, parent_id INTEGER, team_id INTEGER, description TEXT, start_date TEXT, due_date TEXT, status TEXT NOT NULL DEFAULT 'on', measure TEXT NOT NULL DEFAULT 'items',
   current REAL, target REAL, unit TEXT, archived_at TEXT, created_at TEXT NOT NULL);

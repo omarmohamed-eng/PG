@@ -1,5 +1,6 @@
-// Planning maths used by the Plans page: how full each team is, which dates break a dependency, and dates that fit.
-import { addDays, dow, maxDay, minDay } from './dates.js';
+// Planning maths used by the Plans page: how full each team is, which dates break a dependency, dates that fit,
+// and how today's dates stand against the promised ones.
+import { addDays, daysBetween, dow, maxDay, minDay } from './dates.js';
 
 export const DEFAULT_POINTS = 3; // for work nobody has estimated yet
 const workday = (off) => (d) => !off.includes(dow(d));
@@ -8,6 +9,53 @@ const next = (d, ok) => {
   for (let n = 0; !ok(x) && n < 30; n++) x = addDays(x, 1);
   return x;
 };
+
+/** The dates to draw for an item. soft says they are not its own: 'sprint', 'kids', 'start' or 'due'. big: it holds other items. */
+export function datesIn(i, kids = [], { big, sprint } = {}) {
+  if (i.start && i.due) return { start: i.start, due: i.due < i.start ? i.start : i.due };
+  if (i.due) return { start: addDays(i.due, big ? -13 : -2), due: i.due, soft: 'start' };
+  if (i.start) return { start: i.start, due: addDays(i.start, big ? 13 : 2), soft: 'due' };
+  if (sprint?.start && sprint.end) return { start: sprint.start, due: sprint.end, soft: 'sprint' };
+  const k = kids.filter(Boolean);
+  return k.length ? { start: minDay(...k.map((x) => x.start)), due: maxDay(...k.map((x) => x.due)), soft: 'kids' } : null;
+}
+/** The dates of every item in a list, whatever is folded or filtered: Map(id → dates or null). look: { big(i), sprint(id) }. */
+export function barsOf(items, look) {
+  const out = new Map(),
+    kids = new Map();
+  for (const i of items) if (i.parentId) kids.set(i.parentId, [...(kids.get(i.parentId) || []), i]);
+  const bar = (i) => {
+    if (!out.has(i.id)) {
+      out.set(i.id, null); // an item that ends up above itself has no dates from there
+      out.set(i.id, datesIn(i, (kids.get(i.id) || []).map(bar), { big: look.big(i), sprint: i.sprintId && look.sprint(i.sprintId) }));
+    }
+    return out.get(i.id);
+  };
+  items.forEach(bar);
+  return out;
+}
+/**
+ * How things stand against a promise. was: { id: [start, due] }; now: Map(id → { due, done, dropped }), where done is the day it was
+ * finished; since: the day of the promise. Returns Map(id → { state, by, was, end, open }): later, early or same by so many days,
+ * none (it lost its date), out (it left the plan) or new (it was not promised). open: its day has passed and it is not finished.
+ */
+export function standing(was, now, { today, since }) {
+  const out = new Map();
+  for (const [id, [, due]] of Object.entries(was)) {
+    const n = now.get(Number(id));
+    if (!n || n.dropped) out.set(Number(id), { state: 'out', was: due });
+    else if (!n.done && !n.due) out.set(Number(id), { state: 'none', was: due });
+    else {
+      const open = !n.done && n.due < today,
+        end = n.done || (open ? today : n.due),
+        by = daysBetween(due, end);
+      out.set(Number(id), { state: by > 0 ? 'later' : by < 0 ? 'early' : 'same', by, was: due, end, ...(open && { open }) });
+    }
+  }
+  for (const [id, n] of now)
+    if (!was[id] && !n.dropped && (n.done ? n.done > since : n.due)) out.set(id, { state: 'new', end: n.done || n.due });
+  return out;
+}
 
 /** Two-week (or other) blocks from a starting day. */
 export function blocks(from, count, days = 14) {
