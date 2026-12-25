@@ -7,7 +7,7 @@ import { aggregate, cellText, rawValue, type Group } from '../../../shared/engin
 import { showNumber } from '../../../shared/numbers.ts'
 import { call, upload } from '../api.ts'
 import { local, oops, putRow, S, setLocal, tryIt, UNTITLED } from '../store.ts'
-import { count, L } from '../i18n.ts'
+import { count, L, lang } from '../i18n.ts'
 import { ask, cx, drag, Ib, menu, PIcon, pop, touch } from '../ui.tsx'
 import { dropRows, dupRows, setVal, setVals, useNow, type Vw } from './core.tsx'
 import { Box, editCell, fromText, Val, type Dir } from './cells.tsx'
@@ -91,7 +91,7 @@ class Grid {
     let n = 0, fmt: string | undefined
     if (q.r1 !== q.r2 || q.c1 !== q.c2) for (let i = q.r1; i <= q.r2; i++) for (let c = q.c1; c <= q.c2; c++) { const p = this.cols[c], v = rawValue(p, this.lines[i].r); n++; if (typeof v === 'number') { ns.push(v); fmt ??= p.num?.fmt || (p.type === 'rollup' ? p.far?.num?.fmt : undefined) } }
     this.sum.style.display = ns.length > 1 ? '' : 'none'
-    if (ns.length > 1) { const t = ns.reduce((a, b) => a + b, 0), f = (v: number) => showNumber(Math.round(v * 100) / 100, fmt && fmt !== 'number' ? fmt : 'commas'); this.sum.innerHTML = ''; for (const [k, v] of [[L('المجموع', 'Sum'), f(t)], [L('المتوسط', 'Average'), f(t / ns.length)], [L('العدد', 'Count'), String(n)]]) { const e = document.createElement('span'); e.textContent = k + ' '; const b = document.createElement('b'); b.textContent = v; e.append(b); this.sum.append(e) } }
+    if (ns.length > 1) { const t = ns.reduce((a, b) => a + b, 0), f = (v: number) => showNumber(Math.round(v * 100) / 100, fmt && fmt !== 'number' ? fmt : 'commas', undefined, lang); this.sum.innerHTML = ''; for (const [k, v] of [[L('المجموع', 'Sum'), f(t)], [L('المتوسط', 'Average'), f(t / ns.length)], [L('العدد', 'Count'), String(n)]]) { const e = document.createElement('span'); e.textContent = k + ' '; const b = document.createElement('b'); b.textContent = v; e.append(b); this.sum.append(e) } }
   }
   show(k: string, c: number) {
     const e = this.cell(k, c)

@@ -102,7 +102,7 @@ export function cellText(p: Prop, r: Row, env: Env): string {
   const v = rawValue(p, r)
   if (v == null) return ''
   switch (p.type) {
-    case 'number': return fmtNumber(v, p.num?.fmt, p.num?.dec)
+    case 'number': return fmtNumber(v, p.num?.fmt, p.num?.dec, env.lang)
     case 'select': case 'status': return optOf(p, v)?.name || ''
     case 'multi': return (v as string[]).map((x) => optOf(p, x)?.name || '').filter(Boolean).join(', ')
     case 'date': return fmtDate(v, env.now, env.lang, p.date)
@@ -114,7 +114,7 @@ export function cellText(p: Prop, r: Row, env: Env): string {
     case 'uid': return p.uid?.prefix ? `${p.uid.prefix}-${v}` : String(v)
     case 'place': return v.name || v.addr || ''
     case 'formula': case 'rollup':
-      if (typeof v === 'number') return fmtNumber(v, p.rollup?.fn.startsWith('percent') ? 'percent' : p.num?.fmt, p.num?.dec)
+      if (typeof v === 'number') return fmtNumber(v, p.rollup?.fn.startsWith('percent') ? 'percent' : p.num?.fmt, p.num?.dec, env.lang)
       return computedText(v, env)
     default: return String(v)
   }
@@ -340,9 +340,9 @@ export function groupName(p: Prop, key: string, env: Env): { name: string; color
   if (/^m\d{4}-/.test(key)) { const d = new Date(parseWall(key.slice(1))!); return { name: `${monthName(d.getUTCMonth(), env.lang)} ${d.getUTCFullYear()}` } }
   if (/^q\d{4}-/.test(key)) { const d = new Date(parseWall(key.slice(1))!); return { name: `Q${Math.floor(d.getUTCMonth() / 3) + 1} ${d.getUTCFullYear()}` } }
   if (/^y\d{4}$/.test(key)) return { name: key.slice(1) }
-  if (key.includes('..')) { const [a, b] = key.split('..'); return { name: `${fmtNumber(+a, p.num?.fmt)} → ${fmtNumber(+b, p.num?.fmt)}` } }
-  if (/^[<>]-?\d/.test(key)) return { name: `${key[0]} ${fmtNumber(+key.slice(1), p.num?.fmt)}` }
-  if (p.type === 'number') return { name: fmtNumber(+key, p.num?.fmt, p.num?.dec) }
+  if (key.includes('..')) { const [a, b] = key.split('..'); return { name: `${fmtNumber(+a, p.num?.fmt, undefined, env.lang)} → ${fmtNumber(+b, p.num?.fmt, undefined, env.lang)}` } }
+  if (/^[<>]-?\d/.test(key)) return { name: `${key[0]} ${fmtNumber(+key.slice(1), p.num?.fmt, undefined, env.lang)}` }
+  if (p.type === 'number') return { name: fmtNumber(+key, p.num?.fmt, p.num?.dec, env.lang) }
   return { name: key }
 }
 
@@ -424,7 +424,7 @@ export function aggNumbers(ns: number[], fn: AggFn): number | null {
 export function aggregate(rows: Row[], p: Prop | undefined, fn: AggFn, env: Env): AggOut {
   const n = rows.length
   const pct = (x: number) => ({ n: x, text: `${Math.round(x * 1000) / 10}%` })
-  const num = (x: number | null) => ({ n: x, text: x == null ? '' : showNumber(Math.round(x * 100) / 100, p?.num?.fmt && p.num.fmt !== 'number' ? p.num.fmt : 'commas', p?.num?.dec) })
+  const num = (x: number | null) => ({ n: x, text: x == null ? '' : showNumber(Math.round(x * 100) / 100, p?.num?.fmt && p.num.fmt !== 'number' ? p.num.fmt : 'commas', p?.num?.dec, env.lang) })
   const cnt = (x: number) => ({ n: x, text: fmtNumber(x, 'commas') })
   if (fn === 'none') return { n: null, text: '' }
   if (fn === 'count_all' || !p) return cnt(n)

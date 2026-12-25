@@ -12,7 +12,7 @@ import { go, leaving, openPage, pagePath, setQuery, useRoute } from './route.ts'
 import { copyLink, dup, fresh, mayEdit, mayFull, movePop, newPage, setPage, setTitle, spaceIcon, star, trash } from './actions.tsx'
 import { CoverPick, coverStyle, pickIcon, randomCover } from './pickers.tsx'
 import { look } from './look.ts'
-import { SITE, texts as texts0 } from './sitecfg.ts'
+import { EMBED, SITE, texts as texts0 } from './sitecfg.ts'
 import { SiteTop } from './sitebar.tsx'
 import { side } from './shell.tsx'
 import { sharePop } from './share.tsx'
@@ -28,6 +28,7 @@ import { mdBlocks, texts } from './editor/clip.ts'
 import { DbFull, freshDb } from './db/index.tsx'
 import { RowChips, RowProps, type RowOf } from './db/props.tsx'
 import { peekList } from './db/open.ts'
+import { dropKept, KeptBar, keepWin } from './kept.tsx'
 
 interface Open { page: PageMeta; crumbs: any[]; space: string | null; mine: boolean; binned: boolean; follow: string | null; loose: PageMeta[]; back: number; row?: Row; db?: any }
 const opened = new Map<string, Open>()
@@ -108,10 +109,11 @@ function View({ id, peek, thread, hash, view, bar }: { id: string; peek?: boolea
   }
   return <section className={cx('view', peek && 'in-peek')} onFocusCapture={() => { toTitle.f = () => { const h = sc.current?.querySelector('.p-title') as HTMLElement | null; if (!h?.isContentEditable) return false; h.focus(); getSelection()?.selectAllChildren(h); getSelection()?.collapseToEnd(); return true } }}>
     <Top id={id} p={p} o={o} ed={ed} panel={panel} setPanel={setPanel} bar={bar} peek={peek} />
+    {p.opt.template && !EMBED && !SITE && !bin && <KeptBar p={p} />}
     {bin && <div className="banner"><Trash2 size={16} /><span className="sp">{L('الصفحة دي في المهملات.', 'This page is in the trash.')}</span>{p.trashed && <><button className="btn sm" onClick={async () => { const l = await tryIt(call('page.restore', { ids: [id] })); if (l) { l.forEach(putPage); load() } }}><RotateCcw size={14} />{L('رجّعها', 'Restore')}</button>{mayFull(p) && <button className="btn sm" onClick={async () => { if (await ask({ title: L('تمسحها نهائي؟', 'Delete it for good?'), text: L('الصفحة وكل اللي جواها هيتمسحوا ومش هينفع يرجعوا.', 'The page and everything inside it will be gone for good.'), yes: L('امسح نهائي', 'Delete'), danger: true })) if (await tryIt(call('page.purge', { ids: [id] }))) go('/') }}>{L('امسح نهائي', 'Delete forever')}</button>}</>}</div>}
     <div className="v-mid">
       <div className="scroller" ref={sc} onPointerDown={(e) => marquee(e, isDb ? null : ed, tail)}>
-        <article className={cx('pg', 'f-' + (p.opt.font || 'sans'), p.opt.small && 'small', (p.opt.full || isDb) && 'full', p.opt.numHeads && 'nums', isDb && 'is-db', p.cover && 'has-cover', p.icon && 'has-icon')} dir={dir}>
+        <article className={cx('pg', 'f-' + (p.opt.font || 'sans'), p.opt.small && 'small', (p.opt.full || isDb) && 'full', p.opt.numHeads && 'nums', isDb && 'is-db', p.cover && 'has-cover', p.icon && 'has-icon')} dir={dir} inert={(!!EMBED && !SITE) || undefined}>
           {p.cover && <CoverBox p={p} may={head} />}
           <Head p={p} o={o} ed={ed} may={head} talkOk={talkOk} onTalk={() => setTalk(true)} row={db ? { id, db, def: o.db, may } : undefined} />
           {db && <Safe><RowProps id={id} db={db} def={o.db} may={may} /></Safe>}
@@ -142,6 +144,7 @@ function Top({ id, p, o, ed, panel, setPanel, bar, peek }: { id: string; p: Page
   const me = !!S.me?.id
   const n = threadsOf(id).filter((t) => !t.done).length
   if (SITE && !peek) return <SiteTop id={id} crumbs={<Crumbs p={p} o={o} />} />
+  if (EMBED && !SITE) return null
   if (SITE) return <div className="topbar">{bar}</div>
   return <div className="topbar">{bar || <Crumbs p={p} o={o} />}
     {p.opt.lock && <button className="chip lk" onClick={() => { if (mayEdit(p)) setPage(id, { opt: { lock: false } }).then((r) => r && toast(L('القفل اتفتح', 'Unlocked'), { act: { label: L('اقفلها تاني', 'Lock again'), f: () => { setPage(id, { opt: { lock: true } }) } } })) }}><Lock size={13} />{L('مقفولة', 'Locked')}</button>}
@@ -199,6 +202,7 @@ function pageMenu(a: Element, id: string, x: { ed: Ed | null; o: Open; setPanel:
       { text: L('انسخ اللينك', 'Copy link'), icon: <Link2 />, f: () => { copyLink(id) } },
       ...(S.me?.id ? [{ text: S.favs.includes(id) ? L('شيل من المفضلة', 'Remove from favourites') : L('ضيف للمفضلة', 'Add to favourites'), icon: <Star />, f: () => { star(id, !S.favs.includes(id)) } } as Item,
         { text: L('اعمل نسخة', 'Duplicate'), icon: <Copy />, f: () => { dup(id, { open: true }) } } as Item] : []),
+      ...(can && !bin && !p.tpl && (!x.o.db || isDb) ? [{ text: p.opt.template ? L('شيلها من قوالب الفريق', 'Remove from team templates') : L('احفظها كقالب للفريق', 'Save as a team template'), icon: <LayoutTemplate />, f: () => { p.opt.template ? dropKept(id) : keepWin(id) } } as Item] : []),
       ...(full && !bin ? [{ text: L('انقل لـ', 'Move to'), icon: <CornerUpRight />, f: () => { setTimeout(() => movePop(a, id)) } } as Item] : []),
       { sep: true },
       ...(!isDb && x.ed ? [{ text: L('انسخ المحتوى كـ Markdown', 'Copy page contents'), icon: <AlignLeft />, f: async () => { const t = texts({ bs: fromJ(x.ed!.json().content || []) }); if (await copyText('# ' + (p.title || UNTITLED()) + '\n\n' + t.md, t.html)) toast(L('المحتوى اتنسخ', 'Contents copied')) } } as Item] : []),

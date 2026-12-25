@@ -15,6 +15,7 @@ import { SpacesPage } from './spaces.tsx'
 import { openSearch } from './search.tsx'
 import { PageScreen, signIn } from './page.tsx'
 import { quickNew } from './actions.tsx'
+import { EMBED } from './sitecfg.ts'
 
 const Templates = lazy(() => import('./templates.tsx').then((m) => ({ default: m.TemplatesPage })))
 const Import = lazy(() => import('./import.tsx').then((m) => ({ default: m.ImportPage })))
@@ -72,4 +73,10 @@ addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase()
   if (mod && (k === 'k' || k === 'p') && !e.shiftKey && !e.altKey) { if (k === 'k' && (e.target as Element)?.closest?.('.ProseMirror') && !getSelection()?.isCollapsed) return; e.preventDefault(); openSearch() } else if (mod && e.key === '\\') { e.preventDefault(); side.set(!side.open) } else if (mod && e.shiftKey && k === 'l') { e.preventDefault(); setLook({ mode: isDark() ? 'light' : 'dark' }) } else if (e.altKey && !mod && e.code === 'KeyN') { e.preventDefault(); quickNew() } else if (mod && !typing && !winOpen() && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() } else if (mod && !typing && k === 'y') { e.preventDefault(); redo() }
 })
-export const Root = () => <Safe><App /><PopLayer /><WinLayer /><ToastLayer /><TipLayer /></Safe>
+/** One page by itself, to look through inside a window of the app. */
+function Small() {
+  const [ok, setOk] = useState(false), r = useRoute() as any
+  useEffect(() => { boot().then(() => { connect(); setOk(true) }).catch(oops) }, [])
+  return ok && r.name === 'page' ? <div className="app noside site"><div className="main"><div className="sheet"><Safe><PageScreen key={r.id} id={r.id} /></Safe></div></div></div> : <Loading />
+}
+export const Root = () => <Safe>{EMBED ? <Small /> : <App />}<PopLayer /><WinLayer /><ToastLayer /><TipLayer /></Safe>

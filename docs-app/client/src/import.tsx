@@ -9,6 +9,7 @@ import { bump, isAdmin, isGuest, oops, person, refOf, S, toast, tryIt, UNTITLED,
 import { ask, cx, Face, Ib, Loading, menu, modal, people, PIcon, pop, Spin, Sw, type Item } from './ui.tsx'
 import { PeoplePick } from './pickers.tsx'
 import { mySpot, pageSpot, wherePop, type Spot } from './actions.tsx'
+import { keepWin } from './kept.tsx'
 import { go, openPage, R, setQuery, useRoute } from './route.ts'
 import { EDITABLE, PropIcon, TypeIcon, typeName } from './db/types.tsx'
 
@@ -351,7 +352,7 @@ function Done({ j, again }: { j: Job; again: () => void }) {
   return <div className="plainpage narrow im"><Back f={again} />
     <div className="im-done"><span className="im-up ok"><Check size={26} /></span><h1>{cut ? L('الاستيراد وقف في النص', 'Stopped part of the way') : L('كله وصل', 'Everything is in')}</h1><p className="mut">{j.into ? L(`اتضاف ${nRows(j.added || 0)}`, `${nRows(j.added || 0)} added`) + (j.n - (j.added || 0) > 0 ? L(`، واتحدّث ${nRows(j.n - (j.added || 0))}`, `, ${nRows(j.n - (j.added || 0))} updated`) : '') : sum(j.count)}</p></div>
     {!!made.length && <div className="im-made">{made.slice(0, 8).map((p) => <button key={p.id} onClick={(e) => openPage(p.id, e)}><PIcon icon={p.icon} kind={p.kind} s={20} /><span className="sp ell" dir="auto">{p.title || UNTITLED()}</span></button>)}{made.length > 8 && <small className="dim">{L(`و${nPages(made.length - 8)} كمان في القايمة`, `and ${nPages(made.length - 8)} more in the sidebar`)}</small>}</div>}
-    <div className="row wrap im-acts">{first && <button className="btn main" onClick={() => openPage(first.id)}>{L('افتح', 'Open')}</button>}<button className="btn" onClick={again}>{L('استورد حاجة تانية', 'Import something else')}</button><span className="sp" /><button className="btn ghost red" onClick={() => undoJob(j.id, j.name, () => {})}><RotateCcw size={15} />{L('رجّع الاستيراد', 'Undo import')}</button></div>
+    <div className="row wrap im-acts">{first && <button className="btn main" onClick={() => openPage(first.id)}>{L('افتح', 'Open')}</button>}{made.length === 1 && !j.into && !(S.pages.get(made[0].id)?.opt.template) && <button className="btn" onClick={() => keepWin(made[0].id)}><LayoutTemplate size={15} />{L('احفظه كقالب للفريق', 'Keep as a team template')}</button>}<button className="btn" onClick={again}>{L('استورد حاجة تانية', 'Import something else')}</button><span className="sp" /><button className="btn ghost red" onClick={() => undoJob(j.id, j.name, () => {})}><RotateCcw size={15} />{L('رجّع الاستيراد', 'Undo import')}</button></div>
     <Notes l={j.notes || []} />
     {!!lost.length && <Later id={j.id} list={lost} />}
   </div>

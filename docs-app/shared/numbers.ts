@@ -4,6 +4,7 @@ const CUR: Record<string, [string, boolean?]> = {
   krw: ['₩'], won: ['₩'], rub: ['₽'], ruble: ['₽'], brl: ['R$'], real: ['R$'], cad: ['CA$'], canadian_dollar: ['CA$'], aud: ['A$'], australian_dollar: ['A$'], chf: ['CHF ', false], franc: ['CHF ', false],
   sek: ['kr', true], krona: ['kr', true], singapore_dollar: ['S$'], hong_kong_dollar: ['HK$'], riyal: ['ر.س', true], dirham: ['د.إ', true],
 }
+const CODE: Record<string, string> = { riyal: 'sar', dirham: 'aed' }
 export const NUM_FORMATS: [string, string, string][] = [
   ['number', 'رقم', 'Number'], ['commas', 'رقم بفواصل', 'Number with commas'], ['percent', 'نسبة مئوية', 'Percent'],
   ['sar', 'ريال سعودي', 'Saudi riyal'], ['egp', 'جنيه مصري', 'Egyptian pound'], ['aed', 'درهم إماراتي', 'UAE dirham'], ['kwd', 'دينار كويتي', 'Kuwaiti dinar'],
@@ -12,7 +13,7 @@ export const NUM_FORMATS: [string, string, string][] = [
 ]
 const group = (s: string) => s.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 
-export function fmtNumber(n: number | null | undefined, fmt = 'number', dec?: number): string {
+export function fmtNumber(n: number | null | undefined, fmt = 'number', dec?: number, lang?: string): string {
   if (n == null || !Number.isFinite(n)) return ''
   if (fmt === 'number_with_commas') fmt = 'commas'
   const neg = n < 0
@@ -26,11 +27,12 @@ export function fmtNumber(n: number | null | undefined, fmt = 'number', dec?: nu
     s = group(i) + (f ? '.' + f : '')
   }
   if (fmt === 'percent') s += '%'
-  else if (cur) s = cur[1] ? `${s} ${cur[0]}` : cur[0] + s
+  // English text gets the code people know (SAR 1,200) rather than Arabic letters inside it.
+  else if (cur) s = cur[1] ? (lang === 'en' && /[\u0600-\u06ff]/.test(cur[0]) ? `${(CODE[fmt] || fmt).toUpperCase()} ${s}` : `${s} ${cur[0]}`) : cur[0] + s
   return (neg ? '-' : '') + s
 }
 /** For the screen: keeps the minus sign on the left of the number inside Arabic text. */
-export const showNumber = (n: number | null | undefined, fmt?: string, dec?: number) => (n != null && n < 0 ? '\u200e' : '') + fmtNumber(n, fmt, dec)
+export const showNumber = (n: number | null | undefined, fmt?: string, dec?: number, lang?: string) => (n != null && n < 0 ? '\u200e' : '') + fmtNumber(n, fmt, dec, lang)
 export function parseNumber(s: string): number | null {
   const t = s.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g, '.').replace(/[,،٬\s]/g, '')
   const m = /-?\d*\.?\d+(e[+-]?\d+)?/i.exec(t)

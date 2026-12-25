@@ -85,7 +85,7 @@ html[data-look=classic] .lrow { min-height: 34px; border-radius: 6px } html[data
 .dw[data-drop]::after { content: ''; position: absolute; background: var(--acc); border-radius: 4px; z-index: 5 } .dw[data-drop=before]::after { inset-block: 0; inset-inline-start: -9px; width: 4px } .dw[data-drop=after]::after { inset-block: 0; inset-inline-end: -9px; width: 4px } .dw[data-drop=over]::after { inset-inline: 0; top: -9px; height: 4px } .dw[data-drop=under]::after { inset-inline: 0; bottom: -9px; height: 4px } html[data-look=classic] .dw { border-radius: 10px }
 
 @media (max-width: 900px) {
-  .dw > header .ib { opacity: 1 } .dash, .d-row { gap: 11px } .nums .dw { padding: 9px 14px 12px } .dw .vnum b { font-size: 27px !important } .nums .dw > header .dw-set { display: none }
+  .dw > header .ib { opacity: 1 } .dash, .d-row { gap: 11px } .nums .dw { padding: 9px 14px 12px } .dw .vnum b { font-size: clamp(16px, var(--fit), 27px) } .nums .dw > header .dw-set { display: none }
   .dbv.full .mapb { height: calc(100vh - 300px); height: calc(100dvh - 300px) }
   .fm { padding: 0 20px 26px; border-radius: 17px } .fm-cover { margin: 0 -20px; height: 128px; border-radius: 17px 17px 0 0 } .fm-page { padding: 8px 10px 26px } .fm.build { padding: 0 18px 22px } .fm.build .fm-cover { margin: 0 -18px } .fb-q .ib, .fb-ct { opacity: 1 } .fb-q { padding: 10px 8px 12px; margin: 6px -8px 0 } .fm-go { width: 100% } .fb-a .fm-opts { grid-template-columns: 1fr }
   .vtools { opacity: 1 } .vdn { gap: 20px }

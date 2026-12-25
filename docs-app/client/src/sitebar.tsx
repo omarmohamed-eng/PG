@@ -6,7 +6,7 @@ import { L } from './i18n.ts'
 import { isDark, setLook } from './look.ts'
 import { openPage } from './route.ts'
 import { Hit } from './search.tsx'
-import { SITE } from './sitecfg.ts'
+import { EMBED, SITE } from './sitecfg.ts'
 import { addRefs, oops, UNTITLED, useT } from './store.ts'
 import { cx, Ib, menu, modal, PIcon, Spin, usePhone, useSize, winOpen, type Item } from './ui.tsx'
 import type { ReactNode } from 'react'
@@ -33,6 +33,7 @@ export function SiteTop({ id, crumbs }: { id: string; crumbs: ReactNode }) {
   // Links that do not fit go into a menu, so names are never cut to nothing.
   const small = phone || (w > 0 && w < 330 + s.nav.reduce((n, x) => n + Math.min(200, 26 + (x.title || '').length * 7.4), 0))
   const items = (): Item[] => [{ text: s.title || UNTITLED(), icon: <PIcon icon={s.icon} s={18} />, on: home, f: () => { openPage(s.root) } }, { sep: true }, ...s.nav.map((n): Item => ({ text: n.title || UNTITLED(), icon: <PIcon icon={n.icon} kind={n.kind} s={18} />, on: n.id === id, f: () => { openPage(n.id) } }))]
+  if (EMBED) return home ? null : <div className="topbar si-top">{crumbs}</div>
   const brand = <button className="si-home" onClick={(e) => openPage(s.root, e)}>{s.icon && <PIcon icon={s.icon} s={20} />}<b className="ell"><bdi>{s.title || UNTITLED()}</bdi></b></button>
   return <div className="topbar si-top" ref={box}>
     {!!s.nav.length && small && <Ib tip={L('صفحات الموقع', 'Pages')} onClick={(e: any) => menu(e.currentTarget, items)}><Lines size={19} /></Ib>}

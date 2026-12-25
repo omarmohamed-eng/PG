@@ -1,6 +1,6 @@
 // Addresses and the row of open tabs. Each tab remembers its own address; the browser's back button works across them.
 import type { Icon } from '../../shared/types.ts'
-import { SITE } from './sitecfg.ts'
+import { EMBED, SITE } from './sitecfg.ts'
 import { bump, local, S, setLocal, useT } from './store.ts'
 
 export interface Tab { k: number; path: string }
@@ -11,7 +11,7 @@ export type Route =
 
 export const R = { tabs: [] as Tab[], at: 0, path: location.pathname + location.search + location.hash }
 let nk = Date.now() % 1e9
-const saved = SITE ? { tabs: [], at: 0 } : local<{ tabs: Tab[]; at: number }>('tabs', { tabs: [], at: 0 })
+const saved = SITE || EMBED ? { tabs: [], at: 0 } : local<{ tabs: Tab[]; at: number }>('tabs', { tabs: [], at: 0 })
 R.tabs = (saved.tabs || []).filter((t) => typeof t?.path === 'string').slice(0, 30)
 {
   const same = R.tabs.find((t) => t.path === R.path)
@@ -20,7 +20,7 @@ R.tabs = (saved.tabs || []).filter((t) => typeof t?.path === 'string').slice(0, 
   else if (cur && location.pathname === '/') { R.at = cur.k; R.path = cur.path; history.replaceState({ tab: cur.k }, '', cur.path) } else if (cur) { R.at = cur.k; cur.path = R.path } else { const t = { k: ++nk, path: R.path }; R.tabs.push(t); R.at = t.k }
   history.replaceState({ tab: R.at }, '')
 }
-const keep = () => { if (!SITE) setLocal('tabs', { tabs: R.tabs.filter((t) => !t.path.startsWith('/join/')), at: R.at }) }
+const keep = () => { if (!SITE && !EMBED) setLocal('tabs', { tabs: R.tabs.filter((t) => !t.path.startsWith('/join/')), at: R.at }) }
 export const leaving: { f: (() => void)[] } = { f: [] }
 
 export function parse(path = R.path): Route {
@@ -64,6 +64,8 @@ addEventListener('popstate', (e) => {
   if (t) t.path = R.path
   keep(); bump('route')
 })
+/** One word of the address after the question mark. */
+export const queryOf = (k: string) => new URL(R.path, location.origin).searchParams.get(k) || ''
 export const useRoute = () => { useT('route'); return parse() }
 /** Changes one part of the address, such as the open view or the row shown at the side. */
 export function setQuery(q: Record<string, string | null | undefined>, replace = false) {

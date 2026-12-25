@@ -321,7 +321,7 @@ const FNS: Record<string, Fn> = {
   split: (a, c) => toText(a[0], c).split(a[1] == null ? /\s+/ : (toText(a[1], c) as any)),
   format: (a, c) => toText(a[0], c),
   formatDate: (a, c, at) => (a[0] == null ? '' : fmtTokens(needDate(a[0], at).s, a[1] == null ? 'LL' : toText(a[1], c), /[\u0600-\u06ff]/.test(toText(a[2] ?? '', c)) || toText(a[2] ?? '', c) === 'ar' ? 'ar' : c.lang === 'ar' && a[2] == null ? 'ar' : 'en')),
-  formatNumber: (a, c, at) => (a[0] == null ? '' : fmtNumber(toNum(a[0], at), toText(a[1] ?? 'number', c), a[2] == null ? undefined : toNum(a[2], at))),
+  formatNumber: (a, c, at) => (a[0] == null ? '' : fmtNumber(toNum(a[0], at), toText(a[1] ?? 'number', c), a[2] == null ? undefined : toNum(a[2], at), c.lang)),
   link: (a, c) => ({ k: 'rich', parts: parts(a[0], c).map((p) => ({ ...p, href: safeHref(toText(a[1], c)) })) }),
   style: (a, c) => {
     const o: any = {}
