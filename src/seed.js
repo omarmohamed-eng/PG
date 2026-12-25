@@ -587,6 +587,7 @@ db.transaction(() => {
     [[-120, 64.8, 110, 70, null, null, 'سليم', 'زيارة الحجز، التحاليل طبيعية، Rh موجب'], [-98, 65.5, 112, 72, null, 152, 'سليم', 'سونار NT طبيعي'], [-70, 67.6, 114, 72, 18, 148, 'سليم', ''],
       [-49, 69.4, 116, 74, 21, 146, 'سليم', 'سونار التشوهات طبيعي، أنثى'], [-21, 71.3, 118, 76, 24, 144, 'سليم', '']].forEach(([d, w, sy, di, fh, fhr, ur, nt]) => anc.run(cid, g, riyadh(d), w, sy, di, fh, fhr, ur, nt || null));
   }
+  require('./seed-v12')({ db, cid, riyadh });
 })();
 
 console.log('Demo clinic created. Login: admin@demo.sa');

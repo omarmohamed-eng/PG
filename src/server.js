@@ -145,6 +145,8 @@ app.post('/api/login', wrap((req) => {
 
 const loginMod = require('./login')(app, { auth, role, wrap, HttpError, newSession, audit });
 const branchMod = require('./branches')(app, { auth, role, wrap, HttpError, audit });
+const customMod = require('./custom')(app, { auth, role, wrap, HttpError, audit });
+const workMod = require('./work')(app, { auth, role, wrap, HttpError, audit });
 
 app.post('/api/logout', auth, wrap((req) => {
   db.prepare('DELETE FROM sessions WHERE token=?').run(req.token);
@@ -177,7 +179,7 @@ app.put('/api/clinic', auth, role('admin'), wrap((req) => {
 
 // ---------- users ----------
 app.get('/api/users', auth, wrap((req) =>
-  db.prepare('SELECT id,name,email,phone,branch_id,role,specialty,active,commission_pct,base_salary,photo,room,license_no,stamp,(pin_hash IS NOT NULL) has_pin FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
+  db.prepare('SELECT id,name,email,phone,branch_id,custom_role_id,role,specialty,active,commission_pct,base_salary,photo,room,license_no,stamp,(pin_hash IS NOT NULL) has_pin FROM users WHERE clinic_id=? ORDER BY role,name').all(req.user.clinic_id)));
 
 // A profile photo is either one of the bundled images or a small JPEG the browser resized before upload.
 function cleanPhoto(v) {
@@ -522,10 +524,13 @@ app.post('/api/invoices', auth, role('admin', 'reception', 'accountant', 'doctor
   const cid = req.user.clinic_id;
   const ref = growth.referralDiscount(cid, req.body.patient_id, req.body.referral_credits);
   const member = req.body.use_membership ? plusMod.membershipDiscount(cid, req.body.patient_id, req.body.items) : 0;
-  const extra = round2(ref.amount + member);
+  let promo = null;
+  try { promo = workMod.promoDiscount(cid, req.body.promo_code, req.body.patient_id, req.body.items); } catch (e) { throw new HttpError(e.status || 400, e.message); }
+  const extra = round2(ref.amount + member + (promo ? promo.amount : 0));
   const out = db.transaction(() => {
     const inv = issueInvoice(cid, extra ? { ...req.body, discount: round2((Number(req.body.discount) || 0) + extra) } : req.body);
     ref.mark(inv.id);
+    workMod.usePromo(cid, promo, inv.id, req.body.patient_id);
     const full = db.prepare('SELECT * FROM invoices WHERE id=?').get(inv.id);
     if (full.paid > 0) plusMod.onPaid(cid, full, full.paid, full.pay_method, req.user.id);
     return inv;
@@ -983,7 +988,9 @@ function freeSlots(clinic, doctorId, date, duration) {
   const busy = taken.map((a) => [toMin(a.start_at.slice(11)), toMin(a.start_at.slice(11)) + a.duration_min]);
   const now = nowLocal();
   const slots = [];
-  for (let m = toMin(clinic.open_time); m + duration <= toMin(clinic.close_time); m += clinic.slot_min) {
+  const own = customMod.hoursFor(clinic, Number(doctorId), date);
+  const ranges = own === null ? [[clinic.open_time, clinic.close_time]] : own;
+  for (const [from, to] of ranges) for (let m = toMin(from); m + duration <= toMin(to); m += clinic.slot_min) {
     const t = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
     if (`${date} ${t}` <= now.slice(0, 16)) continue;
     if (busy.some(([s, e]) => m < e && m + duration > s)) continue;
@@ -996,7 +1003,8 @@ app.get('/api/public/:slug', wrap((req) => {
   const c = publicClinic(req.params.slug);
   return {
     clinic: { name: c.name, city: c.city, phone: c.phone, address: c.address },
-    doctors: db.prepare("SELECT id,name,specialty,photo FROM users WHERE clinic_id=? AND role='doctor' AND active=1").all(c.id),
+    look: (({ theme, brand, booking }) => ({ theme, brand, booking }))(customMod.json(c.prefs, {})),
+    doctors: db.prepare("SELECT id,name,specialty,photo,bio FROM users WHERE clinic_id=? AND role='doctor' AND active=1").all(c.id),
     services: db.prepare('SELECT id,name,price,duration_min FROM services WHERE clinic_id=? AND active=1 AND price>0').all(c.id),
   };
 }));
