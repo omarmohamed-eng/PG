@@ -1,5 +1,7 @@
 // Moving things with a mouse, a pen or a finger. A finger holds for a moment first, so scrolling still works.
 let on = null;
+// A browser only asks a page about a finger's moves if the page was listening before the finger came down.
+addEventListener('touchmove', (e) => { if (on && e.cancelable) e.preventDefault(); }, { passive: false });
 const EDGE = 56;
 function scrollers(x, y) { const l = []; for (let e = document.elementFromPoint(x, y); e && e !== document.body; e = e.parentElement) { const c = getComputedStyle(e); if (/(auto|scroll)/.test(c.overflowY + c.overflowX) && (e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth)) l.push([e, c]); } return l; }
 /** o: { zone, item, ids, ghost, start, drop(zoneEl, before, after), end, free, move(x, y) }. With free, nothing is snapped and move() gets the pointer. */
@@ -20,10 +22,10 @@ export function drag(e, o) {
     for (const [el, c] of scrollers(x, y)) { const b = el.getBoundingClientRect(); const v = (p, a, z) => (p < a + EDGE ? -(a + EDGE - p) : p > z - EDGE ? p - (z - EDGE) : 0) / 3.4; if (/(auto|scroll)/.test(c.overflowY)) el.scrollTop += v(y, b.top, b.bottom); if (/(auto|scroll)/.test(c.overflowX)) el.scrollLeft += v(x, b.left, b.right); } raf = requestAnimationFrame(tick);
   };
   const move = (m) => { if (m.pointerId !== id) return; x = m.clientX; y = m.clientY; if (live) { m.preventDefault(); return; } const d = Math.hypot(x - x0, y - y0); if (touch) { if (d > 9) stop(); } else if (d > (o.slop ?? 5)) begin(); };
-  const noScroll = (m) => { if (live) m.preventDefault(); }; const noMenu = (m) => { if (touch) m.preventDefault(); };
+  const noMenu = (m) => { if (touch) m.preventDefault(); };
   const stop = (ok) => {
-    clearTimeout(hold); cancelAnimationFrame(raf); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel); removeEventListener('keydown', key, true); removeEventListener('touchmove', noScroll); removeEventListener('contextmenu', noMenu); if (!live) return; live = false; document.body.classList.remove('dragging'); ghost?.remove(); line?.remove(); spot?.z.classList.remove('over'); const eat = (c) => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', eat, { capture: true, once: true }); setTimeout(() => { removeEventListener('click', eat, true); on = null; }, 40);
+    clearTimeout(hold); cancelAnimationFrame(raf); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel); removeEventListener('keydown', key, true); removeEventListener('contextmenu', noMenu); if (!live) return; live = false; document.body.classList.remove('dragging'); ghost?.remove(); line?.remove(); spot?.z.classList.remove('over'); const eat = (c) => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', eat, { capture: true, once: true }); setTimeout(() => { removeEventListener('click', eat, true); on = null; }, 40);
     if (ok === true && (o.free || spot)) o.drop?.(o.free ? { x, y, dx: x - x0, dy: y - y0 } : spot.z, spot?.before ? Number(spot.before.dataset.id) : null, spot?.after ? Number(spot.after.dataset.id) : null); o.end?.();
   };
-  const up = (m) => m.pointerId === id && stop(true), cancel = (m) => m.pointerId === id && stop(), key = (k) => { if (k.key === 'Escape' && live) { k.stopPropagation(); k.preventDefault(); stop(); } }; addEventListener('pointermove', move, { passive: false }); addEventListener('pointerup', up); addEventListener('pointercancel', cancel); addEventListener('keydown', key, true); addEventListener('touchmove', noScroll, { passive: false }); addEventListener('contextmenu', noMenu); if (touch) hold = setTimeout(begin, 260);
+  const up = (m) => m.pointerId === id && stop(true), cancel = (m) => m.pointerId === id && stop(), key = (k) => { if (k.key === 'Escape' && live) { k.stopPropagation(); k.preventDefault(); stop(); } }; addEventListener('pointermove', move, { passive: false }); addEventListener('pointerup', up); addEventListener('pointercancel', cancel); addEventListener('keydown', key, true); addEventListener('contextmenu', noMenu); if (touch) hold = setTimeout(begin, 260);
 }

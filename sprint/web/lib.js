@@ -69,6 +69,8 @@ export const user = (id) => S.users.get(id), st = (id) => S.idx.statuses?.get(id
 /** A project by its key. A key it had before still finds it. */
 function byKey(k) { const l = [...S.projects.values()]; return l.find((p) => p.key === k) || l.find((p) => p.options?.oldKeys?.includes(k)); }
 export const projects = (all) => [...S.projects.values()].filter((p) => all || !p.archivedAt).sort((a, b) => a.name.localeCompare(b.name));
+/** What the person signed in may use. Guests work only inside the projects they were added to, so company pages stay closed to them. */
+export const guest = () => S.me?.role === 'guest', mayAdd = () => projects().some((p) => p.can.create), opens = (path) => !guest() || !['/plans', '/dashboards', '/goals', '/teams', '/rules'].some((x) => path === x || path.startsWith(`${x}/`));
 export const cat = (i) => st(i.statusId)?.cat, isDone = (i) => cat(i) === 'done', lvl = (i) => ty(i.typeId)?.level ?? 0;
 export const PRI = [T('Highest'), T('High'), T('Medium'), T('Low'), T('Lowest')];
 const TABSETS = { scrum: ['summary', 'timeline', 'backlog', 'board', 'calendar', 'reports', 'list', 'forms', 'releases', 'dev'], kanban: ['summary', 'timeline', 'board', 'calendar', 'reports', 'list', 'forms', 'releases', 'dev'] };

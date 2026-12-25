@@ -60,7 +60,7 @@ export function github(tok, event, raw, signature) {
 
 // ---- the Development pages
 export const repoOut = (r, secret) => ({ id: r.id, name: r.name, url: r.url, lastEventAt: r.last_event_at, hook: secret ? `/hooks/github/${r.token}` : undefined, secret: secret ? r.secret : undefined });
-export const repos = (u) => all('SELECT * FROM repos ORDER BY name').map((r) => repoOut(r, isAdmin(u)));
+export const repos = (u) => { if (!isAdmin(u)) throw denied(); return all('SELECT * FROM repos ORDER BY name').map((r) => repoOut(r, true)); };
 export function addRepo(ctx, { name }) { if (!isAdmin(ctx.user)) throw denied(); const n = String(name || '').trim().replace(/^https?:\/\/[^/]+\//, '').replace(/\.git$/, '').slice(0, 140); if (!n) throw bad('name_needed'); const id = insert('repos', { name: n, token: token(18), secret: token(24), created_at: now() }); audit(ctx, 'code', 'repository added', n); return repoOut(get('SELECT * FROM repos WHERE id=?', id), true); }
 export function dropRepo(ctx, id) { if (!isAdmin(ctx.user)) throw denied(); const r = get('SELECT * FROM repos WHERE id=?', Number(id)); if (!r) throw missing(); run('DELETE FROM repos WHERE id=?', r.id); audit(ctx, 'code', 'repository removed', r.name); metaChanged(); }
 export function projectDev(u, projectId) {

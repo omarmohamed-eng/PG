@@ -23,14 +23,14 @@ export function Btn({ icon, end, kind, small, on, busy, class: c, children, labe
   return <button type="button" class={cx('btn', kind, small && 'sm', on && 'on', !children && 'only', c)} disabled={busy || p.disabled} aria-label={label} data-tip={!children ? label : undefined} {...p}>{busy ? <i class="spin" /> : icon && <Icon n={icon} s={small ? 15 : 16} w={kind === 'hot' ? 2.2 : 1.9} />}{children}{end && <Icon n={end} s={14} w={2} />}</button>;
 }
 /** A button with an icon only. The label is read out and shown on hover. */
-export const Ib = ({ n, label, s = 18, on, bad, badge, class: c, ...p }) => <button type="button" class={cx('ib', on && 'on', bad && 'bad', c)} aria-label={label} aria-pressed={on === undefined ? undefined : !!on} data-tip={label} {...p}><Icon n={n} s={s} />{badge ? <b class="badge">{badge > 99 ? '99+' : badge}</b> : null}</button>;
+export const Ib = ({ n, label, s = 18, on, bad, badge, class: c, ...p }) => <button type="button" class={cx('ib', on && 'on', bad && 'bad', c)} aria-label={badge ? `${label}: ${badge}` : label} aria-pressed={on === undefined ? undefined : !!on} data-tip={label} {...p}><Icon n={n} s={s} />{badge ? <b class="badge">{badge > 99 ? '99+' : badge}</b> : null}</button>;
 export const Kbd = ({ children }) => <kbd dir="auto">{children}</kbd>;
 export const Spin = ({ s = 16 }) => <i class="spin" style={{ width: s, height: s }} />;
 
 export function Avatar({ id, u, size = 24, tip = true }) {
-  const x = u || user(id); if (!x) return <span class="av none" style={{ width: size, height: size }} data-tip={tip ? t('Nobody') : undefined}><Icon n="user" s={Math.round(size * 0.6)} /></span>;
+  const x = u || user(id); if (!x) return <span class="av none" style={{ width: size, height: size }} {...(tip ? { role: 'img', 'aria-label': t('Nobody'), 'data-tip': t('Nobody') } : { 'aria-hidden': true })}><Icon n="user" s={Math.round(size * 0.6)} /></span>;
   const [bg, fg] = face(x.color), p = x.name.trim().split(/\s+/); const ini = /[\u0600-\u06FF]/.test(p[0]) ? p[0][0] : (p[0][0] + (p.length > 1 ? p.at(-1)[0] : p[0][1] || '')).toUpperCase();
-  return <span class={cx('av', x.active === false && 'off')} style={{ width: size, height: size, background: bg, color: fg, fontSize: Math.max(8.5, size * 0.37) }} data-tip={tip ? x.name : undefined}>{x.avatar ? <img src={x.avatar} alt="" /> : ini}</span>;
+  return <span class={cx('av', x.active === false && 'off')} style={{ width: size, height: size, background: bg, color: fg, fontSize: Math.max(8.5, size * 0.37) }} {...(tip ? { role: 'img', 'aria-label': x.name, 'data-tip': x.name } : { 'aria-hidden': true })}>{x.avatar ? <img src={x.avatar} alt="" /> : <span aria-hidden="true">{ini}</span>}</span>;
 }
 export const Person = ({ id, size = 22, none }) => <span class="person"><Avatar id={id} size={size} tip={false} /><span class="cut">{user(id)?.name || none || t('Nobody')}</span></span>;
 /** A row of faces. With onPick they work as filters. */
@@ -134,7 +134,7 @@ export const Input = ({ value, onInput, class: c, ...p }) => <input class={cx('i
 export function Area({ value, onInput, class: c, rows = 3, max = 420, ...p }) { const ref = useRef(); useLayoutEffect(() => { const e = ref.current; e.style.height = 'auto'; e.style.height = `${Math.min(max, e.scrollHeight + 2)}px`; }, [value]); return <textarea ref={ref} class={cx('inp', c)} rows={rows} value={value ?? ''} onInput={(e) => onInput?.(e.currentTarget.value)} {...p} />; }
 export const Switch = ({ on, onChange, label, about, disabled, aria }) => <label class={cx('switch', disabled && 'off')}><input type="checkbox" role="switch" aria-label={aria} checked={!!on} disabled={disabled} onChange={(e) => onChange(e.currentTarget.checked)} /><i />{label && <span>{label}{about && <small>{about}</small>}</span>}</label>;
 export const Check = ({ on, onChange, label, some, disabled, ...p }) => <label class="check"><input type="checkbox" checked={!!on} disabled={disabled} ref={(e) => { if (e) e.indeterminate = !!some && !on; }} onChange={(e) => onChange(e.currentTarget.checked, e)} {...p} />{label && <span>{label}</span>}</label>;
-export const Seg = ({ value, options, onChange, label }) => <div class="seg" role="group" aria-label={label}>{options.map((o) => <button type="button" key={o.id} class={cx(o.id === value && 'on')} aria-pressed={o.id === value} data-tip={o.tip} onClick={() => onChange(o.id)}>{o.icon && <Icon n={o.icon} s={15} />}{o.label}</button>)}</div>;
+export const Seg = ({ value, options, onChange, label }) => <div class="seg" role="group" aria-label={label}>{options.map((o) => <button type="button" key={o.id} class={cx(o.id === value && 'on')} aria-pressed={o.id === value} aria-label={o.label ? undefined : o.tip} data-tip={o.tip} onClick={() => onChange(o.id)}>{o.icon && <Icon n={o.icon} s={15} />}{o.label}</button>)}</div>;
 export const Colors = ({ value, onChange, list = SQUARES }) => <div class="colors" role="group" aria-label={t('Colour')}>{list.map((x, i) => <button type="button" key={i} class={cx(i === value && 'on')} style={{ background: Array.isArray(x) ? x[0] : x, color: Array.isArray(x) ? x[1] : '#fff' }} aria-label={`${t('Colour')} ${i + 1}`} aria-pressed={i === value} onClick={() => onChange(i)}>{i === value && <Icon n="check" s={14} w={3} />}</button>)}</div>;
 /** Text that turns into a box when it is clicked. Enter or leaving saves, Escape puts it back. */
 export function Inline({ value, onSave, placeholder, class: c, long, disabled, label, tag: Tag = 'span', type, edit: start }) {
@@ -145,8 +145,9 @@ export function Inline({ value, onSave, placeholder, class: c, long, disabled, l
 
 // ---- states of a page
 export const Empty = ({ icon = 'inbox', title, text, children, small }) => <div class={cx('nothing', small && 'sm')}><Icon n={icon} s={small ? 22 : 30} w={1.5} /><h3>{title}</h3>{text && <p>{text}</p>}{children}</div>;
-export const Oops = ({ e, again }) => <Empty icon="triangle-alert" title={t('This did not load')} text={errText(e, t)}>{again && <Btn onClick={again} icon="rotate-cw">{t('Try again')}</Btn>}</Empty>;
-export const Bones = ({ n = 5, h = 20 }) => <div class="bones" aria-busy="true" aria-label={t('Loading')}>{Array.from({ length: n }, (_, i) => <i key={i} style={{ height: h, width: `${94 - ((i * 17) % 38)}%` }} />)}</div>;
+/** A page that could not be shown. What is not there will not come back by trying again, so that one leads to the start instead. */
+export const Oops = ({ e, again }) => /^(no_(item|project|plan|permission)|not_found)$/.test(e?.code) ? <Empty icon="search-x" title={errText(e, t)}><a class="btn" href="#/">{t('Go to the start')}</a></Empty> : <Empty icon="triangle-alert" title={t('This did not load')} text={errText(e, t)}>{again && <Btn onClick={again} icon="rotate-cw">{t('Try again')}</Btn>}</Empty>;
+export const Bones = ({ n = 5, h = 20 }) => <div class="bones" role="status" aria-busy="true" aria-label={t('Loading')}>{Array.from({ length: n }, (_, i) => <i key={i} style={{ height: h, width: `${94 - ((i * 17) % 38)}%` }} />)}</div>;
 /** done, in progress and to do, as one bar */
 export function Bar({ done = 0, prog = 0, n, h = 6, label }) { const all = n || 0; return <span class="bar" style={{ height: h }} data-tip={label ?? (all ? t('{done} of {n} done', { done, n: all }) : t('Nothing in it yet'))}>{all > 0 && <><i class="d" style={{ width: `${(done / all) * 100}%` }} /><i class="p" style={{ width: `${(prog / all) * 100}%` }} /></>}</span>; }
 export const Copy = ({ text, label = t('Copy'), small = true }) => { const [ok, set] = useState(false); return <Btn small={small} icon={ok ? 'check' : 'copy'} onClick={() => attempt(async () => { await copy(text); set(true); setTimeout(() => set(false), 1600); })}>{ok ? t('Copied') : label}</Btn>; };

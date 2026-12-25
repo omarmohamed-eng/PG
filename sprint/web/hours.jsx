@@ -1,6 +1,6 @@
 // Hours: a week of work written in a table. One person's week can be filled in, a team's can be read.
 import { useState } from 'preact/hooks';
-import { S, api, attempt, cx, fmtDay, fmtMin, fmtWeekday, num, oops, openItem, projects, setQ, t, toast, today, uniq, use, useChanges, useGet, user } from './lib.js';
+import { S, api, attempt, cx, fmtDay, fmtMin, fmtWeekday, num, oops, openItem, projects, setQ, t, toast, today, uniq, use, useChanges, useGet, usePhone, user } from './lib.js';
 import { Avatar, Bones, Btn, Drop, Empty, Ib, Icon, Input, Oops, Person, Pick, Seg } from './ui.jsx';
 import { TypeIcon, projectOpts, userOpts } from './bits.jsx';
 import { FindItem } from './find.jsx';
@@ -14,8 +14,9 @@ const ItemName = ({ r }) => <span class="rowkey"><TypeIcon id={r.typeId} /><a cl
 
 /** rows of time against days. cell(row, day, logs) may draw its own cell. */
 export function Sheet({ rows, days, by = 'person', cell, extra = [], foot }) {
+  const phone = usePhone(), long = days.length > 9, first = phone ? 128 : long ? 170 : 240, each = long ? 60 : phone ? 64 : 86;
   const kinds = by === 'person' ? uniq(rows.map((r) => r.userId)).map((id) => ({ id, name: <Person id={id} />, sort: user(id)?.name || '' })) : [...new Map([...rows, ...extra].map((r) => [r.itemId, r])).values()].map((r) => ({ id: r.itemId, name: <ItemName r={r} />, sort: r.key, r })); const of = (k) => rows.filter((r) => (by === 'person' ? r.userId : r.itemId) === k); kinds.sort((a, b) => sum(of(b.id)) - sum(of(a.id)) || (a.sort < b.sort ? -1 : 1)); const now = today();
-  return <div class="sheetbox"><table class="hours" style={{ minWidth: 240 + days.length * 60 }}><colgroup><col style={{ width: days.length > 9 ? 170 : 'auto' }} />{days.map((d) => <col key={d} style={{ width: days.length > 9 ? undefined : 86 }} />)}<col style={{ width: 76 }} /></colgroup><thead><tr><th>{by === 'person' ? t('Person') : t('Item')}</th>{days.map((d) => <th key={d} class={cx(off(d) && 'off', d === now && 'now')}>{fmtWeekday(d)}<b>{fmtDay(d)}</b></th>)}<th class="tot">{t('Total')}</th></tr></thead><tbody>{kinds.map((k) => { const l = of(k.id); return <tr key={k.id}><th>{k.name}</th>{days.map((d) => { const x = l.filter((r) => r.day === d); return <td key={d} class={cx(off(d) && 'off')}>{cell ? cell(k, d, x) : short(sum(x))}</td>; })}<td class="tot">{short(sum(l.filter((r) => days.includes(r.day))))}</td></tr>; })}{foot}</tbody><tfoot><tr><th>{t('Total')}</th>{days.map((d) => <td key={d}>{short(sum(rows.filter((r) => r.day === d)))}</td>)}<td>{short(sum(rows.filter((r) => days.includes(r.day))))}</td></tr></tfoot></table></div>;
+  return <div class="sheetbox"><table class="hours" style={{ minWidth: first + days.length * each + 76 }}><colgroup><col style={{ width: long || phone ? first : 'auto' }} />{days.map((d) => <col key={d} style={{ width: long ? undefined : each }} />)}<col style={{ width: 76 }} /></colgroup><thead><tr><th>{by === 'person' ? t('Person') : t('Item')}</th>{days.map((d) => <th key={d} class={cx(off(d) && 'off', d === now && 'now')}>{fmtWeekday(d)}<b>{fmtDay(d)}</b></th>)}<th class="tot">{t('Total')}</th></tr></thead><tbody>{kinds.map((k) => { const l = of(k.id); return <tr key={k.id}><th>{k.name}</th>{days.map((d) => { const x = l.filter((r) => r.day === d); return <td key={d} class={cx(off(d) && 'off')}>{cell ? cell(k, d, x) : short(sum(x))}</td>; })}<td class="tot">{short(sum(l.filter((r) => days.includes(r.day))))}</td></tr>; })}{foot}</tbody><tfoot><tr><th>{t('Total')}</th>{days.map((d) => <td key={d}>{short(sum(rows.filter((r) => r.day === d)))}</td>)}<td>{short(sum(rows.filter((r) => days.includes(r.day))))}</td></tr></tfoot></table></div>;
 }
 
 /** The logs of one item on one day, and a line to add more. */

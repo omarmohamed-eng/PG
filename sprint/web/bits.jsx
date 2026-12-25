@@ -21,7 +21,7 @@ export const lateItem = (i) => i.due && !isDone(i) && i.due < today();
 export const Due = ({ i }) => i.due ? <span class={cx('due', lateItem(i) && 'late')}><Icon n="calendar" s={14} />{fmtDay(i.due)}</span> : null;
 export const epicOf = (i) => { let x = S.items.get(i.parentId), n = 0; while (x && n++ < 5) { if (ty(x.typeId)?.level > 0) return x; x = S.items.get(x.parentId); } return null; };
 export const Epic = ({ e }) => e ? <span class="epic" style={{ '--c': hue(e.color), '--bg': tint(e.color)[0], '--fg': tint(e.color)[1] }}><i />{e.summary}</span> : null;
-export const PrMark = ({ pr }) => { if (!pr) return null; const run = pr.checks === 'running', bad = pr.checks === 'failed'; return <a class={cx('pr', pr.state === 'merged' ? 'merged' : bad ? 'bad' : run ? 'run' : pr.checks === 'success' ? 'ok' : '')} href={pr.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} data-tip={`${t('Pull request')} #${pr.num}: ${pr.state === 'merged' ? t('merged') : bad ? t('checks failed') : run ? t('checks running') : pr.state === 'draft' ? t('draft') : pr.state === 'closed' ? t('closed') : pr.checks === 'success' ? t('checks passed') : t('open')}`}><Icon n={pr.state === 'merged' ? 'git-merge' : pr.state === 'closed' ? 'git-pull-request-closed' : 'git-pull-request'} s={15} /><span>#{pr.num}</span></a>; };
+export const PrMark = ({ pr }) => { if (!pr) return null; const run = pr.checks === 'running', bad = pr.checks === 'failed', say = `${t('Pull request')} #${pr.num}: ${pr.state === 'merged' ? t('merged') : bad ? t('checks failed') : run ? t('checks running') : pr.state === 'draft' ? t('draft') : pr.state === 'closed' ? t('closed') : pr.checks === 'success' ? t('checks passed') : t('open')}`; return <a class={cx('pr', pr.state === 'merged' ? 'merged' : bad ? 'bad' : run ? 'run' : pr.checks === 'success' ? 'ok' : '')} href={pr.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} aria-label={say} data-tip={say}><Icon n={pr.state === 'merged' ? 'git-merge' : pr.state === 'closed' ? 'git-pull-request-closed' : 'git-pull-request'} s={15} /><span>#{pr.num}</span></a>; };
 
 // ---- what may be done
 export const can = (i, a) => !!S.projects.get(i.projectId)?.can[a];
@@ -73,7 +73,7 @@ export const labelOpts = (extra = []) => uniq([...extra, ...[...S.items.values()
 export const projectOpts = (list = projects()) => list.map((p) => ({ id: p.id, label: p.name, hint: p.key, words: `${p.name} ${p.key}`, node: <Square p={p} s={20} /> }));
 /** An input for a field that the team added. */
 export function FieldInput({ f, value, onChange, projectId, plain, disabled }) {
-  if (!f) return null; const p = { value, onChange, plain, disabled }; switch (f.kind) {
+  if (!f) return null; const p = { value, onChange, plain, disabled, 'aria-label': f.name }; switch (f.kind) {
     case 'select': return <Pick {...p} options={f.options.map((o) => ({ id: o, label: o }))} clear={!f.required} />;
     case 'multi': return <Pick {...p} multi value={value || []} options={f.options.map((o) => ({ id: o, label: o }))} onChange={(x) => onChange(x.length ? x : null)} />;
     case 'labels': return <Pick {...p} multi value={value || []} options={labelOpts(value || [])} create={(x) => onChange([...(value || []), x])} onChange={(x) => onChange(x.length ? x : null)} />;
@@ -113,7 +113,7 @@ function Transfer({ i, done }) {
 
 /** One line about an item, for lists in every page. */
 export function Line({ i, onClick, end, status = true, face = true, project: proj }) {
-  const it = use(() => S.items.get(i.id)) || i; return <div class="line" role="button" tabIndex={0} onClick={onClick || (() => openItem(it.key))} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) (onClick || (() => openItem(it.key)))(); }}><TypeIcon id={it.typeId} /><Key i={it} /><span class="cut sum" dir="auto">{it.summary}</span>{proj && <span class="mut cut nowrap">{S.projects.get(it.projectId)?.name}</span>}{end}{status && <Status id={it.statusId} />}{face && <Avatar id={it.assigneeId} size={22} />}</div>;
+  const it = use(() => S.items.get(i.id)) || i; return <div class="line" onClick={onClick || (() => openItem(it.key))}><TypeIcon id={it.typeId} /><Key i={it} /><span class="cut sum" dir="auto">{it.summary}</span>{proj && <span class="mut cut nowrap">{S.projects.get(it.projectId)?.name}</span>}{end}{status && <Status id={it.statusId} />}{face && <Avatar id={it.assigneeId} size={22} />}</div>;
 }
 export const matches = (i, q) => { const n = norm(q); return !n || norm(`${i.key} ${i.summary} ${i.labels.join(' ')}`).includes(n); };
 export const nameOf = (kind, v) => ({ status: () => st(v)?.name, type: () => ty(v)?.name, user: () => user(v)?.name || t('Nobody'), sprint: () => sprint(v)?.name || t('Backlog'), release: () => release(v)?.name, component: () => component(v)?.name, team: () => team(v)?.name, project: () => S.projects.get(v)?.name })[kind]?.() || '';
