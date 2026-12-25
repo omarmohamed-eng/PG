@@ -15,31 +15,32 @@ async function invite(token) {
 }
 ACT.demo = async ({ id }) => { await post('/demo-login', { id }); location.hash = ''; await boot(); };
 
-const NAV = () => {
-  const boss = [['today', 'sun', 'النهارده'], ['board', 'calendar-days', 'جدول الحصص'], ['attendance', 'user-check', 'الحضور والغياب'], ['extras', 'repeat', 'الحصص الإضافية'], ['team', 'users', 'المدرسين والمواد'], ['follow', 'clipboard-check', 'زيارات وتحضير'], ['chat', 'message-circle', 'الرسايل']];
-  if (ME.manager) return [...boss, ['money', 'banknote', 'كشف المستحقات'], ['reports', 'chart-column', 'التقارير'], ['setup', 'settings', 'الإعدادات']];
-  if (ME.role === 'supervisor') return [...boss, ['reports', 'chart-column', 'التقارير'], ['my', 'calendar-check', 'يومي']];
-  if (ME.role === 'accountant') return [['money', 'banknote', 'كشف المستحقات'], ['chat', 'message-circle', 'الرسايل'], ['my', 'calendar-check', 'يومي']];
-  return [['my', 'sun', 'النهارده'], ['schedule', 'calendar-days', 'جدولي'], ['chat', 'message-circle', 'الرسايل'], ['me', 'wallet', 'حسابي']];
-};
-const SHORT = { board: 'الجدول', attendance: 'الحضور', extras: 'الإضافي', money: 'الكشف' };
-const isApp = () => ME.role === 'teacher', HIDE = { leaves: 'attendance', me: 'me', notes: 'notes', in: 'in', schedule: 'my' };
+const NAV = () => (isApp() ? [['my', 'sun', 'النهارده'], ['schedule', 'calendar-days', 'جدولي'], ['services', 'layout-grid', 'الخدمات'], ['chat', 'message-circle', nm('chat')], ['me', 'user', 'حسابي']] : pages().map((k) => [k, PAGE[k][0], nm(k)]));
+const HIDE = { leaves: 'attendance', me: 'me', notes: 'notes', in: 'in', schedule: 'my', profile: 'team', services: 'services', handover: 'handover' };
+const home = () => (isApp() ? 'my' : pages()[0]);
+const logo = () => (ME.look.logo ? h`<img src="/api/files/${ME.look.logo}" alt="">` : ic('bell-ring'));
+// القايمة: المهم فوق، والباقي مجموعات بتتفتح وتتقفل، واللي ثبته الشخص في الأول
+let OPENG = JSON.parse(localStorage.getItem('groups') || '[]');
 function shell() {
   document.body.className = isApp() ? 'always' : '';
   const link = ([k, i, l]) => h`<a href="#/${k}" data-nav="${k}">${ic(i)}<span>${l}</span></a>`, n = NAV();
   if (isApp()) return paint($('#app'), h`<main class="app stack" id="view"></main><nav class="tabs-b">${n.map(link)}</nav>`);
-  paint($('#app'), h`<div class="shell"><aside class="side"><div class="brand">${ic('bell-ring')}<span class="f1">جرس</span><button class="btn ic s" data-act="menu" data-close aria-label="إغلاق القايمة">${ic('x')}</button></div><nav>${n.map(link)}</nav><a class="me" href="#/me" data-nav="me">${av(ME.name)}<div><b>${ME.name}</b><small class="sub">${ROLE[ME.role]}</small></div></a></aside>
-    <main class="main"><div class="bar-t"><button class="btn ic only-m" data-act="menu" aria-label="القايمة">${ic('menu')}</button><span class="f1 mut cut">${ME.school.name}</span>${ME.demo && h`<button class="btn s" data-act="logout">${ic('users')}<span>جرّب دور تاني</span></button>`}<button class="btn s" data-act="lang">${raw(LANG === 'ar' ? 'EN' : 'ع')}</button><a class="bell" href="#/notes" aria-label="الإشعارات">${ic('bell')}${ME.unread > 0 && h`<i class="cnt">${ME.unread}</i>`}</a></div><div id="view" class="stack"></div></main></div><nav class="tabs-b">${n.slice(0, 4).map(([k, i, l]) => link([k, i, SHORT[k] || l]))}<button data-act="menu">${ic('menu')}<span>المزيد</span></button></nav>`);
+  const of = (g) => n.filter(([k]) => PAGE[k][2] === g && !ME.mine.pins.includes(k)), pins = n.filter(([k]) => ME.mine.pins.includes(k)), top = of('top');
+  const nav = h`${top.map(link)}${pins.map(link)}${Object.entries(GROUPS).filter(([g]) => g !== 'top' && of(g).length).map(([g, l]) => h`<details name="nav" data-g="${g}" ${raw(OPENG.includes(g) ? 'open' : '')}><summary><span>${l}</span>${ic('chevron-down')}</summary>${of(g).map(link)}</details>`)}`;
+  paint($('#app'), h`<div class="shell"><aside class="side"><div class="brand">${logo()}<span class="f1 nm2">${ME.look.logo ? ME.school.name : 'جرس'}${ME.look.logo ? '' : h`<small class="cut">${ME.school.name}</small>`}</span><button class="btn ic s" data-act="menu" data-close aria-label="إغلاق القايمة">${ic('x')}</button></div><nav>${nav}</nav><a class="me" href="#/me" data-nav="me">${face(ME.name, ME.photo)}<div><b>${ME.name}</b><small class="sub">${ROLE[ME.role]}</small></div></a></aside>
+    <main class="main"><div class="bar-t"><button class="btn ic only-m" data-act="menu" aria-label="القايمة">${ic('menu')}</button><button class="find" data-act="find" aria-label="بحث">${ic('search')}<span>ابحث عن مدرس أو قسم</span><kbd class="ltr">Ctrl K</kbd></button><span class="f1"></span>${ME.demo && h`<button class="btn s" data-act="logout">${ic('users')}<span>جرّب دور تاني</span></button>`}<button class="btn s" data-act="lang">${raw(LANG === 'ar' ? 'EN' : 'ع')}</button><a class="bell" href="#/notes" aria-label="الإشعارات">${ic('bell')}${ME.unread > 0 && h`<i class="cnt">${ME.unread}</i>`}</a></div><div id="view" class="stack"></div></main></div><nav class="tabs-b">${[...top, ...n.filter((x) => !top.includes(x))].filter(([k]) => k !== 'my').slice(0, 4).map(([k, i, l]) => link([k, i, ME.look.names[k] || SHORT[k] || l]))}<button data-act="menu">${ic('menu')}<span>المزيد</span></button></nav>`);
+  for (const d of document.querySelectorAll('.side details')) d.addEventListener('toggle', () => { OPENG = [...document.querySelectorAll('.side details[open]')].map((x) => x.dataset.g); localStorage.setItem('groups', JSON.stringify(OPENG)); });
 }
 ACT.menu = () => $('.side').classList.toggle('open');
 let seq = 0, leave = null, timer = null;
-const go = (o) => { const [p, qs] = location.hash.split('?'), q = new URLSearchParams(qs); for (const [k, v] of Object.entries(o)) if (v) q.set(k, v); else q.delete(k); const s = q.toString(); location.hash = (p || `#/${NAV()[0][0]}`) + (s ? `?${s}` : ''); };
+const go = (o) => { const [p, qs] = location.hash.split('?'), q = new URLSearchParams(qs); for (const [k, v] of Object.entries(o)) if (v) q.set(k, v); else q.delete(k); const s = q.toString(); location.hash = (p || `#/${home()}`) + (s ? `?${s}` : ''); };
 async function route(quiet) {
   if (!ME) return; stopCam();
-  const [path, query] = location.hash.replace(/^#\/?/, '').split('?'), seg = path.split('/'), ok = NAV().map((x) => x[0]);
-  let k = seg[0]; if (!(ok.includes(k) || (HIDE[k] && (k !== 'leaves' || ok.includes('attendance'))))) k = ok[0];
+  const [path, query] = location.hash.replace(/^#\/?/, '').split('?'), seg = path.split('/'), ok = isApp() ? [...pages(), 'my', 'schedule', 'services', 'me'] : pages();
+  let k = seg[0]; if (!(ok.includes(k) || (HIDE[k] && (k !== 'leaves' || ok.includes('attendance'))))) k = home();
+  const tab = isApp() && !NAV().some((x) => x[0] === k) && k !== 'notes' ? 'services' : ok.includes(k) ? k : HIDE[k];
   const my = ++seq, v = $('#view'); if (!v) return;
-  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === (ok.includes(k) ? k : HIDE[k]))); $('.side')?.classList.remove('open');
+  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === tab)); const grp = $(`.side details [data-nav="${tab}"]`)?.closest('details'); if (grp) grp.open = true; $('.side')?.classList.remove('open');
   try {
     const html = await VIEW[k](seg.slice(1), new URLSearchParams(query)); if (my !== seq) return;
     const y = scrollY; paint(v, html); v.classList.toggle('fade', !quiet); scrollTo(0, quiet ? y : 0); leave?.(); leave = null;
@@ -48,21 +49,22 @@ async function route(quiet) {
   } catch (e) { if (my !== seq) return; if (e.status === 401) { ME = null; return login(); } if (quiet && e.offline) return; paint(v, h`<section class="card">${empty(e.offline ? 'wifi-off' : 'circle-alert', e.message)}<div class="center"><button class="btn" data-act="retry">جرّب تاني</button></div></section>`); if (k === 'my' && e.offline) $('.card', v).insertAdjacentHTML('beforeend', `<button class="btn p big mt" data-act="checkin" data-mode="in">${tr('سجّل حضورك من غير نت')}</button>`); }
 }
 ACT.retry = () => route();
+VIEW.services = async () => h`<div class="hi"><h1 class="f1">الخدمات</h1><button class="btn ic s" data-act="find" aria-label="بحث">${ic('search')}</button></div>${tiles()}`;
 refresh = () => route(true);
 async function boot() {
   const inv = /^#\/invite\/(\w+)/.exec(location.hash)?.[1]; if (inv) return invite(inv);
-  try { PUB = await get('/public'); ME = await get('/me'); localStorage.setItem('me', JSON.stringify(ME)); }
+  try { PUB = await get('/public'); ME = await get('/me'); localStorage.setItem('me', JSON.stringify(ME)); useMe(); }
   catch (e) { // من غير نت: التطبيق يفتح باسم آخر واحد دخل عشان يقدر يسجل حضوره
-    ME = null; try { if (e.offline) ME = JSON.parse(localStorage.getItem('me')); } catch { ME = null; }
+    ME = null; try { if (e.offline) { ME = JSON.parse(localStorage.getItem('me')); if (ME) useMe(); } } catch { ME = null; }
     if (!ME) { localStorage.removeItem('me'); return login(); }
   }
   SKEW = ME.now ? ME.now - Date.now() : 0; if (PUB.demo === undefined) SKEW = 0;
   shell(); await route(); flushQueue();
   clearInterval(timer);
   // تحديث لوحده كل نص دقيقة في الشاشات الحية، من غير ما يقاطع حد بيكتب
-  timer = setInterval(async () => { if (!ME || document.hidden || $('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return; const k = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] || NAV()[0][0]; if (['today', 'my', 'board'].includes(k)) { try { const m = await get('/me'); if (m.today !== ME.today) return location.reload(); ME = m; SKEW = m.now - Date.now(); } catch { return; } refresh(); } }, 30000);
+  timer = setInterval(async () => { if (!ME || document.hidden || $('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return; const k = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] || home(); if (['today', 'my', 'board', 'duty'].includes(k)) { try { const m = await get('/me'); if (m.today !== ME.today) return location.reload(); ME = m; SKEW = m.now - Date.now(); } catch { return; } refresh(); } }, 30000);
 }
 document.addEventListener('change', (e) => { const f = CHG[e.target.dataset?.chg]; if (f) f(e.target); });
-addEventListener('hashchange', () => { document.querySelectorAll('dialog').forEach((d) => d.close()); if (/^#\/invite\//.test(location.hash)) boot(); else route(); });
+addEventListener('hashchange', () => { closeAll(); if (/^#\/invite\//.test(location.hash)) boot(); else route(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 boot();

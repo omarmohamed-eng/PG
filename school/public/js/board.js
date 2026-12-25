@@ -6,7 +6,7 @@ VIEW.board = async (_seg, qs) => {
   const open = d.rows.flatMap((r) => r.cells).filter((c) => c?.k === 'open').length;
   const cell = (c) => {
     if (!c) return h`<div class="c e"></div>`;
-    const t = { base: c.merge ? `ومعاه ${c.merge}` : c.subject, extra: 'إضافي', covered: `مع ${(c.by || '').split(' ')[0]}`, offered: 'مستني الرد', open: 'محتاجة مدرس' }[c.k];
+    const t = { base: c.merge ? `ومعاه ${c.merge}` : c.swapped ? `${c.subject} · تبديل` : c.subject, extra: 'إضافي', covered: `مع ${(c.by || '').split(' ')[0]}`, offered: 'مستني الرد', open: 'محتاجة مدرس' }[c.k];
     const body = h`<b>${c.class || c.subject}</b><span>${t}</span>`;
     return c.cover && !(d.day < ME.today) ? h`<button class="c ${c.k}" data-act="pick" data-id="${c.cover}">${body}</button>` : h`<div class="c ${c.k}">${body}</div>`;
   };
@@ -36,6 +36,6 @@ VIEW.extras = async (_s, qs) => {
 };
 ACT.newextra = async () => {
   const s = await get('/staff');
-  ask({ title: 'حصة إضافية من غير غياب', ok: 'سجّل', fields: [{ k: 'user_id', l: 'المدرس', opts: s.list.filter((x) => x.active && ['teacher', 'supervisor'].includes(x.role)).map((x) => [x.id, x.name]), blank: 'اختار', req: 1 }, { k: 'title', l: 'نوع الحصة', ph: 'تقوية، نشاط، مراجعة', req: 1 }, { k: 'day', l: 'اليوم', type: 'date', v: ME.today, req: 1 }, { k: 'period', l: 'الحصة', opts: Array.from({ length: 12 }, (_, i) => [i + 1, `الحصة ${i + 1}`]), blank: 'بعد اليوم الدراسي' }, { k: 'class_id', l: 'الفصل', opts: s.classes.map((c) => [c.id, c.name]), blank: 'من غير فصل' }, { k: 'until', l: 'تتكرر كل أسبوع لحد', type: 'date', hint: 'سيبها فاضية لو مرة واحدة' }],
-    send: (v) => post('/extras', v), done: (r) => { toast(r.skipped.length ? `اتسجلت ${r.n}، و${r.skipped.length} اتسابوا عشان إجازة أو تعارض` : `اتسجلت ${lessons(r.n)}`); refresh(); } });
+  ask({ title: 'حصة إضافية من غير غياب', ok: 'سجّل', fields: [{ k: 'user_id', l: 'المدرس', opts: s.list.filter((x) => x.active && ['teacher', 'supervisor'].includes(x.role)).map((x) => [x.id, x.name]), blank: 'اختار', req: 1 }, ...extraType(), { k: 'day', l: 'اليوم', type: 'date', v: ME.today, req: 1 }, { k: 'period', l: 'الحصة', opts: Array.from({ length: 12 }, (_, i) => [i + 1, `الحصة ${i + 1}`]), blank: 'بعد اليوم الدراسي' }, { k: 'class_id', l: 'الفصل', opts: s.classes.map((c) => [c.id, c.name]), blank: 'من غير فصل' }, { k: 'until', l: 'تتكرر كل أسبوع لحد', type: 'date', hint: 'سيبها فاضية لو مرة واحدة' }],
+    setup: extraSetup, send: (v) => post('/extras', v), done: (r) => { toast(r.skipped.length ? `اتسجلت ${r.n}، و${r.skipped.length} اتسابوا عشان إجازة أو تعارض` : `اتسجلت ${lessons(r.n)}`); refresh(); } });
 };

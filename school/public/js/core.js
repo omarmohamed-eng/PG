@@ -58,7 +58,7 @@ const wday = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString(loc(), { timeZ
 const mName = (m) => new Date(m + '-15T12:00:00Z').toLocaleDateString(loc(), { timeZone: 'UTC', month: 'long', year: 'numeric' });
 const empty = (icon, text) => h`<div class="empty">${ic(icon)}<div>${text}</div></div>`;
 const wa = (phone, text) => { let p = String(phone).replace(/\D/g, ''); if (p.startsWith('0')) p = ME.dial + p.slice(1); return `https://wa.me/${p}?text=${encodeURIComponent(text)}`; };
-const av = (n, c = '') => h`<span class="av ${c}" aria-hidden="true">${String(n || '').trim()[0]}</span>`;
+const av = (n, c = '') => h`<span class="av ${c}" aria-hidden="true">${(String(n || '').trim()[0] || '').replace(/[أإآ]/, 'ا')}</span>`;
 
 // ---------- رسائل ونوافذ ----------
 let toastT;
@@ -68,7 +68,7 @@ function toast(msg) {
   el.textContent = tr(msg); el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 3200);
 }
 function modal(title, body, { foot, wide } = {}) {
-  const d = document.createElement('dialog'); if (wide) d.style.width = 'min(920px, calc(100vw - 24px))';
+  const d = document.createElement('dialog'); if (wide) d.style.width = 'min(920px, calc(100vw / var(--z) - 24px))';
   paint(d, h`<div><header><h2>${title}</h2><button type="button" class="btn ic noprint" data-x aria-label="إغلاق">${ic('x')}</button></header>${body}${foot && h`<footer class="noprint">${foot}</footer>`}</div>`);
   d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-x]')) d.close(); });
   d.addEventListener('close', () => { const t = $('#toast', d); if (t) document.body.append(t); d.remove(); });

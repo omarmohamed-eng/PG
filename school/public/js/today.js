@@ -1,5 +1,6 @@
 // شاشة "النهارده": اللي محتاج قرار أول حاجة
 const VIEW = {};
+const heroImg = () => (ME.look.hero ? `/api/files/${ME.look.hero}` : '/img/school.jpg');
 const FAIL = { declined: 'اعتذر', expired: 'ما ردش', withdrawn: 'اعتذر بعد الموافقة', away: 'غاب', moved: 'اتنقل', offered: 'مستني الرد', accepted: 'وافق' };
 const mins = (iso) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now() - SKEW) / 60000));
 const plural = (n, one, two, few, many) => (n === 1 ? one : n === 2 ? two : n <= 10 ? `${n} ${few}` : `${n} ${many}`);
@@ -8,25 +9,27 @@ const daysN = (n) => plural(n, 'يوم واحد', 'يومين', 'أيام', 'ي�
 const what = (c) => [c.class, c.subject || c.title].filter(Boolean).join(' · ');
 
 VIEW.today = async () => {
-  const d = await get('/today');
+  const [d, o] = await Promise.all([get('/today'), get('/home')]);
   if (d.setup) return startSteps();
   const n = d.open.length, send = d.open.filter((c) => c.status === 'open' && c.best && !c.started).length, st = d.state, here = st.present + st.late;
   const when = d.current ? (d.now < d.current.s ? `الحصة ${d.current.n} تبدأ بعد ${minsN(d.current.s - d.now)}` : `الحصة ${d.current.n} شغالة لحد ${d.current.end}`) : 'اليوم الدراسي خلص';
   const title = d.off ? d.off : n ? (n === 1 ? 'حصة واحدة لسه من غير مدرس' : n === 2 ? 'حصتين لسه من غير مدرس' : `${n} ${n <= 10 ? 'حصص' : 'حصة'} لسه من غير مدرس`) : d.needed ? 'كل حصص الغايبين اتغطت' : 'كل المدرسين في حصصهم';
-  return h`<section class="hero" style="--im:url(/img/school.jpg)"><div>${dm(d.day)} · ${d.off ? 'مفيش دراسة' : when}</div><h1>${title}</h1><p>${d.needed ? h`${d.covered} من ${lessons(d.needed)} اتغطت النهارده${d.lost ? h`، و${d.lost} عدّوا من غير مدرس` : ''}` : 'مفيش حصص محتاجة بديل'}</p>
-      <div class="row wrap"><button class="btn" data-act="voice">${ic('mic')}قول المطلوب بصوتك</button></div></section>
-    ${d.broken && h`<div class="warn r">${ic('triangle-alert')}<div class="f1"><b>${teachersN(st.missing)} ما سجلوش حضور.</b> غالبًا شاشة الباب واقفة، مش غياب.</div><button class="btn s" data-act="allhere">سجّل الكل حاضر</button></div>`}
-    ${n > 0 && h`<section class="card"><header><h2>محتاجة قرارك دلوقتي</h2>${send > 1 && h`<button class="btn p" data-act="sendall">${ic('send')}وزّع الـ ${send} مرة واحدة</button>`}</header>${d.open.map(openRow)}</section>`}
-    ${d.requested.length > 0 && h`<section class="card"><header><h2>مدرسين سجلوا حصص إضافية</h2></header>${d.requested.map((c) => h`<div class="line"><div class="f1"><b>${c.teacher}</b><small class="sub">${what(c)} · ${dm(c.day)}</small></div><button class="btn s" data-act="approve" data-id="${c.id}" data-ok="">رفض</button><button class="btn s p" data-act="approve" data-id="${c.id}" data-ok="1">موافق</button></div>`)}</section>`}
-    ${d.confirm.length > 0 && h`<section class="card"><header><h2>حصص خلصت ومحتاجة تأكيد</h2><span class="mut">من غير تأكيد مش هتتحسب</span></header>${d.confirm.map((c) => h`<div class="line"><div class="f1"><b>${c.teacher}</b><small class="sub">${dm(c.day)}${c.period ? h` · الحصة ${c.period}` : ''} · ${what(c)}</small></div><button class="btn s" data-act="missed" data-id="${c.id}" data-n="${c.teacher}">ما دخلش</button><button class="btn s p" data-act="done" data-id="${c.id}">دخل الحصة</button></div>`)}</section>`}
-    <div class="grid g2"><section class="card"><header><h2>حضور المدرسين</h2><a href="#/attendance">${here} من ${d.total}</a></header>
+  const people = h`<section class="card"><header><h2>حضور المدرسين</h2><a href="#/attendance">${here} من ${d.total}</a></header>
         <div class="split">${[['present', 'ok'], ['late', 'wait'], ['missing', 'miss'], ['absent', 'no'], ['leave', 'off']].map(([k, c]) => st[k] > 0 && h`<i class="${c}" style="flex:${st[k]}"></i>`)}</div>
         <ul class="legend">${[['present', 'حضروا في ميعادهم', 'ok'], ['late', 'اتأخروا', 'wait'], ['missing', 'لسه ماوصلوش', 'miss'], ['absent', 'غايبين', 'no'], ['leave', 'إجازة', 'off']].map(([k, l, c]) => (st[k] > 0 || k === 'present') && h`<li><i class="${c}"></i><span>${l}</span><b>${st[k]}</b></li>`)}</ul>
         ${d.missing.slice(0, 4).map((m) => h`<div class="line"><div class="f1"><b>${m.name}</b><small class="sub">لسه ماوصلش · عنده ${lessons(m.periods)}</small></div><a class="btn s ic" href="tel:${m.phone}" aria-label="اتصال">${ic('phone')}</a><button class="btn s" data-act="absent" data-id="${m.id}" data-n="${m.name}">سجله غايب</button></div>`)}
-        ${d.absent.length > 0 && h`<p class="mut sm" style="margin-top:12px">الغايبين: ${d.absent.join('، ')}</p>`}</section>
-      <section class="card"><header><h2>الحصص الإضافية في ${mName(d.day.slice(0, 7))}</h2>${d.pay && h`<a href="#/money">${lessons(d.pay.count)} · ${mny(d.pay.total)}</a>`}</header>
-        ${d.top.length ? d.top.map((t) => h`<div class="rank">${av(t.name)}<div class="who"><b>${t.name}</b><small class="sub">${t.subject}</small></div><div class="bar"><i style="width:${t.n / d.top[0].n * 100}%"></i></div><b class="num">${lessons(t.n)}</b></div>`) : empty('repeat', 'لسه مفيش حصص إضافية الشهر ده')}</section></div>
-    ${(d.leaves > 0 || d.preps > 0) && h`<div class="grid g2">${d.leaves > 0 && h`<a class="card go" href="#/leaves">${ic('calendar-x')}<b class="f1">طلبات الإجازة والأذون: ${d.leaves} مستنية ردك</b>${ic('chevron-left')}</a>`}${d.preps > 0 && h`<a class="card go" href="#/follow">${ic('clipboard-check')}<b class="f1">التحضير: ${d.preps} مستني مراجعة</b>${ic('chevron-left')}</a>`}</div>`}`;
+        ${d.absent.length > 0 && h`<p class="mut sm" style="margin-top:12px">الغايبين: ${d.absent.join('، ')}</p>`}</section>`;
+  const top = h`<section class="card"><header><h2>الحصص الإضافية في ${mName(d.day.slice(0, 7))}</h2>${d.pay && h`<a href="#/money">${lessons(d.pay.count)} · ${mny(d.pay.total)}</a>`}</header>
+        ${d.top.length ? d.top.map((t) => h`<div class="rank">${av(t.name)}<div class="who"><b>${t.name}</b><small class="sub">${t.subject}</small></div><div class="bar"><i style="width:${t.n / d.top[0].n * 100}%"></i></div><b class="num">${lessons(t.n)}</b></div>`) : empty('repeat', 'لسه مفيش حصص إضافية الشهر ده')}</section>`;
+  return h`<section class="hero" style="--im:url(${heroImg()})"><div>${dm(d.day)} · ${d.off ? 'مفيش دراسة' : when}</div><h1>${title}</h1><p>${d.needed ? h`${d.covered} من ${lessons(d.needed)} اتغطت النهارده${d.lost ? h`، و${d.lost} عدّوا من غير مدرس` : ''}` : 'مفيش حصص محتاجة بديل'}${ME.look.motto ? h`<span class="motto">${ME.look.motto}</span>` : ''}</p>
+      <div class="row wrap"><button class="btn" data-act="voice">${ic('mic')}قول المطلوب بصوتك</button></div></section>
+    ${d.broken && h`<div class="warn r">${ic('triangle-alert')}<div class="f1"><b>${teachersN(st.missing)} ما سجلوش حضور.</b> غالبًا شاشة الباب واقفة، مش غياب.</div><button class="btn s" data-act="allhere">سجّل الكل حاضر</button></div>`}
+    ${n > 0 && h`<section class="card"><header><h2>محتاجة قرارك دلوقتي</h2>${send > 1 && h`<button class="btn p" data-act="sendall">${ic('send')}وزّع الـ ${send} مرة واحدة</button>`}</header>${d.open.map(openRow)}</section>`}
+    ${waitStrip(o)}
+    ${d.requested.length > 0 && h`<section class="card"><header><h2>مدرسين سجلوا حصص إضافية</h2></header>${d.requested.map((c) => h`<div class="line"><div class="f1"><b>${c.teacher}</b><small class="sub">${what(c)} · ${dm(c.day)}</small></div><button class="btn s" data-act="approve" data-id="${c.id}" data-ok="">رفض</button><button class="btn s p" data-act="approve" data-id="${c.id}" data-ok="1">موافق</button></div>`)}</section>`}
+    ${d.confirm.length > 0 && h`<section class="card"><header><h2>حصص خلصت ومحتاجة تأكيد</h2><span class="mut">من غير تأكيد مش هتتحسب</span></header>${d.confirm.map((c) => h`<div class="line"><div class="f1"><b>${c.teacher}</b><small class="sub">${dm(c.day)}${c.period ? h` · الحصة ${c.period}` : ''} · ${what(c)}</small></div><button class="btn s" data-act="missed" data-id="${c.id}" data-n="${c.teacher}">ما دخلش</button><button class="btn s p" data-act="done" data-id="${c.id}">دخل الحصة</button></div>`)}</section>`}
+    ${(d.leaves > 0 || d.preps > 0) && h`<div class="grid g2">${d.leaves > 0 && h`<a class="card go" href="#/leaves">${ic('calendar-x')}<b class="f1">طلبات الإجازة والأذون: ${d.leaves} مستنية ردك</b>${ic('chevron-left')}</a>`}${d.preps > 0 && h`<a class="card go" href="#/follow">${ic('clipboard-check')}<b class="f1">التحضير: ${d.preps} مستني مراجعة</b>${ic('chevron-left')}</a>`}</div>`}
+    <div class="grid g2 top0">${homeCards(o, { people, top })}</div><div class="center"><button class="btn s" data-act="arrange">${ic('layout-grid')}رتّب صفحتك</button></div>`;
 };
 function openRow(c) {
   const tried = c.tried.length > 0 && h`<small class="sub">${c.tried.map((t) => h`${t.name}: ${FAIL[t.state]}`).reduce((a, x) => (a ? h`${a} · ${x}` : x), '')}</small>`;
@@ -76,5 +79,5 @@ ACT.voice = () => {
 };
 function startSteps() {
   const s = [['users', 'ضيف المدرسين', 'الصقهم من Excel مرة واحدة', 'staff'], ['calendar-days', 'ضيف جدول الحصص', 'الصقه من Excel، وهنقولك لو فيه تعارض', 'timetable'], ['clock', 'راجع مواعيد الحصص', 'والإجازات الأسبوعية وسعر الحصة الإضافية', 'rules'], ['qr-code', 'افتح شاشة الباب', 'على تابلت أو موبايل قديم عند باب المدرسة', 'gate']];
-  return h`<section class="hero" style="--im:url(/img/school.jpg)"><div>${ME.school.name}</div><h1>أربع خطوات ونبدأ</h1><p>ابدأ بالمدرسين، والباقي هيمشي ورا بعض.</p></section><section class="card">${s.map(([i, t, x, k], n) => h`<a class="line lnk" href="#/setup/${k}"><span class="av">${n + 1}</span><div class="f1"><b>${t}</b><small class="sub">${x}</small></div>${ic(i)}</a>`)}</section>`;
+  return h`<section class="hero" style="--im:url(${heroImg()})"><div>${ME.school.name}</div><h1>أربع خطوات ونبدأ</h1><p>ابدأ بالمدرسين، والباقي هيمشي ورا بعض.</p></section><section class="card">${s.map(([i, t, x, k], n) => h`<a class="line lnk" href="#/setup/${k}"><span class="av">${n + 1}</span><div class="f1"><b>${t}</b><small class="sub">${x}</small></div>${ic(i)}</a>`)}</section>`;
 }

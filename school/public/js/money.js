@@ -3,7 +3,7 @@ const payLine = (l) => h`<tr><td><b>${dm(l.day)}</b><small>${l.period ? h`الح
 const adjLine = (a) => h`<tr><td><b>تسوية</b><small>${a.teacher}</small></td><td>${a.note}</td><td class="num"><b>${mny(a.amount)}</b></td></tr>`;
 let PAYR = null;
 VIEW.money = async (_s, qs) => {
-  const d = PAYR = await get(`/payroll?month=${qs.get('month') || ''}`), dis = ME.manager ? (await get('/disputes')).list : [];
+  const d = PAYR = await get(`/payroll?month=${qs.get('month') || ''}`), dis = ME.manager && ME.can.pay ? (await get('/disputes')).list : [];
   return h`<div class="top"><div><h1>كشف المستحقات</h1><div class="mut">${mName(d.month)} · ${d.rule === 'above' ? 'بيتحسب اللي فوق النصاب بس' : 'كل حصة إضافية بتتحسب'}</div></div>${monthPick(d.month)}<button class="btn" data-act="csv">${ic('download')}Excel</button><button class="btn" data-act="adjust">${ic('plus')}تسوية</button>${ME.manager && d.canClose && h`<button class="btn p" data-act="closem" data-m="${d.month}">${ic('lock')}اقفل الشهر</button>`}</div>
     ${d.closed ? h`<div class="warn g">${ic('lock')}الشهر ده مقفول، وأي فرق بيتسجل تسوية في الشهر الجديد.</div>` : d.pending > 0 && h`<div class="warn">${ic('triangle-alert')}<span class="f1">${lessons(d.pending)} مستنية تأكيد ومش محسوبة لسه.</span>${ME.manager && h`<a class="btn s" href="#/">راجعها</a>`}</div>`}
     <div class="grid g3"><div class="card kpi"><b>${mny(d.total)}</b><span>إجمالي المستحق</span></div><div class="card kpi"><b>${d.count}</b><span>حصص إضافية اتاخدت</span></div><div class="card kpi"><b>${d.people.length}</b><span>مدرسين ليهم مستحقات</span></div></div>

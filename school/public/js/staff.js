@@ -1,7 +1,7 @@
 // الحضور، الإجازات، فريق المدرسة، والمتابعة (زيارات وتحضير)
 const AST = { present: ['حاضر', 'ok'], late: ['متأخر', 'wait'], absent: ['غايب', 'no'], leave: ['إجازة', 'off'], missing: ['لسه ماوصلش', 'miss'], waiting: ['ميعاده لسه', 'off'], free: ['معندوش حصص', 'off'] };
 const FLG = { offline: 'سجل من غير نت', same_device: 'نفس موبايل زميله', no_out: 'ما سجلش انصراف' };
-const KIND = { sick: 'مرضي', casual: 'عارضة', annual: 'اعتيادية', permission: 'إذن', official: 'مأمورية', unpaid: 'من غير مرتب' };
+const KIND = { ...DEF_KIND };
 const LST = { pending: ['مستني الرد', 'wait'], approved: ['اتوافق', 'ok'], rejected: ['اترفض', 'no'], cancelled: ['اتلغى', 'off'] };
 const attTabs = (on) => h`<div class="seg">${[['attendance', 'الحضور'], ['leaves', 'الإجازات والأذون']].map(([k, l]) => h`<a href="#/${k}" class="${k === on ? 'on' : ''}">${l}</a>`)}</div>`;
 
@@ -22,7 +22,7 @@ const leaveText = (l) => (l.kind === 'permission' ? h`${dm(l.from_day)} · من 
 VIEW.leaves = async () => {
   const d = await get('/leaves?all=1'), wait = d.list.filter((l) => l.status === 'pending'), rest = d.list.filter((l) => l.status !== 'pending');
   return h`<div class="top"><div><h1>الإجازات والأذون</h1><div class="mut">الموافقة بتفتح البديل من بدري</div></div>${ME.manager && h`<button class="btn p" data-act="leavefor">${ic('plus')}سجّل إجازة لمدرس</button>`}</div>${attTabs('leaves')}
-    <section class="card"><header><h2>مستنية رد</h2></header>${wait.length ? wait.map((l) => h`<div class="line">${av(l.name)}<div class="f1"><b>${l.name}</b><small class="sub">${KIND[l.kind]} · ${leaveText(l)}${l.note ? h` · ${l.note}` : ''}</small><small class="sub">${lessons(l.periods)} هتحتاج بديل${['casual', 'annual'].includes(l.kind) ? h` · رصيده ${l.left ? daysN(l.left) : 'خلص'}` : ''}</small>${['casual', 'annual'].includes(l.kind) && l.days > l.left && h`<small class="bad b">الطلب أكبر من الرصيد</small>`}</div>${ME.manager && h`<button class="btn s" data-act="leaveno" data-id="${l.id}" data-n="${l.name}">رفض</button><button class="btn s p" data-act="leaveok" data-id="${l.id}">موافق</button>`}</div>`) : empty('calendar-check', 'مفيش طلبات مستنية')}</section>
+    <section class="card"><header><h2>مستنية رد</h2></header>${wait.length ? wait.map((l) => h`<div class="line">${av(l.name)}<div class="f1"><b>${l.name}</b><small class="sub">${KIND[l.kind]} · ${leaveText(l)}${l.note ? h` · ${l.note}` : ''}</small><small class="sub">${lessons(l.periods)} هتحتاج بديل${l.balance ? h` · رصيده ${l.left ? daysN(l.left) : 'خلص'}` : ''}</small>${l.balance && l.days > l.left && h`<small class="bad b">الطلب أكبر من الرصيد</small>`}</div>${ME.can.leave && l.user_id !== ME.id && h`<button class="btn s" data-act="leaveno" data-id="${l.id}" data-n="${l.name}">رفض</button><button class="btn s p" data-act="leaveok" data-id="${l.id}">موافق</button>`}</div>`) : empty('calendar-check', 'مفيش طلبات مستنية')}</section>
     <section class="card"><header><h2>اللي فات</h2></header>${rest.length ? rest.map((l) => h`<div class="line"><div class="f1"><b>${l.name}</b><small class="sub">${KIND[l.kind]} · ${leaveText(l)}${l.decided ? h` · ${l.decided}` : ''}</small></div><span class="pill ${LST[l.status][1]}">${LST[l.status][0]}</span>${ME.manager && l.status === 'approved' && l.to_day >= ME.today && h`<button class="btn s d" data-act="leavex" data-id="${l.id}">الغي</button>`}</div>`) : empty('calendar', 'لسه مفيش')}</section>`;
 };
 ACT.leaveok = async ({ id }) => { await post(`/leaves/${id}/decide`, { ok: 1 }); toast('اتوافق، والحصص بتدور على بديل'); refresh(); };
@@ -35,7 +35,7 @@ ACT.leavefor = async () => { const s = await get('/staff'); ask({ title: 'إجا
 // ---------- فريق المدرسة ----------
 const NOW = { absent: ['غايب', 'no'], leave: ['إجازة', 'off'], missing: ['لسه ماوصلش', 'miss'], free: ['فاضي دلوقتي', 'ok'], late: ['متأخر', 'wait'] };
 const nowPill = (n) => (!n ? '' : n[0] === 'class' ? h`<span class="pill off">في ${n[1]}</span>` : n[0] === 'extra' ? h`<span class="pill src">إضافي في ${n[1]}</span>` : h`<span class="pill ${NOW[n[0]][1]}">${NOW[n[0]][0]}</span>`);
-const ROLE = { principal: 'مدير', deputy: 'وكيل', supervisor: 'مشرف مادة', teacher: 'مدرس', accountant: 'حسابات' };
+const ROLE = { ...DEF_ROLE };
 let TEAM = null;
 VIEW.team = async (_s, qs) => {
   const d = TEAM = await get('/staff'), sub = qs.get('subject'), heads = new Map();
@@ -50,7 +50,7 @@ VIEW.team = async (_s, qs) => {
 ACT.person = ({ id }) => {
   const x = TEAM.list.find((p) => p.id === Number(id));
   modal(x.name, h`<dl class="kv"><dt>الوظيفة</dt><dd>${ROLE[x.role]}</dd><dt>الموبايل</dt><dd class="ltr">${x.phone}</dd>${x.subjects.length > 0 && h`<dt>المواد</dt><dd>${x.subjects.map((b) => b.name).join('، ')}</dd>`}<dt>حصصه في الأسبوع</dt><dd>${x.load} من نصاب ${x.nisab}</dd><dt>إضافي الشهر ده</dt><dd>${x.extra}${x.can_extra ? '' : ' · معفي'}</dd></dl>
-    <div class="row wrap mt"><a class="btn" href="tel:${x.phone}">${ic('phone')}اتصال</a><a class="btn" target="_blank" rel="noopener" href="${wa(x.phone, '')}">${ic('message-circle')}واتساب</a>${x.id !== ME.id && x.active && h`<a class="btn" href="#/chat/d:${Math.min(ME.id, x.id)}:${Math.max(ME.id, x.id)}">${ic('send')}رسالة</a>`}${ME.role !== 'accountant' && x.load > 0 && x.id !== ME.id && h`<button class="btn" data-act="newvisit" data-id="${x.id}">${ic('clipboard-check')}زيارة صفية</button>`}</div>
+    <div class="row wrap mt"><a class="btn" href="tel:${x.phone}">${ic('phone')}اتصال</a><a class="btn" target="_blank" rel="noopener" href="${wa(x.phone, '')}">${ic('message-circle')}واتساب</a>${ME.role !== 'accountant' && h`<a class="btn" href="#/profile/${x.id}">${ic('user')}ملفه</a>`}${x.id !== ME.id && x.active && h`<a class="btn" href="#/chat/d:${Math.min(ME.id, x.id)}:${Math.max(ME.id, x.id)}">${ic('send')}رسالة</a>`}${ME.role !== 'accountant' && x.load > 0 && x.id !== ME.id && h`<button class="btn" data-act="newvisit" data-id="${x.id}">${ic('clipboard-check')}زيارة صفية</button>`}</div>
     ${ME.manager && h`<div class="row wrap mt">${x.active ? h`<button class="btn" data-act="edit" data-id="${x.id}">${ic('pencil')}تعديل</button><button class="btn" data-act="invite" data-id="${x.id}">${ic('link')}رابط الدخول</button>${x.id !== ME.id && h`<button class="btn d" data-act="leaver" data-id="${x.id}">ساب المدرسة</button>`}` : h`<button class="btn" data-act="back" data-id="${x.id}">رجّعه</button>`}</div>`}`);
 };
 function personForm(x) {

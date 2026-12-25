@@ -153,6 +153,7 @@ function createApp(db = open(), opts = {}) {
       subjects: u.role === 'supervisor' ? q('SELECT id, name FROM subjects WHERE supervisor_id = ?').all(u.id) : [],
       teaches: !!q('SELECT 1 FROM slots WHERE teacher_id = ? AND (to_day IS NULL OR to_day >= ?)').get(u.id, l.day) || u.role === 'teacher',
       look: look(s), can: Object.fromEntries(Object.keys(makePrefs.PERMS).map((k) => [k, F.allowed(s, u, k)])), mine: F.mine(u),
+      photo: q('SELECT photo FROM profiles WHERE user_id = ?').get(u.id)?.photo ?? null,
       unread: q('SELECT COUNT(*) n FROM notes WHERE user_id = ? AND read_at IS NULL').get(u.id).n,
     });
   });
