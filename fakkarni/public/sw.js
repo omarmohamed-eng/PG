@@ -1,6 +1,6 @@
 // التطبيق بيفتح من غير نت: ملفات الشكل محفوظة، والبيانات محفوظة متشفرة في الجهاز.
-const V = 'fk-2';
-const CORE = ['/', '/app.css', '/app.js', '/core.js', '/calc.js', '/icons.js', '/native.js', '/push.js', '/manifest.webmanifest', '/img/icon-192.png',
+const V = 'fk-3';
+const CORE = ['/', '/app.css', '/app.js', '/core.js', '/calc.js', '/icons.js', '/native.js', '/push.js', '/widget.js', '/manifest.webmanifest', '/img/icon-192.png',
   ...['arabic', 'latin'].flatMap((s) => [400, 500, 600, 700].map((w) => `/fonts/readex-${s}-${w}.woff2`))];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(V).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== V).map((x) => caches.delete(x)))).then(() => self.clients.claim())));

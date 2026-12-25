@@ -24,6 +24,7 @@ export function schedule(list) {
     await L.schedule({ notifications: list.slice(0, 60).map((n, i) => ({ id: i + 1, title: n.title, body: n.body, channelId: 'renewals', schedule: { at: n.at, allowWhileIdle: true } })) });
   }).catch((e) => console.error('notify', e));
 }
+export const setWidget = (data) => { if (native) P().FakkarniWidget?.set({ data: data ? JSON.stringify(data) : '' }).catch(() => {}); };
 export async function saveFile(name, type, text) {
   if (native) {
     const r = await P().Filesystem.writeFile({ path: name, data: text, directory: 'CACHE', encoding: 'utf8' });

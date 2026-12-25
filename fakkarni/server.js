@@ -19,7 +19,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const b64 = (min, max) => (v) => typeof v === 'string' && v.length >= min && v.length <= max && /^[A-Za-z0-9+/=]+$/.test(v);
-const isSalt = b64(20, 64), isAuth = b64(40, 64), isWrap = b64(60, 200), isVault = b64(20, MAX_BODY), isPush = b64(120, 4000);
+const isSalt = b64(20, 64), isAuth = b64(40, 64), isWrap = b64(60, 200), isVault = b64(20, MAX_BODY), isPush = b64(120, 4000), isWidget = b64(40, 12000);
 const isEmail = (v) => typeof v === 'string' && v.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -31,6 +31,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), rates = true, pus
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
     CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, auth TEXT NOT NULL, wrap TEXT NOT NULL, rec_auth TEXT NOT NULL, rec_wrap TEXT NOT NULL, vault TEXT, version INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS widgets(id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);`);
   const kv = {
     get: (k) => { const r = db.prepare('SELECT v FROM kv WHERE k=?').get(k); return r ? JSON.parse(r.v) : null; },
@@ -101,6 +102,22 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), rates = true, pus
       need(goodEndpoint(b.endpoint) && Array.isArray(b.jobs) && b.jobs.length <= 60);
       need(b.jobs.every((j) => j && Number.isInteger(j.at) && j.at > now - DAY && j.at < now + 400 * DAY && isPush(j.body)));
       pusher.save(u.id, b.endpoint, b.jobs);
+      return { ok: true };
+    },
+    // ملخص الويدجت متشفر بمفتاح مش عندنا. الرابط بيتعرف برقم سري بنحفظ بصمته بس.
+    'GET /api/widget': (req) => {
+      limit(`wid:${ipOf(req)}`, 600, 900e3);
+      const w = db.prepare('SELECT body FROM widgets WHERE id=?').get(sha((/^Bearer ([a-f0-9]{48})$/.exec(req.headers.authorization || '') || [])[1] || ''));
+      if (!w) throw new HttpError(404, 'no_widget');
+      return { body: w.body };
+    },
+    'POST /api/widget': async (req) => {
+      const u = userOf(req), b = await body(req);
+      limit(`widp:${u.id}`, 200, 3600e3);
+      need(b.id === '' || (typeof b.id === 'string' && /^[a-f0-9]{48}$/.test(b.id) && isWidget(b.body)));
+      if (b.id && db.prepare('SELECT 1 FROM widgets WHERE id=? AND user_id<>?').get(sha(b.id), u.id)) throw new HttpError(409, 'conflict');
+      db.prepare('DELETE FROM widgets WHERE user_id=?').run(u.id);
+      if (b.id) db.prepare('INSERT INTO widgets VALUES(?,?,?)').run(sha(b.id), u.id, b.body);
       return { ok: true };
     },
     'POST /api/salt': async (req) => {

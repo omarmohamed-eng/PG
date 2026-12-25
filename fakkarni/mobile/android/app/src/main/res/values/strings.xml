@@ -4,4 +4,6 @@
     <string name="title_activity_main">فكرني</string>
     <string name="package_name">co.digitell.fakkarni</string>
     <string name="custom_url_scheme">co.digitell.fakkarni</string>
+    <string name="widget_about">أقرب تجديدات والفاضل معاك</string>
+    <string name="widget_empty">افتح فكرني مرة عشان المواعيد تظهر هنا</string>
 </resources>
