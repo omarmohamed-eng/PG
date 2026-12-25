@@ -21,6 +21,15 @@ test('import merges the same company and keeps what the team wrote', (t) => {
   assert.equal(r.merged, 1); const c = co(db, 1);
   assert.equal(c.pitch, 'edited'); assert.equal(c.notes, 'mine'); assert.equal(c.status, 'interested'); assert.equal(c.email, 'a@shop1.sa');
 });
+test('list ids match a renamed company, and two ids stay apart on a shared phone', (t) => {
+  const { db, core } = setup(t);
+  core.importRows([{ name: 'Noor Trading', country: 'قطر', phones: '+97440001111', source_id: 'dt-1' }]);
+  const r = core.importRows([{ name: 'Al Noor Group', country: 'قطر', source_id: 'dt-1', 'الفروع المرصودة': '4', 'السوشيال': 'https://www.facebook.com/1', 'نبدأ بيهم': 'نعم' }, { name: 'Noor Bakery', country: 'قطر', phones: '+97440001111', source_id: 'dt-2' }]);
+  assert.deepEqual([r.added, r.merged], [1, 1]);
+  const c = db.get("SELECT * FROM companies WHERE source_id='dt-1'");
+  assert.deepEqual([c.name, c.branches, c.social, c.tier], ['Noor Trading', 4, 'https://www.facebook.com/1', 1]);
+});
+
 test('a shared phone alone never merges two companies', (t) => {
   const { core } = setup(t);
   const r = core.importRows([row(1, { 'الشركة': 'Blue Cafe' }), row(1, { 'الشركة': 'Red Optics', 'الموقع': 'red.sa' }), row(1, { 'الشركة': 'Blue Roastery', 'الموقع': '' })]);

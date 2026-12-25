@@ -2,6 +2,8 @@
 
 In-house customer follow-up and sales system: a daily call list per person, a file for every company, deals, quotes the client opens and accepts online, step-by-step follow-ups, automatic rules, forecast and reports. Arabic, works on phone and computer.
 
+Customisable from Settings, no code needed: own fields, tags, statuses, call results, call scripts, pipelines with a checklist per stage, products, roles and permissions, automatic rules, sharing out, score rules, public forms, the order of the company page, and each person's theme, menu, columns and dashboards. After the sale: contracts, payments and renewals.
+
 - Node 22.13+, no npm packages. Data is one SQLite file in `DATA_DIR` (default `./data`).
 - Run: `node server.js`. Tests: `npm test`.
 - Settings: copy `.env.example` to `.env`.
@@ -17,11 +19,17 @@ Company lists are never stored in this repository. Load one from Settings-level 
     docker cp companies.csv digitell-sales:/tmp/companies.csv
     docker exec digitell-sales node tools/import.js /tmp/companies.csv
 
-Loading the same list again is safe: existing companies are matched by name and country, then website, then phone plus a shared name word. Whatever the team wrote is kept.
+Loading the same list again is safe: existing companies are matched by list id, then name and country, then website, then phone plus a shared name word. Whatever the team wrote is kept. The app takes files up to 60 MB; split a larger list into parts of about 9,000 rows and load them with `tools/import.js` so the container stays inside its memory limit.
 
 ## Backup
 
 A copy of the database is made every day in `data/backups`, last 14 kept. To go back: stop the container, replace `data/sales.db` with a copy, delete `data/sales.db-wal` and `data/sales.db-shm`, start it.
+
+Uploaded files are in `data/files` and are not part of that copy.
+
+## Other programs
+
+Settings > الربط makes a key for reading and adding companies, deals, tasks, quotes, payments and contracts under `/api/`, sent as `Authorization: Bearer <key>`.
 
 ## Rules worth knowing
 

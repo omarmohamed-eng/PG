@@ -62,6 +62,7 @@ function open(file) {
     set(k, v) { st('INSERT INTO settings VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, JSON.stringify(v)); },
   };
   seed(db);
+  require('./lib/schema').upgrade(db);
   return db;
 }
 
@@ -88,7 +89,7 @@ function seed(db) {
       ['مهتم ومحدش كلمه 5 أيام: فكر المسؤول', 'quiet', { days: 5 }, { type: 'notify', text: 'مهتمين ومحدش كلمهم من 5 أيام' }],
     ].forEach(([name, trigger, cond, action]) => db.insert('rules', { name, trigger, cond: JSON.stringify(cond), action: JSON.stringify(action) }));
     db.set('company', { name: 'DigiTell', currency: 'SAR', vat: 0, target: 0, quoteDays: 14, quoteNote: '' });
-    db.set('score', { tier1: 50, tier2: 30, tier3: 15, tier4: 0, mobile: 12, phone: 8, email: 5, egyptSure: 20, egyptHint: 8, agency: 15, tool: 15, big: 8, mid: 5, siteCheck: -8 });
+    db.set('score', { tier1: 50, tier2: 30, tier3: 15, tier4: 0, mobile: 12, phone: 8, email: 5, egyptSure: 20, egyptHint: 8, agency: 15, tool: 15, big: 8, mid: 5, chain: 10, siteCheck: -8 });
   });
 }
 module.exports = { open };
