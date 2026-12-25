@@ -8,8 +8,12 @@ permissions:
   contents: read
 jobs:
   ios:
-    # أجهزة arm64 كانت مزحومة ومابتستلمش الشغل، فبنستخدم Intel
-    runs-on: macos-15-intel
+    # أكتر من نوع جهاز، لأن GitHub ساعات مابيوفرش نوع منهم
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
       run:
@@ -24,6 +28,17 @@ jobs:
       # من غير توقيع: بيتأكد إن مشروع الآيفون بيتبني. النشر محتاج حساب Apple Developer.
       - run: xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
         working-directory: fakkarni/mobile/ios/App
+      # ملف للآيفون الحقيقي من غير توقيع: لازم يتوقع بحساب Apple قبل ما ينزل على الجهاز
+      - name: Unsigned app for a real iPhone
+        working-directory: fakkarni/mobile/ios/App
+        run: |
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" && cp -R build/Build/Products/Release-iphoneos/App.app "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa" && zip -qry ../fakkarni-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fakkarni-ipa-${{ matrix.os }}
+          path: ${{ runner.temp }}/fakkarni-unsigned.ipa
       - name: Open it on a simulator
         working-directory: fakkarni/mobile/ios/App
         run: |
@@ -37,5 +52,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: iphone-screen
+          name: iphone-screen-${{ matrix.os }}
           path: ${{ runner.temp }}/iphone.png
