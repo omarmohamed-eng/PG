@@ -49,7 +49,37 @@ CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, booking_id INTEGER NO
   kind TEXT NOT NULL, due INTEGER NOT NULL, for_start INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'waiting', tries INTEGER NOT NULL DEFAULT 0,
   error TEXT NOT NULL DEFAULT '', sent INTEGER);
 CREATE INDEX IF NOT EXISTS outbox_due ON outbox(state, due);
+CREATE TABLE IF NOT EXISTS seasons (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, from_date TEXT NOT NULL, to_date TEXT NOT NULL, weekly TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS closed (date TEXT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS links (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, type_id INTEGER NOT NULL REFERENCES types(id) ON DELETE CASCADE, name TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '', company TEXT NOT NULL DEFAULT '', max_uses INTEGER NOT NULL DEFAULT 1, uses INTEGER NOT NULL DEFAULT 0, exp INTEGER, created_by INTEGER, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS polls (id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', type_id INTEGER NOT NULL REFERENCES types(id) ON DELETE CASCADE,
+  options TEXT NOT NULL, booking_id INTEGER, created_by INTEGER NOT NULL, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS votes (poll_id INTEGER NOT NULL REFERENCES polls(id) ON DELETE CASCADE, email TEXT NOT NULL COLLATE NOCASE, name TEXT NOT NULL, tz TEXT NOT NULL, lang TEXT NOT NULL, choices TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (poll_id, email));
+CREATE TABLE IF NOT EXISTS waitlist (id INTEGER PRIMARY KEY, type_id INTEGER NOT NULL REFERENCES types(id) ON DELETE CASCADE, date TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL COLLATE NOCASE, phone TEXT NOT NULL DEFAULT '',
+  tz TEXT NOT NULL, lang TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'waiting', tries INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS rules (id INTEGER PRIMARY KEY, name TEXT NOT NULL, trigger TEXT NOT NULL, delay INTEGER NOT NULL DEFAULT 0, type_id INTEGER REFERENCES types(id) ON DELETE CASCADE, action TEXT NOT NULL, config TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, rule_id INTEGER NOT NULL REFERENCES rules(id) ON DELETE CASCADE, booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE, due INTEGER NOT NULL, for_start INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'waiting', tries INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', done INTEGER);
+CREATE INDEX IF NOT EXISTS runs_due ON runs(state, due);
+CREATE TABLE IF NOT EXISTS clients (email TEXT PRIMARY KEY COLLATE NOCASE, tags TEXT NOT NULL DEFAULT '[]', note TEXT NOT NULL DEFAULT '', blocked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS notices (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, booking_id INTEGER, text TEXT NOT NULL, start INTEGER, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS notices_user ON notices(user_id, created);
+CREATE TABLE IF NOT EXISTS visits (day TEXT NOT NULL, type_id INTEGER NOT NULL REFERENCES types(id) ON DELETE CASCADE, source TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, type_id, source));
 `);
+  // Columns added after the first release. Each runs once on an older database.
+  const columns = {
+    users: ["bio TEXT NOT NULL DEFAULT ''", "bio_en TEXT NOT NULL DEFAULT ''", "color TEXT NOT NULL DEFAULT ''", 'feed_key TEXT', "tasks_name TEXT NOT NULL DEFAULT ''"],
+    types: ["places TEXT NOT NULL DEFAULT '[]'", "durations TEXT NOT NULL DEFAULT '[]'", "design TEXT NOT NULL DEFAULT '{}'", "form TEXT NOT NULL DEFAULT '{}'", "thanks TEXT NOT NULL DEFAULT '{}'", 'hours TEXT',
+      'approval INTEGER NOT NULL DEFAULT 0', 'guests INTEGER NOT NULL DEFAULT 0', 'repeat_max INTEGER NOT NULL DEFAULT 0', 'client_max INTEGER NOT NULL DEFAULT 0', 'weekly_max INTEGER NOT NULL DEFAULT 0',
+      "from_date TEXT NOT NULL DEFAULT ''", "to_date TEXT NOT NULL DEFAULT ''", 'waitlist INTEGER NOT NULL DEFAULT 0', 'secret INTEGER NOT NULL DEFAULT 0', 'rating INTEGER NOT NULL DEFAULT 0'],
+    type_hosts: ['weight INTEGER NOT NULL DEFAULT 1'],
+    bookings: ["place_kind TEXT NOT NULL DEFAULT ''", "place_detail TEXT NOT NULL DEFAULT ''", "guests TEXT NOT NULL DEFAULT '[]'", 'waiting INTEGER NOT NULL DEFAULT 0', 'series TEXT', 'rating INTEGER', "rating_note TEXT NOT NULL DEFAULT ''"],
+  };
+  for (const [table, list] of Object.entries(columns)) {
+    const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+    for (const c of list) if (!have.has(c.split(' ')[0])) db.exec(`ALTER TABLE ${table} ADD COLUMN ${c}`);
+  }
   const cache = new Map();
   const q = (sql) => { let s = cache.get(sql); if (!s) cache.set(sql, s = db.prepare(sql)); return s; };
   return {

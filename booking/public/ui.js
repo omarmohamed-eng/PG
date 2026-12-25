@@ -42,6 +42,26 @@ export function zones(sel) {
 export const face = (p, size) => (p.photo ? `<img class="av" src="${esc(p.photo)}" alt="" width="${size}" height="${size}" style="width:${size}px;height:${size}px">`
   : `<span class="av" aria-hidden="true" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px">${esc((L(p, 'name') || '?').trim()[0])}</span>`);
 
+// ---- page design, shared by the booking page and the designer
+export const THEMES = {
+  night: { name: ['ليلي', 'Night'], bg: '#1B2230', panel: '#0E1626', ink: '#F4F1EA', soft: '#C3CAD6', card: '#28344B', accent: '#E9C58B' },
+  paper: { name: ['أبيض', 'Paper'], light: true, bg: '#F1F3F7', panel: '#FFFFFF', ink: '#1B2230', soft: '#56617A', card: '#E6EAF1', accent: '#2456C7' },
+  sand: { name: ['رملي', 'Sand'], light: true, bg: '#F3EADB', panel: '#FDF8EF', ink: '#3A2A1C', soft: '#745E4B', card: '#EADCC6', accent: '#A84B25' },
+  forest: { name: ['غابة', 'Forest'], bg: '#0C1D16', panel: '#11291F', ink: '#EFF6EF', soft: '#B7CDBF', card: '#1E3E30', accent: '#C9E07C' },
+  ocean: { name: ['بحر', 'Ocean'], bg: '#071E2E', panel: '#0A2A3F', ink: '#EAF6FB', soft: '#AECBDA', card: '#164059', accent: '#6AD5E8' },
+  plum: { name: ['برقوقي', 'Plum'], bg: '#1D0F26', panel: '#2A1636', ink: '#F9EFF9', soft: '#D2BBD8', card: '#432655', accent: '#F2A9CB' },
+};
+export const FONTS = { readex: ['Readex', 'Readex'], cairo: ['Cairo', 'Cairo'], plex: ['Plex', 'IBM Plex'], alexandria: ['Alexandria', 'Alexandria'] };
+export const CORNERS = { soft: 1, round: 1.7, sharp: 0.25 };
+export const onColor = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); return (r * 299 + g * 587 + b * 114) / 1000 > 140 ? '#1B2230' : '#FFFFFF'; };
+export const coverUrl = (c, small) => (String(c).startsWith('/') ? c : `/img/${small ? 'thumb/' : ''}${c}.jpg`);
+export function applyDesign(d = {}, el = document.documentElement) {
+  const t = THEMES[d.theme] || THEMES.night, accent = d.accent || t.accent, s = el.style;
+  for (const [k, v] of Object.entries({ bg: t.bg, panel: t.panel, ink: t.ink, soft: t.soft, dim: t.soft, card: t.card, card2: t.card, line: `color-mix(in srgb, ${t.ink} 14%, transparent)`, gold: accent, dark: onColor(accent), rr: CORNERS[d.corners] || 1, font: (FONTS[d.font] || FONTS.readex)[0], shade: `${d.shade ?? 70}%`, bad: t.light ? '#A3271A' : '#F2A093' })) s.setProperty(`--${k}`, v);
+  s.colorScheme = t.light ? 'light' : 'dark'; el.dataset.layout = d.layout || 'side';
+}
+export const PLACE = { meet: ['video', 'Google Meet', 'Google Meet'], phone: ['phone', 'مكالمة على جوالك', 'A call to your phone'], whatsapp: ['message-circle', 'مكالمة واتساب', 'WhatsApp call'], place: ['map-pin', 'مقابلة', 'In person'], link: ['link', 'اجتماع أونلاين', 'Online meeting'] };
+
 export class Fail extends Error { constructor(code, status, detail) { super(code); this.code = code; this.status = status; this.detail = detail; } }
 export async function api(path, method = 'GET', body) {
   let r;
@@ -62,6 +82,11 @@ const WORDS = {
   place: ['اكتب العنوان.', 'Enter the address.'], has_bookings: ['عليه مواعيد. اقفله بدل ما تمسحه.', 'It has meetings. Turn it off instead of deleting it.'], in_route: ['مستخدم في أسئلة التوجيه. شيله من هناك الأول.', 'It is used by a routing question. Remove it there first.'], hours: ['راجع الساعات: البداية قبل النهاية ومن غير تداخل.', 'Check the hours: start before end, with no overlap.'],
   date: ['راجع التاريخ. أقصى مدة 60 يوم.', 'Check the dates. The limit is 60 days.'], email_used: ['الإيميل ده مضاف قبل كده.', 'That email was already added.'], self: ['ماينفعش تشيل صلاحيتك بنفسك.', 'You cannot remove your own access.'], photo: ['الصورة لازم تكون JPG أو PNG.', 'The picture must be a JPG or PNG.'], options: ['محتاج اختيارين على الأقل، وكل اختيار له نص ونوع اجتماع.', 'Add at least two choices, each with text and a meeting type.'],
   smtp: ['سيرفر الإيميل رفض.', 'The mail server refused.'], smtp_host: ['راجع بيانات سيرفر الإيميل.', 'Check the mail server details.'], smtp_from: ['اكتب إيميل المرسل.', 'Enter the sender address.'], smtp_port: ['المنفذ 465 أو 587.', 'Use port 465 or 587.'], meet_link: ['الرابط لازم يبدأ بـ https.', 'The link must start with https.'], code: ['كود التركيب غلط.', 'Wrong setup code.'], setup_off: ['حدد SETUP_CODE على السيرفر الأول.', 'Set SETUP_CODE on the server first.'],
+  blocked: ['مش قادرين نكمّل الحجز. كلّمنا مباشرة.', 'We cannot complete this booking. Please contact us directly.'], client_max: ['وصلت لأقصى عدد مواعيد جاية من النوع ده.', 'You have reached the most upcoming meetings of this kind.'], link_used: ['الرابط ده اتستخدم أو وقته خلص. اطلب رابط جديد.', 'This link was used or has expired. Ask for a new one.'],
+  mins: ['راجع مدد الاجتماع. لحد 5 مدد إضافية، والجماعي مدة واحدة.', 'Check the lengths. Up to 5 extra, and one for groups.'], guests: ['راجع إيميلات الضيوف وعددهم.', 'Check the guest emails and how many there are.'], company_name: ['اكتب اسم الشركة.', 'Enter your company.'], repeat: ['عدد مرات التكرار مش مسموح.', 'That many repeats is not allowed.'],
+  place_link: ['رابط الاجتماع لازم يبدأ بـ https.', 'The meeting link must start with https.'], one_place: ['الاجتماع الجماعي له مكان واحد.', 'A group meeting has one place.'], when: ['السؤال المشروط لازم يعتمد على اختيار في سؤال قبله.', 'A conditional question must follow a choice in an earlier question.'], thanks_link: ['زرار بعد الحجز محتاج رابط يبدأ بـ https.', 'The button after booking needs an https link.'], thanks: ['رسالة الشكر طويلة شوية.', 'The thank-you text is too long.'],
+  same_host: ['الميعاد عنده فعلاً.', 'They already have this meeting.'], poll: ['اختار من 2 لـ 12 ميعاد جاي.', 'Pick 2 to 12 future times.'], no_votes: ['محدش اختار الميعاد ده.', 'Nobody picked that time.'], voted: ['الإيميل ده صوّت قبل كده.', 'This email already voted.'], pick: ['اختار ميعاد واحد على الأقل.', 'Pick at least one time.'], dates: ['راجع التاريخ. أقصى مدة سنة.', 'Check the dates. The limit is a year.'],
+  hook: ['الرابط لازم يبدأ بـ https.', 'The address must start with https.'], subject: ['اكتب عنوان الرسالة.', 'Enter a subject.'], body: ['اكتب نص الرسالة.', 'Enter the message.'], tag: ['اكتب الوسم، لحد 40 حرف و12 وسم.', 'Enter a tag, up to 40 characters and 12 tags.'], token: ['اكتب المفتاح من صفحة حسابك في Tasks.', 'Enter the key from your Tasks profile.'], stars: ['اختار عدد النجوم.', 'Pick the stars.'], cover_used: ['الصورة مستخدمة في رابط. غيّرها هناك الأول.', 'A link uses this picture. Change it there first.'], design: ['راجع إعدادات الشكل.', 'Check the design settings.'],
   title: ['اكتب العنوان.', 'Enter a title.'], question: ['اكتب السؤال.', 'Enter the question.'],
 };
 export const say = (e) => { const w = WORDS[e.code]; if (!w && !e.code) console.error(e); return (w ? T(...w) : T('راجع البيانات وجرّب تاني.', 'Check the details and try again.')) + (e.detail ? ` (${e.detail})` : ''); };
