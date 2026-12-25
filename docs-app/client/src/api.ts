@@ -16,24 +16,32 @@ export const getJson = async (url: string) => { try { return await read(await fe
 export const call = <T = any>(method: string, args: any = {}): Promise<T> => post('/api/m/' + method, args)
 
 export interface Up { id: string; url: string; name: string; size: number; mime: string }
-export function upload(f: File | Blob, o: { page?: string | null; ws: string; name?: string; on?: (p: number) => void }): Promise<Up> {
+/** Sends a file's bytes as they are, saying how much has gone. */
+export function send(url: string, f: Blob, o: { on?: (sent: number) => void; hold?: (x: XMLHttpRequest) => void } = {}): Promise<any> {
   return new Promise((ok, no) => {
     const x = new XMLHttpRequest()
-    const name = o.name || (f as File).name || 'file'
-    x.open('POST', `/api/upload?ws=${o.ws}&name=${encodeURIComponent(name)}${o.page ? '&page=' + o.page : ''}`)
+    x.open('POST', url)
     x.setRequestHeader('content-type', 'application/octet-stream')
-    x.upload.onprogress = (e) => { if (e.lengthComputable) o.on?.(e.loaded / e.total) }
-    x.onload = () => { try { const j = JSON.parse(x.responseText); if (x.status < 300) ok(j); else no(new ApiError(j.error || 'server', x.status)) } catch { no(new ApiError(x.status === 413 ? 'file_too_big' : 'server', x.status)) } }
+    x.upload.onprogress = (e) => o.on?.(e.loaded)
+    x.onload = () => { let j: any = null; try { j = JSON.parse(x.responseText) } catch { /* an error page from in front of the app */ } if (x.status < 300 && j) ok(j); else no(new ApiError(j?.error || (x.status === 413 ? 'file_too_big' : 'server'), x.status)) }
     x.onerror = () => no(new ApiError('offline', 0))
+    x.onabort = () => no(new ApiError('stopped', 0))
+    o.hold?.(x)
     x.send(f)
   })
 }
-export function pickFiles(accept = '', multiple = false): Promise<File[]> {
+export const upload = (f: File | Blob, o: { page?: string | null; ws: string; name?: string; on?: (p: number) => void }): Promise<Up> =>
+  send(`/api/upload?ws=${o.ws}&name=${encodeURIComponent(o.name || (f as File).name || 'file')}${o.page ? '&page=' + o.page : ''}`, f, { on: (n) => o.on?.(n / (f.size || 1)) })
+export function pickFiles(accept = '', multiple = false, folder = false): Promise<File[]> {
   return new Promise((ok) => {
     const i = document.createElement('input')
-    i.type = 'file'; i.accept = accept; i.multiple = multiple
-    i.onchange = () => ok([...(i.files || [])])
-    i.oncancel = () => ok([])
+    i.type = 'file'; i.accept = accept; i.multiple = multiple; i.webkitdirectory = folder
+    // It stays in the page while the person chooses; a loose one can be thrown away by the browser first.
+    i.style.display = 'none'
+    document.body.append(i)
+    const end = (l: File[]) => { i.remove(); ok(l) }
+    i.onchange = () => end([...(i.files || [])])
+    i.oncancel = () => end([])
     i.click()
   })
 }

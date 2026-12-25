@@ -240,7 +240,7 @@ function DateM({ d, text, edit, set }: { d: DateVal | null; text: string; edit: 
   const e = env()
   const at = d ? parseWall(d.s) : null
   const late = !!d?.rem && at != null && at < e.now, soon = !!d?.rem && at != null && startOfDay(at) - startOfDay(e.now) <= 864e5
-  return <button className={cx('dment', late ? 'late' : soon && 'soon')} tabIndex={-1} onClick={(ev) => { if (edit) pop(ev.currentTarget, (close) => <DatePick value={d} set={(v) => v && set(v)} close={close} clear={false} />) }}><span className="at">@</span>{d ? fmtDate(d, e.now, lang) : text}{d?.rem && <Bell size={13} />}</button>
+  return <button className={cx('dment', late ? 'late' : soon && 'soon')} tabIndex={-1} onClick={(ev) => { if (edit) pop(ev.currentTarget, (close) => <DatePick value={d} set={(v) => v && set(v)} close={close} clear={false} />) }}><span className="at">@</span><bdi>{d ? fmtDate(d, e.now, lang) : text}</bdi>{d?.rem && <Bell size={13} />}</button>
 }
 
 /* ---------- buttons ---------- */

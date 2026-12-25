@@ -132,8 +132,8 @@ test('straight from Notion with a key', async () => {
   const api = await notionApi(4322)
   try {
     await assert.rejects(me.call('import.notion', { ws: me.ws, token: 'ntn_wrong_key_wrong_key_0001' }), /notion_key/)
-    const j = await me.call('import.notion', { ws: me.ws, token: 'ntn_made_up_key_for_tests_0001' })
-    assert.equal(j.name, 'Acme')
+    const j = await until((await me.call('import.notion', { ws: me.ws, token: 'ntn_made_up_key_for_tests_0001' })).id, ['ready', 'fail'])
+    assert.equal(j.state, 'ready', j.err); assert.equal(j.name, 'Acme')
     const it = (t: string) => j.tree.items.find((x: any) => x.title === t)
     assert.equal(it('Product hub').up, null); assert.equal(it('Handbook').up, it('Product hub').id); assert.equal(it('Projects').kind, 'db'); assert.equal(it('Projects').up, it('Product hub').id)
     assert.equal(it('Website redesign'), undefined, 'rows are not listed as pages')

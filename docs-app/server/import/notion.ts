@@ -46,12 +46,13 @@ export class Api {
     }
   }
   /** Every page of a list that comes in parts. */
-  async all(path: string, body?: any, max = 100000): Promise<any[]> {
+  async all(path: string, body?: any, max = 100000, step?: (n: number) => void): Promise<any[]> {
     const out: any[] = []
     let cur: string | null = null
     do {
       const r: any = body ? await this.call(path, { ...body, page_size: 100, ...(cur ? { start_cursor: cur } : {}) }) : await this.call(`${path}${path.includes('?') ? '&' : '?'}page_size=100${cur ? '&start_cursor=' + encodeURIComponent(cur) : ''}`)
       out.push(...(r.results || r.templates || []))
+      step?.(out.length)
       cur = r.has_more ? r.next_cursor : null
     } while (cur && out.length < max)
     return out
@@ -65,9 +66,8 @@ const titleOf = (p: any) => (Array.isArray(p.title) ? words(p.title) : words((Ob
 const plainIcon = (i: any): any => (!i ? null : i.type === 'emoji' ? { t: 'emoji', v: i.emoji } : i.type === 'icon' ? notionIcon(i.icon?.name || '', i.icon?.color) : i.type === 'external' ? iconOf(i.external?.url || '') : null)
 
 /** What the key can open, as a list the person picks from. */
-export async function lookNotion(api: Api): Promise<{ name: string; items: { id: string; title: string; icon: any; kind: 'page' | 'db'; up: string | null; et: number }[]; more: boolean }> {
-  const me = await api.call('/users/me')
-  const found = await api.all('/search', { sort: { direction: 'descending', timestamp: 'last_edited_time' } }, 10000)
+export async function lookNotion(api: Api, step?: (n: number) => void): Promise<{ items: { id: string; title: string; icon: any; kind: 'page' | 'db'; up: string | null; et: number }[]; more: boolean }> {
+  const found = await api.all('/search', { sort: { direction: 'descending', timestamp: 'last_edited_time' } }, 10000, step)
   const src = new Map<string, any>()
   for (const x of found) if (!x.in_trash && !x.archived) src.set(nid(x.id), x)
   // Notion lists a database by its source; what people know is the database around it.
@@ -87,7 +87,7 @@ export async function lookNotion(api: Api): Promise<{ name: string; items: { id:
     x.up = block.get(id)!
   }
   const items = [...at.values()].map((x) => ({ ...x, icon: typeof x.icon === 'function' ? null : x.icon, up: x.up && at.has(x.up) ? x.up : null }))
-  return { name: me.bot?.workspace_name || me.name || 'Notion', items, more: found.length >= 10000 }
+  return { items, more: found.length >= 10000 }
 }
 
 const TYPE: Record<string, Prop['type']> = { title: 'title', rich_text: 'text', number: 'number', select: 'select', multi_select: 'multi', status: 'status', date: 'date', people: 'person', files: 'files', checkbox: 'checkbox', url: 'url', email: 'email', phone_number: 'phone', formula: 'formula', relation: 'relation', rollup: 'rollup', created_time: 'created_time', created_by: 'created_by', last_edited_time: 'edited_time', last_edited_by: 'edited_by', unique_id: 'uid', button: 'button', place: 'place', location: 'place', verification: 'verification' }

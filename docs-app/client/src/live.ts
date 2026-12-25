@@ -82,6 +82,7 @@ function take(m: any) {
     case 'notif': S.unread = m.unread; bump('inbox'); news.notif(m.n); break
     case 'unread': S.unread = m.n; bump('inbox'); break
     case 'team': boot(S.ws?.id).catch(() => {}); break
+    case 'job': S.jobs.set(m.j.id, m.j); bump('job:' + m.j.id); if (m.j.state === 'done' || m.j.state === 'fail') import('./import.tsx').then((x) => x.jobNews(m.j)); break
   }
 }
 export function connect() {

@@ -86,7 +86,7 @@ export function htmlBlocks(html: string): J[] {
   const page = (href: string) => { try { const u = new URL(href); const m = u.origin === location.origin && /^\/p\/([0-9a-z]+)$/.exec(u.pathname); if (m) { const r = refOf(m[1]); return { id: m[1], title: r?.title || '' } } } catch { /* not an address */ } return null }
   return cleanDoc(blocksOf(fromDom(dom.body), { page, user: (n) => [...S.people.values()].find((p) => p.name === n)?.id })).content || []
 }
-export async function mdBlocks(md: string): Promise<J[]> { const { default: MD } = await import('markdown-it'); return htmlBlocks(new MD({ html: false, linkify: true, breaks: true }).render(md)) }
+export async function mdBlocks(md: string): Promise<J[]> { const { mdHtml } = await import('../../../shared/md.ts'); return htmlBlocks(mdHtml(md, { breaks: true })) }
 const looksMd = (t: string) => /^(#{1,4} \S|[-*+] \S|\d+[.)] \S|> \S|```|\|.+\|\s*$|- \[[ xX]\] )/m.test(t) || /\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:/.test(t)
 /** Puts blocks at the cursor, sending any picture that came inside the text to our own server. */
 export function pasteBlocks(ed: Ed, js: J[], o: { keep?: boolean } = {}) {

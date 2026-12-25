@@ -1,5 +1,6 @@
 // What people do with pages from anywhere in the app: make, open, copy, move, bin, star, rename.
 import { ArrowUpRight, Copy, CornerUpRight, Link2, Lock, PencilLine, Star, StarOff, Trash2 } from 'lucide-react'
+import type { ReactNode } from 'react'
 import type { PageMeta } from '../../shared/types.ts'
 import { atLeast } from '../../shared/types.ts'
 import { call, copyText } from './api.ts'
@@ -85,10 +86,17 @@ async function sendTitle(id: string) {
 addEventListener('pagehide', () => { for (const id of wait.keys()) sendTitle(id) })
 
 export const spaceIcon = (s: SpaceOut, z = 20) => (s.icon ? <PIcon icon={s.icon} s={z} /> : <span className="tile" style={{ width: z + 2, height: z + 2, fontSize: z * 0.56 }} data-c={s.name.charCodeAt(0) % 6}>{s.name.trim()[0]?.toUpperCase()}</span>)
-/** Choosing a new place: any page, any teamspace, or the person's own pages. */
+export type Spot = { parent?: string; space?: string; text: string; icon: ReactNode }
+export const mySpot = (): Spot => ({ text: L('الخاص بيا', 'Private'), icon: <Lock size={16} /> })
+export const pageSpot = (p: { id: string; title: string; icon?: any; kind?: string }): Spot => ({ parent: p.id, text: p.title || UNTITLED(), icon: <PIcon icon={p.icon} kind={p.kind} s={17} /> })
+export const spaceSpot = (s: SpaceOut): Spot => ({ space: s.id, text: s.name, icon: spaceIcon(s, 17) })
+/** Choosing a place: any page, any teamspace, or the person's own pages. */
+export function wherePop(a: Anchor, set: (w: Spot) => void, o: { place?: string; skip?: (p: any) => boolean } = {}) {
+  pop(a, (close) => <PagePick close={close} place={o.place} skip={o.skip} pick={(p) => set(pageSpot(p))}
+    extra={(q) => [...S.spaces.filter((s) => s.role && atLeast(s.level, 'content') && s.name.toLowerCase().includes(q.toLowerCase())).map((s): Item => ({ text: s.name, icon: spaceIcon(s, 18), f: () => set(spaceSpot(s)) })), ...(isGuest() || (q && !mySpot().text.toLowerCase().includes(q.toLowerCase())) ? [] : [{ text: mySpot().text, icon: mySpot().icon, f: () => set(mySpot()) }])]} />, { w: 320 })
+}
 export function movePop(a: Anchor, id: string, then?: () => void) {
-  pop(a, (close) => <PagePick close={close} place={L('انقل الصفحة لفين؟', 'Move page to…')} skip={(p) => p.id === id} pick={(p) => { moveTo(id, { parent: p.id }).then((r) => { if (r) { toast(L(`اتنقلت لـ "${p.title || UNTITLED()}"`, `Moved to "${p.title || UNTITLED()}"`)); then?.() } }) }}
-    extra={(q) => [...S.spaces.filter((s) => s.role && atLeast(s.level, 'content') && s.name.toLowerCase().includes(q.toLowerCase())).map((s): Item => ({ text: s.name, icon: spaceIcon(s, 18), f: () => { moveTo(id, { space: s.id }).then((r) => { if (r) { toast(L(`اتنقلت لفريق ${s.name}`, `Moved to ${s.name}`)); then?.() } }) } })), ...(isGuest() || (q && !L('الخاص بيا', 'private').includes(q)) ? [] : [{ text: L('الخاص بيا', 'Private'), icon: <Lock size={16} />, f: () => { moveTo(id, {}).then((r) => { if (r) { toast(L('بقت خاصة بيك', 'Moved to private')); then?.() } }) } }])]} />, { w: 320 })
+  wherePop(a, (w) => { moveTo(id, { parent: w.parent, space: w.space }).then((r) => { if (r) { toast(w.parent ? L(`اتنقلت لـ "${w.text}"`, `Moved to "${w.text}"`) : w.space ? L(`اتنقلت لفريق ${w.text}`, `Moved to ${w.text}`) : L('بقت خاصة بيك', 'Moved to private')); then?.() } }) }, { place: L('انقل الصفحة لفين؟', 'Move page to…'), skip: (p) => p.id === id })
 }
 export function renamePop(a: Anchor, id: string) {
   const p = S.pages.get(id) || refOf(id)

@@ -27,6 +27,8 @@ export const S = {
   emojis: [] as { id: string; name: string; src: string }[],
   dbs: new Map<string, DbState>(),
   views: new Map<string, View[]>(),
+  /** Imports under way or looked at, by id. */
+  jobs: new Map<string, any>(),
   online: true,
   pub: null as any,
 }

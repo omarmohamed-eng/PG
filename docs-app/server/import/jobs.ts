@@ -30,7 +30,7 @@ interface Job {
   parts: { name: string; path: string; size: number }[]
   n: number; of: number; err?: string
   zips: ZipIn[]; book?: Book; tables?: Table[]; api?: Api; tree?: any
-  stop?: boolean; busy?: boolean; made?: string[]; into?: string; added?: string[]; back?: { row: string; prop: string; key: string }[]
+  sum?: { pages: number; dbs: number; rows: number }; stop?: boolean; busy?: boolean; made?: string[]; into?: string; added?: string[]; back?: { row: string; prop: string; key: string }[]
   last: number
 }
 const jobs = new Map<string, Job>()
@@ -42,10 +42,10 @@ function out(j: Job) {
     id: j.id, ws: j.ws, state: j.state, kind: j.kind, name: j.name, n: j.n, of: j.of, err: j.err, ct: j.ct, made: j.made, into: j.into, added: j.added?.length,
     ...(j.tree ? { tree: j.tree } : {}),
     ...(b ? {
-      count: b.count(), notes: [...b.notes].map(([k, v]) => ({ k, ...v })), people: [...b.people.values()].filter((p) => p.n > 0).sort((x, y) => y.n - x.n).slice(0, 300),
+      count: j.sum || b.count(), notes: [...b.notes].map(([k, v]) => ({ k, ...v })), people: [...b.people.values()].filter((p) => p.n > 0).sort((x, y) => y.n - x.n).slice(0, 300),
       roots: j.state === 'ready' ? b.roots().slice(0, 100).map((r) => ({ title: r.title, kind: r.kind, icon: typeof r.icon === 'function' ? null : r.icon || null })) : [],
     } : {}),
-    ...(j.tables?.length ? { tables: j.tables.map((t) => ({ key: t.key, title: t.title, rows: t.sheet.rows.length, cols: t.plan })) } : {}),
+    ...(j.tables?.length ? { tables: j.tables.map((t) => ({ key: t.key, title: t.title, rows: t.sheet.rows.length, cols: t.plan, top: t.sheet.rows.slice(0, 4).map((r) => t.plan.map((_, i) => String(r[i] ?? '').slice(0, 120))) })) } : {}),
   }
 }
 function tell(j: Job, now = false) {
@@ -55,7 +55,7 @@ function tell(j: Job, now = false) {
 }
 function set(j: Job, state: State, err?: string) {
   j.state = state; j.err = err; j.busy = false
-  if (['done', 'fail', 'stop'].includes(state)) free(j)
+  if (['done', 'fail', 'stop'].includes(state)) { j.sum ||= j.book?.count(); free(j) }
   const o: any = out(j)
   delete o.tables; delete o.tree
   run('INSERT INTO jobs(id,ws,user,kind,state,data,ct,et) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state, data=excluded.data, et=excluded.et', j.id, j.ws, j.uid, j.kind, state, JSON.stringify({ ...o, back: j.back }), j.ct, Date.now())
@@ -110,6 +110,7 @@ const isZip = (p: string) => { const fd = fs.openSync(p, 'r'), b = Buffer.alloc(
 const loose = (p: { name: string; path: string; size: number }): Entry => ({ name: p.name, size: p.size, packed: p.size, method: 0, at: 0, time: Date.now(), file: { read: () => fs.readFileSync(p.path) } as any })
 
 /* ---------- writing ---------- */
+const KINDS = new Set(['title', 'text', 'number', 'select', 'multi', 'status', 'date', 'person', 'files', 'checkbox', 'url', 'email', 'phone', 'skip'])
 async function write(j: Job, c: Ctx, a: any) {
   const b = j.book!
   j.busy = true
@@ -133,7 +134,7 @@ async function write(j: Job, c: Ctx, a: any) {
         const plan = (a.cols?.[t.key] ? arr(a.cols[t.key], 600) : t.plan) as ColPlan[]
         if (plan.length !== t.plan.length) return bad('bad_value')
         if (plan.every((p) => p.type === 'skip')) continue
-        sheetToDb(b, t.sheet, plan.map((p, i) => ({ ...t.plan[i], name: String(p.name || t.plan[i].name).slice(0, 200), type: p.type })), { key: t.key, up: t.up, title: t.title })
+        sheetToDb(b, t.sheet, plan.map((p, i) => ({ ...t.plan[i], name: String(p.name || t.plan[i].name).slice(0, 200), type: KINDS.has(p.type) ? p.type : 'text', ...(p.order === 'mdy' || p.order === 'dmy' ? { order: p.order } : {}) })), { key: t.key, up: t.up, title: String(a.names?.[t.key] || t.title).slice(0, 300), inline: !!t.up })
       }
       const wrap = a.wrap === false || b.roots().length < 2 ? null : String(a.wrap || '').slice(0, 200) || null
       j.made = await b.write(to, { wrap, step, stopped: () => !!j.stop })
@@ -150,7 +151,7 @@ async function merge(j: Job, c: Ctx, a: any) {
   const id = str(a.into, 40), d = dbs.get(id)
   if (!d) return bad('not_found')
   need(c.uid, id, 'edit')
-  const t = j.tables?.[0]
+  const t = a.sheet ? j.tables?.find((x) => x.key === a.sheet) : j.tables?.[0]
   if (!t) { set(j, 'fail', 'need_table'); return }
   const map = (a.map ? arr(a.map, 600) : t.sheet.head.map((h) => { const p = d.props.find((x) => fold(x.name) === fold(h)); return p ? p.id : 'new' })) as string[]
   j.state = 'write'; j.of = t.sheet.rows.length; j.into = id; j.added = []
@@ -189,13 +190,13 @@ async function merge(j: Job, c: Ctx, a: any) {
       }
       dbChanged(id); touch(id, false)
       set(j, 'done')
-    } catch (e) { dbChanged(id); set(j, String((e as any)?.message) === 'stopped' ? 'stop' : 'fail', word(e)) }
+    } catch (e) { dbChanged(id); touch(id, false); if (String((e as any)?.message) === 'stopped') set(j, 'done'); else set(j, 'fail', word(e)) }
   })()
 }
 
 def({
   'import.get': (c, a) => { const j = jobs.get(str(a.id, 40)); if (j && j.uid === c.uid) return out(j); const r = get('SELECT * FROM jobs WHERE id=? AND user=?', a.id, c.uid); if (!r) throw new Deny('not_found', 404); return { ...JSON.parse(r.data), back: undefined, state: r.state } },
-  'import.jobs': (c, a) => all('SELECT * FROM jobs WHERE user=? AND ws=? ORDER BY ct DESC LIMIT 20', c.uid, str(a.ws, 40)).map((r) => { const d = JSON.parse(r.data); return { id: r.id, state: r.state, name: d.name, kind: r.kind, ct: r.ct, count: d.count, into: d.into, added: d.added, left: new Set((d.back || []).map((x: any) => x.key)).size, pages: (d.made || []).filter((x: string) => pages.has(x) && !inTrash(x)).map((x: string) => ({ id: x, title: pages.get(x)!.title, icon: pages.get(x)!.icon, kind: pages.get(x)!.kind })) } }),
+  'import.jobs': (c, a) => [...jobs.values()].filter((j) => j.uid === c.uid && j.ws === a.ws && ['up', 'read', 'ready', 'write'].includes(j.state)).map((j) => ({ id: j.id, state: j.state, name: j.name, kind: j.kind, ct: j.ct, count: j.book?.count(), left: 0, pages: [] as any[] })).concat(all("SELECT * FROM jobs WHERE user=? AND ws=? AND state IN('done','back','fail') ORDER BY ct DESC LIMIT 20", c.uid, str(a.ws, 40)).map((r) => { const d = JSON.parse(r.data); return { id: r.id, state: r.state, name: d.name, kind: r.kind, ct: r.ct, count: d.count, into: d.into, added: d.added, left: new Set((d.back || []).map((x: any) => x.key)).size, pages: [...(d.made || []), ...(d.into ? [d.into] : [])].filter((x: string) => pages.has(x) && !inTrash(x)).map((x: string) => ({ id: x, title: pages.get(x)!.title, icon: pages.get(x)!.icon, kind: pages.get(x)!.kind })) } }) as any),
   /** Opens a Notion workspace with a key and lists what is in it. The key stays in memory until the import ends. */
   'import.notion': async (c, a) => {
     const ws = str(a.ws, 40), token = str(a.token, 500, 'token').trim()
@@ -205,16 +206,17 @@ def({
     const j: Job = { id: newId(), ws, uid: c.uid, state: 'read', kind: 'notion', name: 'Notion', ct: Date.now(), parts: [], n: 0, of: 0, zips: [], last: 0 }
     j.api = new Api(token, () => !!j.stop)
     j.book = new Book(ws, c.uid)
-    try { j.tree = await lookNotion(j.api) } catch (e) { return bad(word(e)) }
-    if (!j.tree.items.length) return bad('notion_empty')
-    j.name = j.tree.name; j.state = 'ready'
+    let me
+    try { me = await j.api.call('/users/me') } catch (e) { return bad(word(e)) }
+    j.name = me.bot?.workspace_name || me.name || 'Notion'
     jobs.set(j.id, j)
+    void lookNotion(j.api, (n) => { j.n = n; tell(j) }).then((t) => { if (!t.items.length) throw new Error('notion_empty'); j.tree = t; j.state = 'ready'; tell(j, true) }).catch((e) => set(j, e?.message === 'stopped' ? 'stop' : 'fail', word(e)))
     return out(j)
   },
   'import.run': async (c, a) => {
     const j = mine(c, a.id)
     if (j.state !== 'ready' || j.busy) return bad('busy')
-    try { await write(j, c, { to: a.to ? obj(a.to) : null, people: a.people ? obj(a.people) : null, cols: a.cols ? obj(a.cols, 2e6) : null, wrap: a.wrap, pick: a.pick, into: optStr(a.into, 40), map: a.map, key: !!a.key }) } catch (e) { j.busy = false; throw e }
+    try { await write(j, c, { to: a.to ? obj(a.to) : null, people: a.people ? obj(a.people) : null, cols: a.cols ? obj(a.cols, 2e6) : null, names: a.names ? obj(a.names) : null, sheet: optStr(a.sheet, 500), wrap: a.wrap, pick: a.pick, into: optStr(a.into, 40), map: a.map, key: !!a.key }) } catch (e) { j.busy = false; throw e }
     return out(j)
   },
   'import.stop': (c, a) => { const j = mine(c, a.id); j.stop = true; if (['up', 'ready'].includes(j.state)) set(j, 'stop', 'stopped'); return { ok: true } },
