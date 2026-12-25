@@ -386,6 +386,14 @@ test('a sandbox copy is separate from the real project', async () => {
   assert.equal((await call('DELETE', `/api/projects/${id}?name=nope`)).body.error, 'name_mismatch');
   await ok('DELETE', `/api/projects/${id}?name=${encodeURIComponent(c.name)}`);
 });
+test('a link made for someone is written in the log, and only an owner makes one for an owner', async () => {
+  await ok('PATCH', `/api/admin/people/${nour}`, { role: 'admin' });
+  assert.equal((await call('POST', '/api/admin/people/1/link', {}, { as: 'nour' })).status, 403);
+  assert.match((await ok('POST', `/api/admin/people/${nour}/link`, {})).link, /^\/#\/join\//);
+  const [last] = await ok('GET', '/api/admin/audit');
+  assert.deepEqual([last.action, last.target], ['made a sign-in link', 'Nour Hassan']);
+  await ok('PATCH', `/api/admin/people/${nour}`, { role: 'member' });
+});
 test('turning an account off ends it everywhere; the last owner stays', async () => {
   assert.equal((await call('PATCH', '/api/admin/people/1', { active: false })).body.error, 'last_owner');
   await ok('PATCH', `/api/admin/people/${nour}`, { active: false });

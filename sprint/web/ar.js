@@ -1190,6 +1190,7 @@ export default {
   Low: 'منخفضة',
   Lowest: 'الأدنى',
   m: 'د',
+  'Made a sign-in link': 'أنشأ رابطًا لتسجيل الدخول',
   'Made {date}': 'أُنشئ {date}',
   Main: 'الأساسي',
   Major: 'كبير',

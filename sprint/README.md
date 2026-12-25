@@ -75,6 +75,16 @@ sprint.example.com {
 }
 ```
 
+### When someone cannot sign in
+
+An admin makes a link for them in Admin, People. If nobody can come in, for example because the password is forgotten or DigiTell Tasks is down, the server makes one:
+
+```bash
+docker exec digitell-sprint node server/link.js name@company.com
+```
+
+The person chooses a password for this program with it. It works once, for one hour, and it is written in the audit log. The DigiTell password keeps working too.
+
 ### Backups
 
 Every day the program copies its database to `backups/` in its volume and keeps the last fourteen days. An owner can download any of them from Admin, Backups. Uploaded files are in `files/` in the same volume. A copy outside the server is not part of this program.

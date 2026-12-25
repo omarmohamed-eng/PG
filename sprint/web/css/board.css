@@ -203,11 +203,14 @@ header.under em {
 .card footer {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   margin-top: 11px;
   color: var(--ink2);
   font-size: 13px;
   min-height: 24px;
+}
+.card footer .sp {
+  margin-inline-start: -6px;
 }
 .card .key {
   color: var(--ink2);

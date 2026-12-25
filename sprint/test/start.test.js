@@ -1,6 +1,6 @@
 // Starting the server as it runs in its container: owners from the settings, the demo's limits, and the mark of a new version.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -107,5 +107,32 @@ test('the demo lets people in without a password, and neither calls other system
   await stop(s);
   s = await start(env);
   assert.ok(s.url, 'its own data opens again');
+  await stop(s);
+});
+test('someone who cannot sign in gets a link from the server, and it works once', async () => {
+  const env = {
+      DB_FILE: path.join(dir, 'link.db'),
+      OWNER_EMAIL: 'owner@example.com',
+      OWNER_NAME: 'Owner One',
+      PUBLIC_URL: 'https://sprint.example.com/',
+    },
+    link = (...args) =>
+      spawnSync(process.execPath, ['server/link.js', ...args], { cwd: root, env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' });
+  const none = link('owner@example.com');
+  assert.equal(none.status, 1, 'no database yet, and it does not make one');
+  assert.equal(fs.existsSync(env.DB_FILE), false);
+  const s = await start(env),
+    stranger = link('nobody@example.com');
+  assert.equal(stranger.status, 1);
+  assert.doesNotMatch(stranger.stdout + stranger.stderr, /owner@example\.com/, 'it does not tell who is here');
+  const r = link('Owner@Example.com'),
+    [, t] = r.stdout.match(/https:\/\/sprint\.example\.com\/#\/join\/([\w-]+)/) || [];
+  assert.ok(t, r.stdout + r.stderr);
+  assert.equal((await json(fetch(`${s.url}/api/join/${t}`))).name, 'Owner One');
+  const inside = await post(`${s.url}/api/join/${t}`, { password: 'a new password' }),
+    cookie = inside.headers.get('set-cookie').split(';')[0];
+  assert.equal((await json(fetch(`${s.url}/api/boot`, { headers: { cookie } }))).me.role, 'owner');
+  assert.equal((await post(`${s.url}/api/join/${t}`, { password: 'another password' })).status, 404);
+  assert.equal((await post(`${s.url}/api/login`, { email: 'owner@example.com', password: 'a new password' })).status, 200);
   await stop(s);
 });

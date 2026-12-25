@@ -84,7 +84,7 @@ function sent() {
     ...all(templates, new RegExp(`name: ${Q}, (?:about|doc):`, 'g')),
     ...all(flat(search), new RegExp(`fail\\(${Q}`, 'g')),
     ...all(search.match(/const NONE = \{[\s\S]*?\n\};/)[0], new RegExp(`: ${Q}`, 'g')),
-    ...[...servers.matchAll(/\baudit\((?:ctx|\{[^}]*\}), '\w+', ([^;]*?), (?:p|b|i|u|n|nm|null|name|row|r|`)/g)]
+    ...[...servers.matchAll(/\baudit\((?:ctx|c|null|\{[^}]*\}), '\w+', ([^;]*?), (?:p|b|i|u|n|nm|null|name|row|r|`)/g)]
       .flatMap((m) => all(m[1], /'([a-zA-Z][^']+)'/g))
       .map((x) => x[0].toUpperCase() + x.slice(1)),
   ];

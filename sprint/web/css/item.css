@@ -618,6 +618,10 @@
   min-height: 32px;
   background: none;
 }
+.fv textarea.inp.quiet {
+  resize: none;
+  field-sizing: content;
+}
 .fv .inp.quiet:hover {
   background: var(--hover);
 }

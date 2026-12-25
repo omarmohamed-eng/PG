@@ -9,6 +9,7 @@ import { all, dataDir, db, get, insert, open, run, setSetting, setting, val } fr
 import { isAdmin, need, seeItem, visibleProjects } from './access.js';
 import * as A from './auth.js';
 import * as D from './admin.js';
+import { audit } from './audit.js';
 import * as Rules from './automation.js';
 import { closeAll, online, subscribe, touched } from './bus.js';
 import * as Dev from './dev.js';
@@ -673,6 +674,7 @@ export function makeApp() {
     const u = get('SELECT * FROM users WHERE id=?', Number(q.params.id));
     if (!u) throw missing();
     if (u.role === 'owner' && c.user.role !== 'owner') throw denied();
+    audit(c, 'people', 'made a sign-in link', u.name);
     return { link: A.invite(u.id) };
   });
   G('/admin/audit', (c, q) => D.auditLog(c.user, q.query));

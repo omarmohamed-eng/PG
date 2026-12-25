@@ -434,7 +434,7 @@ export function Board({ p }) {
       </header>
     );
   };
-  const cssCols = { gridTemplateColumns: `repeat(${cols.length},minmax(${cols.length > 6 ? 210 : 224}px,1fr))`, '--phone': cols.length };
+  const cssCols = { gridTemplateColumns: `repeat(${cols.length},minmax(${cols.length > 4 ? 200 : 224}px,1fr))`, '--phone': cols.length };
   return (
     <div class="boardpage">
       {look === 'digitell' && scrum && <SprintCard p={p} s={sp} items={list} />}
