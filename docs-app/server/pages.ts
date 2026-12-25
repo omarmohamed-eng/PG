@@ -65,7 +65,7 @@ export function copyTree(root: string, to: { ws: string; parent?: string | null;
       if (n.type === 'mention' && n.attrs?.uid) map.set(n.attrs.uid, newId())
       // Comments stay with the original.
       if (n.marks?.length) n.marks = n.marks.filter((m) => m.type !== 'cm')
-      if (n.type === 'button') n.attrs!.acts = safe(n.attrs!.acts)
+      if (n.type === 'button') n.attrs = { ...n.attrs, acts: safe(n.attrs!.acts) }
     })
   }
   const vs: View[] = []

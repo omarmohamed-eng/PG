@@ -6,17 +6,18 @@ import path from 'node:path'
 import { prosemirrorJSONToYDoc } from 'y-prosemirror'
 import * as Y from 'yjs'
 import { dirOf, docText, schema, type J } from '../shared/schema.ts'
+import { fold } from '../shared/engine.ts'
 import { esc } from '../shared/render.ts'
 import { can, Deny, levelFor, need, siteLive, WEB } from './access.ts'
 import { all } from './db.ts'
-import { addChildBlock, readDoc } from './docs.ts'
+import { addChildBlock, propText, readDoc } from './docs.ts'
 import { webBody } from './export/pack.ts'
 import { Take } from './export/take.ts'
 import { passMark, unlocked } from './files.ts'
-import { copyTree, sawPage, target } from './pages.ts'
+import { copyTree, lite, sawPage, target } from './pages.ts'
 import { audit, checkPass, def, limit, methods, str, type Ctx } from './rpc.ts'
 import { metaOut, touch } from './rt.ts'
-import { search } from './social.ts'
+import { search, snippet } from './social.ts'
 import { dbs, inTrash, isRow, kids, pages, saveDb, savePage, users, type PRec } from './store.ts'
 import type { Kit } from './more.ts'
 
@@ -53,15 +54,22 @@ const KEY = randomBytes(16)
 const visitor = (req: Request) => createHmac('sha256', KEY).update([new Date().toISOString().slice(0, 10), req.ip, req.headers['user-agent']].join('|')).digest('hex').slice(0, 16)
 const ROBOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|slack|discord|curl|wget|python|monitor/i
 
-/** Page text without what only the team should have: marks where comments are, and what buttons do. */
-function clean(n: J): J {
+/** Page text without what only the team should have: marks where comments are, what buttons do, and doors to pages this visitor cannot open. */
+function clean(n: J, sees: (id: string) => boolean): J {
   const x: J = { ...n }
   if (x.marks) x.marks = x.marks.filter((m) => m.type !== 'cm')
   if (x.type === 'button') x.attrs = { ...x.attrs, acts: [] }
-  if (x.content) x.content = x.content.map(clean)
+  if (x.type === 'mention' && x.attrs?.k === 'page' && !sees(x.attrs.id)) x.attrs = { ...x.attrs, id: null, text: '' }
+  if (x.content) {
+    const had = x.content.length
+    x.content = x.content.filter((c) => !shut(c, sees)).map((c) => clean(c, sees))
+    if (had && !x.content.length) x.content = [{ type: 'blk', attrs: { t: 'p' }, content: [{ type: 'line' }] }]
+  }
   return x
 }
-const bodyFor = (id: string) => Buffer.from(Y.encodeStateAsUpdate(prosemirrorJSONToYDoc(schema, clean(readDoc(id)), 'body'))).toString('base64')
+const shut = (n: J, sees: (id: string) => boolean) => (n.type === 'page' || n.type === 'db' ? !sees(n.type === 'page' ? n.attrs?.pid : n.attrs?.db) : n.type === 'synced' ? !sees(n.attrs?.sid) : false)
+const docFor = (id: string, uid: string) => clean(readDoc(id), (x) => can(levelFor(uid, x), 'view'))
+const bodyFor = (id: string, uid: string) => Buffer.from(Y.encodeStateAsUpdate(prosemirrorJSONToYDoc(schema, docFor(id, uid), 'body'))).toString('base64')
 /** Names of the people an answer speaks of. */
 function named(ids: Iterable<string>) {
   const out: Record<string, any> = {}
@@ -79,7 +87,7 @@ function rowsFor(rows: any[], db: any, who: Set<string>) {
   })
 }
 /** Takes out of an answer what is the team's own business, and adds the names it needs. */
-export function forWeb(name: string, r: any): any {
+export function forWeb(name: string, r: any, uid: string): any {
   const who = new Set<string>()
   if (name === 'db.open') { const db = dbFor(r.db); return { ...r, db, tpls: [], rows: rowsFor(r.rows, db, who), people: named(who) } }
   if (name === 'page.open') {
@@ -87,17 +95,38 @@ export function forWeb(name: string, r: any): any {
     for (const x of all("SELECT DISTINCT dst FROM links WHERE src=? AND kind='user'", p.id)) who.add(x.dst)
     if (p.verify) who.add(p.verify.by)
     const { owner: _o, cb: _c, eb: _e, ...page } = r.page, db = r.db && dbFor(r.db)
-    return { ...r, page, space: null, mine: false, back: 0, ...(r.row ? { row: rowsFor([r.row], db, who)[0], db } : {}), ...(p.kind === 'db' ? {} : { doc: bodyFor(p.id) }), people: named(who) }
+    const refs = Object.fromEntries(Object.entries(r.refs || {}).filter(([, x]: any) => !x.none))
+    return { ...r, refs, page, space: null, mine: false, back: 0, ...(r.row ? { row: rowsFor([r.row], db, who)[0], db } : {}), ...(p.kind === 'db' ? {} : { doc: bodyFor(p.id, uid) }), people: named(who) }
   }
   return r
 }
 def({
   /** The text of something shown inside a page, such as a synced block. */
-  'site.doc': (c, a) => { const p = need(c.uid, str(a.id, 40), 'view'); return { doc: bodyFor(p.id), people: named(all("SELECT DISTINCT dst FROM links WHERE src=? AND kind='user'", p.id).map((x) => x.dst)) } },
+  'site.doc': (c, a) => { const p = need(c.uid, str(a.id, 40), 'view'); return { doc: bodyFor(p.id, c.uid), people: named(all("SELECT DISTINCT dst FROM links WHERE src=? AND kind='user'", p.id).map((x) => x.dst)) } },
   'site.search': (c, a) => {
     const root = pages.get(c.uid.slice(WEB.length))!, q = String(a.q || '').slice(0, 200)
     if (root.pub?.search === false) throw new Deny('not_allowed')
-    return { list: search(c.uid, root.ws, q, { in: root.id, n: 20 }).map((x: any) => { const up: string[] = []; for (let p = pages.get(x.parent); p && p.id !== root.id; p = pages.get(p.parent || '')) up.unshift(p.title); return { id: x.id, title: x.title, icon: x.icon, kind: x.kind, snip: x.snip, crumbs: up.slice(-3) } }) }
+    // What the index found may be in words this visitor is not shown, such as the name of a page that is not published.
+    const words = fold(q).split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 12), out: any[] = []
+    for (const x of search(c.uid, root.ws, q, { in: root.id, n: 60, plain: true }) as any[]) {
+      const t = docText(docFor(x.id, c.uid)), has = fold(x.title + '\n' + propText(pages.get(x.id)!) + '\n' + t).split(/[^\p{L}\p{N}\p{M}]+/u)
+      if (words.every((w) => has.some((h) => h.startsWith(w)))) out.push({ ...x, snip: snippet(t, words) })
+      if (out.length >= 20) break
+    }
+    return { list: out.map((x: any) => { const up: string[] = []; for (let p = pages.get(x.parent); p && p.id !== root.id; p = pages.get(p.parent || '')) up.unshift(p.title); return { id: x.id, title: x.title, icon: x.icon, kind: x.kind, snip: x.snip, crumbs: up.slice(-3) } }) }
+  },
+  /** Links on these pages that visitors will not see, because what they open is not published. */
+  'site.check': (c, a) => {
+    const root = need(c.uid, str(a.id, 40), 'full'), web = WEB + root.id, out = new Map<string, any>()
+    if (!siteLive(root)) return { list: [], n: 0 }
+    const go = (p: PRec, n: number): number => {
+      if (n > 1000 || !can(levelFor(web, p.id), 'view')) return n
+      for (const x of all("SELECT DISTINCT dst FROM links WHERE src=? AND kind IN('page','link','db')", p.id)) { const q = pages.get(x.dst); if (q && !inTrash(q.id) && !can(levelFor(web, q.id), 'view') && can(levelFor(c.uid, q.id), 'view') && !out.has(q.id)) out.set(q.id, { ...lite(q), on: p.title }) }
+      for (const k of kids(p.id)) n = go(k, n + 1)
+      return n
+    }
+    go(root, 0)
+    return { list: [...out.values()].slice(0, 30), n: out.size }
   },
   /** What a published page that may be copied looks like, for the person about to copy it. */
   'site.info': (c, a) => { const p = siteBy(str(a.slug, 90)); if (!p?.pub?.dup || p.pub.pass) throw new Deny('not_found', 404); return { id: p.id, title: p.title, icon: p.icon, cover: p.cover, kind: p.kind, desc: p.pub.desc } },
@@ -133,12 +162,13 @@ async function make(root: PRec, id: string, base: string, origin: string, app: s
   const key = [id, base, origin].join('|'), old = recent.get(key)
   if (old && Date.now() - old.at < 4000) return old.html
   const p = pages.get(id)!, uid = WEB + root.id, pub = root.pub!
-  const open = forWeb('page.open', await methods['page.open']({ uid, ip: '', ua: '', origin }, { id, peek: true }))
+  const open = forWeb('page.open', await methods['page.open']({ uid, ip: '', ua: '', origin }, { id, peek: true }), uid)
   const t = new Take(uid, p.ws, { sub: false, origin, web: true }), leaf = t.tree([p])[0]
+  t.read = (x) => docFor(x, uid)
   // Rows need to know their database for their columns to show.
   if (leaf && isRow(p)) leaf.row = true
   const set = setFor(root, base, app), link = (x: string) => origin + encodeURI(pathIn(root, base, x))
-  const text = p.kind === 'db' ? '' : docText(readDoc(id)).replace(/\s+/g, ' ').trim()
+  const text = p.kind === 'db' ? '' : docText(docFor(id, uid)).replace(/\s+/g, ' ').trim()
   const title = (p.title || (set.lang === 'ar' ? 'من غير عنوان' : 'Untitled')) + (id !== root.id && root.title ? ' · ' + root.title : ''), desc = (id === root.id && pub.desc) || text.slice(0, 180) || pub.desc || ''
   const c: any = p.cover || root.cover, pic = c && typeof c.v === 'string' && /^(\/|https:)/.test(c.v) ? (c.v.startsWith('/') ? origin + c.v : c.v) : null
   const head = [
@@ -198,7 +228,7 @@ export function siteRoutes(app: Express, k: Kit) {
     if (!MAY.has(name)) throw new Deny('sign_in', 401)
     limit('w:' + req.ip, 900, 60000)
     const c: Ctx = { uid: WEB + root.id, ip: req.ip || '', ua: String(req.headers['user-agent'] || ''), origin: k.originOf(req), visitor: name === 'page.open' ? visitor(req) : undefined }
-    return forWeb(name, await methods[name](c, req.body || {}))
+    return forWeb(name, await methods[name](c, req.body || {}), c.uid)
   }))
   app.get('/s/:slug/sitemap.xml', k.wrap(async (req, res) => { const root = siteBy(String(req.params.slug)); if (!root?.pub?.index || root.pub.pass) throw new Deny('not_found', 404); res.type('xml').send(sitemap(root, '/s/' + root.pub.slug, k.originOf(req))) }))
   app.get(/^\/s\/([^/]+)(\/.*)?$/, k.wrap(async (req, res) => {

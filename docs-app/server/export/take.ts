@@ -77,8 +77,10 @@ export class Take {
     const d = p.parent && dbs.has(p.parent) ? this.open(p.parent) : null, r = d?.rows.find((x) => x.id === p.id)
     return d && r ? { props: order(d.db, viewList(p.parent!).find((x) => x.type === 'table')).filter((x) => x.type !== 'title' && x.type !== 'button'), row: r } : null
   }
-  body(id: string): J[] { return readDoc(id).content || [] }
-  synced(id: string): J | null { const p = pages.get(id); return p && !p.trashed && this.sees(id) ? readDoc(id) : null }
+  /** Where the text of a page comes from. A published page has some of it taken out first. */
+  read: (id: string) => J = readDoc
+  body(id: string): J[] { return this.read(id).content || [] }
+  synced(id: string): J | null { const p = pages.get(id); return p && !p.trashed && this.sees(id) ? this.read(id) : null }
   user(id: string, text: string) { return users.get(id)?.name || text }
   name(p: PRec) { return p.title || (this.env.lang === 'ar' ? 'من غير عنوان' : 'Untitled') }
   /** The direction a page is read in. */

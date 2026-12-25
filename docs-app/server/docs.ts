@@ -178,10 +178,11 @@ export function indexTitle(p: PRec) {
   run('DELETE FROM fts WHERE id=?', p.id)
   if (!p.trashed && !p.tpl && p.kind !== 'sync') run('INSERT INTO fts(id,title,body) VALUES(?,?,?)', p.id, fold(p.title), fold(propText(p) + '\n' + body))
 }
-function propText(p: PRec): string {
+/** What a row's columns say, for search. Columns only some people may see are left out, or searching would give them away. */
+export function propText(p: PRec): string {
   const d = isRow(p) ? dbs.get(p.parent!) : null
   if (!d) return ''
-  return d.props.map((x) => { const v: any = p.props[x.id]; if (v == null) return ''; if (['text', 'url', 'email', 'phone'].includes(x.type)) return String(v); if (x.type === 'select' || x.type === 'status') return x.opts?.find((o) => o.id === v)?.name || ''; if (x.type === 'multi') return (v as string[]).map((q) => x.opts?.find((o) => o.id === q)?.name || '').join(' '); if (x.type === 'person') return (v as string[]).map((q) => users.get(q)?.name || '').join(' '); return '' }).filter(Boolean).join(' ')
+  return d.props.map((x) => { const v: any = x.access?.view ? null : p.props[x.id]; if (v == null) return ''; if (['text', 'url', 'email', 'phone'].includes(x.type)) return String(v); if (x.type === 'select' || x.type === 'status') return x.opts?.find((o) => o.id === v)?.name || ''; if (x.type === 'multi') return (v as string[]).map((q) => x.opts?.find((o) => o.id === q)?.name || '').join(' '); if (x.type === 'person') return (v as string[]).map((q) => users.get(q)?.name || '').join(' '); return '' }).filter(Boolean).join(' ')
 }
 export function index(id: string, json: J, by: string | null, fresh: boolean) {
   const p = pages.get(id)

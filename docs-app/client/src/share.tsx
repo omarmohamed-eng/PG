@@ -1,9 +1,9 @@
 // Who can open a page: people, groups, the whole workspace, anyone with the link, and the open web.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Building2, CalendarClock, ChevronDown, Copy, ExternalLink, Globe, KeyRound, Link2, Lock, Mail, Split, Trash2, Users, X } from 'lucide-react'
+import { Building2, CalendarClock, ChevronDown, Copy, ExternalLink, EyeOff, Globe, KeyRound, Link2, Lock, Mail, Split, Trash2, Users, X } from 'lucide-react'
 import type { Level, PubCfg } from '../../shared/types.ts'
 import { call, copyText } from './api.ts'
-import { L, when } from './i18n.ts'
+import { count, L, when } from './i18n.ts'
 import { isAdmin, isGuest, nameOf, oops, person, putPage, S, toast, tryIt, UNTITLED, useT, refOf } from './store.ts'
 import { cx, Face, Grow, Ib, Loading, Menu, menu, people, PIcon, pop, Seg, Spin, Sw, touch, type Anchor, type Item } from './ui.tsx'
 import { fold } from '../../shared/engine.ts'
@@ -132,12 +132,26 @@ function Publish({ id, p, off }: { id: string; p: any; off: boolean }) {
     <button className="lnk sh-more" onClick={() => setMore(!more)}>{more ? L('أخفي الباقي', 'Fewer options') : L('خيارات أكتر', 'More options')}</button>
     {more && <>
       <div className="set-row"><span>{L('الشكل', 'Theme')}</span><Seg value={pub.theme || 'auto'} set={(theme) => { save(true, { theme }) }} list={[['auto', L('حسب الجهاز', 'Auto')], ['light', L('فاتح', 'Light')], ['dark', L('غامق', 'Dark')]]} /></div>
+      <div className="set-row"><span>{L('الستايل', 'Style')}</span><Seg value={pub.look || 'dt'} set={(look) => { save(true, { look }) }} list={[['dt', L('هادي', 'Calm')], ['classic', L('كلاسيك', 'Classic')]]} /></div>
+      {p.kind !== 'db' && <div className="set-row"><span>{L('الصفحات الفرعية فوق كقايمة', 'Subpages as links along the top')}</span><Sw on={!!pub.nav} set={(nav) => { save(true, { nav }) }} /></div>}
       <div className="set-row"><span>{L('مسار الصفحة فوق', 'Breadcrumb bar')}</span><Sw on={pub.crumbs !== false} set={(crumbs) => { save(true, { crumbs }) }} /></div>
       <div className="set-row"><span>{L('ينتهي النشر في', 'Link expires')}</span><button className="btn sm" onClick={(e) => pop(e.currentTarget, (c) => <DatePick range={false} reminder={false} close={c} value={pub.until ? { s: new Date(pub.until).toISOString().slice(0, 10) } : null} set={(v) => { save(true, { until: v ? +new Date(v.s.slice(0, 10) + 'T23:59') : null }) }} />, { w: 290 })}>{pub.until ? when(pub.until) : L('من غير نهاية', 'Never')}</button></div>
       <div className="set-row"><span className="row" style={{ gap: 6 }}><KeyRound size={14} />{L('باسورد للزوار', 'Password')}</span><input className="inp sm" style={{ width: 170 }} type="password" autoComplete="new-password" placeholder={pub.pass ? '••••••' : L('من غير', 'None')} onBlur={(e) => { if (e.target.value) { save(true, { pass: e.target.value }); e.target.value = '' } }} />{pub.pass && <button className="lnk" onClick={() => save(true, { pass: '' })}>{L('شيله', 'Remove')}</button>}</div>
       <label className="fld"><span>{L('وصف يظهر في نتايج البحث ومع اللينك', 'Description for search results and link previews')}</span><textarea className="inp" rows={2} dir="auto" defaultValue={pub.desc || ''} onBlur={(e) => { if (e.target.value !== (pub.desc || '')) save(true, { desc: e.target.value }) }} /></label>
+      <label className="fld"><span>{L('دومين خاص بالموقع', 'Its own domain')}</span><input className="inp ltr" key={pub.host || ''} defaultValue={pub.host || ''} placeholder="help.example.com" spellCheck={false} autoCapitalize="off" onBlur={(e) => { const el = e.target; if (el.value.trim() !== (pub.host || '')) save(true, { host: el.value.trim() }).then((r) => { if (!r) el.value = pub.host || '' }) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /></label>
+      {pub.host && <div className="sh-k"><span>{L('فاضل خطوتين عشان يشتغل:', 'Two steps are left before it works:')}</span><span>1. {L('من لوحة الدومين اعمل سجل', 'At your domain provider, add a')} <b className="ltr">{/^[\d.]+$/.test(location.hostname) ? 'A' : 'CNAME'}</b> {L('من', 'record from')} <bdi><b className="ltr">{pub.host}</b></bdi> {L('على', 'to')} <bdi><b className="ltr">{location.hostname}</b></bdi></span><span>2. {L('ابعت الدومين لمسؤول السيرفر يضيفه في إعدادات الدومينات.', 'Ask the server admin to add the domain to the server’s list.')}</span></div>}
       <div className="set-row"><span>Google Analytics</span><input className="inp sm ltr" style={{ width: 170 }} defaultValue={pub.ga || ''} placeholder="G-XXXXXXX" onBlur={(e) => { if (e.target.value !== (pub.ga || '')) save(true, { ga: e.target.value.trim() }) }} /></div>
     </>}
+    <Unseen id={id} at={p.at} />
     <footer className="row"><button className="btn sp" disabled={busy} onClick={async () => { if (await save(false)) toast(L('النشر اتوقف', 'Unpublished')) }}>{L('وقّف النشر', 'Unpublish')}</button><a className="btn main sp" href={url} target="_blank" rel="noopener"><ExternalLink size={16} />{L('افتح الموقع', 'View site')}</a></footer>
+  </div>
+}
+/** Pages these pages link to that visitors cannot open: their links are left out of the site. */
+function Unseen({ id, at }: { id: string; at: number }) {
+  const [r, setR] = useState<{ list: { id: string; title: string; icon: any; kind: string; on: string }[]; n: number } | null>(null), [open, setOpen] = useState(false)
+  useEffect(() => { let on = true; call('site.check', { id }).then((x) => { if (on) setR(x) }, () => {}); return () => { on = false } }, [id, at])
+  if (!r?.n) return null
+  return <div className="sh-k unseen"><button className="row" aria-expanded={open} onClick={() => setOpen(!open)}><EyeOff size={15} /><span className="sp">{count(r.n, ['لينك واحد مخفي عن الزوار', 'لينكين مخفيين عن الزوار', 'لينكات مخفية عن الزوار', 'لينك مخفي عن الزوار'], ['link is hidden from visitors', 'links are hidden from visitors'])}</span><ChevronDown size={14} className={cx('turn', open && 'up')} /></button>
+    {open && <><span className="dim">{L('بتوصل لصفحات مش منشورة. لو عايزها تظهر، انشرها أو انقلها تحت الصفحة دي.', 'They open pages that are not published. To show them, publish those pages or move them under this one.')}</span>{r.list.map((x) => <button key={x.id} className="row un-i" onClick={(e) => openPage(x.id, e)}><PIcon icon={x.icon} kind={x.kind} s={16} /><span className="sp ell" dir="auto">{x.title || UNTITLED()}</span></button>)}</>}
   </div>
 }

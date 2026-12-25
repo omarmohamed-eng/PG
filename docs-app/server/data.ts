@@ -1,5 +1,5 @@
 // Databases: columns, rows, views, templates, and everything that happens when a value changes.
-import type { DbSettings, Prop, PropType, Row, View, ViewCfg, ViewType } from '../shared/types.ts'
+import type { DbSettings, Opt, Prop, PropType, Row, View, ViewCfg, ViewType } from '../shared/types.ts'
 import { cellText, fold, optOf } from '../shared/engine.ts'
 import { compile, propsUsed, toStored } from '../shared/formula.ts'
 import { parseWall, wallDay, wallTime, DAY } from '../shared/dates.ts'
@@ -366,6 +366,8 @@ def({
       if (patch.relation) { const was = x.relation, now = next.relation!; if (was?.db !== now.db) { if (!dbs.has(now.db)) return bad('need_db'); unlinkBack(x); delete now.back; tx(() => { for (const r of kids(id)) if (r.props[x.id]) { delete r.props[x.id]; savePage(r) } }); stale = true } }
     }
     if (a.two !== undefined && next.type === 'relation') { if (a.two && !next.relation!.back) { twoWay(c, d, next, a.backName); for (const r of kids(id)) if (r.props[next.id]) mirror(r, next, [], r.props[next.id] as string[]) } else if (!a.two && next.relation!.back) { const t = dbs.get(next.relation!.db); const b = next.relation!.back; delete next.relation!.back; if (t) { dropProps(t, [b]); dbChanged(t.id) } } }
+    const names = (o?: Opt[]) => (o || []).map((q) => q.id + q.name).join('|')
+    if ('access' in patch || next.type !== x.type || names(next.opts) !== names(x.opts)) tx(() => kids(id).forEach(indexTitle))
     saveDb(d); audit(c, p.ws, 'prop.set', id, { name: next.name, keys: Object.keys(patch) }); dbChanged(id); if (stale) rowsStale(id)
     for (const r of new Set(kids(id).flatMap((q) => [...(relIn.get(q.id) || [])]).map((q) => pages.get(q)?.parent))) if (r && r !== id && stale) rowsStale(r)
     return { prop: next, db: dbOut(id, c.uid, levelFor(c.uid, id)) }
