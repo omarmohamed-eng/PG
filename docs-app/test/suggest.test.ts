@@ -2,11 +2,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Fragment, type Node } from 'prosemirror-model'
-import type { Command, EditorState } from 'prosemirror-state'
+import { EditorState, TextSelection, type Command } from 'prosemirror-state'
 import { B, schema, type J } from '../shared/schema.ts'
-import { agreed, listSugs, onlySuggests, onto, resolve, taken, type Pick } from '../shared/suggest.ts'
-import { backspace, cutLines, del, duplicate, enter, find, fromJ, indentCmd, insertBlocks, move, outdentCmd, pickBlocks, removeIds, swap, toggleMark, turn } from '../client/src/editor/pm.ts'
-import { flat, lines, page, pickedTexts, rub, rubNext, suggest, times, type, writing } from './suggested.ts'
+import { agreed, copied, copiedWords, listSugs, onlySuggests, onto, read, resolve, taken, type Pick } from '../shared/suggest.ts'
+import { backspace, blockAt, cutLines, del, duplicate, enter, find, fromJ, going, indentCmd, insertBlocks, move, outdentCmd, pickBlocks, remains, removeIds, swap, toggleMark, turn } from '../client/src/editor/pm.ts'
+import { strikeFirst } from '../client/src/editor/offer.ts'
+import { flat, lines, page, pickedTexts, plainly, press, rub, rubNext, suggest, times, type, writing } from './suggested.ts'
 
 const is = (d: Node, want: string) => assert.equal(lines(d), flat(want))
 const yes: Pick = () => 'yes', no: Pick = () => 'no'
@@ -164,6 +165,8 @@ const at = (s: EditorState, want: string) => assert.equal(lines(s.doc, { caret: 
 const refused = (f: () => any, why: string) => assert.throws(f, new RegExp('refused: ' + why))
 /** How many suggestions there are, whoever made them. */
 const names = (s: EditorState) => new Set([...lines(s.doc, { ids: true }).matchAll(/([a-z]+\d*)\//g)].map((m) => m[1])).size
+/** The same without suggesting, as anybody who may edit the page does it. */
+const edit = (src: string, ...cs: Command[]): EditorState => { const s = writing(src); return plainly(s, ...cs) || s }
 const ed = (f: (tr: any) => any): Command => (s, d) => { const tr = s.tr; if (f(tr) === false) return false; d?.(tr); return true }
 
 test('what is typed is marked as added, as one suggestion', () => {
@@ -206,6 +209,14 @@ test('writing inside somebody else\u2019s words is still one\u2019s own', () => 
   at(me('p:a{-ali/b|c-}d', ...type('x')), 'p:a{-ali/b-}{+x+}|{-ali/c-}d')
   // Also when it is over struck words that have the same letter in them.
   at(me('p:a{-ali/[bcb]e-}d', ...type('b')), 'p:a{-ali/bcb-}{+b+}|{-ali/e-}d')
+})
+test('what an editor writes in the middle of struck words is not struck', () => {
+  at(edit('p:a{-ali/b|c-}d', ...type('xy')), 'p:a{-ali/b-}xy|{-ali/c-}d')
+  at(edit('p:a{-ali/bc-}|d', ...type('x')), 'p:a{-ali/bc-}x|d')
+  // In words that somebody added it belongs to them.
+  at(edit('p:a{+ali/b|c+}d', ...type('x')), 'p:a{+ali/bx|c+}d')
+  // Struck words that come along from another line stay as they are.
+  at(edit('p:a{-ali/b-}\np:|{-ali/cd-}', backspace), 'p:a{-ali/b|cd-}')
 })
 test('typing back what was struck leaves no suggestion', () => {
   at(me('p:say [hello] now', ...type('hello')), 'p:say hello| now')
@@ -487,6 +498,150 @@ test('a selection over several lines is struck without joining them', () => {
       bullet:{-d-}e
       bullet:f`)
 })
+test('Backspace and Delete pass over what is struck and go on with the next letter', () => {
+  at(me('p:he{-llo-}|', press('Backspace')), 'p:h|{-ello-}')
+  at(me('p:|{-he-}llo', press('Delete')), 'p:{-hel-}|lo')
+  at(me('p:ab{-ali/c-}{-d-}|', ...times(2, press('Backspace'))), 'p:|{-ab-}{-ali/c-}{-d-}')
+  // Also from the middle of it, and over things that are not letters.
+  at(me('p:a{-b|c-}d', press('Backspace')), 'p:|{-abc-}d')
+  at(me('p:a{-b|c-}d', press('Delete')), 'p:a{-bcd-}|')
+  at(me('p:ab{-@omar-}|', press('Backspace')), 'p:a|{-b-}{-@omar-}')
+  // What one only suggested oneself goes, also when it stands before struck words.
+  at(me('p:a{+bc+}{-d-}|', press('Backspace')), 'p:a{+b+}|{-d-}')
+  // A letter made of several signs goes as one.
+  at(me('p:a\u{1F468}\u200D\u{1F469}\u200D\u{1F467}{-b-}|', press('Backspace')), 'p:a|{-\u{1F468}\u200D\u{1F469}\u200D\u{1F467}b-}')
+  // Without struck words beside the caret they do what they always do.
+  at(me('p:he|llo', press('Backspace'), press('Delete'), press('Delete')), 'p:h{-ell-}|o')
+})
+test('when only struck words are left in a line, Backspace and Delete go on with the line beside it', () => {
+  at(me('p:top\np:{-old-}|', press('Backspace')), 'p:top|\n-p:old')
+  at(me('p:top\np:{-ali/old-}{-er-}|', press('Backspace')), 'p:top|\n-p:{-ali/old-}er')
+  at(me('p:top\np:{-old-}|new', press('Backspace')), 'p:top|{+new+}\n-p:oldnew')
+  at(me('p:top|{-old-}\np:new', press('Delete')), 'p:top{-old-}|{+new+}\n-p:new')
+  // A heading becomes plain text first, as always.
+  at(me('p:top\nh1:{-old-}|new', press('Backspace')), 'p:top\np(t=h1):|{-old-}new')
+  // Nothing is before it. When it has nothing left to say, the first line goes too.
+  at(me('p:{-old-}|new', press('Backspace')), 'p:|{-old-}new')
+  at(me('p:{-ali/ol-}{-d-}|\np:new', press('Backspace')), '-p:{-ali/ol-}d\np:|new')
+  at(me('p:{-old-}|', press('Backspace')), 'p:|{-old-}')
+  at(me('table#t:a,{-b-}|;c,d', press('Backspace')), 'table:a,|{-b-};c,d')
+})
+test('Backspace and Delete leave a line that is about to go wherever the caret is in it', () => {
+  at(me('p:top\n-p:ol|d\np:new', press('Backspace')), 'p:top|\n-p:old\np:new')
+  at(me('p:top\n-ali/p:o|ld\np:new', press('Delete')), 'p:top\n-ali/p:old\np:|new')
+  // Words that somebody wrote into it since are not struck.
+  at(me('p:top\n-p:ol{+xy+}|d', press('Backspace')), 'p:top\n-p:ol{+x+}|d')
+})
+test('keys strike what is selected over several lines first, line by line', () => {
+  const src = 'p:he[llo\np:mid\np:wor]ld'
+  at(me(src, press('Backspace')), 'p:he{-llo-}|\n-p:mid\np:{-wor-}ld')
+  at(me(src, press('Delete')), 'p:he{-llo-}|\n-p:mid\np:{-wor-}ld')
+  at(me(src, press('Enter'), ...type('x')), 'p:he{-llo-}\n+p:x|\n-p:mid\np:{-wor-}ld')
+  at(me(src, strikeFirst, ...type('x')), 'p:he{-llo-}{+x+}|\n-p:mid\np:{-wor-}ld')
+})
+test('Enter in a cell of a table starts a new line in it, so the table stays the same table', () => {
+  at(me('table#t:a|b,c;d,e', press('Enter')), 'table:a{+⏎+}|b,c;d,e')
+})
+test('what is under a line stays where it is when the line is joined to another or split', () => {
+  at(me('p:top\n-p:old\np:|new\n  p:kid', backspace), 'p:top|{+new+}\n-p:old\n-p:new\n  p:kid')
+  at(me('p:top|\np:new\n  p:kid\n  p:two\np:end', del), 'p:top|{+new+}\n-p:new\n  p:kid\n  p:two\np:end')
+  at(me('p:top|\n  p:new\n    p:kid', del), 'p:top|{+new+}\n  -p:new\n    p:kid')
+  at(me('bullet:hel|lo\n  p:kid', press('Enter'), ...type('x')), '+bullet:hel\nbullet:{-hel-}{+x+}|lo\n  p:kid')
+  // Below a heading comes plain text, so there the second half is the new one.
+  at(me('h1:hel|lo\n  p:kid', press('Enter')), 'h1:hel{-lo-}\n  -p:kid\n+p:|lo\n  +p:kid')
+})
+test('what is about to go is no line above, below or under another one', () => {
+  at(me('p:hello|\n  -p:old\np:end', enter), 'p:hello\n  -p:old\n+p:|\np:end')
+  at(edit('p:hello|\n  -ali/p:old\np:end', enter), 'p:hello\n  -ali/p:old\np:|\np:end')
+  at(me('p:hello|\n  -p:old\n    p:stays', enter), 'p:hello\n  +p:|\n  -p:old\n    p:stays')
+  // Enter in the empty last line of a list still leaves the list.
+  at(edit('bullet:a\n  p:|\n  -ali/p:old', enter), 'bullet:a\np:|\n  -ali/p:old')
+  at(me('p:a\n-p:old\np:|b', indentCmd), 'p:a\n  +p:|b\n-p:old\n-p:b')
+  at(edit('p:a\n-ali/p:old\np:|b', indentCmd), 'p:a\n  p:|b\n-ali/p:old')
+  at(edit('-ali/p:old\np:|b', indentCmd), '-ali/p:old\np:|b')
+  is(edit('p:a\n-ali/p:old\np:b', ed((tr) => swap(tr, ['b'], true))).doc, 'p:b\np:a\n-ali/p:old')
+  is(edit('p:b\n-ali/p:old\np:c', ed((tr) => swap(tr, ['b'], false))).doc, '-ali/p:old\np:c\np:b')
+})
+test('lines are joined past what is about to go, and never into it', () => {
+  // Words that went into a struck block would go with it.
+  at(me('p:top\n-p:old\np:|new', backspace), 'p:top|{+new+}\n-p:old\n-p:new')
+  at(me('p:top|\n-ali/p:old\n-p:older\np:new', del), 'p:top|{+new+}\n-ali/p:old\n-p:older\n-p:new')
+  at(edit('p:top\n-ali/p:old\np:|new', backspace), 'p:top|new\n-ali/p:old')
+  at(edit('p:top|\n-ali/p:old\np:new', del), 'p:top|new\n-ali/p:old')
+  // What stays inside something that goes is what comes before.
+  at(me(`
+    p:top
+    -p:old
+      p:stays
+      -p:goes too
+    p:|new`, backspace), `
+    p:top
+    -p:old
+      p:stays|{+new+}
+      -p:goes too
+    -p:new`)
+  at(edit('p:top\n-ali/divider#x\np:|new', backspace), 'p:top|new\n-ali/divider')
+  // Nothing that stays is there to join it with.
+  at(me('-p:old\np:|new', backspace), '-p:old\np:|new')
+  at(me('p:top|\n-p:old', del), 'p:top|\n-p:old')
+})
+test('a line that is about to go is passed over by Backspace and Delete', () => {
+  at(me('p:top\n-h2:|old\np:new', backspace), 'p:top|\n-h2:old\np:new')
+  at(me('p:top\n-p:old|\np:new', del), 'p:top\n-p:old\np:|new')
+  at(edit('p:top\n-ali/p:|old\np:new', backspace), 'p:top|\n-ali/p:old\np:new')
+  at(edit('p:top\n-ali/p:old|\n-ali/p:older\np:new', del), 'p:top\n-ali/p:old\n-ali/p:older\np:|new')
+  at(me('-p:|old\np:new', backspace), '-p:|old\np:new')
+})
+test('Enter in a line that is about to go starts a new one after it', () => {
+  at(me('-p:ol|d\np:new', enter, ...type('x')), '-p:old\n+p:x|\np:new')
+  at(edit('-ali/h2:ol|d', enter), '-ali/h2:old\np:|')
+  at(me('-p:|old', enter), '-p:old\n+p:|')
+  at(me('-bullet:|\nbullet:b', enter), '-bullet:\n+bullet:|\nbullet:b')
+})
+test('what was only suggested stays so when an editor splits or joins its line', () => {
+  at(edit('+ali/p:ne|w', enter), '+ali/p:ne\n+ali/p:|w')
+  // An empty line after it is the editor\u2019s own.
+  at(edit('+ali/p:new|', enter), '+ali/p:new\np:|')
+  at(edit('p:a{+ali/b|c+}', enter, ...type('x')), 'p:a{+ali/b+}\np:x|{+ali/c+}')
+  at(edit('p:top\n+ali/p:|new', backspace), 'p:top|{+ali/new+}')
+  at(edit('p:top|\n+ali/p:new', del), 'p:top|{+ali/new+}')
+  at(edit('+ali/p:one\n+ali2/p:|two', backspace), '+ali/p:one|two')
+  // Agreed words do not become part of a suggestion that somebody may turn down.
+  at(edit('+ali/p:top\np:|new', backspace), 'p:{+ali/top+}|new')
+  at(edit('+ali/p:top|\np:new', del), 'p:{+ali/top+}|new')
+  at(edit('+ali/p:t[op\np:ne]w', backspace), 'p:{+ali/t+}|w')
+  at(edit('-ali/p:o[ld\np:ne]w', backspace), 'p:{-ali/o-}|w')
+  at(edit('p:ne[w\n-ali/p:o]ld', backspace), 'p:ne|{-ali/ld-}')
+  // An empty line has nothing to say about it.
+  at(edit('+ali/p:top\np:|', backspace), '+ali/p:top|')
+  at(edit('p:\n+ali/p:|new', backspace), '+ali/p:|new')
+})
+test('blocks that are put into a line leave what is suggested about the rest of it as it was', () => {
+  const put = (join: boolean, ...bs: [any, string][]) => ed((tr) => { insertBlocks(tr, fromJ(bs.map(([t, s], i) => B(t, s, [], { id: 'n' + i }))), { join }) })
+  at(edit('+ali/p:ne|w', put(true, ['p', 'x'], ['p', 'y'])), '+ali/p:nex\np:y|{+ali/w+}')
+  at(edit('+ali/p:ne|w', put(false, ['h2', 'x'])), '+ali/p:ne\nh2:x\n+ali/p:|w')
+  // Nothing is put into a line that is about to go.
+  at(edit('-ali/p:ol|d', put(true, ['p', 'x'])), '-ali/p:old\np:x|')
+  at(me('-p:ol|d\np:new', put(true, ['p', 'x'], ['p', 'y'])), '-p:old\n+p:x\n+p:y|\np:new')
+})
+test('lines of others are joined and split as a suggestion of one\u2019s own', () => {
+  at(me('+ali/p:ne|w', enter), '+ali/p:ne{-w-}\n+p:|w')
+  at(me('p:top\n+ali/p:|new', backspace), 'p:top|{+new+}\n+ali/-p:new')
+  at(me('+ali/p:top\np:|new', backspace), '+ali/p:top|{+new+}\n-p:new')
+  at(me('+ali/p:top|\np:new', del), '+ali/p:top|{+new+}\n-p:new')
+  at(me('+p:top\np:|new', backspace), '+p:top|new\n-p:new')
+  at(me('p:\n+ali/p:|new', backspace), 'p:|{+new+}\n+ali/-p:new')
+})
+test('the caret stays where a selection began, also when columns fall apart behind it', () => {
+  at(edit(`
+    p:top
+    cols#c:
+      col:
+        p:he[llo
+      col:
+        p:gone
+    p:wor]ld`, (s, d) => { d?.(cutLines(s.tr)); return true }), 'p:top\np:he|\np:ld')
+})
 test('moving the caret changes nothing', () => {
   const s = writing('p:he{-l-}lo|')
   const o = suggest(s, 'me', (st, d) => { d?.(st.tr.setSelection((st.selection.constructor as any).create(st.doc, 3))); return true })
@@ -557,6 +712,16 @@ test('a copy of blocks is the way they would be, and waits for nothing', () => {
   assert.equal(made.length, 1)
   assert.equal(lines(tr.doc), 'p:Our {-old-}{+new+} plan\np:Our new plan')
   assert.deepEqual(duplicate(writing('-p#x:cut\np:b').tr, ['x']), [])
+})
+
+test('copied words and blocks are the way they would be, and only struck ones are copied as they are', () => {
+  const text = (src: string) => { const d = page(src); return lines(d.copy(Fragment.from(d.firstChild!.copy(Fragment.from(d.firstChild!.firstChild!.copy(copiedWords(d.firstChild!.firstChild!.content))))))) }
+  assert.equal(text('p:a{-b-}{+*c*+}@omar{-@ali-}'), 'p:a*c*@omar')
+  assert.equal(text('p:{-ali/gone-}{-@omar-}'), 'p:gone@omar')
+  assert.equal(text('p:plain'), 'p:plain')
+  const blocks = (src: string) => { const d = page(src); return lines(d.copy(Fragment.fromArray(copied([...d.content.content])))) }
+  assert.equal(blocks('p:a{-b-}\n-p:gone\n+table:a{+1+},b'), 'p:a\ntable:a1,b')
+  assert.equal(blocks('-p:gone {-too-}{+!+}\n  -todo:under'), 'p:gone too!\n  todo:under')
 })
 
 /* ---------- the list of suggestions ---------- */
@@ -645,14 +810,14 @@ function chance() {
     const a = one(places), b = r(3) ? a : one(places)
     return s.apply(s.tr.setSelection((s.selection.constructor as any).between ? (s.selection.constructor as any).between(s.doc.resolve(Math.min(a, b)), s.doc.resolve(Math.max(a, b))) : s.selection))
   }
-  /** Something to do there: its name, the command, and what somebody means by it. */
+  /** Something to do there: its name and the command. */
   const act = (s: EditorState) => {
     const some = [one(ids(s))], other = one(ids(s)), w1 = word(), w2 = word(), w3 = word(), join = !r(2), up = !r(2), how = one(['before', 'after', 'inside', 'left', 'right'] as const), into = one(['p', 'h1', 'h2', 'todo', 'bullet', 'quote', 'pre'] as const)
-    // Letters typed inside struck words take their style on, but nobody means them to be struck.
-    const typed = (t: string): [Command, Command] => [ed((tr) => tr.insertText(t)), ed((tr) => { const at = tr.selection.from; tr.insertText(t).removeMark(at, at + t.length, schema.marks.del) })]
-    const [what, c, meant = c] = one<[string, Command, Command?]>([
-      ['type', ...typed(one(['a', 'b', 'و']))], ['type word', ...typed(w1)],
+    const letter = one(['a', 'b', 'و'])
+    const [what, c] = one<[string, Command]>([
+      ['type', ed((tr) => tr.insertText(letter))], ['type word', ed((tr) => tr.insertText(w1))],
       ['rub', (st, d) => (st.selection.empty && !st.selection.$from.parentOffset ? false : !st.selection.empty && !st.selection.$from.sameParent(st.selection.$to) ? false : rub(st, d))],
+      ['key Backspace', press('Backspace')], ['key Backspace', press('Backspace')], ['key Delete', press('Delete')], ['key Enter', press('Enter')],
       ['bold', toggleMark('b')], ['enter', enter], ['enter', enter], ['backspace', backspace], ['backspace', backspace], ['del', del], ['indent', indentCmd], ['outdent', outdentCmd],
       ['insert', ed((tr) => { insertBlocks(tr, fromJ([B('p', w1), B('todo', w2, [B('p', w3)])]), { join }) })],
       ['remove', ed((tr) => { removeIds(tr, some) })], ['remove two', ed((tr) => { removeIds(tr, [...some, other]) })], ['swap', ed((tr) => swap(tr, some, up))],
@@ -660,11 +825,11 @@ function chance() {
       ['turn', ed((tr) => { turn(tr, some, into) })],
       ['cut', (st, d) => { d?.(cutLines(st.tr)); return true }],
     ])
-    return { what, c, meant, some, other }
+    return { what, c, some, other }
   }
   return { r, one, start, ids, place, act }
 }
-const across = (s: EditorState, what: string) => !s.selection.$from.sameParent(s.selection.$to) && /^(type|rub|enter|back|del|insert)/.test(what)
+const across = (s: EditorState, what: string) => !s.selection.$from.sameParent(s.selection.$to) && /^(type|rub|enter|back|del|insert|key Enter)/.test(what)
 const cutFirst: Command = (st, d) => { d?.(cutLines(st.tr)); return true }
 test('whatever people do, their suggestions can be told from the page and turned into it', () => {
   const { one, start, ids, place, act } = chance()
@@ -675,11 +840,9 @@ test('whatever people do, their suggestions can be told from the page and turned
     for (let step = 0; step < 14; step++) {
       const by = one(['me', 'me', 'ali'])
       s = place(s)
-      const { what, c, meant, some, other } = act(s)
-      const run = (what: string, c: Command, meant = c) => {
-        let now: Node | null = null
-        const was = s
-        meant(was, (tr) => { now = was.applyTransaction(tr).state.doc })
+      const { what, c, some, other } = act(s)
+      const run = (what: string, c: Command) => {
+        const was = s, now = plainly(was, c)?.doc
         if (!now) return
         const say = `round ${round} step ${step}: ${by} ${what}\n${lines(was.doc, { caret: was, ids: true })}\n--- some ${some} other ${other}\n--- normally\n${lines(now)}`
         try { s = suggest(was, by, c) } catch (e: any) { if (/^refused/.test(e.message)) { refusals++; return } throw new Error(e.stack + '\n' + say) }
@@ -692,12 +855,43 @@ test('whatever people do, their suggestions can be told from the page and turned
       }
       // The editor takes a selection of several lines out first, line by line, and then does the rest.
       if (across(s, what)) { run('cut first', cutFirst); if (/^(rub|back|del)/.test(what)) continue }
-      run(what, c, meant)
+      run(what, c)
     }
     // With everything turned down the page is what it was at the start.
     assert.ok(resolve(s.doc, no).eq(first), `round ${round}`)
   }
   assert.ok(done > 900 && refusals < done / 50, `${done} done, ${refusals} refused`)
+})
+
+test('Backspace and Delete do what they would do if everything was accepted already', () => {
+  const { one, start, place, act } = chance()
+  /** What the lines of a page say, wherever they stand. */
+  const said = (d: Node) => { const o: string[] = []; d.descendants((n) => { if (n.type.name === 'blk') o.push(n.attrs.t + ':' + n.firstChild!.textContent); else if (n.type.name !== 'line' && n.type.name !== 'kids') o.push(n.type.name + ':' + n.textContent); return !n.isTextblock }); return o.join('\n') }
+  let done = 0
+  for (let round = 0; round < 250; round++) {
+    let s = writing(start().replace(/cols[\s\S]*?\n(?=\S)/, ''))
+    for (let step = 0; step < 8; step++) {
+      s = place(s)
+      const { what, c } = act(s), by = one(['me', 'me', 'ali'])
+      try { s = suggest(s, by, ...(across(s, what) ? [cutFirst] : []), c) } catch (e: any) { if (!/^refused/.test(e.message)) throw e }
+      const at = place(s), $f = at.selection.$from, f = blockAt($f)
+      if (!at.selection.empty || !f || f.node.type.name !== 'blk' || !remains(f.node) || going(f.node)) continue
+      let has = false
+      at.doc.descendants((n) => { if (n.type.name === 'cols') has = true; return !has })
+      if (has) continue
+      let off = 0
+      $f.parent.forEach((n, o) => { const z = Math.max(0, Math.min(n.nodeSize, $f.parentOffset - o)); if (z && !read(n.attrs.sug)?.del && !n.marks.some((m) => m.type.name === 'del')) off += z })
+      const a = resolve(at.doc, yes), g = find(a, f.node.attrs.id) || find(a, read(f.node.attrs.sug)?.ins?.from || '')
+      if (!g) continue
+      const then = writing('p:x')
+      const page = EditorState.create({ doc: a, plugins: then.plugins }), key = press(one(['Backspace', 'Delete'] as const))
+      const want = plainly(page.apply(page.tr.setSelection(TextSelection.create(a, g.pos + 2 + off))), key)
+      const got = resolve(suggest(at, 'me', key).doc, yes)
+      done++
+      assert.equal(said(got), said(want?.doc || a), `round ${round} step ${step}\n${lines(at.doc, { caret: at })}\n--- suggested\n${lines(suggest(at, 'me', key).doc)}`)
+    }
+  }
+  assert.ok(done > 200, `${done} done`)
 })
 
 /* ---------- a page that is written again while suggestions wait ---------- */
@@ -774,7 +968,7 @@ test('whatever is written again, the page then says that and nothing else', () =
       if (across(s, what)) s = suggest(s, by, cutFirst)
       try { s = suggest(s, by, c) } catch (e: any) { if (!/^refused/.test(e.message)) throw e }
     }
-    for (let step = r(3); step >= 0; step--) { n = place(n); act(n).c(n, (tr) => { n = n.apply(tr) }) }
+    for (let step = r(3); step >= 0; step--) { n = place(n); n = plainly(n, act(n).c) || n }
     // Nobody sends a page with columns that are only one.
     let single = false
     n.doc.descendants((x) => { if (x.type.name === 'cols' && x.childCount < 2) single = true })

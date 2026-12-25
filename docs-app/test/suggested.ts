@@ -7,12 +7,12 @@
 //   {+ali/word+} +ali/p:x     the same, from somebody called ali; "ali2" is a second suggestion of theirs
 //
 // Two spaces go one level in. "|" is the caret, "[" and "]" a selection, "⏎" a line break and "@name" a mention.
-import { EditorState, TextSelection, type Command } from 'prosemirror-state'
+import { EditorState, TextSelection, type Command, type Transaction } from 'prosemirror-state'
 import type { Node } from 'prosemirror-model'
 import { schema, type J } from '../shared/schema.ts'
 import { read, str, type Sug, type Who } from '../shared/suggest.ts'
-import { blockSelection, idKeeper, picked } from '../client/src/editor/pm.ts'
-import { offer } from '../client/src/editor/offer.ts'
+import { backspace, blockSelection, del, enter, idKeeper, picked } from '../client/src/editor/pm.ts'
+import { keys, offer, unstruck } from '../client/src/editor/offer.ts'
 
 const who = (w = 'me'): Who => ({ by: w.replace(/\d+$/, ''), at: 1, id: w })
 function words(s: string): J[] {
@@ -111,16 +111,30 @@ export const flat = (s: string) => { const l = s.split('\n').filter((x) => x.tri
 let tick = 1000
 /** What the editor does while somebody suggests: a command runs as always, and what it changed becomes a suggestion. */
 export function suggest(s: EditorState, by: string, ...cs: Command[]): EditorState {
-  for (const c of cs) {
-    c(s, (tr) => {
+  const view = {
+    get state() { return s },
+    dispatch: (tr: Transaction) => {
       tick++
       const o = offer(s, tr, { by, at: tick, id: by + tick })
       if (typeof o === 'string') throw new Error('refused: ' + o)
       s = s.apply(o)
-    })
-    s.doc.check()
+    },
   }
+  for (const c of cs) { c(s, view.dispatch, view as any); s.doc.check() }
   return s
+}
+/** A key pressed by somebody who suggests: what it does first then, what it does for everybody, and what the browser does by itself. */
+export const press = (k: 'Backspace' | 'Delete' | 'Enter'): Command => (s, d, v) => {
+  if (keys[k](s, d, v) || { Backspace: backspace, Delete: del, Enter: enter }[k](s, d, v)) return true
+  const { $from, $to, empty } = s.selection, inLine = $from.sameParent($to) && $from.parent.isTextblock
+  if (k === 'Backspace') return inLine && (!empty || $from.parentOffset > 0) && rub(s, d)
+  return k === 'Delete' && inLine && (!empty || $to.parentOffset < $to.parent.content.size) && rubNext(s, d)
+}
+/** What commands do to a page when nobody is suggesting, or null when they do nothing. */
+export function plainly(s: EditorState, ...cs: Command[]): EditorState | null {
+  const was = s, view = { get state() { return s }, dispatch: (tr: Transaction) => { s = s.apply(tr.docChanged ? unstruck(tr) : tr) } }
+  for (const c of cs) { c(s, view.dispatch, view as any); s.doc.check() }
+  return s === was ? null : s
 }
 /** Letters typed one by one. */
 export const type = (t: string): Command[] => [...t].map((c) => (s, d) => { d?.(s.tr.insertText(c)); return true })

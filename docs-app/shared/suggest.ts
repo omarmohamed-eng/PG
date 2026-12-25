@@ -141,6 +141,13 @@ export function taken(ns: readonly Node[]): Node[] {
   const d = schema.topNodeType.create(null, Fragment.fromArray(ns as Node[])), r = resolve(d, () => 'yes')
   return r === d ? [...ns] : ns.every((n) => resolve(d.copy(Fragment.from(n)), () => 'yes').textContent === '' && sugOf(n)?.del) ? [] : [...partsOf(r)]
 }
+/** What a copy of blocks holds: how they read once everything is accepted. When nothing would be left of them, somebody wants those very words. */
+export function copied(ns: readonly Node[]): Node[] {
+  const says = (n: Node): boolean => { let r = n.isLeaf; n.descendants((c) => { if (c.isLeaf) r = true; return !r }); return r }
+  const t = taken(ns)
+  return t.some(says) || !ns.some(says) ? t : [...partsOf(resolve(schema.topNodeType.create(null, Fragment.fromArray(ns as Node[])), (_w, k) => (k === 'del' ? 'no' : 'yes')))]
+}
+export const copiedWords = (f: Fragment): Fragment => copied([blk.create(null, lineT.create(null, f))])[0].firstChild!.content
 /** The words of a line without those that are to go, for whatever can only hold plain text. */
 export function wordsOf(l: Node): string {
   let s = ''
@@ -171,12 +178,12 @@ export interface Offer { doc: Node; at: (number | null)[]; names: Map<string, st
 interface Tok { n: Node; s: string; z: number }
 const PLAIN = /^[\x20-\x7e\u00a0-\u02af\u060c\u061b\u061f\u0621-\u064a\u0660-\u0669]*$/
 const signs = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-const letters = (s: string): string[] => (PLAIN.test(s) ? s.split('') : Array.from(signs.segment(s), (x) => x.segment))
+export const letters = (s: string): string[] => (PLAIN.test(s) ? s.split('') : Array.from(signs.segment(s), (x) => x.segment))
 const toks = (l: Node): Tok[] => partsOf(l).flatMap((n): Tok[] => (n.isText ? letters(n.text!).map((s) => ({ n, s, z: s.length })) : [{ n, s: '', z: n.nodeSize }]))
 const same = (x: Tok, y: Tok) => x.s === y.s && (x.n === y.n || (x.s ? Mark.sameSet(x.n.marks, y.n.marks) : x.n.eq(y.n)))
 const nodeOf = (t: Tok): Node => (t.s ? schema.text(t.s, t.n.marks) : t.n)
 /** What is suggested about a piece of a line. */
-const said = (n: Node): { ins?: Who; del?: Who } => {
+export const said = (n: Node): { ins?: Who; del?: Who } => {
   if (!n.isText) return sugOf(n) || {}
   const o: { ins?: Who; del?: Who } = {}
   for (const m of n.marks) if (m.type === insM) o.ins = m.attrs as Who; else if (m.type === delM) o.del = m.attrs as Who
@@ -189,6 +196,20 @@ const say = (n: Node, g: { ins?: Who; del?: Who }): Node => {
   if (g.ins) marks = insM.create(g.ins).addToSet(marks)
   if (g.del) marks = delM.create(g.del).addToSet(marks)
   return n.mark(marks)
+}
+/** The same suggestion about something smaller, which is no moved copy of anything. */
+const about = (w?: Who): Who | undefined => w && { by: w.by, at: w.at, id: w.id }
+/** What the second half of a split block says about itself: when the block was only suggested, so is its half. */
+export const halfOf = (n: Node): string | null => str({ ins: about(sugOf(n)?.ins) })
+/**
+ * One block with words of its own and then words of another one. What is suggested about only one of the two goes on with
+ * its words, so agreed words never come or go with somebody's suggestion. A block without words has nothing to go on with.
+ */
+export function joined(a: Node, x: Fragment, b: Node, y: Fragment): Node {
+  const g = { ...sugOf(a) }, h = { ...sugOf(b) }, both: Sug = { set: g.set }
+  for (const k of ['ins', 'del'] as const) if (!x.size || !y.size || g[k]?.by === h[k]?.by) { both[k] = (y.size && !x.size ? h : g)[k]; delete g[k]; delete h[k] }
+  const words = (f: Fragment, w: Sug) => (w.ins || w.del ? f.content.map((n) => { const s = said(n); return say(n, { ins: s.ins || about(w.ins), del: s.del || about(w.del) }) }) : f.content)
+  return blk.create({ ...a.attrs, sug: str(both) }, [lineT.create(null, Fragment.fromArray([...words(x, g), ...words(y, h)])), ...partsOf(a).slice(1)])
 }
 const inside = (n: Node): Node[] => (n.type === blk ? partsOf(n).slice(1).flatMap(partsOf) : n.type === colsT || n.type === tabsT ? partsOf(n).flatMap(partsOf) : [])
 const byName = (d: Node) => { const m = new Map<string, Node>(); d.descendants((n) => { if (n.type.spec.group === 'block' && n.attrs.id) m.set(n.attrs.id, n); return !n.isTextblock }); return m }
@@ -383,18 +404,18 @@ export function propose(was: Node, now: Node, me: Who, spots: Spots): Offer | No
     if (n.type === blk || n.type === colsT || n.type === tabsT) n.forEach((c, o) => { if (c.type !== lineT) c.forEach((k, ko) => { ns.push(k); ps.push(pos + 1 + o + 1 + ko) }) })
     return [ns, ps]
   }
-  /** A block that is no longer here. It stays, struck, but what was only suggested by the same person goes. */
-  const gone = (n: Node): Node[] => {
-    const g = sugOf(n)
-    if (own(g?.ins)) return has(n.attrs.id) ? [] : inside(n).flatMap(gone)
+  /** A block that is no longer here. It stays, struck, but what was only suggested by the same person goes. "keep" is what is still there of what was in it. */
+  const gone = (n: Node, keep?: Node[]): Node[] => {
+    const g = sugOf(n), all = (ns: readonly Node[]) => ns.flatMap((c) => gone(c))
+    if (own(g?.ins)) return has(n.attrs.id) ? [] : all(inside(n))
     let attrs: Record<string, any> = n.attrs
     const left: Sug = { ...g }
     if (own(left.set)) { attrs = { ...attrs, ...left.set.was, id: attrs.id }; delete left.set }
     left.del ||= go(hand || me)
     attrs = { ...attrs, sug: str(left) }
     const back = (l: Node) => l.type.create(l.attrs, Fragment.fromArray(partsOf(l).flatMap((c) => { const s = said(c); return own(s.ins) ? [] : [own(s.del) ? say(c, { ...s, del: undefined }) : c] })))
-    if (n.type === blk) { const k = inside(n).flatMap(gone); return [blk.create(attrs, [back(n.firstChild!), ...(k.length ? [kidsT.create(null, k)] : [])])] }
-    if (n.type === colsT || n.type === tabsT) { const ps = partsOf(n).map((c) => c.type.create(c.attrs, partsOf(c).flatMap(gone))).filter((c) => c.childCount); return ps.length ? [n.type.create(attrs, ps)] : [] }
+    if (n.type === blk) { const k = keep || all(inside(n)); return [blk.create(attrs, [back(n.firstChild!), ...(k.length ? [kidsT.create(null, k)] : [])])] }
+    if (n.type === colsT || n.type === tabsT) { const ps = partsOf(n).map((c) => c.type.create(c.attrs, all(partsOf(c)))).filter((c) => c.childCount); return ps.length ? [n.type.create(attrs, ps)] : [] }
     return [n.type.create(attrs, n.type === tableT ? each(n, (r) => each(r, (c) => each(c, back))).content : n.content)]
   }
   /** Puts new insides into a block and keeps its outside. */
@@ -438,7 +459,7 @@ export function propose(was: Node, now: Node, me: Who, spots: Spots): Offer | No
     still(b.attrs.id, pos, b.type === preT ? b.nodeSize : 1)
     if (a.type !== b.type || (b.type === tableT && !alike(a, b))) {
       const kept = b.type === tableT ? (still(b.attrs.id, pos, b.nodeSize), b.content) : fill(b, pos, { line: clean, list: (ns, ps) => list(inside(a), ns, ps) })
-      return [...filled(b.type.create(attrs, kept), true), ...(b.type === blk || b.type === colsT || b.type === tabsT ? [] : inside(a).filter((k) => !own(sugOf(k)?.ins)).flatMap(gone))]
+      return [...filled(b.type.create(attrs, kept), true), ...(b.type === blk || b.type === colsT || b.type === tabsT ? [] : inside(a).filter((k) => !own(sugOf(k)?.ins)).flatMap((n) => gone(n)))]
     }
     const was = linesOf(a), last = b.childCount - 1
     const c = fill(b, pos, {
@@ -468,8 +489,15 @@ export function propose(was: Node, now: Node, me: Who, spots: Spots): Offer | No
     const set = Object.keys(first).length ? { ...(g.set ? { by: g.set.by, at: g.set.at, id: g.set.id } : go(hand || me)), was: first } : undefined
     return { ...b.attrs, id: a.attrs.id, sug: str({ ...g, set }) }
   }
+  /** A block that somebody else is only suggesting stays that, also when a command said it about the words instead. */
+  const asWas = (a: Node, b: Node): Node => {
+    const w = sugOf(a)?.ins
+    if (!w || b.type !== blk || sugOf(b)?.ins) return b
+    return b.copy(b.content.replaceChild(0, each(b.firstChild!, (n) => { const g = said(n); return g.ins?.id === w.id ? say(n, { del: g.del }) : n })))
+  }
   /** One block before and after. */
-  const one = (a: Node, b: Node, pos: number): Node[] => {
+  const one = (a: Node, c: Node, pos: number): Node[] => {
+    const b = asWas(a, c)
     if (a === b || a.eq(b)) { still(a.attrs.id, pos, b.nodeSize); return [a] }
     if (own(sugOf(a)?.ins)) return mine(a, b, pos)
     const swapped = () => [...gone(a), ...brought(b, pos)]
@@ -493,7 +521,7 @@ export function propose(was: Node, now: Node, me: Who, spots: Spots): Offer | No
       const ids = new Set(partsOf(c).map((n) => n.attrs.id))
       let m = k
       while (m < b.childCount && !partsOf(b.child(m)).some((n) => ids.has(n.attrs.id))) m++
-      if (m === b.childCount) { const ns = partsOf(c).flatMap(gone); if (ns.length) out.push(c.type.create(c.attrs, ns)); continue }
+      if (m === b.childCount) { const ns = partsOf(c).flatMap((n) => gone(n)); if (ns.length) out.push(c.type.create(c.attrs, ns)); continue }
       while (k < m) add(k++)
       out.push(c.type.create(c.attrs, list(partsOf(c), partsOf(b.child(m)), spotsOf(m))))
       k = m + 1
@@ -501,10 +529,11 @@ export function propose(was: Node, now: Node, me: Who, spots: Spots): Offer | No
     while (k < b.childCount) add(k++)
     return a.type.create(a.attrs, out)
   }
-  /** When only one column was left, its blocks took the place of all the columns. Where they start in the list, or -1. */
-  const freed = (c: Node, b: readonly Node[], from: number, to: number): [col: number, at: number] | null => {
-    if (c.type !== colsT || has(c.attrs.id) || own(sugOf(c)?.ins)) return null
-    for (let i = 0; i < c.childCount; i++) { const ns = partsOf(c.child(i)); for (let k = from; k + ns.length <= to; k++) if (ns.every((n, m) => n.attrs.id === b[k + m].attrs.id)) return [i, k] }
+  /** What was under a line that is gone took its place, and so did the last column of several. Which part of the block that is, and where it starts now. */
+  const freed = (c: Node, b: readonly Node[], from: number, to: number): [part: number, at: number] | null => {
+    if ((c.type !== colsT && c.type !== blk) || has(c.attrs.id) || own(sugOf(c)?.ins)) return null
+    const parts = c.type === blk ? [inside(c)] : partsOf(c).map(partsOf)
+    for (const [i, ns] of parts.entries()) for (let k = from; ns.length && k + ns.length <= to; k++) if (ns.every((n, m) => n.attrs.id === b[k + m].attrs.id)) return [i, k]
     return null
   }
   /** A block that was moved and is back beside the place it was struck in: nothing is left to suggest about it. */
@@ -531,7 +560,8 @@ export function propose(was: Node, now: Node, me: Who, spots: Spots): Offer | No
         const f = freed(a[i], b, k, q)
         if (!f) { put(...gone(a[i])); continue }
         while (k < f[1]) { put(...brought(b[k], ps[k])); k++ }
-        put(a[i].copy(Fragment.fromArray(partsOf(a[i]).map((c, m) => { if (m !== f[0]) return c.copy(Fragment.fromArray(partsOf(c).flatMap(gone))); const n = c.childCount; k += n; return c.copy(Fragment.fromArray(list(partsOf(c), b.slice(k - n, k), ps.slice(k - n, k)))) }).filter((c) => c.childCount))))
+        if (a[i].type === blk) { const ns = inside(a[i]), z = k + ns.length; put(...gone(a[i], list(ns, b.slice(k, z), ps.slice(k, z)))); k = z; continue }
+        put(a[i].copy(Fragment.fromArray(partsOf(a[i]).map((c, m) => { if (m !== f[0]) return c.copy(Fragment.fromArray(partsOf(c).flatMap((n) => gone(n)))); const n = c.childCount; k += n; return c.copy(Fragment.fromArray(list(partsOf(c), b.slice(k - n, k), ps.slice(k - n, k)))) }).filter((c) => c.childCount))))
       }
       while (k < q) { put(...brought(b[k], ps[k])); k++ }
     }

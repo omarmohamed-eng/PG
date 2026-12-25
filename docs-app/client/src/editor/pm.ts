@@ -4,7 +4,7 @@ import { Fragment, type Mark, type Node, type ResolvedPos, Slice } from 'prosemi
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Command, type EditorState, type Transaction } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
 import { LISTY, bid, schema, type J, type TextType } from '../../../shared/schema.ts'
-import { stays, taken, wordsOf } from '../../../shared/suggest.ts'
+import { halfOf, joined, stays, sugOf, taken, wordsOf } from '../../../shared/suggest.ts'
 
 const { blk, line: lineT, kids: kidsT, pre, cols: colsT, col: colT } = schema.nodes
 /** Turns an address that ends at the caret into a link. Punctuation after it stays out. */
@@ -63,6 +63,13 @@ export function outline(doc: Node, hidden = false): (Found & { d: number; up: nu
   walk(doc, 0, 0, -1)
   return out
 }
+
+/** Whether somebody suggested taking a block out. Nothing goes into such a block, because it would go with it. */
+export const going = (n: Node): boolean => !!sugOf(n)?.del
+/** Whether anything is left of a block once what is to go is gone. */
+export const remains = (n: Node): boolean => !going(n) || (n.type === blk ? kidsOf(n) : n.type === colsT || n.type.name === 'tabs' ? childrenOf(n).flatMap(childrenOf) : []).some(remains)
+/** The nearest block on one side of a place between blocks, past those that are about to go. */
+const beside = ($p: ResolvedPos, back: boolean): Node | undefined => { const ns = childrenOf($p.parent), i = $p.index(); return (back ? ns.slice(0, i).reverse() : ns.slice(i)).find(remains) }
 
 /* ---------- flat lists: a nested run of blocks as rows with a depth ---------- */
 export interface Flat { n: Node; d: number }
@@ -139,8 +146,8 @@ export function cutSel(tr: Transaction): Transaction {
   const fl = flatten(span)
   const ia = fl.findIndex((f) => f.n.attrs.id === a.node.attrs.id), ib = fl.findIndex((f) => f.n.attrs.id === b.node.attrs.id)
   if (ia < 0 || ib < 0) return tr.deleteSelection()
-  const text = lineOf(a.node).content.cut(0, $from.parentOffset).append(lineOf(b.node).content.cut($to.parentOffset))
-  const next = [...fl.slice(0, ia), { n: a.node.copy(Fragment.from(lineT.create(null, joinText(text)))), d: fl[ia].d }, ...fl.slice(ib + 1)]
+  const n = joined(fl[ia].n, lineOf(a.node).content.cut(0, $from.parentOffset), b.node, lineOf(b.node).content.cut($to.parentOffset))
+  const next = [...fl.slice(0, ia), { n, d: fl[ia].d }, ...fl.slice(ib + 1)]
   let s = base
   for (let q = 0; q < i; q++) s += box.child(q).nodeSize
   const e = s + span.reduce((x, n) => x + n.nodeSize, 0)
@@ -161,13 +168,18 @@ export function cutLines(tr: Transaction): Transaction {
     if (b > a) parts.push([a, b])
     return false
   })
-  const at = cells ? parts[0]?.[0] ?? from : from
+  // Columns can fall apart when blocks go, so the place is looked up again by its block.
+  const at = cells ? parts[0]?.[0] ?? from : from, f = blockAt(tr.doc.resolve(at))
   for (const [a, b] of parts.sort((x, y) => y[0] - x[0])) tr.delete(a, b)
   removeIds(tr, whole)
-  return caret(tr, at)
+  const now = f && find(tr.doc, f.node.attrs.id)
+  return caret(tr, now ? now.pos + at - f.pos : at)
 }
-/** Puts two neighbouring pieces of text with the same style together again. */
-const joinText = (f: Fragment) => { const out: Node[] = []; f.forEach((n) => { const l = out[out.length - 1]; if (l?.isText && n.isText && l.sameMarkup(n)) out[out.length - 1] = schema.text(l.text! + n.text!, l.marks); else out.push(n) }); return Fragment.fromArray(out) }
+/** Puts the words of one block behind those of another. */
+function addWords(tr: Transaction, id: string, n: Node): void {
+  const p = find(tr.doc, id)!, l = lineOf(p.node).content, j = joined(p.node, l, n, lineOf(n).content)
+  if (j.attrs.sug === p.node.attrs.sug) tr.insert(p.pos + 2 + l.size, lineOf(j).content.cut(l.size)); else tr.replaceWith(p.pos, p.pos + p.node.nodeSize, j)
+}
 
 /* ---------- nesting ---------- */
 /** Moves neighbouring blocks under the block above them. */
@@ -175,14 +187,15 @@ export function indent(tr: Transaction, ids: string[]): boolean {
   const rs = roots(tr.doc, ids)
   if (!rs.length) return false
   const $p = tr.doc.resolve(rs[0].pos)
-  const prev = $p.nodeBefore
+  const prev = beside($p, true)
   if (!isText(prev)) return false
+  const between = childrenOf($p.parent).slice(childrenOf($p.parent).indexOf(prev) + 1, $p.index())
   const run = [rs[0]]
   for (const r of rs.slice(1)) { const l = run[run.length - 1]; if (r.pos === l.pos + l.node.nodeSize) run.push(r) }
   const moved = run.map((r) => r.node)
   const end = run[run.length - 1].pos + run[run.length - 1].node.nodeSize
-  const from = rs[0].pos - prev.nodeSize
-  tr.replaceWith(from, end, prev.copy(Fragment.fromArray([lineOf(prev), kidsT.create(null, [...kidsOf(prev), ...moved])])))
+  const from = rs[0].pos - between.reduce((s, n) => s + n.nodeSize, prev.nodeSize)
+  tr.replaceWith(from, end, [prev.copy(Fragment.fromArray([lineOf(prev), kidsT.create(null, [...kidsOf(prev), ...moved])])), ...between])
   if (isToggle(prev)) folds.set(prev.attrs.id, true)
   return true
 }
@@ -236,14 +249,15 @@ export const enter: Command = (state, dispatch) => {
   const $c = tr.selection.$from
   const f = blockAt($c)
   if (!f || !isText(f.node)) return false
-  const n = f.node, t = n.attrs.t as TextType, off = $c.parentOffset, text = lineOf(n), size = text.content.size
+  const n = f.node, t = n.attrs.t as TextType, text = lineOf(n), size = text.content.size
+  // A line that is about to go is not split. A new one starts after it.
+  const dead = going(n), off = dead ? size : $c.parentOffset, ks = kidsOf(n), left = ks.some(remains)
   const listy = LISTY.has(t)
   const nested = tr.doc.resolve(f.pos).parent.type === kidsT
   const done = () => { dispatch?.(tr.scrollIntoView()); return true }
-  if (!size) {
-    if (nested && (listy || t === 'p') && !kidsOf(n).length) {
-      const $b = tr.doc.resolve(f.pos)
-      const last = $b.index() === $b.parent.childCount - 1
+  if (!size && !dead) {
+    if (nested && (listy || t === 'p') && !left) {
+      const last = !beside(tr.doc.resolve(f.pos + n.nodeSize), false)
       if (listy || last) { outdent(tr, [n.attrs.id]); caretIn(tr, n.attrs.id); if (t === 'p' || !listy) return done(); return done() }
     }
     if (t !== 'p') { tr.setNodeMarkup(f.pos, null, { ...n.attrs, t: 'p', chk: false, tog: false, icon: null, c: null, st: null }); return done() }
@@ -251,36 +265,50 @@ export const enter: Command = (state, dispatch) => {
   const same = listy ? { t, attrs: { c: n.attrs.c } } : { t: 'p' as TextType, attrs: {} }
   if (off === 0 && size) { const x = newBlk(same.t, null, same.attrs); tr.insert(f.pos, x); return done() }
   const tail = text.content.cut(off)
-  const ks = kidsOf(n)
-  const seen = isOpen(n) && (ks.length > 0 || isToggle(n))
+  const seen = isOpen(n) && (left || isToggle(n))
   if (off === size && (seen || t === 'callout')) {
-    const first = ks[0]
+    const first = ks.find(remains)
     const x = newBlk(isText(first) && LISTY.has(first.attrs.t) ? first.attrs.t : listy && t !== 'toggle' ? t : 'p')
     tr.replaceWith(f.pos, f.pos + n.nodeSize, n.copy(Fragment.fromArray([text, kidsT.create(null, [x, ...ks])])))
     caretIn(tr, x.attrs.id, 'start')
     return done()
   }
   // The second half keeps what was nested under the block, so nothing changes order on the page. A closed toggle keeps its own.
-  const hold = isToggle(n) && !isOpen(n)
-  const x = newBlk(same.t, tail, same.attrs, hold ? [] : ks)
+  const hold = (isToggle(n) && !isOpen(n)) || (off === size && !left)
+  const x = newBlk(same.t, tail, { ...same.attrs, sug: tail.size ? halfOf(n) : null }, hold ? [] : ks)
   tr.replaceWith(f.pos, f.pos + n.nodeSize, [n.copy(Fragment.fromArray([lineT.create(null, text.content.cut(0, off)), ...(hold && ks.length ? [kidsT.create(null, ks)] : [])])), x])
   caretIn(tr, x.attrs.id, 'start')
-  tr.setStoredMarks(state.storedMarks || $c.marks().filter((m) => !['link', 'code', 'cm'].includes(m.type.name)))
+  tr.setStoredMarks(state.storedMarks || $c.marks().filter((m) => !['link', 'code', 'cm', 'ins', 'del'].includes(m.type.name)))
   return done()
 }
 
 /* ---------- Backspace and Delete ---------- */
-/** The last block people see before this one. */
+/** The last block people see before this one that is not about to go. */
 function seenBefore(doc: Node, pos: number): Found | null {
+  const last = (host: Node, start: number): Found | null => {
+    for (let i = host.childCount - 1, at = start + host.content.size; i >= 0; i--) {
+      const n = host.child(i), k = n.lastChild
+      at -= n.nodeSize
+      if (at >= pos) continue
+      const under = isText(n) && isOpen(n) && k!.type === kidsT ? last(k!, at + n.nodeSize - k!.nodeSize) : null
+      if (under || !going(n)) return under || { node: n, pos: at }
+    }
+    return null
+  }
   const $p = doc.resolve(pos)
-  let n = $p.nodeBefore
-  if (!n) return null
-  let at = pos - n.nodeSize
-  while (isText(n) && isOpen(n) && kidsOf(n).length) { let k: Node = n.lastChild!; const kp: number = at + n.nodeSize - 1 - k.nodeSize; at = kp + k.nodeSize - 1 - k.lastChild!.nodeSize; n = k.lastChild!; k = n }
-  return { node: n, pos: at }
+  return last($p.parent, $p.start())
+}
+/** From a line that is about to go the caret moves on to the nearest one that stays. */
+function pass(state: EditorState, pos: number, back: boolean): Transaction | null {
+  const seen = outline(state.doc).filter((x) => x.pos === pos || (!going(x.node) && x.node.type !== colsT && x.node.type.name !== 'tabs'))
+  const to = seen[seen.findIndex((x) => x.pos === pos) + (back ? -1 : 1)]
+  if (!to) return null
+  return (to.node.type.name === 'table' && back ? caret(state.tr, to.pos + to.node.nodeSize - 1, -1) : caretIn(state.tr, to.node.attrs.id, back ? 'end' : 'start')).scrollIntoView()
 }
 export const toTitle = { f: null as null | (() => boolean) }
-export const backspace: Command = (state, dispatch, view) => {
+const blank = (n: Node) => !lineOf(n).content.size && !kidsOf(n).length
+/** "empty" says which lines have nothing in them, and go as a whole. */
+export const backspaceWhen = (empty: (n: Node) => boolean): Command => (state, dispatch, view) => {
   const sel = state.selection
   if (sel instanceof NodeSelection && sel.node.isBlock) { const tr = state.tr; removeAt(tr, sel.from); dispatch?.(caret(tr, sel.from, -1).scrollIntoView()); return true }
   if (!sel.empty) { if (sel.$from.sameParent(sel.$to) || !(sel instanceof TextSelection)) return false; dispatch?.(cutSel(state.tr).scrollIntoView()); return true }
@@ -293,34 +321,36 @@ export const backspace: Command = (state, dispatch, view) => {
   const f = blockAt($from)
   if (!f || !isText(f.node)) return false
   const n = f.node, tr = state.tr
+  if (going(n)) { const t = pass(state, f.pos, true); if (t) dispatch?.(t); return true }
   if (n.attrs.t !== 'p') { tr.setNodeMarkup(f.pos, null, { ...n.attrs, t: 'p', chk: false, tog: false, icon: null, st: null, ...(n.attrs.t === 'callout' ? { c: null } : {}) }); dispatch?.(tr); return true }
   const $b = state.doc.resolve(f.pos)
   if ($b.parent.type === kidsT) { outdent(tr, [n.attrs.id]); dispatch?.(caretIn(tr, n.attrs.id, 'start').scrollIntoView()); return true }
-  const empty = !lineOf(n).content.size && !kidsOf(n).length
+  const none = empty(n), alone = !childrenOf($b.parent).some((x) => x !== n && remains(x))
   const p = seenBefore(state.doc, f.pos)
   if (!p) {
-    if ($b.parent.type === colT && empty && $b.parent.childCount === 1) { removeAt(tr, f.pos); dispatch?.(caret(tr, Math.max(1, f.pos - 2), -1).scrollIntoView()); return true }
-    if ($b.parent.type.name === 'doc') { if (empty && state.doc.childCount > 1) { removeAt(tr, f.pos); dispatch?.(tr) } if (view && toTitle.f?.()) return true }
+    if ($b.parent.type === colT && none && alone) { removeAt(tr, f.pos); dispatch?.(caret(tr, Math.max(1, f.pos - 2), -1).scrollIntoView()); return true }
+    if ($b.parent.type.name === 'doc') { if (none && !alone) { removeAt(tr, f.pos); dispatch?.(tr) } if (view && toTitle.f?.()) return true }
     return true
   }
   if (isText(p.node)) {
     const at = lineOf(p.node).content.size
     const ks = kidsOf(n)
     const direct = p.pos + p.node.nodeSize === f.pos
-    if (empty) removeAt(tr, f.pos); else if (ks.length && !direct) tr.replaceWith(f.pos, f.pos + n.nodeSize, ks); else removeAt(tr, f.pos)
-    tr.insert(p.pos + 2 + at, lineOf(n).content)
-    if (ks.length && direct && !empty) { const q = find(tr.doc, p.node.attrs.id)!; tr.replaceWith(q.pos, q.pos + q.node.nodeSize, q.node.copy(Fragment.fromArray([lineOf(q.node), kidsT.create(null, [...kidsOf(q.node), ...ks])]))) }
+    if (none) removeAt(tr, f.pos); else if (ks.length && !direct) tr.replaceWith(f.pos, f.pos + n.nodeSize, ks); else removeAt(tr, f.pos)
+    addWords(tr, p.node.attrs.id, n)
+    if (ks.length && direct && !none) { const q = find(tr.doc, p.node.attrs.id)!; tr.replaceWith(q.pos, q.pos + q.node.nodeSize, q.node.copy(Fragment.fromArray([lineOf(q.node), kidsT.create(null, [...kidsOf(q.node), ...ks])]))) }
     dispatch?.(caretIn(tr, p.node.attrs.id, at).scrollIntoView())
     return true
   }
   if (p.node.type.name === 'divider') { removeAt(tr, p.pos); dispatch?.(tr); return true }
-  if (p.node.type === pre) { if (empty) removeAt(tr, f.pos); tr.setSelection(TextSelection.create(tr.doc, p.pos + p.node.nodeSize - 1)); dispatch?.(tr); return true }
-  if (empty) removeAt(tr, f.pos)
+  if (p.node.type === pre) { if (none) removeAt(tr, f.pos); tr.setSelection(TextSelection.create(tr.doc, p.pos + p.node.nodeSize - 1)); dispatch?.(tr); return true }
+  if (none) removeAt(tr, f.pos)
   if (p.node.isAtom) tr.setSelection(NodeSelection.create(tr.doc, p.pos)); else caret(tr, p.pos + p.node.nodeSize - 1, -1)
   dispatch?.(tr.scrollIntoView())
   return true
 }
-export const del: Command = (state, dispatch) => {
+export const backspace = backspaceWhen(blank)
+export const delWhen = (empty: (n: Node) => boolean): Command => (state, dispatch) => {
   const sel = state.selection
   if (sel instanceof NodeSelection || !sel.empty) return backspace(state, dispatch)
   const { $from } = sel
@@ -328,19 +358,21 @@ export const del: Command = (state, dispatch) => {
   if (inCell($from)) { const c = inCell($from); return $from.index(c) === $from.node(c).childCount - 1 }
   const f = blockAt($from)
   if (!f) return false
+  if (going(f.node)) { const t = pass(state, f.pos, false); if (t) dispatch?.(t); return true }
   const seen = outline(state.doc)
-  const i = seen.findIndex((x) => x.pos === f.pos)
-  const nx = seen[i + 1]
+  const nx = seen.slice(seen.findIndex((x) => x.pos === f.pos) + 1).find((x) => !going(x.node))
   if (!nx) return true
   const tr = state.tr
-  if (!isText(nx.node)) { if (nx.node.type.name === 'divider') removeAt(tr, nx.pos); else if (!lineOf(f.node).content.size && !kidsOf(f.node).length) { removeAt(tr, f.pos); caret(tr, f.pos) } else if (nx.node.isAtom) tr.setSelection(NodeSelection.create(tr.doc, nx.pos)); dispatch?.(tr); return true }
-  const ks = kidsOf(nx.node), text = lineOf(nx.node).content
+  if (!isText(nx.node)) { if (nx.node.type.name === 'divider') removeAt(tr, nx.pos); else if (isText(f.node) && empty(f.node)) { removeAt(tr, f.pos); caretIn(tr, nx.node.attrs.id, 'start') } else if (nx.node.isAtom) tr.setSelection(NodeSelection.create(tr.doc, nx.pos)); dispatch?.(tr); return true }
+  const ks = kidsOf(nx.node)
   if (ks.length) tr.replaceWith(nx.pos, nx.pos + nx.node.nodeSize, ks); else removeAt(tr, nx.pos)
   // Taking the last block out of a column can move everything before it, so the place is looked up again.
-  tr.insert(find(tr.doc, f.node.attrs.id)!.pos + 2 + $from.parentOffset, text)
+  addWords(tr, f.node.attrs.id, nx.node)
   dispatch?.(caretIn(tr, f.node.attrs.id, $from.parentOffset))
   return true
 }
+
+export const del = delWhen(blank)
 
 /* ---------- changing what a block is ---------- */
 export type Into = TextType | 'th1' | 'th2' | 'th3' | 'th4' | 'pre' | 'math'
@@ -391,7 +423,7 @@ export function insertBlocks(tr: Transaction, bs: Node[], o: { join?: boolean } 
   }
   const f = blockAt($c)
   if (!f) { tr.insert(tr.doc.content.size, bs); return endOf(tr, bs[bs.length - 1]) }
-  if (!isText(f.node)) { tr.insert(f.pos + f.node.nodeSize, bs); return endOf(tr, bs[bs.length - 1]) }
+  if (!isText(f.node) || going(f.node)) { tr.insert(f.pos + f.node.nodeSize, bs); return endOf(tr, bs[bs.length - 1]) }
   const text = lineOf(f.node).content, off = $c.parentOffset, ks = kidsOf(f.node)
   if (!text.size) {
     // Pasting into an empty bullet keeps the bullet when plain text arrives.
@@ -404,12 +436,12 @@ export function insertBlocks(tr: Transaction, bs: Node[], o: { join?: boolean } 
   let head = text.cut(0, off), list = [...bs]
   const tail = text.cut(off)
   let hk: Node[] = []
-  if (o.join && isText(list[0]) && list[0].attrs.t === 'p') { head = joinText(head.append(lineOf(list[0]).content)); hk = kidsOf(list[0]); list = list.slice(1) }
+  if (o.join && isText(list[0]) && list[0].attrs.t === 'p') { head = head.append(lineOf(list[0]).content); hk = kidsOf(list[0]); list = list.slice(1) }
   let size = head.size
   let id = f.node.attrs.id
   if (tail.size) {
     const l = list[list.length - 1]
-    if (!l) head = joinText(head.append(tail)); else if (o.join && isText(l)) { size = lineOf(l).content.size; id = l.attrs.id; list[list.length - 1] = l.copy(Fragment.fromArray([lineT.create(null, joinText(lineOf(l).content.append(tail))), ...childrenOf(l).slice(1)])) } else { const x = newBlk('p', tail); list.push(x); size = 0; id = x.attrs.id }
+    if (!l) head = head.append(tail); else if (o.join && isText(l)) { size = lineOf(l).content.size; id = l.attrs.id; list[list.length - 1] = joined(l, lineOf(l).content, f.node, tail) } else { const x = newBlk('p', tail, { sug: halfOf(f.node) }); list.push(x); size = 0; id = x.attrs.id }
   } else if (list.length) { const l = list[list.length - 1]; id = l.attrs.id; size = isText(l) ? lineOf(l).content.size : 0 }
   const kk = [...hk, ...ks]
   tr.replaceWith(f.pos, f.pos + f.node.nodeSize, [f.node.copy(Fragment.fromArray([lineT.create(null, head), ...(kk.length ? [kidsT.create(null, kk)] : [])])), ...list])
@@ -450,11 +482,11 @@ export function swap(tr: Transaction, ids: string[], up: boolean): boolean {
   if (!rs.length) return false
   const a = tr.doc.resolve(rs[0].pos), l = rs[rs.length - 1], b = tr.doc.resolve(l.pos + l.node.nodeSize)
   if (up) {
-    const n = a.nodeBefore
+    const n = beside(a, true)
     if (n) return move(tr, ids, { id: n.attrs.id, how: 'before' })
     return a.parent.type === kidsT ? move(tr, ids, { id: a.node(-1).attrs.id, how: 'before' }) : false
   }
-  const n = b.nodeAfter
+  const n = beside(b, false)
   if (n) return move(tr, ids, { id: n.attrs.id, how: 'after' })
   return b.parent.type === kidsT ? move(tr, ids, { id: b.node(-1).attrs.id, how: 'after' }) : false
 }
