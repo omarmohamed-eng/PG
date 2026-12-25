@@ -16,7 +16,6 @@ import { askInPage, beside, draftOf, shutWriter, writer, writers, type Job } fro
 import { outside, richBlocks, richMd, selected } from './editor/clip.ts'
 import { blockAt, caretIn, childrenOf, find, fresh, fromJ, inCell, insertBlocks, isText, kidsOf, lineOf, pickBlocks, roots } from './editor/pm.ts'
 import { useEd } from './editor/blocks.tsx'
-import { Talkie } from './meet.tsx'
 
 export function AiWriter() {
   useT('aiwriter')
@@ -102,7 +101,7 @@ function Writer({ j }: { j: Job }) {
   // The keyboard belongs to the box from the moment it is in its place, so nothing typed lands in the page behind it.
   useEffect(() => { if (y !== null && (st !== 'done' || !touch)) box.current?.querySelector('textarea')?.focus({ preventScroll: true }) }, [y === null, st, sub, want])
   // A click elsewhere closes the box, unless there is something in it to lose.
-  useEffect(() => { const d = (e: PointerEvent) => { const t = e.target as Element; if (st === 'ask' && !q && !err && j.kind !== 'meet' && !box.current?.contains(t) && !t.closest?.('[data-pop]')) shutWriter() }; addEventListener('pointerdown', d, true); return () => removeEventListener('pointerdown', d, true) }, [st, q, err])
+  useEffect(() => { const d = (e: PointerEvent) => { const t = e.target as Element; if (st === 'ask' && !q && !err && !box.current?.contains(t) && !t.closest?.('[data-pop]')) shutWriter() }; addEventListener('pointerdown', d, true); return () => removeEventListener('pointerdown', d, true) }, [st, q, err])
 
   const run = async (kind: string, o: any = {}) => {
     const id = Math.random().toString(36).slice(2), was = text
@@ -172,7 +171,6 @@ function Writer({ j }: { j: Job }) {
   const beforeAfter = useMemo(() => (diff && a.js.length ? richBlocks(text).then((now) => toHtml(diffDocs({ type: 'doc', content: a.js }, { type: 'doc', content: lend(a.js, now) }).doc.content || [], { ...outside(), marks: true })) : null), [diff, text])
   if (!host) return null
   const Fw = rtl() ? ChevronLeft : ChevronRight, Bk = rtl() ? ChevronRight : ChevronLeft
-  if (j.kind === 'meet' && st === 'ask') return createPortal(<div ref={box} className="ai-w nomarq" style={{ top: y ?? 0, visibility: y == null ? 'hidden' : undefined }}><Talkie page={ed.id} close={drop} err={err} done={(sel, notes) => run('meeting', { sel, ask: notes })} /></div>, host)
   return createPortal(<div ref={box} className={cx('ai-w nomarq', 'is-' + st)} dir={rtl() ? 'rtl' : 'ltr'} style={{ top: y ?? 0, visibility: y == null ? 'hidden' : undefined }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (st === 'run') stop(); else if (sub || want) { setSub(''); setWant(null); setQ('') } else drop() } }}>
     <div className="ai-w-in">
       {(st !== 'ask' || !!text) && <div className="ai-w-t">{diff && beforeAfter ? <Diffed p={beforeAfter} /> : text ? <TextV s={show(text)} live={st === 'run'} /> : <div className="ai-think"><Sparkles size={15} /><span className="ai-shine">{L('بكتب', 'Writing')}</span></div>}</div>}

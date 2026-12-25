@@ -18,15 +18,19 @@ import { PageScreen, signIn } from './page.tsx'
 import { quickNew } from './actions.tsx'
 import { EMBED } from './sitecfg.ts'
 import { aiOn, writer } from './aistore.ts'
+import { bringMeet, meet } from './meetstore.ts'
 
 const Templates = lazy(() => import('./templates.tsx').then((m) => ({ default: m.TemplatesPage })))
 const Import = lazy(() => import('./import.tsx').then((m) => ({ default: m.ImportPage })))
 const Allow = lazy(() => import('./oauth.tsx').then((m) => ({ default: m.Allow })))
 const Writer = lazy(() => import('./aiwrite.tsx').then((m) => ({ default: m.AiWriter })))
+const Meet = lazy(() => import('./meet.tsx').then((m) => ({ default: m.MeetDock })))
 const Ai = lazy(() => import('./ai.tsx').then((m) => ({ default: m.AiPage })))
 
 /** The box that writes in a page, fetched the first time somebody asks for it. */
 function WriterLayer() { useT('aiwriter'); return writer.v ? <Suspense fallback={null}><Writer /></Suspense> : null }
+/** A meeting goes on while its person moves between pages, so it lives beside them and not in one. */
+function MeetLayer() { useT('meet'); useEffect(bringMeet, []); return meet.v ? <Suspense fallback={null}><Meet /></Suspense> : null }
 function Screen() {
   const r = useRoute()
   const top = <div className="topbar thin" />
@@ -68,7 +72,7 @@ function App() {
   if (st === 'none') return <div className="empty" style={{ paddingTop: '20vh' }}><h3>{L('حسابك مش في أي مساحة عمل', 'Your account is not in any workspace')}</h3><p>{L('اطلب من مدير مساحة العمل يبعتلك دعوة.', 'Ask a workspace admin to invite you.')}</p></div>
   // Someone with only a link: the page by itself, and a way to sign in.
   if (st === 'open') return <Guest login={() => setSt('login')} />
-  return <div className={'app' + (side.open ? '' : ' noside')}><Side /><div className="main"><TabRow /><div className="sheet"><Safe key={R.at + ':' + r.name + ((r as any).id || '')}><Suspense fallback={<Loading />}><Screen /></Suspense></Safe></div></div><PhoneBar /><WriterLayer /></div>
+  return <div className={'app' + (side.open ? '' : ' noside')}><Side /><div className="main"><TabRow /><div className="sheet"><Safe key={R.at + ':' + r.name + ((r as any).id || '')}><Suspense fallback={<Loading />}><Screen /></Suspense></Safe></div></div><PhoneBar /><WriterLayer /><MeetLayer /></div>
 }
 function Guest({ login }: { login: () => void }) {
   signIn.f = login

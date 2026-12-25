@@ -97,6 +97,8 @@ function airy(src: string, line?: (s: string) => string): string {
     if (fence) return [l]
     // <toc/> has no closing tag in HTML: what follows would end up inside it.
     if (line) l = l.replace(/<(toc|table_of_contents|breadcrumbs|mention|page|database|bookmark|block|file|pdf|callout)\b([^<>]*?)\s*\/>/gi, '<$1$2></$1>')
+    // Nor may a mention that nobody closed take in the words after it.
+    if (line) l = l.replace(/<mention\b[^<>]*>(?!(?:(?!<mention\b).)*?<\/mention>)/gi, '$&</mention>')
     const sum = /^(\s*)<summary>(.*)<\/summary>\s*$/i.exec(l)
     if (!sum && !tag.test(l)) return [l]
     return ['', sum && line ? `${sum[1]}<summary>${line(sum[2])}</summary>` : l, '']

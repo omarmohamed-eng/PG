@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { computePosition, flip, offset, shift, size as sizeM } from '@floating-ui/react'
-import { AlignLeft, ArrowUpRight, AtSign, Baseline, Bell, Bold, Bookmark, Braces, CalendarDays, ChartColumn, ChevronDown, ChevronsRight, ClipboardList, Clock, Code, CodeXml, Columns2, Columns3, Columns4, Copy, CornerUpRight, Eraser, FilePlus2, FileText, FileUp, Frame, GanttChart, Globe, Heading1, Heading2, Heading3, Heading4, Image as ImageI, Italic, Kanban, LayoutDashboard, LayoutGrid, Lightbulb, Link2, List, ListChecks, ListOrdered, ListTree, Map as MapI, MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, MousePointerClick, Music, Newspaper, Paintbrush, PanelTop, Pencil, Quote, RefreshCw, Rows3, Sigma, Smile, Sparkles, SquareCheckBig, Strikethrough, Table, Table2, Trash2, Type, Underline, Unlink, Video, Workflow } from 'lucide-react'
+import { AlignLeft, ArrowUpRight, AtSign, Baseline, Bell, Bold, Bookmark, Braces, CalendarDays, ChartColumn, ChevronDown, ChevronsRight, ClipboardList, Clock, Code, CodeXml, Columns2, Columns3, Columns4, Copy, CornerUpRight, Eraser, FilePlus2, FileText, FileUp, Frame, GanttChart, Globe, Heading1, Heading2, Heading3, Heading4, Image as ImageI, Italic, Kanban, LayoutDashboard, LayoutGrid, Lightbulb, Link2, List, ListChecks, ListOrdered, ListTree, Map as MapI, MessageSquare, MessageSquarePlus, Mic, Minus, MoreHorizontal, MousePointerClick, Music, Newspaper, Paintbrush, PanelTop, Pencil, Quote, RefreshCw, Rows3, Sigma, Smile, Sparkles, SquareCheckBig, Strikethrough, Table, Table2, Trash2, Type, Underline, Unlink, Video, Workflow } from 'lucide-react'
 import { TextSelection } from 'prosemirror-state'
 import { schema, bid, cols, table, safeLink } from '../../../shared/schema.ts'
 import { DAY, fmtDate, startOfDay, wallDay } from '../../../shared/dates.ts'
@@ -16,6 +16,7 @@ import { colorItems, findEmos, loadEmos, PagePick, pickIcon, readDate } from '..
 import { urlOf } from '../actions.tsx'
 import { go, openPage, pagePath } from '../route.ts'
 import { aiOn, askInPage, writer } from '../aistore.ts'
+import { openMeet } from '../meetstore.ts'
 import { allMarked, blockAt, find, fresh, fromJ, isText, kidsOf, lineOf, newBlk, picked, roots, toggleMark, turn, type Into } from './pm.ts'
 import { hooks, type Ed } from './ed.ts'
 import { justMade, useEd } from './blocks.tsx'
@@ -88,7 +89,7 @@ export const TURN: [Into, ReactNode, string, string, string?][] = [['p', <Type /
 const VT: [string, ReactNode, string, string, string, string][] = [['table', <Table2 />, 'جدول بيانات', 'Table view', 'صفوف وأعمدة بكل أنواع البيانات', 'Rows and columns of anything'], ['board', <Kanban />, 'بورد', 'Board view', 'كروت بتتحرك بين الحالات', 'Cards moving between stages'], ['gallery', <LayoutGrid />, 'معرض', 'Gallery view', 'كروت بصور', 'Cards with pictures'], ['list', <Rows3 />, 'قايمة', 'List view', 'صفحات في قايمة بسيطة', 'A simple list of pages'], ['calendar', <CalendarDays />, 'تقويم', 'Calendar view', 'كل حاجة في يومها', 'Everything on its day'], ['timeline', <GanttChart />, 'خط زمني', 'Timeline view', 'مواعيد البداية والنهاية', 'Start and end dates'], ['chart', <ChartColumn />, 'رسم بياني', 'Chart', 'أعمدة وخطوط ودواير', 'Columns, lines and donuts'], ['form', <ClipboardList />, 'فورم', 'Form', 'اجمع إجابات في جدول', 'Collect answers in a database'], ['map', <MapI />, 'خريطة', 'Map view', 'أماكن على الخريطة', 'Places on a map'], ['feed', <Newspaper />, 'أخبار', 'Feed view', 'الصفحات تحت بعضها زي الأخبار', 'Pages one after the other'], ['dashboard', <LayoutDashboard />, 'لوحة متابعة', 'Dashboard', 'كذا عرض وأرقام في مكان واحد', 'Several views and numbers together']]
 export const VTYPES = VT
 export const cmds = (): Cmd[] => [
-  ...(aiOn() ? [{ id: 'ai', ar: 'اطلب من المساعد يكتب', en: 'Ask AI to write', icon: <Sparkles />, sec: 'ai', k: 'ai write ذكاء مساعد', run: (ed: Ed) => ask(ed, 'write') }, { id: 'aisum', ar: 'لخص الصفحة', en: 'Summarise this page', icon: <AlignLeft />, sec: 'ai', k: 'summary', run: (ed: Ed) => ask(ed, 'sum') }] : []),
+  ...(aiOn() ? [{ id: 'ai', ar: 'اطلب من المساعد يكتب', en: 'Ask AI to write', icon: <Sparkles />, sec: 'ai', k: 'ai write ذكاء مساعد', run: (ed: Ed) => ask(ed, 'write') }, { id: 'aisum', ar: 'لخص الصفحة', en: 'Summarise this page', icon: <AlignLeft />, sec: 'ai', k: 'summary', run: (ed: Ed) => ask(ed, 'sum') }, { id: 'meet', ar: 'ملخص اجتماع', en: 'Meeting notes', d: ['اتكلموا، والمساعد يكتب الملخص والمهام', 'Talk, and the assistant writes the minutes and to-dos'], icon: <Mic />, sec: 'ai', k: 'meeting minutes zoom teams transcript محضر تفريغ تسجيل ميتنج', run: (ed: Ed) => openMeet(ed) } as Cmd] : []),
   ...TURN.filter(([t]) => !['pre', 'math', 'callout', 'quote'].includes(t)).slice(0, 9).map(([t, icon, ar, en, k]): Cmd => ({ id: t, ar, en, k, icon, sec: 'basic', hint: { h1: '#', h2: '##', h3: '###', h4: '####', bullet: '-', number: '1.', todo: '[]', toggle: '>' }[t as string], run: text(t) })),
   { id: 'page', ar: 'صفحة', en: 'Page', d: ['صفحة جديدة جوه الصفحة دي', 'A new page inside this one'], k: 'subpage', icon: <FileText />, sec: 'basic', run: subPage },
   { id: 'callout', ar: 'صندوق مميز', en: 'Callout', k: 'callout تنبيه ملاحظة', icon: <Lightbulb />, sec: 'basic', run: text('callout') },
@@ -192,8 +193,16 @@ function SugBox({ ed }: { ed: Ed }) {
     }
     return () => { ed.keyer = null }
   }, [])
+  const dock = touch && innerWidth < 700
   useLayoutEffect(() => {
     const el = box.current!
+    if (dock) {
+      // It sits above the keyboard, and the line being written moves up out of its way.
+      el.style.visibility = 'visible'
+      const c = ed.view.coordsAtPos(Math.min(g.from, ed.state.doc.content.size)), over = c.bottom + 10 - el.getBoundingClientRect().top
+      if (over > 0) ed.view.dom.closest('.scroller')?.scrollBy({ top: over })
+      return
+    }
     const v = { getBoundingClientRect: () => { const c = ed.view.coordsAtPos(Math.min(g.from, ed.state.doc.content.size)); return new DOMRect(c.left, c.top, 0, c.bottom - c.top) } }
     const go = () => computePosition(v as any, el, { placement: rtl() ? 'bottom-end' : 'bottom-start', strategy: 'fixed', middleware: [offset(6), flip({ padding: 10 }), shift({ padding: 8 }), sizeM({ padding: 10, apply({ availableHeight }) { el.style.maxHeight = Math.min(380, Math.max(150, availableHeight)) + 'px' } })] }).then((p) => { el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; el.style.visibility = 'visible' })
     go()
@@ -201,7 +210,7 @@ function SugBox({ ed }: { ed: Ed }) {
     return () => { removeEventListener('scroll', go, true); removeEventListener('resize', go) }
   }, [rows.length > 0])
   useEffect(() => { box.current?.querySelector('.at')?.scrollIntoView({ block: 'nearest' }) }, [n, rows])
-  return <div ref={box} className="pop mini sugbox" style={{ visibility: 'hidden' }} onMouseDown={(e) => e.preventDefault()}><div className="menu">{rows.map((r, i) => <div key={r.id}>{r.head && <div className="mhead">{r.head}</div>}<div className={cx('mi', i === n && 'at', !!r.desc && 'tall')} onPointerMove={() => i !== n && setN(i)} onClick={() => run(r)}>{r.icon && <span className="mic">{r.icon}</span>}<span className="mtx"><span dir="auto">{r.text}</span>{r.desc && <small dir="auto">{r.desc}</small>}</span>{r.hint && <kbd>{r.hint}</kbd>}</div></div>)}
+  return <div ref={box} className={cx('pop mini sugbox', dock && 'dock', dock && g.k === '/' && 'two')} style={{ visibility: 'hidden' }} onMouseDown={(e) => e.preventDefault()}><div className="menu">{rows.map((r, i) => <div key={r.id}>{r.head && <div className="mhead">{r.head}</div>}<div className={cx('mi', i === n && 'at', !!r.desc && 'tall')} onPointerMove={() => i !== n && setN(i)} onClick={() => run(r)}>{r.icon && <span className="mic">{r.icon}</span>}<span className="mtx"><span dir="auto">{r.text}</span>{r.desc && <small dir="auto">{r.desc}</small>}</span>{r.hint && <kbd>{r.hint}</kbd>}</div></div>)}
     {!rows.length && <div className="mempty">{g.k === '/' ? L('مفيش أمر بالاسم ده', 'No matching command') : L('مفيش نتايج', 'No results')}</div>}</div></div>
 }
 function slashRows(ed: Ed, q: string): Row[] {
@@ -354,8 +363,10 @@ export function linkPop(ed: Ed, a: Anchor, onClose?: () => void) {
   const { from, to } = ed.state.selection
   let href = ''
   ed.state.doc.nodesBetween(from, to, (n) => { const m = n.marks.find((x) => x.type.name === 'link'); if (m && !href) href = m.attrs.href })
-  const set = (u: string | null) => { ed.stop(); const tr = ed.state.tr.removeMark(from, to, schema.marks.link); if (u) tr.addMark(from, to, schema.marks.link.create({ href: u })); ed.view.dispatch(tr); ed.view.focus() }
-  pop(a, (close) => <LinkBox href={href} set={(u) => { set(u); close() }} />, { w: 330, onClose })
+  const set = (u: string | null) => { const [f, t] = ed.held() || [from, to]; ed.stop(); const tr = ed.state.tr.removeMark(f, t, schema.marks.link); if (u) tr.addMark(f, t, schema.marks.link.create({ href: u })); ed.view.dispatch(tr); ed.view.focus() }
+  // The words stay lit while the address is being written, and stay the right ones if somebody types before them.
+  ed.hold(from, to)
+  pop(a, (close) => <LinkBox href={href} set={(u) => { set(u); close() }} />, { w: 330, onClose: () => { ed.release(); onClose?.() } })
 }
 function LinkBox({ href, set }: { href: string; set: (u: string | null) => void }) {
   const [q, setQ] = useState(href)

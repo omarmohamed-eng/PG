@@ -120,7 +120,7 @@ export const aiAgain = () => { for (const [id, t] of talks) if (t.chat.live) loa
 
 /* ---------- writing inside a page ---------- */
 /** The box that writes in a page: one at a time, with the words or the place it is about. */
-export interface Job { n: number; ed: Ed; kind: 'edit' | 'write' | 'sum' | 'meet'; /** Chosen blocks, when whole blocks are meant and not words. */ ids: string[]; text?: string }
+export interface Job { n: number; ed: Ed; kind: 'edit' | 'write' | 'sum'; /** Chosen blocks, when whole blocks are meant and not words. */ ids: string[]; text?: string }
 export const writer: { v: Job | null } = { v: null }
 let jn = 0
 export function askInPage(ed: Ed, kind: string, o: { ids?: string[]; text?: string } = {}) {

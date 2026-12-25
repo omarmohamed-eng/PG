@@ -38,6 +38,8 @@ export const hooks = {
 export { dirOf }
 const h = (tag: string, cls = '', ...kids: (HTMLElement | string)[]) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e }
 
+/** Every page that is open in this tab, for work that ends while another page is showing. */
+export const editors = new Set<Ed>()
 export class Ed {
   id: string
   d: Doc | null
@@ -66,9 +68,12 @@ export class Ed {
       if (S.me?.id) ps.push(yCursorPlugin(this.d.aw, { cursorBuilder: cursorOf, selectionBuilder: (u: any) => ({ style: `background-color:${u.color}2e`, class: 'y-sel' }) }))
     } else doc = schema.nodeFromJSON(o.json!)
     ps.push(...this.plugins())
+    editors.add(this)
     this.view = new EditorView({ mount: host }, {
       state: EditorState.create({ doc, plugins: ps }),
       editable: () => this.o.edit,
+      // Room around the line being written when the page scrolls to it: the top bar and the keyboard's own row are close by.
+      scrollThreshold: { top: 12, bottom: 28, left: 0, right: 0 }, scrollMargin: { top: 30, bottom: 60, left: 0, right: 0 },
       attributes: () => ({ class: 'pbody' + (this.o.edit ? '' : ' ro'), dir: this.baseDir(), spellcheck: S.me?.prefs?.spell === false ? 'false' : 'true', 'aria-label': L('محتوى الصفحة', 'Page content'), ...(this.o.nested ? { 'data-nested': '1' } : {}) }),
       nodeViews: this.views(),
       handleKeyDown: (_v, e) => this.key(e),
@@ -95,7 +100,7 @@ export class Ed {
   }
   baseDir(): 'rtl' | 'ltr' { return this.o.dir === 'rtl' || this.o.dir === 'ltr' ? this.o.dir : rtl() ? 'rtl' : 'ltr' }
   set(o: Partial<EdO>) { const was = this.o; this.o = { ...this.o, ...o }; if (was.edit !== this.o.edit || was.dir !== this.o.dir || was.comment !== this.o.comment) { this.view.setProps({}); if (was.dir !== this.o.dir) this.emptyDirs(true); this.emit('edit', 'ports') } }
-  destroy() { this.dead = true; this.view.destroy(); this.portals.clear(); for (const u of this.ups.values()) if (u.url) URL.revokeObjectURL(u.url) }
+  destroy() { this.dead = true; editors.delete(this); this.view.destroy(); this.portals.clear(); for (const u of this.ups.values()) if (u.url) URL.revokeObjectURL(u.url) }
   get state() { return this.view.state }
   json(): J { return this.view.state.doc.toJSON() as J }
   /** Runs a change. Returning false drops it. */

@@ -1,5 +1,5 @@
 /* The frame: side list, tabs, sheet, top bar, and the simple full-page screens. */
-.app { display: flex; height: 100dvh; overflow: hidden }
+.app { display: flex; height: calc(100dvh - var(--kb, 0px)); overflow: hidden }
 .side { width: var(--side); flex: none; display: flex; flex-direction: column; padding: 12px 12px 10px; gap: 2px; min-height: 0; margin-inline-start: 0; transition: margin .18s ease }
 .app.noside .side { margin-inline-start: calc(-1 * var(--side)); visibility: hidden }
 [dir=rtl] .flip { transform: none } [dir=ltr] .flip { transform: scaleX(-1) } .flip2:dir(rtl) { transform: scaleX(-1) }

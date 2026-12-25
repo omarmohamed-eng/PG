@@ -150,7 +150,7 @@ export function inlineOf(nodes: HNode[], o: HtmlOpts, ms: Mark[] = [], pre = fal
       if (/^\d{4}-\d\d-\d\d(T\d\d:\d\d)?$/.test(s)) push({ type: 'mention', attrs: { k: 'date', id: null, text: t, d: { s, ...(e ? { e } : {}), ...(/^[\w:]{1,12}$/.test(n.at.remind || '') ? { rem: n.at.remind } : {}) }, uid: bid() } })
       else {
         const id = n.at.user ? o.user?.(n.at.user) || o.user?.(t) : null, pg = n.at.page ? o.page?.(n.at.page) : null
-        push(id ? { type: 'mention', attrs: { k: 'user', id, text: t, d: null, uid: bid() } } : pg ? { type: 'mention', attrs: { k: 'page', id: pg.id, text: pg.title, d: null, uid: bid() } } : mk((n.at.user ? '@' : '') + t, ms))
+        push(id ? { type: 'mention', attrs: { k: 'user', id, text: t, d: null, uid: bid() } } : pg ? { type: 'mention', attrs: { k: 'page', id: pg.id, text: pg.title, d: null, uid: bid() } } : mk(n.at.user ? '@' + (t || n.at.user) : t, ms))
       }
       continue
     }

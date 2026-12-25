@@ -10,7 +10,7 @@ import type { DateVal } from '../../../shared/types.ts'
 import { call, copyText, pickFiles } from '../api.ts'
 import { L, lang, rtl, size } from '../i18n.ts'
 import { env, oops, person, refOf, S, toast, tryIt, UNTITLED, useT } from '../store.ts'
-import { cx, drag, Face, Grow, Ib, menu, modal, PIcon, pop, Safe, Spin, type Item } from '../ui.tsx'
+import { cx, drag, Face, Grow, Ib, menu, modal, PIcon, pop, Safe, Spin, touch, type Item } from '../ui.tsx'
 import { DatePick, pickIcon, colorItems, cname } from '../pickers.tsx'
 import { copyLink, pageItems } from '../actions.tsx'
 import { openPage } from '../route.ts'
@@ -333,7 +333,7 @@ function Grid({ ed, node, id, set, pos }: BP) {
     if (!edit) return
     const g = r.current!.closest('.gridb') as HTMLElement
     const mv = (e: PointerEvent) => {
-      if (hold.current || e.buttons) return
+      if (hold.current || (e.buttons && !touch)) return
       const td = (e.target as Element).closest('td') as HTMLTableCellElement | null
       if (!td || td.closest('.gridb') !== g) return
       const tr = td.parentElement as HTMLTableRowElement
@@ -346,6 +346,12 @@ function Grid({ ed, node, id, set, pos }: BP) {
       setAt({ r: row, c: col, row: tr.getBoundingClientRect(), col: td.getBoundingClientRect(), box: g.getBoundingClientRect() })
     }
     const out = () => { if (!hold.current) setAt(null) }
+    if (touch) {
+      // A finger has no hover: the handles come with a tap on a cell, and go with a tap elsewhere.
+      const tap = (e: PointerEvent) => { if (g.contains(e.target as Element)) mv(e); else if (!(e.target as Element).closest?.('.pop, .phone-t')) setAt(null) }
+      document.addEventListener('pointerdown', tap)
+      return () => document.removeEventListener('pointerdown', tap)
+    }
     g.addEventListener('pointermove', mv); g.addEventListener('pointerleave', out)
     return () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerleave', out) }
   }, [edit])
