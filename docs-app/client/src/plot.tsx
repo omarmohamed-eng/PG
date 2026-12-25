@@ -179,6 +179,8 @@ export async function savePlot(box: HTMLElement, name: string, p: PlotP) {
   if (!svg) return
   const c = svg.cloneNode(true) as SVGSVGElement, from = [svg, ...svg.querySelectorAll<SVGElement>('*')], to = [c, ...c.querySelectorAll<SVGElement>('*')], root = getComputedStyle(document.documentElement)
   from.forEach((e, i) => { const s = getComputedStyle(e); for (const k of ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'opacity', 'font-size', 'font-weight', 'font-family', 'stroke-linejoin', 'stroke-linecap', 'direction', 'unicode-bidi']) to[i].style.setProperty(k, s.getPropertyValue(k)) })
+  // What the pointer lights up on the screen is not part of the picture.
+  c.querySelectorAll('.vhot,.vcross').forEach((e) => e.remove())
   c.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
   const w = svg.clientWidth, h = svg.clientHeight, keys = p.kind === 'donut' ? p.cats.map((q) => ({ name: q.name, c: q.c || '' })) : p.series.length > 1 ? p.series : [], K = 2, pad = 22, font = root.getPropertyValue('--body')
   const img = new Image()

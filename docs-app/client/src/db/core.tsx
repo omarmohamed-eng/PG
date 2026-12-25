@@ -154,12 +154,30 @@ function show(db: string, l: Change[]) {
   }
 }
 const oldVals = (db: string, l: Change[]): Change[] => l.map((c) => { const r = rowOf(db, c.id); return { id: c.id, props: Object.fromEntries(Object.keys(c.props).map((k) => [k, k === 'title' ? r?.title ?? '' : r?.props?.[k] ?? null])) } })
-export function setVals(db: string, l: Change[], o: { undo?: boolean; make?: boolean } = {}): Promise<boolean> {
-  if (!l.length) return Promise.resolve(true)
+/** Changes together with the rows that moved along with them. What a change says itself wins, then what was named first. */
+function along(l: Change[], more: Change[]): Change[] {
+  const out = new Map<string, Change['props']>()
+  for (const c of l) out.set(c.id, { ...out.get(c.id), ...c.props })
+  for (const c of more) out.set(c.id, { ...c.props, ...out.get(c.id) })
+  return [...out].map(([id, props]) => ({ id, props }))
+}
+/** Changes rows, and says how to take that back and make it again. Tasks waiting for one of them may move along on the server; taking it back then brings all of them home ("still": nothing follows from it). */
+function change(db: string, l: Change[], o: { make?: boolean; still?: boolean } = {}): { sent: Promise<boolean>; undo: () => Promise<boolean>; redo: () => Promise<boolean> } {
   const was = oldVals(db, l)
+  let back = was, again = l
   if (!o.make) show(db, l)
-  if (o.undo !== false) did({ undo: () => setVals(db, was, { undo: false }), redo: () => setVals(db, l, { undo: false, make: o.make }) })
-  return call('row.set', { rows: l, make: o.make }).then(() => true, (e) => { show(db, was); oops(e); return false })
+  const sent: Promise<boolean> = call('row.set', { rows: l, ...o }).then((r: { moved: { id: string; was: Change['props']; now: Change['props'] }[] }) => {
+    back = along(was, r.moved.map((m) => ({ id: m.id, props: m.was })))
+    again = along(l, r.moved.map((m) => ({ id: m.id, props: m.now })).reverse())
+    return true
+  }, (e) => { show(db, was); oops(e); return false })
+  return { sent, undo: () => sent.then(() => change(db, back, { still: true }).sent), redo: () => change(db, again, { make: o.make, still: true }).sent }
+}
+export function setVals(db: string, l: Change[], o: { make?: boolean } = {}): Promise<boolean> {
+  if (!l.length) return Promise.resolve(true)
+  const { sent, undo, redo } = change(db, l, o)
+  did({ undo, redo })
+  return sent
 }
 export const setVal = (db: string, id: string, p: Prop, v: any) => { if (p.type === 'title') { const was = rowOf(db, id)?.title || ''; if (was === v) return; setTitle(id, v); did({ undo: () => setTitle(id, was), redo: () => setTitle(id, v) }) } else setVals(db, [{ id, props: { [p.id]: v } }]) }
 
@@ -211,12 +229,12 @@ export function moveRows(db: string, ids: string[], to: { before?: string; after
   // Rows that sat together go back together, after the row that was above them.
   const back: { ids: string[]; to: Place }[] = []
   if (go) inOrder(d.rows.values()).forEach((r, i, l) => { if (!ids.includes(r.id)) return; const up = l[i - 1]; if (up && ids.includes(up.id)) back[back.length - 1].ids.push(r.id); else back.push({ ids: [r.id], to: up ? { after: up.id } : { top: true } }) })
-  const next = vals ? rows.map((r) => ({ id: r.id, props: (typeof vals === 'function' ? vals(r) : vals) || {} })).filter((q) => Object.keys(q.props).length) : [], was = oldVals(db, next)
-  const run = (l: { ids: string[]; to: Place }[], v: Change[]) => async () => { const w = setVals(db, v, { undo: false }); for (const m of l) await place(db, m.ids, m.to); return w }
+  const next = vals ? rows.map((r) => ({ id: r.id, props: (typeof vals === 'function' ? vals(r) : vals) || {} })).filter((q) => Object.keys(q.props).length) : []
   if (!go && !next.length) return
-  const there = run(go ? [{ ids, to }] : [], next)
-  did({ undo: run(back, was), redo: there })
-  there()
+  const put = async (l: { ids: string[]; to: Place }[]) => { for (const m of l) await place(db, m.ids, m.to) }
+  const there = go ? [{ ids, to }] : [], c = next.length ? change(db, next) : null
+  did({ undo: () => Promise.all([c?.undo(), put(back)]), redo: () => Promise.all([c?.redo(), put(there)]) })
+  void put(there)
 }
 
 /* ---------- changing columns ---------- */

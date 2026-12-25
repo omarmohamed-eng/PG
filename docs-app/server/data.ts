@@ -102,7 +102,9 @@ export function cleanVal(x: Prop, v: any, d: DbRec, o: { make?: boolean } = {}):
     default: return undefined
   }
 }
-export interface SetOpts { quiet?: boolean; make?: boolean; title?: string; noShift?: boolean; /** The outside source of the table is the one writing, so its own columns are open. */ sync?: boolean; /** Leaves the activity log alone, when very many rows change at once. */ mute?: boolean }
+export interface SetOpts { quiet?: boolean; make?: boolean; title?: string; noShift?: boolean; /** The outside source of the table is the one writing, so its own columns are open. */ sync?: boolean; /** Leaves the activity log alone, when very many rows change at once. */ mute?: boolean; /** Gathers the tasks that move along, so that the change can be taken back whole. */ moved?: Moved[] }
+/** A row that changed because another one did. */
+export interface Moved { id: string; was: Record<string, any>; now: Record<string, any> }
 /** Changes values on a row and does everything that follows from it. */
 export function setVals(p: PRec, vals: Record<string, any>, c: Ctx, o: SetOpts = {}): boolean {
   const d = dbs.get(p.parent!)
@@ -137,7 +139,7 @@ export function setVals(p: PRec, vals: Record<string, any>, c: Ctx, o: SetOpts =
   for (const k in old) {
     const x = d.props.find((q) => q.id === k)
     if (x?.type === 'person' && !o.sync) { const had = (old[k] as string[]) || []; for (const u of (next[k] as string[]) || []) if (!had.includes(u) && u !== c.uid && x.person?.notify !== false && can(levelFor(u, p.id), 'view')) notify(u, { kind: 'assign', page: p.id, by: c.uid, data: { prop: x.name } }) }
-    if (x?.type === 'date') { const v: any = next[k]; const who = d.props.filter((q) => q.type === 'person').flatMap((q) => (p.props[q.id] as string[]) || []); for (const u of new Set(who.length ? who : [c.uid])) setReminder(p.id, `p:${k}:${u}`, u, v ? remindAt(v, wsTz(p.ws)) : null, x.name); if (!o.noShift) shift(p, d, k, old[k], v, c) }
+    if (x?.type === 'date') { const v: any = next[k]; const who = d.props.filter((q) => q.type === 'person').flatMap((q) => (p.props[q.id] as string[]) || []); for (const u of new Set(who.length ? who : [c.uid])) setReminder(p.id, `p:${k}:${u}`, u, v ? remindAt(v, wsTz(p.ws)) : null, x.name); if (!o.noShift) shift(p, d, k, old[k], v, c, o.moved) }
   }
   hooks.edited(p, old, c)
   return true
@@ -161,8 +163,8 @@ function mirror(p: PRec, x: Prop, was: string[], now: string[]) {
     savePage(t); touch(t.id)
   }
 }
-/** Moving a task moves the tasks waiting for it, when the database says so. */
-function shift(p: PRec, d: DbRec, k: string, was: any, now: any, c: Ctx, seen = new Set<string>()) {
+/** Moving a task moves the tasks waiting for it, when the database says so. A locked task stays where it is. */
+function shift(p: PRec, d: DbRec, k: string, was: any, now: any, c: Ctx, moved: Moved[] = [], seen = new Set<string>()) {
   const dep = d.settings.dep
   if (!dep || !dep.shift || dep.shift === 'none' || !now?.s || seen.size > 500) return
   const first = d.props.find((q) => q.type === 'date')?.id
@@ -174,7 +176,7 @@ function shift(p: PRec, d: DbRec, k: string, was: any, now: any, c: Ctx, seen = 
   for (const id of (p.props[dep.blocking] as string[]) || []) {
     const t = pages.get(id)
     const v: any = t?.props[k]
-    if (!t || !v?.s || seen.has(id)) continue
+    if (!t || t.trashed || t.opt.lock || !v?.s || seen.has(id)) continue
     const s = parseWall(v.s)!
     let move = 0
     if (dep.shift === 'keep' && e0 != null) move = e1 - e0
@@ -183,7 +185,8 @@ function shift(p: PRec, d: DbRec, k: string, was: any, now: any, c: Ctx, seen = 
     const f = (x: string) => { let n = parseWall(x)! + move; if (dep.weekends === false) while ([5, 6].includes(new Date(n).getUTCDay())) n += DAY; return x.length > 10 ? wallTime(n) : wallDay(n) }
     const nv = { ...v, s: f(v.s), ...(v.e ? { e: f(v.e) } : {}) }
     setVals(t, { [k]: nv }, c, { noShift: true })
-    shift(t, d, k, v, nv, c, seen)
+    moved.push({ id, was: { [k]: v }, now: { [k]: nv } })
+    shift(t, d, k, v, nv, c, moved, seen)
   }
 }
 
@@ -449,8 +452,9 @@ def({
     const res = out.map((p) => rowOut(p, calc, hide))
     return a.rows ? res : res[0]
   },
+  // "still" is for taking a change back or making it again: the caller names every row, so nothing else follows.
   'row.set': (c, a) => {
-    const out: string[] = []
+    const out: string[] = [], moved: Moved[] = []
     const list = a.rows ? arr(a.rows, 5000) : [{ id: a.id, props: a.props }]
     for (const r of list) {
       const p = need(c.uid, str(r.id, 40), 'content')
@@ -459,9 +463,9 @@ def({
       const { hide, fixed } = hiddenProps(c.uid, p.parent!, levelFor(c.uid, p.parent!))
       const vals = { ...obj(r.props) }
       for (const k in vals) if (hide.has(k) || fixed.has(k)) throw new Deny('fixed_column')
-      if (setVals(p, vals, c, { make: !!a.make })) out.push(p.id)
+      if (setVals(p, vals, c, { make: !!a.make, noShift: !!a.still, moved })) out.push(p.id)
     }
-    return { ids: out }
+    return { ids: out, moved: moved.filter((m) => can(levelFor(c.uid, m.id), 'content')) }
   },
   'row.move': (c, a) => {
     const ids = arr(a.ids || [a.id], 2000)

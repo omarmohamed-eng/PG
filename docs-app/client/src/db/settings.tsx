@@ -8,7 +8,7 @@ import { call } from '../api.ts'
 import { S, toast, tryIt, UNTITLED } from '../store.ts'
 import { count, L, lang } from '../i18n.ts'
 import { copyLink } from '../actions.tsx'
-import { ask, cx, drag, Fwd, Ib, menu, PIcon, pop, Seg, Sw, type Anchor, type Item } from '../ui.tsx'
+import { ask, cx, drag, edgeScroll, Fwd, Ib, menu, PIcon, pop, Seg, Sw, type Anchor, type Item } from '../ui.tsx'
 import { cname, pickIcon } from '../pickers.tsx'
 import { addView, dropView, feature, orderProps, putView, setDb, srcOf, toggleShown, useSrc, type Src, type Vw } from './core.tsx'
 import { addSort, advPop, condName, filterMenu, firstCond, kindFor, LeafValue, pickProp, sortPop } from './filter.tsx'
@@ -118,11 +118,20 @@ function Layout({ x }: { x: Vw }) {
 /* ---------- which columns show ---------- */
 /** Follows a dragged line in a short list and says where it was dropped. */
 export function dragLine(e: React.PointerEvent, sel: string, done: (from: string, to: string, after: boolean) => void) {
-  const el = (e.currentTarget as Element).closest(sel) as HTMLElement, box = el.parentElement!, key = el.dataset.k!
-  let to = '', after = false
-  const clear = () => box.querySelectorAll('.dt,.dbm').forEach((q) => q.classList.remove('dt', 'dbm'))
+  const el = (e.currentTarget as Element).closest(sel) as HTMLElement, box = el.parentElement!, key = el.dataset.k!, es = edgeScroll()
+  let to = '', after = false, last: PointerEvent
+  const lines = () => [...box.querySelectorAll<HTMLElement>(':scope > ' + sel)].filter((q) => q.offsetHeight), clear = () => box.querySelectorAll('.dt,.dbm').forEach((q) => q.classList.remove('dt', 'dbm'))
+  // Only the height of the pointer counts: the grip is often beside the lines, and nobody drags in a straight line.
+  const see = () => {
+    clear(); to = ''
+    const l = lines(), y = last.clientY, q = l.find((z) => y <= z.getBoundingClientRect().bottom) || l[l.length - 1], b = q?.getBoundingClientRect()
+    if (!q || q === el) return
+    after = y > b.top + b.height / 2
+    if (l[l.indexOf(q) + (after ? 1 : -1)] === el) return
+    to = q.dataset.k!; q.classList.add(after ? 'dbm' : 'dt')
+  }
   e.stopPropagation()
-  drag(e, (_x, _y, ev) => { clear(); to = ''; const q = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(sel) as HTMLElement | null; if (!q || q.parentElement !== box || q === el) return; const b = q.getBoundingClientRect(); after = ev.clientY > b.top + b.height / 2; to = q.dataset.k!; q.classList.add(after ? 'dbm' : 'dt') }, (ok) => { clear(); if (ok && to) done(key, to, after) })
+  drag(e, (_x, _y, ev) => { last = ev; see(); es.at(ev, see) }, (ok) => { es.end(); clear(); if (ok && to) done(key, to, after) })
 }
 const moved = (l: string[], k: string, to: string, after: boolean) => { const o = l.filter((q) => q !== k); o.splice(o.indexOf(to) + (after ? 1 : 0), 0, k); return o }
 function PropsList({ x }: { x: Vw }) {

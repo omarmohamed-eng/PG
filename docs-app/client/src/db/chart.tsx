@@ -103,7 +103,7 @@ export function ChartV({ x, bare, h }: { x: Vw; bare?: boolean; h?: number }) {
 }
 /** The pages behind one bar, slice or point. */
 export function RowsPop({ x, title, rows, close }: { x: Pick<Vw, 'open'>; title: string; rows: Row[]; close: () => void }) {
-  return <Menu close={close} search={rows.length > 8 ? true : undefined} top={<div className="mhead row"><b className="sp ell" dir="auto">{title}</b><span className="num">{count(rows.length, ['صفحة', 'صفحتين', 'صفحات', 'صفحة'], ['page', 'pages'])}</span></div>} items={rows.slice(0, 400).map((r): Item => ({ id: r.id, text: r.title || UNTITLED(), icon: <PIcon icon={r.icon} s={17} />, f: () => x.open(r.id, null) }))} />
+  return <Menu close={close} search={rows.length > 8 ? true : undefined} top={<div className="mhead row"><b className="sp ell" dir="auto">{title}</b><span className="num">{count(rows.length, ['صفحة واحدة', 'صفحتين', 'صفحات', 'صفحة'], ['page', 'pages'])}</span></div>} items={rows.slice(0, 400).map((r): Item => ({ id: r.id, text: r.title || UNTITLED(), icon: <PIcon icon={r.icon} s={17} />, f: () => x.open(r.id, null) }))} />
 }
 
 /* ---------- settings ---------- */

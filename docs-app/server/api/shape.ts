@@ -11,6 +11,7 @@ import { kvGet, kvSet } from '../db.ts'
 import { can, Deny, levelFor, roleIn } from '../access.ts'
 import { chain, dbs, isRow, pages, roles, spaces, users, type PRec } from '../store.ts'
 import { secret, type Ctx } from '../rpc.ts'
+import type { Moved } from '../data.ts'
 
 export interface Api extends Ctx {
   via: 'api'
@@ -22,6 +23,8 @@ export interface Api extends Ctx {
   env: Env
   /** Answers for AI are kept short: people and links by name. */
   brief: boolean
+  /** Tasks that moved along with the ones a step changed, for a step that can be taken back. */
+  moved?: Moved[]
 }
 /** A refusal that explains itself. */
 export class Say extends Deny {

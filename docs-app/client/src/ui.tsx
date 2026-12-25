@@ -345,6 +345,18 @@ export function drag(e: { clientX: number; clientY: number; pointerId?: number; 
   addEventListener('pointermove', m, { passive: false }); addEventListener('pointerup', up); addEventListener('pointercancel', no); addEventListener('keydown', esc, true)
   if (rest) { addEventListener('touchmove', scroll, { passive: false }); addEventListener('contextmenu', own, true) }
 }
+/** Scrolls while something is held near the top or bottom edge. */
+export function edgeScroll() {
+  let raf = 0, x = 0, y = 0, again: (() => void) | null = null
+  const run = () => {
+    raf = requestAnimationFrame(run)
+    const s = (document.elementFromPoint(x, y)?.closest('.scroller,.mlist,.wb') || null) as HTMLElement | null
+    if (!s) return
+    const r = s.getBoundingClientRect(), d = y < r.top + 50 ? y - r.top - 50 : y > r.bottom - 50 ? y - r.bottom + 50 : 0
+    if (d) { const was = s.scrollTop; s.scrollTop += Math.max(-22, Math.min(22, d / 2.4)); if (s.scrollTop !== was) again?.() }
+  }
+  return { at(ev: PointerEvent, f?: () => void) { x = ev.clientX; y = ev.clientY; again = f || null; raf ||= requestAnimationFrame(run) }, end() { cancelAnimationFrame(raf) } }
+}
 /** Grips and handles that a finger can pull straight away: the page never scrolls from there. */
 const still = (t: Element) => { for (let q: Element | null = t, n = 0; q && n < 4; q = q.parentElement, n++) if (getComputedStyle(q).touchAction === 'none') return true; return false }
 // Safari lets a listener stop the page from scrolling only when there was one before the finger came down.

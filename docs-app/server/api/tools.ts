@@ -144,7 +144,7 @@ function setRows(c: Api, list: { p: PRec; r: any }[], make: boolean) {
   }))
   if (make) for (const db of new Set(ready.map((r) => r.db))) makeOpts(c, db, ready.filter((r) => r.db === db).map((r) => r.props))
   const rows = ready.filter((r) => Object.keys(r.props).length)
-  if (rows.length) call(c, 'row.set', { rows: rows.map(({ id, props }) => ({ id, props })) })
+  if (rows.length) { const { moved } = call(c, 'row.set', { rows: rows.map(({ id, props }) => ({ id, props })) }); c.moved?.push(...moved) }
 }
 
 /* ---------- comments ---------- */

@@ -6,7 +6,7 @@ import { get, tx } from '../db.ts'
 import { can, Deny, levelFor, need } from '../access.ts'
 import { dbs, isRow, kids, pages, saveDb, savePage, viewList, views, type PRec } from '../store.ts'
 import { readDoc, snapRead, writeDoc } from '../docs.ts'
-import { setVals } from '../data.ts'
+import { setVals, type Moved } from '../data.ts'
 import { dbChanged, rowsStale, touch } from '../rt.ts'
 import { methods, type Ctx } from '../rpc.ts'
 import { find, type Api } from '../api/shape.ts'
@@ -38,6 +38,7 @@ const BIG = 2_000_000
 export function before(c: Api, op: string, a: any): (out: any) => Undo[] {
   const none = () => []
   const t0 = Date.now()
+  c.moved = []
   try {
     switch (op) {
       case 'create_page': case 'create_database': return (out) => [{ k: 'trash', ids: [out.id] }]
@@ -48,7 +49,7 @@ export function before(c: Api, op: string, a: any): (out: any) => Undo[] {
         return () => {
           const u: Undo[] = [], now = shape(readDoc(p.id))
           if (now !== doc) { const s = get('SELECT id FROM snaps WHERE page=? AND ct>=? ORDER BY rowid LIMIT 1', p.id, t0); if (s) u.push({ k: 'text', id: p.id, snap: s.id, now }) }
-          if (row) { const r = changed(p, old); if (r) u.push({ k: 'cells', rows: [r] }) }
+          if (row) { const r = withMoved([changed(p, old)], c.moved!); if (r.length) u.push({ k: 'cells', rows: r }) }
           const f = face(p)
           if (!same(row ? { ...was, title: 0 } : was, row ? { ...f, title: 0 } : f)) u.push({ k: 'page', id: p.id, was, now: f })
           return u
@@ -56,7 +57,7 @@ export function before(c: Api, op: string, a: any): (out: any) => Undo[] {
       }
       case 'update_rows': {
         const list = (a.rows || []).map((r: any) => find(c, r.id, 'row')).map((p: PRec) => ({ p, was: cells(p) }))
-        return () => { const rows = list.map(({ p, was }: any) => changed(p, was)).filter(Boolean); return rows.length ? [{ k: 'cells', rows }] : [] }
+        return () => { const rows = withMoved(list.map(({ p, was }: any) => changed(p, was)), c.moved!); return rows.length ? [{ k: 'cells', rows }] : [] }
       }
       case 'move_to_trash': {
         const ids = (a.ids || []).map((x: any) => find(c, x)).filter((p: PRec) => !!p.trashed === !!a.restore).map((p: PRec) => p.id)
@@ -89,10 +90,19 @@ export function before(c: Api, op: string, a: any): (out: any) => Undo[] {
   } catch { /* The step itself says what is wrong. */ }
   return none
 }
-function changed(p: PRec, was: Record<string, any>): { id: string; was: any; now: any } | null {
+type Cells = Extract<Undo, { k: 'cells' }>['rows'][number]
+function changed(p: PRec, was: Record<string, any>): Cells | null {
   const now = cells(p), a: any = {}, b: any = {}
   for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) if (!same(was[k], now[k])) { a[k] = was[k] ?? null; b[k] = now[k] ?? null }
   return Object.keys(a).length ? { id: p.id, was: a, now: b } : null
+}
+
+/** The rows a step changed, and after them the tasks that moved along: from where each was before the first move to where it is now. */
+function withMoved(own: (Cells | null)[], moved: Moved[]): Cells[] {
+  const out = own.filter((r) => !!r), had = new Set(out.map((r) => r.id)), more = new Map<string, Record<string, any>>()
+  for (const m of moved) if (!had.has(m.id)) more.set(m.id, { ...m.was, ...more.get(m.id) })
+  for (const [id, was] of more) { const now = cells(pages.get(id)!); out.push({ id, was, now: Object.fromEntries(Object.keys(was).map((k) => [k, now[k] ?? null])) }) }
+  return out
 }
 
 /** Puts things back. Says how much was left as it is because somebody changed it in the meantime. */

@@ -288,6 +288,27 @@ test('buttons, templates and dependent dates', async () => {
   assert.ok(rows.some((q: any) => q.title === 'From With button'))
   assert.equal(docText(readDoc(p.id)), 'Add\nadded')
 })
+test('a change that moves waiting tasks along can be taken back whole', async () => {
+  const d = await boss.call('page.create', { ws: boss.ws, kind: 'db', title: 'Chain', props: [{ type: 'title', name: 'Name' }, { id: 'when', type: 'date', name: 'When' }] })
+  await boss.call('db.feature', { id: d.id, k: 'dep' })
+  const dep = (await boss.call('db.open', { id: d.id })).db.settings.dep
+  const add = (title: string, when: any, after?: any) => boss.call('row.add', { db: d.id, title, props: { when, ...(after ? { [dep.blockedBy]: [after.id] } : {}) } })
+  const a = await add('A', { s: '2027-02-01', e: '2027-02-03' }), b = await add('B', { s: '2027-02-04', e: '2027-02-05' }, a), c = await add('C', { s: '2027-02-06' }, b), kept = await add('Locked', { s: '2027-02-04' }, a)
+  await boss.call('page.set', { id: kept.id, opt: { lock: true } })
+  const dates = async () => { const { rows } = await boss.call('db.open', { id: d.id }); return [a, b, c, kept].map((x) => { const w = rows.find((q: any) => q.id === x.id).props.when; return w.s.slice(8) + (w.e ? '-' + w.e.slice(8) : '') }).join(' ') }
+  assert.equal(await dates(), '01-03 04-05 06 04')
+  const r = await boss.call('row.set', { rows: [{ id: a.id, props: { when: { s: '2027-02-01', e: '2027-02-08' } } }] })
+  assert.equal(await dates(), '01-08 09-10 11 04', 'a locked task stays where it is')
+  assert.deepEqual(r.moved, [
+    { id: b.id, was: { when: { s: '2027-02-04', e: '2027-02-05' } }, now: { when: { s: '2027-02-09', e: '2027-02-10' } } },
+    { id: c.id, was: { when: { s: '2027-02-06' } }, now: { when: { s: '2027-02-11' } } },
+  ])
+  const back = [{ id: a.id, props: { when: { s: '2027-02-01', e: '2027-02-03' } } }, ...r.moved.map((m: any) => ({ id: m.id, props: m.was }))]
+  assert.deepEqual((await boss.call('row.set', { rows: back, still: true })).moved, [])
+  assert.equal(await dates(), '01-03 04-05 06 04')
+  await boss.call('row.set', { id: a.id, props: { when: { s: '2027-02-01', e: '2027-02-20' } }, still: true })
+  assert.equal(await dates(), '01-20 04-05 06 04', 'nothing follows a change that is being taken back or made again')
+})
 test('earlier versions come back', async () => {
   const p = await boss.call('page.create', { ws: boss.ws, title: 'V1', blocks: [B('p', 'first')] })
   const { writeDoc, readDoc, snap } = await import('../server/docs.ts')

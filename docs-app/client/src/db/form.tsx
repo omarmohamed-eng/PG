@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AlignLeft, Bell, CalendarClock, Code2, Copy, EllipsisVertical, ExternalLink, Eye, GitBranch, Globe, GripVertical, ImagePlus, Inbox, Link2, Lock, Plus, Settings2, Smile, Trash2, Users, UserX, X } from 'lucide-react'
 import type { FilterGroup, FormCfg, FormQ, Prop } from '../../../shared/types.ts'
+import { leafReady } from '../../../shared/engine.ts'
 import { ASKABLE, INSIDE, shutBy, type AskOut, type FormOut } from '../../../shared/forms.ts'
 import { call, copied, copyText } from '../api.ts'
 import { S, toast, useT } from '../store.ts'
@@ -17,6 +18,8 @@ import { PropIcon, typeName } from './types.tsx'
 import { RowsPop } from './chart.tsx'
 
 const lineOf = (x: Pick<Vw, 'props' | 'd'>, g: FilterGroup): string => g.items.map((f) => ('items' in f ? `(${lineOf(x, f)})` : `${x.props.find((p) => p.id === f.p)?.name || ''} ${leafText(x, f)}`.trim() || condName((f as any).c))).join(g.op === 'or' ? L(' أو ', ' or ') : L(' و', ' and '))
+/** A condition with nothing chosen yet lets everyone through. */
+const whole = (g: FilterGroup): boolean => g.items.some((f) => ('items' in f ? whole(f) : leafReady(f)))
 /** The form as someone filling it in would get it. */
 const outOf = (x: Vw, f: FormCfg): FormOut => ({
   id: x.v.id, title: f.title || x.title, desc: f.desc, cover: f.cover, icon: f.icon, color: f.color, submit: f.submit, thanks: f.thanks,
@@ -72,7 +75,7 @@ function Q({ x, q, p, before, set, drop, add, move }: { x: Vw; q: FormQ; p: Prop
   return <section className="fb-q" data-k={p.id}><span className="gr" aria-label={L('حرّك السؤال', 'Move question')} onPointerDown={(e) => dragLine(e, '.fb-q', move)}><GripVertical size={16} /></span>
     <div className="fb-qh row"><Say cls="fb-qt" v={q.title || ''} place={p.name} set={(t) => set({ title: t || undefined })} />{q.req && <i className="req" data-tip={L('مطلوب', 'Required')}>*</i>}<span className="fb-ty" data-tip={typeName(p.type)}><PropIcon p={p} s={15} /></span><Ib className="s" tip={L('خيارات السؤال', 'Question options')} onClick={(e: any) => { const el = e.currentTarget; menu(el, () => items(el), { w: 240 }) }}><EllipsisVertical size={16} /></Ib></div>
     {(q.desc || desc) && <Say cls="fb-qd" v={q.desc || ''} place={L('وصف السؤال', 'Question description')} set={(t) => { set({ desc: t || undefined }); if (!t) setDesc(false) }} />}
-    {!!q.when?.items.length && <button className="fb-when" onClick={(e) => when(e.currentTarget)}><GitBranch size={14} /><span className="ell" dir="auto">{L('يظهر لما: ', 'Shown when: ')}{lineOf(x, q.when)}</span></button>}
+    {!!q.when?.items.length && <button className="fb-when" onClick={(e) => when(e.currentTarget)}><GitBranch size={14} />{whole(q.when) ? <span className="ell" dir="auto">{L('يظهر لما: ', 'Shown when: ')}{lineOf(x, q.when)}</span> : <span className="ell">{L('كمّل الشرط، السؤال لسه بيظهر للكل', 'Finish the condition, everyone still sees this question')}</span>}</button>}
     <div className="fb-a" inert><Fill1 q={asOut(q, p)} /></div>
     {INSIDE.includes(p.type) && x.cfg.form?.who === 'web' && <small className="fb-n"><bdi>{L('السؤال ده بيظهر لأعضاء الفريق بس، عشان أسماءهم ماتظهرش لحد بره.', 'Only team members see this question, so your team\'s names stay inside.')}</bdi></small>}
   </section>

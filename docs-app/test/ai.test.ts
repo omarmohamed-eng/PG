@@ -141,6 +141,21 @@ test('text and values go back to what they were, except where somebody has chang
   assert.deepEqual(await boss.call('ai.undo', { turn: r.turn.id, id: s.id }), { left: 1 })
   assert.deepEqual((await now()).map((x: any) => [x.props[num.id] ?? 0, x.props[note.id]]), [[7, 'n0'], [1, 'n1'], [2, 'n2']])
 
+  // Moving a task moves the one waiting for it, and taking that back brings both home.
+  const plan = await boss.call('page.create', { ws: boss.ws, space: team, kind: 'db', title: 'الخطة', props: [{ type: 'title', name: 'المهمة' }, { id: 'when', type: 'date', name: 'الموعد' }] })
+  await boss.call('db.feature', { id: plan.id, k: 'dep' })
+  const { blockedBy } = (await boss.call('db.open', { id: plan.id })).db.settings.dep
+  const one = await boss.call('row.add', { db: plan.id, title: 'أولى', props: { when: { s: '2027-03-01', e: '2027-03-02' } } })
+  const two = await boss.call('row.add', { db: plan.id, title: 'تانية', props: { when: { s: '2027-03-03' }, [blockedBy]: [one.id] } })
+  const dates = async () => { const l = (await boss.call('db.open', { id: plan.id })).rows; return [one, two].map((x) => l.find((q: any) => q.id === x.id).props.when.s.slice(8)) }
+  for (const step of [{ use: 'update_rows', input: { rows: [{ id: one.id, properties: { الموعد: '2027-03-09' } }] } }, { use: 'update_page', input: { id: one.id, properties: { الموعد: '2027-03-09' } } }]) {
+    answer = (a) => (a.results.length ? { say: [{ text: 'تم' }] } : { say: [step] })
+    r = await ask(boss, { text: 'أجّل الأولى' })
+    assert.deepEqual([steps(r.turn)[0].st, ...(await dates())], ['ok', '09', '10'], step.use)
+    assert.deepEqual(await boss.call('ai.undo', { turn: r.turn.id, id: steps(r.turn)[0].id }), { left: 0 })
+    assert.deepEqual(await dates(), ['01', '03'], step.use)
+  }
+
   // A removed column comes back with everything in it. The app asks before removing one.
   answer = (a) => (a.results.length ? { say: [{ text: 'تم' }] } : { say: [{ use: 'update_database', input: { id: db.id, remove_columns: ['ملاحظات'], add_columns: [{ name: 'جديد', type: 'text' }], change_columns: [{ name: 'العدد', new_name: 'الكمية' }] } }] })
   const go = await boss.call('ai.send', { ws: boss.ws, text: 'امسح العمود' })

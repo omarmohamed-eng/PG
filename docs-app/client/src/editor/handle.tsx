@@ -4,7 +4,7 @@ import { GripVertical, Plus } from 'lucide-react'
 import { schema, bid } from '../../../shared/schema.ts'
 import { L } from '../i18n.ts'
 import { refOf, S, toast, UNTITLED } from '../store.ts'
-import { drag, Ib, isMac, menu, popOpen, touch } from '../ui.tsx'
+import { drag, edgeScroll, Ib, isMac, menu, popOpen, touch } from '../ui.tsx'
 import { moveTo } from '../actions.tsx'
 import { pageDrop } from '../shell.tsx'
 import { caretIn, find, isText, kidsOf, lineOf, move, newBlk, pickBlocks, place, roots, type Drop } from './pm.ts'
@@ -93,18 +93,6 @@ function draw(l: Land | null) {
   if (l?.line) Object.assign(lineD.style, { display: 'block', left: l.line[0] + 'px', top: l.line[1] + 'px', width: l.line[2] + 'px', height: l.line[3] + 'px', background: '', opacity: '' })
   else if (l?.box) Object.assign(lineD.style, { display: 'block', left: l.box.x + 'px', top: l.box.y + 'px', width: l.box.width + 'px', height: l.box.height + 'px', background: 'var(--acc)', opacity: '.16' })
   else lineD.style.display = 'none'
-}
-/** Scrolls while something is held near the top or bottom edge. */
-export function edgeScroll() {
-  let raf = 0, x = 0, y = 0, again: (() => void) | null = null
-  const run = () => {
-    raf = requestAnimationFrame(run)
-    const s = (document.elementFromPoint(x, y)?.closest('.scroller') || null) as HTMLElement | null
-    if (!s) return
-    const r = s.getBoundingClientRect(), d = y < r.top + 50 ? y - r.top - 50 : y > r.bottom - 50 ? y - r.bottom + 50 : 0
-    if (d) { const was = s.scrollTop; s.scrollTop += Math.max(-22, Math.min(22, d / 2.4)); if (s.scrollTop !== was) again?.() }
-  }
-  return { at(ev: PointerEvent, f?: () => void) { x = ev.clientX; y = ev.clientY; again = f || null; raf ||= requestAnimationFrame(run) }, end() { cancelAnimationFrame(raf) } }
 }
 function ghostOf(ed: Ed, ids: string[]) {
   const g = document.createElement('div')
