@@ -171,9 +171,9 @@ export function relRange(v: any, env: Env): [number, number] {
   return [today, addUnit(today, n, (unit + 's') as any)]
 }
 const norm = (s: string) => fold(s)
-/** Arabic and Latin letters without marks, so "احمد" finds "أحمد". */
+/** Arabic and Latin letters without marks, and one kind of digits, so "احمد" finds "أحمد" and "2027" finds "٢٠٢٧". */
 export function fold(s: string): string {
-  return s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u065f\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+  return s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u065f\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 15))
 }
 
 /** Whether a rule says enough to be used. A filter with no value yet lets everything through; a colour rule must not. */

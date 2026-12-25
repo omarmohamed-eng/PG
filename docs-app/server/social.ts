@@ -1,16 +1,16 @@
-// Comments, the inbox, search, people, teamspaces and workspace settings.
+// Comments, the inbox, people, teamspaces and workspace settings.
 import type { Level } from '../shared/types.ts'
 import { LEVELS } from '../shared/types.ts'
-import { fold } from '../shared/engine.ts'
 import { schema } from '../shared/schema.ts'
 import { all, get, js, newId, run, tx } from './db.ts'
 import { can, canSeeSpace, Deny, isAdmin, levelFor, need, needRole, roleIn, spaceRole } from './access.ts'
-import { chain, dbs, dropGroup, groups, inTrash, isRow, kids, pages, roles, saveGroup, saveSpace, saveWs, setRole, spaces, users, wss, type Role, type Space } from './store.ts'
+import { dbs, dropGroup, groups, isRow, kids, pages, roles, saveGroup, saveSpace, saveWs, setRole, spaces, users, wss, type Role, type Space } from './store.ts'
 import { lite, peopleOf, safeWs, slot, spaceOut } from './pages.ts'
 import { cleanAi } from './ai/client.ts'
 import { arr, audit, bad, def, email, limit, obj, oneOf, optStr, secret, sha, str } from './rpc.ts'
 import { conns, endSignIns, send, toUser, toWs } from './rt.ts'
 import { editDoc } from './docs.ts'
+import { search } from './find.ts'
 import { hears, noteOut, notify, unread } from './notify.ts'
 import { byEmail, join, mainWs, newWs, wsOf } from './auth.ts'
 import { sendMail } from './mail.ts'
@@ -282,62 +282,3 @@ function unmark(page: string, thread: string, uid: string) {
   editDoc(page, uid, (tr) => { tr.doc.descendants((n, pos) => { if (n.isInline) for (const m of n.marks) if (m.type.name === 'cm' && m.attrs.id === thread) tr.removeMark(pos, pos + n.nodeSize, m) }) })
 }
 
-/* ---------- search ---------- */
-export function search(uid: string | null, ws: string, q: string, o: any = {}) {
-  const words = fold(q).split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 12)
-  const now = Date.now()
-  const keep = (id: string) => {
-    const p = pages.get(id)
-    if (!p || p.ws !== ws || p.tpl || p.kind === 'sync' || inTrash(id)) return null
-    if (o.kind === 'page' && p.kind !== 'page') return null
-    if (o.kind === 'db' && p.kind !== 'db') return null
-    if (o.by?.length && !o.by.includes(p.cb)) return null
-    if (o.in && !chain(id).some((x) => x.id === o.in || x.space === o.in)) return null
-    if (o.since && (o.on === 'created' ? p.ct : p.et) < now - o.since * 864e5) return null
-    return can(levelFor(uid, id, { link: false }), 'view') ? p : null
-  }
-  if (!words.length) {
-    const out = [...pages.values()].filter((p) => p.ws === ws && !isRow(p)).sort((a, b) => b.et - a.et)
-    const res: any[] = []
-    for (const p of out) { if (keep(p.id)) res.push({ ...lite(p), et: p.et, crumbs: crumbs(p.id) }); if (res.length >= 20) break }
-    return res
-  }
-  const term = (w: string) => '"' + w.replace(/"/g, '') + '"*'
-  const match = o.titles ? `title:(${words.map(term).join(' ')})` : words.map(term).join(' ')
-  let hits: any[] = []
-  try { hits = all(`SELECT id,bm25(fts,0,12,1) r FROM fts WHERE fts MATCH ? ORDER BY r LIMIT 1500`, match) } catch { hits = [] }
-  const fq = fold(q).trim()
-  const seen = new Map<string, number>()
-  if (uid) for (const r of all('SELECT page,at FROM recents WHERE user=?', uid)) seen.set(r.page, r.at)
-  const res: any[] = []
-  for (const h of hits) {
-    const p = keep(h.id)
-    if (!p) continue
-    const t = fold(p.title)
-    let s = -h.r
-    if (t === fq) s += 60; else if (t.startsWith(fq)) s += 30; else if (t.includes(fq)) s += 15
-    s += Math.max(0, 6 - (now - p.et) / 864e5 / 10)
-    if (seen.has(p.id)) s += Math.max(1, 8 - (now - seen.get(p.id)!) / 864e5 / 4)
-    if (isRow(p)) s -= 2
-    res.push({ p, s })
-  }
-  const sort = o.sort || 'best'
-  res.sort((a, b) => (sort === 'edited' ? b.p.et - a.p.et : sort === 'created' ? b.p.ct - a.p.ct : b.s - a.s))
-  return res.slice(0, o.n || 40).map(({ p }) => ({ ...lite(p), et: p.et, eb: p.eb, crumbs: crumbs(p.id), snip: o.plain ? undefined : snippet(get('SELECT txt FROM docs WHERE id=?', p.id)?.txt || '', words) }))
-}
-const crumbs = (id: string) => { const c = chain(id); const r = c[c.length - 1]; const s = r.space ? spaces.get(r.space)?.name : ''; return [...(s ? [s] : []), ...c.slice(1).reverse().map((x) => x.title)].slice(-4) }
-/** A few words around the first match, with the matches marked by \u0001 and \u0002. */
-export function snippet(txt: string, words: string[]): string {
-  if (!txt) return ''
-  const re = /[\p{L}\p{N}\p{M}]+/gu
-  let first = -1
-  const marks: [number, number][] = []
-  for (const m of txt.matchAll(re)) {
-    const f = fold(m[0])
-    if (words.some((w) => f.startsWith(w))) { if (first < 0) first = m.index; if (m.index < first + 200) marks.push([m.index, m.index + m[0].length]); else break } else if (first >= 0 && m.index > first + 200) break
-  }
-  const a = first < 0 ? 0 : Math.max(0, first - 50), b = Math.min(txt.length, a + 180)
-  let out = '', at = a
-  for (const [s, e] of marks) if (s >= a && e <= b) { out += txt.slice(at, s) + '\u0001' + txt.slice(s, e) + '\u0002'; at = e }
-  return ((a ? '…' : '') + out + txt.slice(at, b) + (b < txt.length ? '…' : '')).replace(/\s+/g, ' ')
-}

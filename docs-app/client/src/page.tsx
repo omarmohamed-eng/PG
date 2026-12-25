@@ -158,7 +158,7 @@ function Top({ id, p, o, ed, panel, setPanel, bar, peek }: { id: string; p: Page
   if (EMBED && !SITE) return null
   if (SITE) return <div className="topbar">{bar}</div>
   return <div className="topbar">{bar || <Crumbs p={p} o={o} />}
-    {p.opt.lock && <button className="chip lk" onClick={() => { if (mayEdit(p)) setPage(id, { opt: { lock: false } }).then((r) => r && toast(L('القفل اتفتح', 'Unlocked'), { act: { label: L('اقفلها تاني', 'Lock again'), f: () => { setPage(id, { opt: { lock: true } }) } } })) }}><Lock size={13} />{L('مقفولة', 'Locked')}</button>}
+    {p.opt.lock && <button className="chip is-lock" onClick={() => { if (mayEdit(p)) setPage(id, { opt: { lock: false } }).then((r) => r && toast(L('القفل اتفتح', 'Unlocked'), { act: { label: L('اقفلها تاني', 'Lock again'), f: () => { setPage(id, { opt: { lock: true } }) } } })) }}><Lock size={13} />{L('مقفولة', 'Locked')}</button>}
     {p.verify && <span className="vf" data-tip={L('موثقة من ', 'Verified by ') + nameOf(p.verify.by) + '\n' + (p.verify.until ? L('لحد ', 'Until ') + when(p.verify.until) : when(p.verify.at))}><BadgeCheck size={17} /></span>}
     {p.pub?.on && <a className="ib web" href={'/s/' + (p.pub.slug || id)} target="_blank" rel="noopener" data-tip={L('منشورة على الويب، افتحها', 'Published to the web. Open it')}><Globe size={16} /></a>}
     <span className="sp" />

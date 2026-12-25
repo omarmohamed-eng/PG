@@ -58,7 +58,7 @@
 /* The page and its list of earlier conversations. */
 .ai-page { flex: 1; min-height: 0; display: flex } .ai-main { flex: 1; min-width: 0; display: flex; flex-direction: column } .ai-hist { width: 270px; flex: none; border-inline-end: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; padding: 10px 10px 0; min-height: 0 } .ai-hist > .row { padding-inline-start: 7px; height: 30px } .ai-hist > .row b { font-weight: 600 } .ai-hist .msearch { flex: none; margin: 0 }
 .ai-past { flex: 1; min-height: 0; overflow: auto; padding-bottom: 14px } .ai-past h6 { padding: 12px 9px 5px; font-size: 12px; color: var(--mut); font-weight: 500 } .ai-past .leaf { padding-inline-start: 9px } .ai-past .leaf:hover .leaf-b { display: flex } .ai-pop { display: flex; flex-direction: column; max-height: min(60vh, 480px); padding: 8px 8px 0 }
-.ai-dot { width: 8px; height: 8px; border-radius: 4px; background: var(--acc); flex: none } .ai-dot.ask { animation: ai-beat 1.4s ease-in-out infinite }
+.ai-dot { width: 8px; height: 8px; border-radius: 4px; background: var(--acc); flex: none } .ai-dot.is-ask { animation: ai-beat 1.4s ease-in-out infinite }
 .ai-tt { display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 30px; padding: 0 8px; border-radius: 8px; font-weight: 600; font-size: 14px } button.ai-tt:not(:disabled):hover { background: var(--hover) } .ai-tt:disabled { opacity: 1 } .ai-tt > svg:last-child { flex: none; color: var(--mut) }
 .panel.ai-side { width: 400px } .ai-side > header { gap: 2px; padding: 9px 9px 7px } .ai-side > header .ai-tt { justify-content: flex-start }
 

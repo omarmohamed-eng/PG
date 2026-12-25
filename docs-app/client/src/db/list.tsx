@@ -78,7 +78,7 @@ const Post = memo(function Post({ x, r, props }: { x: { current: Vw }; r: Row; p
     <header className="row"><Face id={r.cb} s={32} /><div className="sp"><b className="ell" dir="auto">{nameOf(r.cb)}</b><small className="dim">{ago(r.ct)}</small></div><Ib tip={L('خيارات', 'Options')} onClick={(e: any) => rowMenu(e.currentTarget, x.current, [r.id])}><MoreHorizontal size={17} /></Ib></header>
     <button className="post-t" onClick={(e) => x.current.open(r.id, e)}><RowTitle r={r} /></button>
     <CardProps props={props} r={r} db={v.db} may={v.may} wrap={v.cfg.wrap === true} />
-    {!r.empty && <div className={cx('post-b', long && !all && 'clip')}><div ref={inn}>{doc ? <Body key={r.et} id={r.id} edit={false} json={doc} /> : <div className="skel" aria-hidden><i /><i /><i /></div>}</div></div>}
+    {!r.empty && <div className={cx('post-b', long && !all && 'is-cut')}><div ref={inn}>{doc ? <Body key={r.et} id={r.id} edit={false} json={doc} /> : <div className="skel" aria-hidden><i /><i /><i /></div>}</div></div>}
     {long && <button className="lnk post-m" onClick={() => setAll(!all)}>{all ? L('اعرض أقل', 'Show less') : L('اعرض الباقي', 'Show more')}</button>}
     <footer className="row"><button className={cx('btn sm ghost', talk && 'on')} onClick={() => setTalk(!talk)}><MessageSquare size={15} />{l ? <span className="num">{l}</span> : L('علّق', 'Comment')}</button></footer>
     {talk && <PageTalk page={r.id} may force />}

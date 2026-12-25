@@ -7,6 +7,7 @@ import { prosemirrorJSONToYDoc } from 'y-prosemirror'
 import * as Y from 'yjs'
 import { dirOf, docText, schema, type J } from '../shared/schema.ts'
 import { fold } from '../shared/engine.ts'
+import { fits, wordsOf } from '../shared/seek.ts'
 import { esc } from '../shared/render.ts'
 import { can, Deny, levelFor, need, siteLive, WEB } from './access.ts'
 import { all } from './db.ts'
@@ -17,7 +18,7 @@ import { passMark, unlocked } from './files.ts'
 import { copyTree, lite, sawPage, target } from './pages.ts'
 import { audit, checkPass, def, limit, methods, str, type Ctx } from './rpc.ts'
 import { metaOut, touch } from './rt.ts'
-import { search, snippet } from './social.ts'
+import { search, snippet } from './find.ts'
 import { dbs, inTrash, isRow, kids, pages, saveDb, savePage, someone, type PRec } from './store.ts'
 import type { Kit } from './more.ts'
 
@@ -107,10 +108,10 @@ def({
     const root = pages.get(c.uid.slice(WEB.length))!, q = String(a.q || '').slice(0, 200)
     if (root.pub?.search === false) throw new Deny('not_allowed')
     // What the index found may be in words this visitor is not shown, such as the name of a page that is not published.
-    const words = fold(q).split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 12), out: any[] = []
+    const words = wordsOf(fold(q)).slice(0, 12), out: any[] = []
     for (const x of search(c.uid, root.ws, q, { in: root.id, n: 60, plain: true }) as any[]) {
       const t = docText(docFor(x.id, c.uid)), has = fold(x.title + '\n' + propText(pages.get(x.id)!) + '\n' + t).split(/[^\p{L}\p{N}\p{M}]+/u)
-      if (words.every((w) => has.some((h) => h.startsWith(w)))) out.push({ ...x, snip: snippet(t, words) })
+      if (words.every((w) => has.some((h) => fits(h, w)))) out.push({ ...x, snip: snippet(t, words) })
       if (out.length >= 20) break
     }
     return { list: out.map((x: any) => { const up: string[] = []; for (let p = pages.get(x.parent); p && p.id !== root.id; p = pages.get(p.parent || '')) up.unshift(p.title); return { id: x.id, title: x.title, icon: x.icon, kind: x.kind, snip: x.snip, crumbs: up.slice(-3) } }) }

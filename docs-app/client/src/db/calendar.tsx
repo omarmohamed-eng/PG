@@ -15,6 +15,8 @@ import { canMove, datedRows, monthYear, NeedDate, NoDate, spanVals, type Ev } fr
 const HOUR = 3600000, H = 48
 const dnum = (ms: number) => new Date(ms).getUTCDate(), dow = (ms: number) => new Date(ms).getUTCDay()
 const hourName = (h: number) => clock(h * HOUR, lang).replace(':00', '')
+/** A time in as few letters as it takes, for a narrow column. */
+const short = (ms: number, h24?: boolean) => (h24 ? clock(ms, lang, true) : clock(ms, lang).replace(':00', ''))
 const weekend = (ms: number) => [5, 6].includes(dow(ms))
 type Grab = (e: React.PointerEvent, v: Ev, k: 'move' | 's' | 'e') => void
 
@@ -148,6 +150,6 @@ function Hours({ x, p, days, evs, may, canAdd, look, add }: HoursP) {
   return <div className="hrs" ref={root}><div className="hrs-in" style={{ height: 24 * H, ['--h' as any]: H + 'px' }}><div className="hrs-t">{Array.from({ length: 23 }, (_, i) => <span key={i} style={{ top: (i + 1) * H }}>{hourName(i + 1)}</span>)}</div>
     {days.map((d) => <div key={d} className={cx('hday', weekend(d) && 'off')} data-day={d} onPointerDown={draw} onDoubleClick={(e) => { if (canAdd && !(e.target as Element).closest('.cev')) { const s = Math.floor(timeAt(e.clientX, e.clientY) / (HOUR / 2)) * (HOUR / 2); add(wallTime(s), wallTime(s + HOUR)) } }}>
       {sideBySide(evs.filter((q) => q.a === d && q.r.id !== g?.id)).map((b) => <div key={b.v.r.id} className="hev" style={{ ...place(b.v.s, b.v.e, d), insetInlineStart: `${(b.col / b.n) * 100}%`, width: `calc(${100 / b.n}% - 3px)` }}><CalEv x={x} p={p} v={b.v} r={b.v.r} tint={toneOf(v, b.v.r)} look={look} grab={may ? grab : undefined} />{may && <i className="hev-h" onPointerDown={(e) => grab(e, b.v, 'e')} />}</div>)}
-      {g && startOfDay(g.s) === d && <div className="hev gh" style={{ ...place(g.s, g.e, d), insetInlineStart: 0, width: 'calc(100% - 3px)' }}><div className="cev"><span className="cev-t"><span className="ell">{g.id === '+' ? L('صفحة جديدة', 'New page') : evs.find((q) => q.r.id === g.id)?.r.title}</span></span><small className="num">{clock(g.s, lang, p.date?.h24)} – {clock(g.e, lang, p.date?.h24)}</small></div></div>}
+      {g && startOfDay(g.s) === d && <div className="hev is-ghost" style={{ ...place(g.s, g.e, d), insetInlineStart: 0, width: 'calc(100% - 3px)' }}><div className="cev"><span className="cev-t"><span className="ell">{g.id === '+' ? L('صفحة جديدة', 'New page') : evs.find((q) => q.r.id === g.id)?.r.title}</span></span><small className="num">{short(g.s, p.date?.h24)} – {short(g.e, p.date?.h24)}</small></div></div>}
       {startOfDay(t) === d && <i className="hnow" style={{ top: ((t - d) / HOUR) * H }} />}</div>)}</div></div>
 }

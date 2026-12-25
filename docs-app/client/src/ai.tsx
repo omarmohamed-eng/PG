@@ -316,7 +316,7 @@ function Past({ at, pick, auto }: { at: string; pick: (id: string) => void; auto
   return <>
     <label className="msearch"><Search size={15} /><input autoFocus={auto} value={q} placeholder={L('ابحث في المحادثات', 'Search conversations')} onChange={(e) => setQ(e.target.value)} /></label>
     <div className="ai-past">{!list.v ? <Loading /> : !list.v.length ? <p className="mempty">{q ? L('مفيش محادثة فيها الكلام ده', 'No conversation has these words') : L('محادثاتك هتظهر هنا', 'Your conversations appear here')}</p> : list.v.map((c) => { const h = head(c.et), first = h !== was; was = h; return <div key={c.id}>{first && <h6>{h}</h6>}
-      <div className={cx('leaf', c.id === at && 'on')} onClick={() => pick(c.id)} title={ago(c.et)}>{c.ask ? <span className="ai-dot ask" /> : c.live ? <Spin size={13} /> : null}{c.agent && <Face id={c.agent} s={18} />}<span className="ell sp"><bdi>{c.title}</bdi></span><span className="leaf-b" onClick={(e) => e.stopPropagation()}><Ib className="s" tip={L('خيارات', 'More')} onClick={(e: any) => menu(e.currentTarget, chatItems(c, () => { if (c.id === at) pick('') }), { w: 180 })}><MoreHorizontal size={15} /></Ib></span></div></div> })}</div>
+      <div className={cx('leaf', c.id === at && 'on')} onClick={() => pick(c.id)} title={ago(c.et)}>{c.ask ? <span className="ai-dot is-ask" /> : c.live ? <Spin size={13} /> : null}{c.agent && <Face id={c.agent} s={18} />}<span className="ell sp"><bdi>{c.title}</bdi></span><span className="leaf-b" onClick={(e) => e.stopPropagation()}><Ib className="s" tip={L('خيارات', 'More')} onClick={(e: any) => menu(e.currentTarget, chatItems(c, () => { if (c.id === at) pick('') }), { w: 180 })}><MoreHorizontal size={15} /></Ib></span></div></div> })}</div>
   </>
 }
 

@@ -41,7 +41,7 @@ export function Allow() {
   if (st === 'gone' || !a) return <Frame one><div className="gate-f mid"><Spin /><h1>{L('بنرجّعك للبرنامج', 'Taking you back')}</h1><p className="mut">{L('لو الصفحة ماتغيرتش، ارجع للبرنامج اللي بدأت منه.', 'If nothing changes, go back to the program you started from.')}</p></div></Frame>
   const none = !a.wss.length, may = a.wss.some((w) => !w.off), one = a.wss.length === 1 ? a.wss[0] : null
   return <Frame one><div className="gate-f al">
-    <div className="pair"><Logo a={a} /><ArrowLeftRight size={18} /><span className="pair-i dt"><img src="/logo.png" alt="DigiTell" /></span></div>
+    <div className="pair"><Logo a={a} /><ArrowLeftRight size={18} /><span className="pair-i is-own"><img src="/logo.png" alt="DigiTell" /></span></div>
     <h1>{L('توصّل ', 'Connect ')}<bdi>{a.name}</bdi>{L(' بمساحة عملك؟', ' to your workspace?')}</h1>
     <div className="al-me"><Face p={a.me} s={34} tip={false} /><div className="sp"><b><bdi>{a.me.name}</bdi></b><small className="ltr">{a.me.email}</small></div><button className="lnk" onClick={async () => { await post('/api/logout').catch(() => {}); setA(null); setSt('login') }}>{L('حساب تاني', 'Another account')}</button></div>
     {none ? <p className="note-b"><ShieldAlert size={18} />{L('حسابك هنا ضيف، والضيف مايقدرش يوصّل برامج. اطلب من مدير مساحة العمل يخليك عضو.', 'You are a guest here, and guests cannot connect programs. Ask a workspace admin to make you a member.')}</p> : <>

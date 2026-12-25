@@ -13,7 +13,7 @@ import { companyDoor } from './company.ts'
 import { demo, demoDoor, demoEnter, demoStart } from './demo.ts'
 import { methods, limit, type Ctx } from './rpc.ts'
 import { conns, endSignIns, lost, send, type Conn } from './rt.ts'
-import { closeAll, joinRoom, leaveRoom, onBinary } from './docs.ts'
+import { closeAll, freshIndex, joinRoom, leaveRoom, onBinary } from './docs.ts'
 import { sendFile, takeUpload } from './files.ts'
 import { daily, tick } from './auto.ts'
 import { tasksOn } from './tasks.ts'
@@ -28,6 +28,7 @@ import { extra } from './more.ts'
 import { siteHosts, siteOf } from './site.ts'
 
 loadAll()
+freshIndex()
 firstOwners()
 const app = express()
 app.disable('x-powered-by')

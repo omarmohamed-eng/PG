@@ -7,6 +7,7 @@ import { Transform } from 'prosemirror-transform'
 import type { Node } from 'prosemirror-model'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { fold } from '../shared/engine.ts'
+import { withStems } from '../shared/seek.ts'
 import { parseWall, fromWall } from '../shared/dates.ts'
 import { B, N, cleanDoc, docText, emptyDoc, schema, walkDoc, type J } from '../shared/schema.ts'
 import { all, get, js, newId, run, tx } from './db.ts'
@@ -180,9 +181,15 @@ export function appendBlocks(id: string, blocks: J[], uid: string | null, where:
 export function indexTitle(p: PRec) {
   if (p.trashed || p.tpl || p.kind === 'sync') return unindex(p.id)
   const n = get('SELECT n FROM seek WHERE id=?', p.id)?.n
-  const title = fold(p.title), body = fold(propText(p) + '\n' + (get('SELECT txt FROM docs WHERE id=?', p.id)?.txt || ''))
+  const title = withStems(fold(p.title)), body = withStems(fold(propText(p) + '\n' + (get('SELECT txt FROM docs WHERE id=?', p.id)?.txt || '')))
   if (n != null) run('UPDATE fts SET title=?,body=? WHERE rowid=?', title, body, n)
   else run('INSERT INTO fts(rowid,id,title,body) VALUES(?,?,?,?)', run('INSERT INTO seek(id) VALUES(?)', p.id).lastInsertRowid, p.id, title, body)
+}
+/** Goes up whenever words are put in the index in another way. The next start then writes the whole index again. */
+const WAY = '2'
+export function freshIndex() {
+  if (get("SELECT v FROM kv WHERE k='index'")?.v === WAY) return
+  tx(() => { for (const p of pages.values()) indexTitle(p); run("INSERT OR REPLACE INTO kv(k,v) VALUES('index',?)", WAY) })
 }
 /** What a row's columns say, for search. Columns only some people may see are left out, or searching would give them away. */
 export function propText(p: PRec): string {

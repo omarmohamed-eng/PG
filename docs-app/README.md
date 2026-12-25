@@ -106,7 +106,7 @@ docker run --rm -v digitell-docs-data:/d:ro -v "$PWD":/out node:22-slim sh -c 'c
 
 | Folder | What is in it |
 | --- | --- |
-| `server/` | The engine. `access.ts` who may do what, `pages.ts` pages and sharing, `data.ts` databases, `docs.ts` writing together, `compute.ts` formulas, `auto.ts` automations, `site.ts` published pages, `cals.ts` calendar links, `clip.ts` pages saved from the web, `backup.ts` copies |
+| `server/` | The engine. `access.ts` who may do what, `pages.ts` pages and sharing, `data.ts` databases, `docs.ts` writing together, `find.ts` search, `compute.ts` formulas, `auto.ts` automations, `site.ts` published pages, `cals.ts` calendar links, `clip.ts` pages saved from the web, `backup.ts` copies |
 | `server/import`, `server/export` | Notion, Excel, Word and Markdown in; HTML, PDF, Word, Markdown and CSV out |
 | `server/feeds` | Tables that follow Google Sheets, calendars, GitHub, Jira, Notion, Sprint, Tasks, or any list on the web |
 | `server/ai` | The assistant, agents that work by themselves (`agents.ts` how they work, `crew.ts` making and running them), column filling and meeting notes |
@@ -121,6 +121,7 @@ docker run --rm -v digitell-docs-data:/d:ro -v "$PWD":/out node:22-slim sh -c 'c
 
 - Every text on the page is written in both languages next to each other: `L('عربي', 'English')`.
 - Permission is checked in the engine, never only on the page.
+- Class names are shared by the whole page. Look in `client/src/css` before using a short one for something new. A word for a state begins with `is-`.
 - A database change goes in `MIGRATIONS` in `server/db.ts`, at the end. It only adds, so the version before keeps working on the same data.
 - Anything the server uses goes in `dependencies`. The image leaves `devDependencies` out.
 - No real names, emails, passwords or client data in this folder. The example data is invented.

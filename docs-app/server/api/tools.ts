@@ -14,7 +14,8 @@ import { nextColor, openDb } from '../data.ts'
 import { loose } from '../docs.ts'
 import { peopleOf, sharedWith } from '../pages.ts'
 import { rowOut } from '../rt.ts'
-import { bodyText, search } from '../social.ts'
+import { bodyText } from '../social.ts'
+import { search } from '../find.ts'
 import { changeText, pageText, readBlocks } from './text.ts'
 import { columnBy, columnIn, columnOut, filterIn, find, findDb, iconIn, iconOut, kindName, pageOut, personOut, rowOutApi, rowPropsOut, say, seenProps, sortsIn, titleOf, TYPES_IN, urlOf, valuesIn, viewOut, whereIs, type Api } from './shape.ts'
 
@@ -210,12 +211,16 @@ export const OPS: Op[] = [
   {
     name: 'search', title: 'Search', desc: 'Find pages, databases and database rows by the words in their titles and text. Returns the best matches first, with a few words around each match. An empty query gives the pages changed last. Then use fetch to read one.',
     input: O({ query: S('Words to look for, in Arabic or English'), type: S('Only pages or only databases', { enum: ['page', 'database'] }), in: S('Id of a page or team to look inside'), edited_within_days: Num('Only what changed lately', 1, 3650), limit: Num('How many results, 20 unless said otherwise', 1, 50) }, ['query']),
-    run: (c, a) => ({
-      results: search(c.uid, c.ws, a.query, { kind: a.type === 'database' ? 'db' : a.type, in: a.in ? (spaces.has(a.in) ? a.in : find(c, a.in).id) : undefined, since: a.edited_within_days, n: a.limit || 20 }).slice(0, a.limit || 20).map((r: any) => {
-        const p = pages.get(r.id)!
-        return { id: p.id, title: titleOf(p), url: urlOf(c, p.id), type: kindName(p), path: whereIs(c, p).path, ...(r.snip ? { text: r.snip.replace(/[\u0001\u0002]/g, '') } : {}), edited_time: new Date(p.et).toISOString() }
-      }),
-    }),
+    run: (c, a) => {
+      const l = search(c.uid, c.ws, a.query, { kind: a.type === 'database' ? 'db' : a.type, in: a.in ? (spaces.has(a.in) ? a.in : find(c, a.in).id) : undefined, since: a.edited_within_days, n: a.limit || 20 })
+      return {
+        ...(l[0]?.near ? { note: 'No page has all of these words. These come closest, so check that they are what was meant.' } : {}),
+        results: l.map((r: any) => {
+          const p = pages.get(r.id)!
+          return { id: p.id, title: titleOf(p), url: urlOf(c, p.id), type: kindName(p), path: whereIs(c, p).path, ...(r.snip ? { text: r.snip.replace(/[\u0001\u0002]/g, '') } : {}), edited_time: new Date(p.et).toISOString() }
+        }),
+      }
+    },
   },
   {
     name: 'fetch', title: 'Read a page or database', desc: 'Read one page, database or row by its id or link. A page comes back as Markdown with its properties; long pages come in pieces (use "from" with the "next" number). A database comes back with its columns, views and first rows; use query_database for the rest. Tags such as <block id="…"> stand for things text cannot show: leave them as they are when you write the page back.',

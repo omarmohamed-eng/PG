@@ -59,7 +59,8 @@ function SearchWin({ close, q0 }: { close: () => void; q0: string }) {
     </div>
     <div className="sw-l" ref={box}>
       {plain && !!S.recents.length && <h6>{L('فتحتها قريب', 'Recently opened')}</h6>}
-      {rows.map((r, i) => r.act ? <div key={'a' + i} className={cx('sr act', i === at && 'at', (rows[i - 1] && !rows[i - 1].act) && 'first')} onPointerMove={() => at !== i && setAt(i)} onClick={(e) => run(r, e)}><span className="mic">{r.act.i}</span><span className="sp ell" dir="auto">{r.act.t}</span></div>
+      {!plain && !!list?.[0]?.near && <h6>{L('مفيش نتيجة بالظبط. دي الأقرب:', 'No exact match. These come closest:')}</h6>}
+      {rows.map((r, i) => r.act ? <div key={'a' + i} className={cx('sr is-act', i === at && 'at', (rows[i - 1] && !rows[i - 1].act) && 'first')} onPointerMove={() => at !== i && setAt(i)} onClick={(e) => run(r, e)}><span className="mic">{r.act.i}</span><span className="sp ell" dir="auto">{r.act.t}</span></div>
         : <div key={r.id} className={cx('sr', i === at && 'at')} onPointerMove={() => at !== i && setAt(i)} onClick={(e) => run(r, e)}>
           <span className="mic"><PIcon icon={r.icon} kind={r.kind} s={20} /></span>
           <span className="sp"><span className="row" style={{ gap: 6 }}><b className="ell" dir="auto">{r.title || UNTITLED()}</b>{!!r.crumbs?.length && <small className="dim ell" dir="auto">{r.crumbs.map((x: string) => x || UNTITLED()).join(' / ')}</small>}</span>{r.snip && <small className="snip" dir="auto"><Hit t={r.snip} /></small>}</span>

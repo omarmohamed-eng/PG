@@ -109,7 +109,7 @@ function Media({ ed, node, id, set, sel }: BP) {
       </div>
       <Caption v={a.cap} set={(c) => set({ cap: c })} edit={edit} show={cap} />
     </figure>)
-  if (a.k === 'audio') return <figure ref={box} className="md au"><div className="au-in"><audio src={src} controls preload="metadata" />{bar}{tools}</div><Caption v={a.cap || a.name} set={(c) => set({ cap: c })} edit={edit} show={cap} /></figure>
+  if (a.k === 'audio') return <figure ref={box} className="md aud"><div className="aud-in"><audio src={src} controls preload="metadata" />{bar}{tools}</div><Caption v={a.cap || a.name} set={(c) => set({ cap: c })} edit={edit} show={cap} /></figure>
   if (a.k === 'pdf' && a.src) return <figure ref={box} className="md pdf"><Framed src={a.src} h={a.w && a.w > 200 ? a.w : 620} setH={edit ? (h) => set({ w: h }) : undefined} />{tools}<Caption v={a.cap} set={(c) => set({ cap: c })} edit={edit} show={cap} /></figure>
   return <figure ref={box} className="md fl"><a className="filerow" href={a.src ? a.src + '?dl' : undefined} onClick={(e) => { if (!a.src) e.preventDefault() }}><FileText size={20} /><b className="ell" dir="auto">{a.name ? fname(a.name) : L('ملف', 'File')}</b><small>{a.size ? size(a.size) : ''}</small>{bar}</a>{tools}<Caption v={a.cap} set={(c) => set({ cap: c })} edit={edit} show={cap} /></figure>
 }
@@ -153,7 +153,7 @@ function Embed({ ed, node, id, set }: BP) {
   const [cap, setCap] = useState(false)
   if (!a.url) return edit ? <Blank icon={<Code size={19} />} text={a.kind && NAMES[a.kind] ? L(`ضيف لينك ${NAMES[a.kind]}`, `Embed ${NAMES[a.kind]}`) : L('اعرض أي موقع هنا: خرايط، فيجما، يوتيوب', 'Embed anything: maps, Figma, YouTube')} open={once(id)} onClick={(el) => pop(el, (close) => <LinkForm yes={L('اعرضه هنا', 'Embed link')} note={L('PDF، خرايط جوجل، جوجل درايف، يوتيوب وغيرهم', 'PDFs, Google Drive, Google Maps, YouTube and more')} go={(url) => { close(); const k = mediaOf(url); if (k) ed.edit((tr) => { const f = find(tr.doc, id); if (f) tr.setNodeMarkup(f.pos, schema.nodes.media, { id, k, src: url, name: url.split('/').pop() }) }); else set({ url, kind: embedOf(url).kind }) }} />, { w: 360, side: 'bottom' })} /> : null
   const e = embedOf(a.url)
-  return <figure className="md em"><Framed src={e.src} r={e.r} h={a.h || e.h} setH={edit ? (h) => set({ h }) : undefined} title={NAMES[e.kind] || a.url} />
+  return <figure className="md emb"><Framed src={e.src} r={e.r} h={a.h || e.h} setH={edit ? (h) => set({ h }) : undefined} title={NAMES[e.kind] || a.url} />
     <div className="b-tools">{ed.o.comment && <Ib tip={L('علّق', 'Comment')} onClick={() => comment(ed, id)}><MessageSquare size={15} /></Ib>}<Ib tip={L('افتح الأصل', 'Open original')} onClick={() => window.open(safeLink(a.url), '_blank', 'noopener')}><ExternalLink size={15} /></Ib>{edit && <Ib tip={L('خيارات', 'More')} onClick={(ev: any) => menu(ev.currentTarget, [{ text: L('شرح', 'Caption'), icon: <Captions />, f: () => setCap(true) }, { text: L('حوّله لكارت لينك', 'Turn into bookmark'), icon: <Link2 />, f: () => ed.edit((tr) => { const f = find(tr.doc, id); if (f) tr.setNodeMarkup(f.pos, schema.nodes.bookmark, { id, url: a.url, cap: a.cap }) }) }, { text: L('انسخ اللينك', 'Copy link'), icon: <Copy />, f: () => { copyText(a.url) } }, { sep: true }, kill(ed, id)], { w: 210 })}><MoreHorizontal size={15} /></Ib>}</div>
     <Caption v={a.cap} set={(c) => set({ cap: c })} edit={edit} show={cap} /></figure>
 }
