@@ -21,6 +21,7 @@ import {
   releaseOpts,
   save,
   sprintOpts,
+  TestMark,
 } from './bits.jsx';
 import { Parent } from './create.jsx';
 import { pickAll, pickItem, useSel } from './bulk.jsx';
@@ -202,6 +203,7 @@ export const COLS = {
   estimate: [T('Time estimate'), 110, (i) => fmtMin(i.estimate), (i) => i.estimate ?? -1],
   spent: [T('Time spent'), 110, (i) => (i.spent ? fmtMin(i.spent) : ''), (i) => i.spent],
   resolution: [T('How it ended'), 130, (i) => i.resolution && t(i.resolution), (i) => i.resolution || '\uffff'],
+  tests: [T('Tests'), 84, (i) => <TestMark x={i.tests} />, (i) => (!i.tests ? 9 : i.tests.fail ? 0 : i.tests.pass < i.tests.n ? 1 : 2)],
   created: [T('Created'), 116, (i) => <When iso={i.createdAt} />, (i) => i.createdAt],
   updated: [T('Changed'), 116, (i) => <When iso={i.updatedAt} />, (i) => i.updatedAt],
   resolved: [T('Finished'), 116, (i) => <When iso={i.resolvedAt} />, (i) => i.resolvedAt || '9'],

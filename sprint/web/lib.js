@@ -147,6 +147,16 @@ export const norm = (s) =>
 export const finds = (name, q) => norm(name).includes(norm(q)) || nameHit(name, q) > 0;
 export const cx = (...a) => a.filter(Boolean).join(' ');
 export const uniq = (a) => [...new Set(a)];
+/** A list in parts, in the order the parts are met: key -> rows. */
+export const grouped = (list, key) => {
+  const m = new Map();
+  for (const x of list) {
+    const k = key(x);
+    if (m.has(k)) m.get(k).push(x);
+    else m.set(k, [x]);
+  }
+  return m;
+};
 /** Several names or keys in one line, with the comma of the language. */
 export const commas = (a) => a.filter(Boolean).join(t(', '));
 /** Parts of one line with a dot between them. A name in the other direction keeps to itself, so the line still reads in order. */
@@ -239,10 +249,12 @@ export const cat = (i) => st(i.statusId)?.cat,
   lvl = (i) => ty(i.typeId)?.level ?? 0;
 export const PRI = [T('Highest'), T('High'), T('Medium'), T('Low'), T('Lowest')];
 const TABSETS = {
-  scrum: ['summary', 'timeline', 'backlog', 'board', 'calendar', 'reports', 'list', 'forms', 'releases', 'dev'],
-  kanban: ['summary', 'timeline', 'board', 'calendar', 'reports', 'list', 'forms', 'releases', 'dev'],
+  scrum: ['summary', 'timeline', 'backlog', 'board', 'calendar', 'reports', 'list', 'tests', 'releases', 'forms', 'dev'],
+  kanban: ['summary', 'timeline', 'board', 'calendar', 'reports', 'list', 'tests', 'releases', 'forms', 'dev'],
 };
-const tidy = (p) => ({ ...p, tabs: p.tabs?.length ? p.tabs : TABSETS[p.kind] || TABSETS.kanban });
+/** Tests are for people who build something that breaks, so the page is there from the start where there are bugs. Any project can add it. */
+const firstTabs = (p) => (TABSETS[p.kind] || TABSETS.kanban).filter((x) => x !== 'tests' || p.types.some((y) => y.icon === 'bug'));
+const tidy = (p) => ({ ...p, tabs: p.tabs?.length ? p.tabs : firstTabs(p) });
 export function setProject(m) {
   S.projects.set(m.id, tidy(m));
   index();
@@ -588,6 +600,8 @@ export function live() {
     } else if (d.kind === 'estimate') {
       for (const f of tables) f(d.projectId);
       if (d.by) invite(d);
+    } else if (d.kind === 'tests') {
+      for (const f of testers) f(d.projectId);
     } else refreshMe();
   };
   es.onerror = () => {
@@ -602,12 +616,32 @@ export function live() {
           const p = project(S.route.parts[1]);
           if (S.route.parts[0] === 'p' && p) loadItems(p.id);
           for (const f of tables) f(p?.id, true);
+          for (const f of testers) f(p?.id);
         })
         .catch(() => {});
     }
   };
 }
 export const tables = new Set(); // open pages where people estimate together
+const testers = new Set(); // open pages that show tests
+/** Calls f when a test or a round of this project changes somewhere. */
+export function useTestNews(projectId, f) {
+  const r = useRef();
+  r.current = { projectId, f };
+  useEffect(() => {
+    let tm;
+    const h = (id) => {
+      if (id !== r.current.projectId) return;
+      clearTimeout(tm);
+      tm = setTimeout(() => r.current.f(), 150);
+    };
+    testers.add(h);
+    return () => {
+      clearTimeout(tm);
+      testers.delete(h);
+    };
+  }, []);
+}
 /** Someone began to estimate in a project of mine. */
 function invite({ projectId, by }) {
   const p = S.projects.get(projectId);

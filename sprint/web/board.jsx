@@ -62,6 +62,7 @@ import {
   steps,
   unitName,
   unitOf,
+  TestMark,
 } from './bits.jsx';
 import { FilterBar, useFilter } from './filter.jsx';
 import { BulkBar, clearSel, pickItem, sel, useSel } from './bulk.jsx';
@@ -115,7 +116,8 @@ export const Card = memo(({ i, show: s, on, stripe, dense, onPointerDown, onPick
             <Icon n="git-branch" s={14} />
           </span>
         )
-      ));
+      )),
+    tests = has('tests') && i.tests && <TestMark x={i.tests} />;
   return (
     <article
       class={cx('card', on && 'picked', i.flagged && 'flag', dense && 'dense')}
@@ -145,11 +147,12 @@ export const Card = memo(({ i, show: s, on, stripe, dense, onPointerDown, onPick
           </button>
         )}
       />
-      {(epic || kids || pr) && (
+      {(epic || kids || pr || tests) && (
         <div class="cardline">
           {epic && <Epic e={e} />}
           <span class="sp" />
           {kids}
+          {tests}
           {pr}
         </div>
       )}

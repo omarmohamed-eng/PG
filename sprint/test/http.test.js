@@ -428,6 +428,27 @@ test('turning an account off ends it everywhere; the last owner stays', async ()
   assert.equal((await call('POST', '/api/login', { email: 'nour@example.com', password: 'another password' }, { as: 'x' })).status, 403);
   assert.ok((await ok('GET', '/api/admin/audit')).some((a) => a.action === 'account turned off'));
 });
+test('a test, a round and its result over the API', async () => {
+  const at = `/api/projects/${p}`,
+    { key } = await ok('POST', '/api/items', { projectId: p, summary: 'The list stays empty' }),
+    { num } = await ok('POST', `${at}/tests`, { name: 'Book a visit', folder: 'Booking', steps: [{ do: 'Open', see: 'The times' }] });
+  await ok('POST', '/api/items/CLN-1/tests', { num });
+  assert.equal((await ok('PATCH', `${at}/tests/${num}`, { priority: 1 })).priority, 1);
+  await ok('POST', `${at}/tests/bring`, { tests: [{ name: 'From a sheet' }] });
+  await ok('POST', `${at}/tests/many`, { nums: [num + 1], folder: 'Accounts' });
+  const { id } = await ok('POST', `${at}/rounds`, { name: 'Before 2.4', tests: [num, num + 1] });
+  assert.equal((await ok('POST', `${at}/rounds/${id}/result`, { num, steps: ['fail'], note: 'Empty' })).result, 'fail');
+  assert.equal((await ok('POST', `${at}/rounds/${id}/bug`, { num, item: key })).bugs[0].key, key);
+  await ok('PATCH', `${at}/rounds/${id}`, { closed: true });
+  assert.equal((await call('POST', `${at}/rounds/${id}/result`, { num, result: 'pass' })).body.error, 'round_closed');
+  const r = await ok('GET', `${at}/rounds/${id}`),
+    l = await ok('GET', `${at}/tests`),
+    i = await ok('GET', '/api/items/CLN-1');
+  assert.deepEqual([r.n, r.fail, l.rounds.length, l.tests.map((t) => t.folder), i.tests.fail], [2, 1, 1, ['Booking', 'Accounts'], 1]);
+  await ok('DELETE', `${at}/rounds/${id}`);
+  await ok('DELETE', `${at}/tests/${num}`);
+  assert.equal((await call('GET', `${at}/tests/${num}`)).body.error, 'no_test');
+});
 test('backup and health checks', async () => {
   const { name } = await ok('POST', '/api/admin/backups', {});
   assert.ok(fs.statSync(path.join(dataDir, 'backups', name)).size > 1000);

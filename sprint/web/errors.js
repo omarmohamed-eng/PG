@@ -12,6 +12,7 @@ const NEED = (t) => ({
   children: t('everything under it finished'),
   unblocked: t('nothing blocking it'),
   merged: t('a merged pull request'),
+  tests: t('its tests to pass'),
   resolution: t('a resolution'),
 });
 export const needText = (n, t, fieldName) => (n.startsWith('field:') ? fieldName?.(n.slice(6)) || t('a required field') : NEED(t)[n] || n);

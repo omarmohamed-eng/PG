@@ -334,6 +334,11 @@ export function exportProject(u, id) {
     links: all('SELECT l.* FROM links l JOIN items i ON i.id=l.from_id WHERE i.project_id=?', p.id),
     files: rows('files').map(({ path: _, ...f }) => f),
     history: rows('history'),
+    tests: all('SELECT * FROM tests WHERE project_id=?', p.id).map((t) => ({ ...t, steps: J(t.steps, []) })),
+    testItems: rows('test_items'),
+    rounds: all('SELECT * FROM rounds WHERE project_id=?', p.id),
+    roundTests: all('SELECT r.* FROM round_tests r JOIN rounds o ON o.id=r.round_id WHERE o.project_id=?', p.id),
+    roundBugs: rows('round_bugs'),
   };
 }
 

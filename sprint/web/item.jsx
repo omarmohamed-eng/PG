@@ -34,6 +34,7 @@ import {
   usePhone,
   useTitle,
   user,
+  useGet,
 } from './lib.js';
 import {
   Area,
@@ -88,6 +89,7 @@ import {
   typeOpts,
   unitName,
   unitOf,
+  Result,
 } from './bits.jsx';
 import { Parent, QuickAdd } from './create.jsx';
 import { FIELD } from './panels.jsx';
@@ -250,6 +252,12 @@ function Item({ i, d, err, load, close, page, k }) {
         canSub && { icon: 'list-checks', label: lv > 0 ? t('Item under this one') : t('Subtask'), onClick: () => setSub(true) },
         e && { icon: 'link', label: t('Link to another item'), onClick: () => setLinking('item') },
         e && { icon: 'globe', label: t('Web link'), onClick: () => setLinking('web') },
+        e &&
+          p.tabs.includes('tests') && {
+            icon: 'flask-conical',
+            label: t('Test@log'),
+            sub: (c) => <TestPick i={i} d={d} p={p} load={load} close={c} />,
+          },
         !guest() && { icon: 'goal', label: t('Goal'), sub: (c) => <GoalPick i={i} d={d} run={run} close={c} /> },
       ]}
     />
@@ -448,6 +456,7 @@ function Item({ i, d, err, load, close, page, k }) {
           {(d.linkList.length > 0 || d.webLinks.length > 0 || linking) && (
             <Links i={i} d={d} e={e} run={run} load={load} linking={linking} setLinking={setLinking} />
           )}
+          {d.testList.length > 0 && <Tested i={i} d={d} e={e} p={p} load={load} />}
           <Activity i={i} d={d} load={load} run={run} p={p} />
         </div>
         {!phone && <aside class="itemside">{side}</aside>}
@@ -919,6 +928,90 @@ function Links({ i, d, e, run, load, linking, setLinking }) {
           ))}
         </div>
       )}
+    </Sec>
+  );
+}
+/** Tests of the library to choose from, or a new one. */
+function TestPick({ i, d, p, load, close }) {
+  const [lib] = useGet(`/projects/${p.id}/tests`),
+    have = d.testList.filter((x) => x.covers).map((x) => x.num);
+  const write = async () => {
+    close();
+    if (await (await import('./quality.jsx')).testFor(p, i)) load();
+  };
+  const add = async (n) => {
+    if (await attempt(() => api.post(`/items/${i.key}/tests`, { num: n }))) load();
+  };
+  return lib ? (
+    <PickList
+      search
+      placeholder={t('Find a test')}
+      empty={t('No tests yet')}
+      options={lib.tests
+        .filter((x) => !x.archivedAt && !have.includes(x.num))
+        .map((x) => ({ id: x.num, label: x.name, words: `T${x.num} ${x.folder} ${x.name}`, hint: `T${x.num}` }))}
+      close={close}
+      onChange={add}
+      foot={
+        <button type="button" class="link" onClick={write}>
+          {t('Write a new one')}
+        </button>
+      }
+    />
+  ) : (
+    <Bones n={3} />
+  );
+}
+/** The tests that speak for this item, and the one that found it when it is a bug. */
+function Tested({ i, d, e, p, load }) {
+  return (
+    <Sec
+      title={t('Tests')}
+      n={d.testList.length}
+      end={
+        e && (
+          <Drop align="end" button={(b) => <Ib n="plus" s={16} label={t('Add a test')} {...b} />}>
+            {(close) => <TestPick i={i} d={d} p={p} load={load} close={close} />}
+          </Drop>
+        )
+      }
+    >
+      {d.testList.map((x) => (
+        <div class="linkrow" key={x.num}>
+          <div class="line" onClick={async () => (await import('./quality.jsx')).showTest(p, x.num).then(load)}>
+            <Result r={x.last} sign />
+            <button type="button" class="key">{`T${x.num}`}</button>
+            <span class="cut sum" dir="auto">
+              {x.name}
+            </span>
+            {x.found && <small class="mut cut">{t('found this in {name}', { name: x.found })}</small>}
+            {!x.found && x.lastAt && <small class="mut nowrap">{ago(x.lastAt)}</small>}
+            {e && x.roundId && (
+              <Btn
+                small
+                icon="play"
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  go(`/p/${p.key}/tests/rounds/${x.roundId}?test=${x.num}`);
+                }}
+              >
+                {t('Try it now')}
+              </Btn>
+            )}
+          </div>
+          {e && !!x.covers && (
+            <Ib
+              n="x"
+              s={15}
+              label={t('Remove {key}', { key: `T${x.num}` })}
+              onClick={async () => {
+                await attempt(() => api.post(`/items/${i.key}/tests`, { num: x.num, on: false }));
+                load();
+              }}
+            />
+          )}
+        </div>
+      ))}
     </Sec>
   );
 }

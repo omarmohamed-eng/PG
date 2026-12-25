@@ -12,6 +12,7 @@ import './css/manage.css';
 import './css/settings.css';
 import './css/forms.css';
 import './css/more.css';
+import './css/tests.css';
 import { L, S, applyBoot, api, firstPage, go, live, loadTexts, t, use, useTitle } from './lib.js';
 import { Asks, Bones, Empty, Oops, Tips, Toasts } from './ui.jsx';
 import { lazy } from './lazy.jsx';

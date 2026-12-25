@@ -11,6 +11,7 @@ import {
   commas,
   component,
   cx,
+  dots,
   field,
   fmtDay,
   fmtMin,
@@ -22,6 +23,7 @@ import {
   num,
   oops,
   openItem,
+  plural,
   project,
   projects,
   putItems,
@@ -50,6 +52,7 @@ import {
   Note,
   Pick,
   PickList,
+  Pill,
   Row,
   confirm,
   copy,
@@ -204,6 +207,50 @@ export const PrMark = ({ pr }) => {
   );
 };
 
+// ---- tests by hand
+export const RESULTS = {
+  pass: [T('Passed@test'), 'circle-check', 'done'],
+  fail: [T('Failed@test'), 'circle-x', 'bad'],
+  blocked: [T('Blocked@test'), 'circle-pause', 'warn'],
+  skip: [T('Skipped@test'), 'circle-minus', 'todo'],
+  none: [T('Not run yet'), 'circle-dashed', 'thin'],
+};
+/** What came out of a test, in words, or only as a sign. */
+export const Result = ({ r, sign, s = 18 }) => {
+  const [name, icon, tone] = RESULTS[r || 'none'];
+  return sign ? (
+    <span class={`tres is-${r || 'none'}`} role="img" aria-label={t(name)} data-tip={t(name)}>
+      <Icon n={icon} s={s} w={2} />
+    </span>
+  ) : (
+    <Pill tone={tone} icon={icon}>
+      {t(name)}
+    </Pill>
+  );
+};
+/** How the tests of an item stand: all passed, some failed, or how many passed so far. */
+export const TestMark = ({ x }) => {
+  if (!x) return null;
+  const say = dots(
+    plural(x.n, 'test', 'tests'),
+    x.pass > 0 && t('{n} passed', { n: x.pass }),
+    x.fail > 0 && t('{n} failed', { n: x.fail }),
+    x.n > x.pass + x.fail && t('{n} waiting', { n: x.n - x.pass - x.fail }),
+  );
+  return (
+    <span class={cx('tmark', x.fail ? 'is-fail' : x.pass === x.n && 'is-pass')} role="img" aria-label={say} data-tip={say}>
+      <Icon n="flask-conical" s={14} />
+      {x.fail ? (
+        <Icon n="x" s={13} w={2.8} />
+      ) : x.pass === x.n ? (
+        <Icon n="check" s={13} w={2.8} />
+      ) : (
+        <bdi dir="ltr">{`${x.pass}/${x.n}`}</bdi>
+      )}
+    </span>
+  );
+};
+
 // ---- what may be done
 export const can = (i, a) => !!S.projects.get(i.projectId)?.can[a];
 export const flowFor = (projectId, typeId) => {
@@ -319,6 +366,7 @@ function Needs({ i, e, more, done }) {
     children: t('Finish everything under it first.'),
     unblocked: t('Finish what blocks it first: {keys}', { keys: commas(i.blockedBy) }),
     merged: t('Merge its pull request first.'),
+    tests: t('Its tests have to pass first. {n} of {max} did.', { n: i.tests?.pass ?? 0, max: i.tests?.n ?? 0 }),
   };
   const cant = e.need.filter((n) => stuck[n]),
     ask = e.need.filter((n) => !stuck[n]);
@@ -923,7 +971,7 @@ function Transfer({ i, done }) {
 }
 
 /** One line about an item, for lists in every page. */
-export function Line({ i, onClick, end, status = true, face = true, project: proj }) {
+export function Line({ i, onClick, end, last, status = true, face = true, project: proj }) {
   const it = use(() => S.items.get(i.id)) || i;
   return (
     <div class="line" onClick={onClick || (() => openItem(it.key))}>
@@ -936,6 +984,7 @@ export function Line({ i, onClick, end, status = true, face = true, project: pro
       {end}
       {status && <Status id={it.statusId} />}
       {face && <Avatar id={it.assigneeId} size={22} />}
+      {last}
     </div>
   );
 }

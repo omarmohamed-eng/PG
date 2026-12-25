@@ -1,6 +1,23 @@
 // For you: what waits for this person, and the way back to what they were doing.
 import { useState } from 'preact/hooks';
-import { S, ago, fmtDay, fmtWeekday, isDone, mayAdd, openItem, plural, setPref, t, today, use, useGet, useLocal, user } from './lib.js';
+import {
+  S,
+  ago,
+  fmtDay,
+  fmtWeekday,
+  isDone,
+  mayAdd,
+  openItem,
+  plural,
+  setPref,
+  t,
+  today,
+  use,
+  useGet,
+  useLocal,
+  user,
+  num,
+} from './lib.js';
 import { Bones, Btn, Empty, Icon, Note, Oops } from './ui.jsx';
 import { Due, Line, Square, lateItem } from './bits.jsx';
 import { create } from './create.jsx';
@@ -155,6 +172,29 @@ export function Home() {
               {d.approvals.map((i) => (
                 <Line key={i.id} i={i} project />
               ))}
+            </section>
+          )}
+          {d.rounds.length > 0 && (
+            <section class="panel tight">
+              <header>
+                <Icon n="flask-conical" s={18} />
+                <h2>{t('Tests waiting for you')}</h2>
+              </header>
+              {d.rounds.map((r) => {
+                const p = S.projects.get(r.projectId);
+                return (
+                  p && (
+                    <a class="line" key={r.id} href={`#/p/${p.key}/tests/rounds/${r.id}`}>
+                      <Icon n="play" s={16} />
+                      <span class="cut sum" dir="auto">
+                        {r.name}
+                      </span>
+                      <span class="mut cut nowrap">{p.name}</span>
+                      <span class="pill info">{t('{n} for you', { n: num(r.left) })}</span>
+                    </a>
+                  )
+                );
+              })}
             </section>
           )}
           <div class="homecols">

@@ -1,7 +1,8 @@
 // Lets an assistant such as Claude or ChatGPT read and change items with a person's own API key (Model Context Protocol, plain HTTP).
-import { all, get } from './db.js';
+import { all, get, tx } from './db.js';
 import { visibleProjects } from './access.js';
 import * as items from './items.js';
+import * as quality from './quality.js';
 import { room } from './reports.js';
 import { bad, norm, plain, textHtml } from './util.js';
 
@@ -72,6 +73,45 @@ const TOOLS = [
     name: 'sprint_status',
     description: 'How the running sprint of a project is going, and what needs a person.',
     inputSchema: { type: 'object', properties: { project: str('Project key') }, required: ['project'] },
+  },
+  {
+    name: 'list_tests',
+    description: 'The tests people do by hand in a project, or only those that cover one item, with their steps and newest result.',
+    inputSchema: {
+      type: 'object',
+      properties: { project: str('Project key'), item: str('Only the tests of this item, for example CLN-231') },
+      required: ['project'],
+    },
+  },
+  {
+    name: 'create_tests',
+    description:
+      'Write tests for people to do by hand, for example from the description of a story. Each step says what to do and what should be seen then. Write them in the language of the project.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: str('Project key'),
+        tests: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: str('What is tested, in a few words'),
+              folder: str('Where it belongs in the library, for example Booking/Payments'),
+              ready: str('What must be there before the first step'),
+              priority: { type: 'string', enum: items.PRIORITIES },
+              covers: { type: 'array', items: { type: 'string' }, description: 'Keys of the items it covers' },
+              steps: {
+                type: 'array',
+                items: { type: 'object', properties: { do: str('What to do'), see: str('What should happen') }, required: ['do'] },
+              },
+            },
+            required: ['name', 'steps'],
+          },
+        },
+      },
+      required: ['project', 'tests'],
+    },
   },
 ];
 const proj = (u, key) => {
@@ -191,6 +231,40 @@ export function call(ctx, name, a = {}) {
       sprint: r.sprint && { ...r.sprint, series: undefined },
       people: r.people.map((x) => ({ ...x, name: nm('users', x.userId) || 'Nobody' })),
     };
+  }
+  if (name === 'list_tests') {
+    const p = proj(u, a.project),
+      only = a.item && items.full(u, a.item).id;
+    return quality
+      .library(u, p.id)
+      .tests.filter((t) => !t.archivedAt && (!only || t.items.includes(only)))
+      .slice(0, 200)
+      .map((t) => {
+        const x = quality.one(u, p.id, t.num);
+        return {
+          test: `T${t.num}`,
+          name: t.name,
+          folder: t.folder,
+          priority: items.PRIORITIES[t.priority - 1],
+          last_result: t.last,
+          covers: items.byIds(u, t.items).map((i) => i.key),
+          ready: x.ready,
+          steps: x.steps,
+        };
+      });
+  }
+  if (name === 'create_tests') {
+    const p = proj(u, a.project);
+    return tx(() => ({
+      created: (a.tests || []).slice(0, 100).map(
+        (t) =>
+          `T${quality.save(cx, p.id, {
+            ...t,
+            priority: items.PRIORITIES.indexOf(t.priority) + 1 || 3,
+            items: t.covers,
+          })}`,
+      ),
+    }));
   }
   throw bad('no_tool');
 }

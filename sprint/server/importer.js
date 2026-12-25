@@ -6,39 +6,8 @@ import { metaChanged } from './bus.js';
 import * as items from './items.js';
 import { build, createProject } from './projects.js';
 import { bad, cleanHtml, esc, isDay, norm, now, startOf, uniq } from './util.js';
+import { parseCsv } from '../shared/sheet.js';
 
-export function parseCsv(src) {
-  const s = String(src).replace(/^\uFEFF/, '');
-  const head = s.slice(0, s.indexOf('\n') + 1 || s.length);
-  const sep = [',', ';', '\t'].map((c) => [head.split(c).length, c]).sort((a, b) => b[0] - a[0])[0][1];
-  const rows = [];
-  let row = [],
-    cell = '',
-    q = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (q) {
-      if (c === '"') {
-        if (s[i + 1] === '"') {
-          cell += '"';
-          i++;
-        } else q = false;
-      } else cell += c;
-    } else if (c === '"' && cell === '') q = true;
-    else if (c === sep) {
-      row.push(cell);
-      cell = '';
-    } else if (c === '\n') {
-      row.push(cell.replace(/\r$/, ''));
-      cell = '';
-      if (row.some((x) => x !== '')) rows.push(row);
-      row = [];
-    } else cell += c;
-  }
-  row.push(cell.replace(/\r$/, ''));
-  if (row.some((x) => x !== '')) rows.push(row);
-  return rows;
-}
 const GUESS = [
   ['key', /^(issue |work item )?key$/],
   ['summary', /^(summary|title|name|task name|task|card name|العنوان|الاسم)$/],

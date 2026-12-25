@@ -463,6 +463,10 @@ export function PickList({ options, value, multi, onChange, close, search, place
   useEffect(() => {
     box.current?.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
   }, [cur, q]);
+  useEffect(() => {
+    const pop = box.current.closest('.pop'); // it opened while the list was still on its way
+    if (pop && document.activeElement === pop && innerWidth > 760) box.current.closest('.pick').querySelector('input,.opts').focus();
+  }, []);
   const key = (e) => {
     if (e.isComposing) return;
     if (e.key === 'ArrowDown') {

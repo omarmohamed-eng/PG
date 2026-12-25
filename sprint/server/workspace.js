@@ -1,6 +1,6 @@
 // Shared pages: saved filters, dashboards, goals, teams, forms, notifications and each person's own settings.
 import { all, get, insert, J, run, tx, update, val } from './db.js';
-import { isAdmin, need, project, seeItem, visibleSql } from './access.js';
+import { can, isAdmin, need, project, seeItem, visibleSql } from './access.js';
 import { brand } from './admin.js';
 import { limit, userOut } from './auth.js';
 import { audit } from './audit.js';
@@ -114,6 +114,13 @@ export function home(u) {
     starred: see("SELECT ref_id id FROM stars WHERE user_id=? AND kind='item'", u.id),
     projects: all("SELECT ref_id id, at FROM visits WHERE user_id=? AND kind='project' ORDER BY at DESC LIMIT 6", u.id).map((x) => x.id),
     mentions: notes(u, { kinds: ['mention'], limit: 10 }),
+    rounds: all(
+      `SELECT o.id, o.project_id projectId, o.name, sum(r.result IS NULL) "left", count(*) n FROM rounds o JOIN round_tests r ON r.round_id=o.id JOIN projects p ON p.id=o.project_id
+      WHERE r.user_id=? AND o.closed_at IS NULL AND p.archived_at IS NULL GROUP BY o.id HAVING "left">0 ORDER BY o.id`,
+      u.id,
+    )
+      .filter((x) => can(u, project(x.projectId), 'view'))
+      .map((x) => ({ ...x })),
   };
 }
 export function startTimer(u, itemId) {

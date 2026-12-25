@@ -41,6 +41,7 @@ import {
   sizeOf,
   unitName,
   unitOf,
+  TestMark,
 } from './bits.jsx';
 import { FilterBar, useFilter } from './filter.jsx';
 import { BulkBar, clearSel, pickAll, pickItem, useSel } from './bulk.jsx';
@@ -95,6 +96,7 @@ const RowLine = memo(({ i, on, ticks, onDown, onPick, epic }) => {
         </span>
       )}
       {e && <Epic e={e} />}
+      <TestMark x={i.tests} />
       <Due i={i} />
       <StatusPick i={i} />
       <PriPick i={i} />

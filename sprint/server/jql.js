@@ -100,6 +100,7 @@ export const FIELDS = {
   spent: 'minutes',
   workauthor: 'person',
   approval: 'approval',
+  tests: 'tests',
   pr: 'pr',
   branch: 'yes',
   rank: 'number',
@@ -470,6 +471,14 @@ export function compile(src, user) {
     if (!['=', '!=', '>', '<', '>=', '<='].includes(op)) fail('{name} does not work with {op}', n.at, { name: n.name, op });
     return op === '!=' ? `(${col} IS NULL OR ${col}<>${q(x)})` : `${col}${op}${q(x)}`;
   };
+  const test = (is) => `i.id IN (SELECT x.item_id FROM checked x JOIN tests t ON t.id=x.test_id WHERE t.archived_at IS NULL AND ${is})`;
+  const failing = test("t.last IN ('fail','blocked')"),
+    covered = {
+      none: `NOT ${test('1')}`,
+      failing: failing,
+      waiting: `(${test('t.last IS NULL')} AND NOT ${failing})`,
+      passing: `(${test('1')} AND NOT ${test("t.last IS NOT 'pass'")})`,
+    };
   // For set-like fields: which items have any of the values.
   const sets = {
     project: (l) =>
@@ -578,6 +587,7 @@ export function compile(src, user) {
       const e = l.flatMap(itemIds);
       return `(${inList('i.parent_id', e)} OR i.parent_id IN (SELECT id FROM items WHERE ${inList('parent_id', e)}))`;
     },
+    tests: (l) => l.map((v) => covered[norm(v.v)] || fail('Use none, waiting, failing or passing', v.at)).join(' OR '),
     pr: (l) =>
       `EXISTS (SELECT 1 FROM dev_items x JOIN dev d ON d.id=x.dev_id WHERE x.item_id=i.id AND d.kind='pr' AND d.state IN (${l.map((v) => q(norm(v.v))).join(',')}))`,
   };
@@ -623,6 +633,7 @@ export function compile(src, user) {
     voter: 'NOT EXISTS (SELECT 1 FROM votes x WHERE x.item_id=i.id)',
     comment: 'NOT EXISTS (SELECT 1 FROM comments x WHERE x.item_id=i.id)',
     approval: 'NOT EXISTS (SELECT 1 FROM approvals x WHERE x.item_id=i.id)',
+    tests: covered.none,
     pr: "NOT EXISTS (SELECT 1 FROM dev_items x JOIN dev d ON d.id=x.dev_id WHERE x.item_id=i.id AND d.kind='pr')",
     priority: '0',
     status: '0',
@@ -835,6 +846,7 @@ export function compile(src, user) {
     team: '(SELECT name FROM teams x WHERE x.id=i.team_id)',
     release: "(SELECT min(v.name) FROM item_versions x JOIN versions v ON v.id=x.version_id WHERE x.item_id=i.id AND x.kind='fix')",
     parent: '(SELECT key FROM items x WHERE x.id=i.parent_id)',
+    tests: `CASE WHEN ${covered.failing} THEN 0 WHEN ${covered.waiting} THEN 1 WHEN ${covered.passing} THEN 2 END`,
   };
   const by = order.map((o) => {
     if (o.field === 'priority') return `i.priority ${o.dir === 'DESC' ? 'ASC' : 'DESC'}`;

@@ -117,6 +117,8 @@ function parts(p) {
       releases: ['versions', { name: 'Extra', created_at: at }],
       forms: ['forms', { name: 'Extra', type_id: type, questions: '[]', created_at: at }],
       workflows: ['workflows', { name: 'Extra', doc: '{}' }],
+      tests: ['tests', { name: 'Extra', num: 900, created_at: at, updated_at: at }],
+      rounds: ['rounds', { name: 'Extra', created_by: id.owner, created_at: at }],
     };
   return Object.fromEntries(
     Object.entries(row).map(([k, [table, more]]) => {
@@ -215,6 +217,21 @@ const RULES = {
   'GET /projects/:id/reports/:name': ['view', (x) => `/projects/${x.p}/reports/velocity`],
   'GET /projects/:id/standup': 'edit',
   'GET /projects/:id/alike': 'view',
+  'GET /projects/:id/tests': 'view',
+  'GET /projects/:id/tests.csv': 'view',
+  'POST /projects/:id/tests': ['edit', null, { name: 'New' }],
+  'POST /projects/:id/tests/many': ['edit', null, (x) => ({ nums: [x.parts.tests], priority: 1 })],
+  'POST /projects/:id/tests/bring': ['edit', null, { tests: [{ name: 'New' }] }],
+  'GET /projects/:id/tests/:x': 'view',
+  'PATCH /projects/:id/tests/:x': ['edit', null, { name: 'Changed' }],
+  'DELETE /projects/:id/tests/:x': 'remove',
+  'POST /projects/:id/rounds': ['edit', null, (x) => ({ name: 'New', tests: [x.parts.tests] })],
+  'GET /projects/:id/rounds/:x': 'view',
+  'PATCH /projects/:id/rounds/:x': ['edit', null, { name: 'Changed' }],
+  'DELETE /projects/:id/rounds/:x': 'remove',
+  'POST /projects/:id/rounds/:x/result': ['edit', null, (x) => ({ num: x.parts.tests, result: 'pass' })],
+  'POST /projects/:id/rounds/:x/bug': ['edit', null, (x) => ({ num: x.parts.tests, item: x.key })],
+  'POST /items/:key/tests': ['edit', null, { name: 'New' }],
   'GET /projects/:id/estimate': 'view',
   'POST /projects/:id/estimate': ['edit', null, (x) => ({ items: [x.item] })],
   'DELETE /projects/:id/estimate': 'edit',
@@ -373,6 +390,7 @@ test('the examples are ready', () => {
     x.rule =
       get('SELECT id FROM automations WHERE project_id=?', x.p)?.id ??
       insert('automations', { project_id: x.p, name: 'Extra', doc: '{}', owner_id: id.owner, created_at: now() });
+    x.parts.tests = get('SELECT num FROM tests WHERE id=?', x.parts.tests).num; // a test goes by its number in the project
     x.to = get('SELECT id FROM statuses WHERE project_id=? ORDER BY id DESC', x.p).id;
     return x;
   };

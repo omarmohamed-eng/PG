@@ -58,6 +58,12 @@
 .sethead {
   margin-bottom: 16px;
 }
+.sethead > div:first-child {
+  flex: 1 1 280px;
+}
+.sethead > .sp {
+  display: none;
+}
 .sethead h2 {
   font-size: 19px;
 }

@@ -20,6 +20,7 @@ import { rpc } from './mcp.js';
 import * as Est from './estimate.js';
 import * as Plans from './plans.js';
 import * as P from './projects.js';
+import * as Q from './quality.js';
 import * as R from './reports.js';
 import { TEMPLATES } from './templates.js';
 import * as W from './workspace.js';
@@ -364,13 +365,16 @@ export function makeApp() {
     compile(String(q.body.jql || ''), c.user);
     return { ok: true };
   });
-  G('/export.csv', (c, q, res) => {
+  const sheet = (res, name, text) => {
     res.set({
       'content-type': 'text/csv; charset=utf-8',
-      'content-disposition': `attachment; filename="sprint-${now().slice(0, 10)}.csv"`,
+      'content-disposition': `attachment; filename="${name}-${now().slice(0, 10)}.csv"`,
     });
-    res.end(D.exportCsv(c.user, String(q.query.jql || ''), q.query.cols ? String(q.query.cols).split(',') : null));
-  });
+    res.end(text);
+  };
+  G('/export.csv', (c, q, res) =>
+    sheet(res, 'sprint', D.exportCsv(c.user, String(q.query.jql || ''), q.query.cols ? String(q.query.cols).split(',') : null)),
+  );
   G('/items', (c, q) =>
     I.byIds(
       c.user,
@@ -602,6 +606,28 @@ export function makeApp() {
   S('/projects/:id/estimate', (c, q) => Est.start(c, pid(q), q.body));
   X('/projects/:id/estimate', (c, q) => Est.end(c, pid(q)));
   for (const [name, f] of Object.entries(Est.steps)) S(`/projects/:id/estimate/${name}`, (c, q) => f(c, pid(q), q.body));
+  // ---- tests by hand, by their number in the project, and the rounds they are done in
+  G('/projects/:id/tests', (c, q) => Q.library(c.user, pid(q)));
+  G('/projects/:id/tests.csv', (c, q, res) => sheet(res, 'tests', Q.asCsv(c.user, pid(q))));
+  S('/projects/:id/tests', (c, q) => ({ num: Q.save(c, pid(q), q.body) }));
+  S('/projects/:id/tests/many', (c, q) => Q.many(c, pid(q), q.body));
+  S('/projects/:id/tests/bring', (c, q) => Q.bring(c, pid(q), q.body));
+  G('/projects/:id/tests/:x', (c, q) => Q.one(c.user, pid(q), q.params.x));
+  U('/projects/:id/tests/:x', (c, q) => {
+    Q.save(c, pid(q), q.body, q.params.x);
+    return Q.one(c.user, pid(q), q.params.x);
+  });
+  X('/projects/:id/tests/:x', (c, q) => Q.drop(c, pid(q), q.params.x));
+  S('/projects/:id/rounds', (c, q) => ({ id: Q.start(c, pid(q), q.body) }));
+  G('/projects/:id/rounds/:x', (c, q) => Q.round(c.user, pid(q), q.params.x));
+  U('/projects/:id/rounds/:x', (c, q) => {
+    Q.change(c, pid(q), q.params.x, q.body);
+    return Q.round(c.user, pid(q), q.params.x);
+  });
+  X('/projects/:id/rounds/:x', (c, q) => Q.dropRound(c, pid(q), q.params.x));
+  S('/projects/:id/rounds/:x/result', (c, q) => Q.result(c, pid(q), q.params.x, q.body));
+  S('/projects/:id/rounds/:x/bug', (c, q) => Q.bug(c, pid(q), q.params.x, q.body));
+  S('/items/:key/tests', (c, q) => ({ num: Q.cover(c, q.params.key, q.body) }));
   G('/projects/:id/alike', (c, q) => {
     need(c.user, pid(q), 'view');
     return { items: R.alike(c.user, pid(q), q.query.title), points: R.guessPoints(c.user, pid(q), q.query.title) };

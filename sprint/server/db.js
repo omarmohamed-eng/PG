@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS projects (
   description TEXT, lead_id INTEGER, color INTEGER NOT NULL DEFAULT 0, icon TEXT,
   access TEXT NOT NULL DEFAULT 'open' CHECK (access IN ('open','limited','private')), seq INTEGER NOT NULL DEFAULT 0,
   estimate TEXT NOT NULL DEFAULT 'points' CHECK (estimate IN ('points','time')), default_assignee TEXT NOT NULL DEFAULT 'none',
-  perms TEXT NOT NULL DEFAULT '{}', options TEXT NOT NULL DEFAULT '{}', tabs TEXT, share_token TEXT UNIQUE, sandbox_of INTEGER, archived_at TEXT, created_at TEXT NOT NULL, created_by INTEGER);
+  perms TEXT NOT NULL DEFAULT '{}', options TEXT NOT NULL DEFAULT '{}', tabs TEXT, test_seq INTEGER NOT NULL DEFAULT 0, share_token TEXT UNIQUE, sandbox_of INTEGER, archived_at TEXT, created_at TEXT NOT NULL, created_by INTEGER);
 CREATE TABLE IF NOT EXISTS project_members (project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   role TEXT NOT NULL CHECK (role IN ('admin','member','viewer')), PRIMARY KEY (project_id, user_id));
 CREATE TABLE IF NOT EXISTS types (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, name TEXT NOT NULL, icon TEXT NOT NULL, color TEXT NOT NULL,
@@ -97,6 +97,19 @@ CREATE INDEX IF NOT EXISTS dev_items_item ON dev_items (item_id);
 CREATE TABLE IF NOT EXISTS templates (id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT, doc TEXT NOT NULL, user_id INTEGER, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS estimations (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, lead_id INTEGER NOT NULL, unit TEXT NOT NULL, items TEXT NOT NULL, item_id INTEGER,
   shown INTEGER NOT NULL DEFAULT 0, votes TEXT NOT NULL DEFAULT '{}', watching TEXT NOT NULL DEFAULT '[]', results TEXT NOT NULL DEFAULT '{}', rev INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, ended_at TEXT);
+CREATE TABLE IF NOT EXISTS tests (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, num INTEGER NOT NULL, name TEXT NOT NULL, folder TEXT NOT NULL DEFAULT '', ready TEXT NOT NULL DEFAULT '',
+  steps TEXT NOT NULL DEFAULT '[]', priority INTEGER NOT NULL DEFAULT 3, last TEXT, last_at TEXT, created_by INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, archived_at TEXT, UNIQUE (project_id, num));
+CREATE TABLE IF NOT EXISTS test_items (test_id INTEGER NOT NULL REFERENCES tests(id) ON DELETE CASCADE, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, PRIMARY KEY (test_id, item_id));
+CREATE INDEX IF NOT EXISTS test_items_item ON test_items (item_id);
+CREATE TABLE IF NOT EXISTS rounds (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '', version_id INTEGER, sprint_id INTEGER,
+  created_by INTEGER, created_at TEXT NOT NULL, closed_by INTEGER, closed_at TEXT);
+CREATE TABLE IF NOT EXISTS round_tests (id INTEGER PRIMARY KEY, round_id INTEGER NOT NULL REFERENCES rounds(id) ON DELETE CASCADE, test_id INTEGER NOT NULL REFERENCES tests(id) ON DELETE CASCADE, user_id INTEGER, sort INTEGER NOT NULL DEFAULT 0,
+  result TEXT CHECK (result IN ('pass','fail','blocked','skip')), marks TEXT NOT NULL DEFAULT '[]', said TEXT, note TEXT NOT NULL DEFAULT '', by_id INTEGER, at TEXT, UNIQUE (round_id, test_id));
+CREATE INDEX IF NOT EXISTS round_tests_test ON round_tests (test_id, at);
+CREATE TABLE IF NOT EXISTS round_bugs (run_id INTEGER NOT NULL REFERENCES round_tests(id) ON DELETE CASCADE, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, PRIMARY KEY (run_id, item_id));
+CREATE INDEX IF NOT EXISTS round_bugs_item ON round_bugs (item_id);
+-- The tests that speak for an item: those that cover it, and for a bug those that found it.
+CREATE VIEW IF NOT EXISTS checked AS SELECT item_id, test_id FROM test_items UNION SELECT b.item_id, r.test_id FROM round_bugs b JOIN round_tests r ON r.id=b.run_id JOIN tests t ON t.id=r.test_id JOIN items i ON i.id=b.item_id AND i.project_id=t.project_id;
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, at TEXT NOT NULL, user_id INTEGER, ip TEXT, area TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT);
 CREATE INDEX IF NOT EXISTS audit_at ON audit (at);
 `;
@@ -219,10 +232,19 @@ function grow() {
   for (const { name } of fresh.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all()) {
     const have = new Set(cols(db, name).map((c) => c.name));
     for (const c of cols(fresh, name))
-      if (!have.has(c.name))
+      if (!have.has(c.name)) {
         db.exec(
           `ALTER TABLE ${name} ADD COLUMN ${c.name} ${c.type}${c.dflt_value == null ? '' : `${c.notnull ? ' NOT NULL' : ''} DEFAULT ${c.dflt_value}`}`,
         );
+        ONCE[`${name}.${c.name}`]?.();
+      }
   }
   fresh.close();
 }
+/** Cards that show only some things show this new one too. */
+const onCards = (what) =>
+  run("UPDATE boards SET config=json_insert(config,'$.show[#]',?) WHERE json_array_length(config,'$.show')>0", what);
+/** What rows that are already there need on the day their new column comes. */
+const ONCE = {
+  'projects.test_seq': () => onCards('tests'),
+};

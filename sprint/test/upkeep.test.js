@@ -42,6 +42,25 @@ test('an old key finds the item after it moves to another project', () => {
   assert.equal(seeItem(owner, 'CLN-1').id, id);
 });
 
+test('boards from before the tests show them on their cards, unless they show everything anyway', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sprint-old-')),
+    file = path.join(dir, 'a.db');
+  open(file);
+  db.exec("INSERT INTO users (email,name,role,created_at) VALUES ('a@example.com','A','owner','2026-01-01')");
+  const owner = get('SELECT * FROM users'),
+    id = createProject(as(owner), { name: 'Old one', key: 'OLD' }),
+    show = () => meta(owner, id).boards.map((b) => b.show);
+  db.exec(`UPDATE boards SET config=json_set(config,'$.show',json('["epic","pr"]'))`);
+  db.exec("INSERT INTO boards (project_id,name,config) SELECT project_id,'All',json_set(config,'$.show',json('[]')) FROM boards");
+  db.exec('ALTER TABLE projects DROP COLUMN test_seq');
+  for (const time of ['first', 'second']) {
+    db.close();
+    open(file);
+    assert.deepEqual(show(), [['epic', 'pr', 'tests'], []], `${time} start`);
+  }
+  db.close();
+  fs.rmSync(dir, { recursive: true });
+});
 test('a database from an older version gets the new columns and keeps its data', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sprint-old-')),
     file = path.join(dir, 'a.db');

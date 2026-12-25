@@ -27,6 +27,7 @@ import {
   use,
   user,
   view,
+  plural,
 } from './lib.js';
 import { Avatar, Bones, Btn, Dialog, Empty, Ib, Icon, Kbd, Seg, show } from './ui.jsx';
 import { Key, Square, Status, TypeIcon } from './bits.jsx';
@@ -41,8 +42,9 @@ export const TABS = {
   calendar: [T('Calendar'), 'calendar'],
   reports: [T('Reports'), 'chart-column'],
   list: [T('List'), 'list'],
-  forms: [T('Forms'), 'clipboard-list'],
+  tests: [T('Tests'), 'flask-conical'],
   releases: [T('Releases'), 'package'],
+  forms: [T('Forms'), 'clipboard-list'],
   dev: [T('Development'), 'git-branch'],
 };
 export const setView = (x) => setPref('view', { ...view(), ...x });
@@ -333,6 +335,8 @@ const what = (n) => {
       return d.text || t('An automation rule sent this');
     case 'rule_failed':
       return t('The rule "{name}" failed', { name: d.name || d.rule });
+    case 'round':
+      return t('gave you {n} in {name}', { n: plural(d.n || 1, 'test', 'tests'), name: d.name });
     case 'review':
       return t('asked you to review {title}', { title: d.title || `#${d.num || ''}` });
     default:
@@ -388,7 +392,7 @@ export function Notes({ onClose, page }) {
     ref = useRef();
   const unread = use(() => S.me.unread);
   const url = (before) =>
-    `/notes?${tab === 'unread' ? 'unread=1' : ''}${tab === 'direct' ? 'kinds=assigned,mention,approval,review' : ''}${before ? `&before=${before}` : ''}`;
+    `/notes?${tab === 'unread' ? 'unread=1' : ''}${tab === 'direct' ? 'kinds=assigned,mention,approval,review,round' : ''}${before ? `&before=${before}` : ''}`;
   const load = () =>
     api.get(url()).then(
       (l) => {
@@ -428,6 +432,7 @@ export function Notes({ onClose, page }) {
     if (!n.readAt) read([n.id]);
     if (!page) onClose();
     if (n.key) openItem(n.key);
+    else if (n.kind === 'round') go(`/p/${S.projects.get(n.data.projectId)?.key}/tests/rounds/${n.data.roundId}`);
     else if (n.data?.url) window.open(n.data.url, '_blank');
   };
   let day;
@@ -558,6 +563,7 @@ export const KEYS = [
   ['S', T('Change status')],
   ['P', T('Change priority')],
   ['X', T('Select for a group change')],
+  ['P F B S', T('In a round of tests: passed, failed, blocked, skipped')],
   ['M', T('Write a comment')],
   ['[', T('Hide or show the side menu')],
   ['?', T('This list')],

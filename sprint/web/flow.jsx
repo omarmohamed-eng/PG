@@ -45,6 +45,7 @@ export const REQ = {
   children: T('Everything under it finished'),
   unblocked: T('Nothing blocking it'),
   merged: T('Its pull requests merged'),
+  tests: T('Its tests passed'),
 };
 const SETS = {
   assignee: T('Assignee'),

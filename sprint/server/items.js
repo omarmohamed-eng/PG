@@ -48,10 +48,17 @@ export function light(rows) {
     ),
   );
   const appr = group(all(`SELECT item_id, id, need, approvers FROM approvals WHERE state='pending' AND ${inIds('item_id')}`, ids));
+  const tests = group(
+    all(
+      `SELECT x.item_id, count(*) n, sum(COALESCE(t.last='pass',0)) pass, sum(COALESCE(t.last IN ('fail','blocked'),0)) fail FROM checked x JOIN tests t ON t.id=x.test_id WHERE ${inIds('x.item_id')} AND t.archived_at IS NULL GROUP BY x.item_id`,
+      ids,
+    ),
+  );
   return rows.map((r) => {
     const v = vers.get(r.id) || [],
       k = kids.get(r.id)?.[0],
       d = dev.get(r.id) || [],
+      q = tests.get(r.id)?.[0],
       pr = d.filter((x) => x.kind === 'pr'),
       open = pr.filter((x) => x.state === 'open' || x.state === 'draft');
     const p = open.at(-1) || pr.at(-1);
@@ -104,6 +111,7 @@ export function light(rows) {
             at: p.at,
           }
         : null,
+      tests: q ? { n: q.n, pass: q.pass, fail: q.fail } : null,
       approval: appr.has(r.id) ? { need: appr.get(r.id)[0].need, approvers: J(appr.get(r.id)[0].approvers, []) } : null,
       statusAt: r.status_at,
       createdAt: r.created_at,
@@ -203,6 +211,16 @@ export function full(user, key) {
       at: a.created_at,
       votes: all('SELECT user_id userId, vote, note, at FROM approval_votes WHERE approval_id=?', a.id),
     })),
+    // The tests that speak for it, each with a running round where it still waits, and for a bug the round it came from.
+    testList: all(
+      `SELECT t.num, t.name, t.folder, t.last, t.last_at lastAt,
+        (SELECT o.id FROM round_tests r JOIN rounds o ON o.id=r.round_id WHERE r.test_id=t.id AND r.result IS NULL AND o.closed_at IS NULL ORDER BY o.id DESC LIMIT 1) roundId,
+        f.id foundIn, f.name found, EXISTS (SELECT 1 FROM test_items c WHERE c.test_id=t.id AND c.item_id=x.item_id) covers
+      FROM checked x JOIN tests t ON t.id=x.test_id
+        LEFT JOIN rounds f ON f.id=(SELECT max(r.round_id) FROM round_bugs b JOIN round_tests r ON r.id=b.run_id WHERE b.item_id=x.item_id AND r.test_id=t.id)
+      WHERE x.item_id=? AND t.archived_at IS NULL ORDER BY t.num`,
+      i.id,
+    ),
     transitions: transitionsFor(user, i).map((t) => ({ id: t.id, name: t.name, to: t.to, need: t.rules?.require || [] })),
     pastSprints: all(
       "SELECT s.id, s.name FROM item_sprints x JOIN sprints s ON s.id=x.sprint_id WHERE x.item_id=? AND s.state='closed' ORDER BY s.id",
@@ -702,6 +720,10 @@ function missingFor(it, t, input, p) {
       "SELECT 1 FROM links l JOIN items b ON b.id=l.from_id JOIN statuses s ON s.id=b.status_id WHERE l.kind='blocks' AND l.to_id=? AND s.cat<>'done' AND b.archived_at IS NULL",
       it.id,
     ),
+    tests: !get(
+      "SELECT 1 FROM checked x JOIN tests t ON t.id=x.test_id WHERE x.item_id=? AND t.archived_at IS NULL AND t.last IS NOT 'pass'",
+      it.id,
+    ),
     merged:
       !!get("SELECT 1 FROM dev_items x JOIN dev d ON d.id=x.dev_id WHERE x.item_id=? AND d.kind='pr' AND d.state='merged'", it.id) &&
       !get("SELECT 1 FROM dev_items x JOIN dev d ON d.id=x.dev_id WHERE x.item_id=? AND d.kind='pr' AND d.state='open'", it.id),
@@ -1168,6 +1190,7 @@ export function transfer(ctx, id, { projectId, typeId, statusId }) {
       };
       match('components', 'item_components', 'component_id').forEach((c) => run('INSERT INTO item_components VALUES (?,?)', x.id, c));
       match('versions', 'item_versions', 'version_id').forEach((v) => run("INSERT INTO item_versions VALUES (?,?,'fix')", x.id, v));
+      run('DELETE FROM test_items WHERE item_id=?', x.id); // a test stays with the project it was written in
       const keep = J(x.fields, {});
       for (const fid of Object.keys(keep)) if (get('SELECT project_id FROM fields WHERE id=?', Number(fid))?.project_id) delete keep[fid];
       const key = `${to.key}-${n}`;

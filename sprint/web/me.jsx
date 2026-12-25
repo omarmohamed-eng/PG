@@ -368,6 +368,7 @@ const KINDS = [
   ['approval', T('Something waits for my approval')],
   ['approval_done', T('My request is approved or declined')],
   ['review', T('Somebody asks me to review code')],
+  ['round', T('Tests are given to me')],
   ['released', T('A release with my items goes out')],
   ['rule', T('A rule sends me a message')],
   ['rule_failed', T('One of my rules stops working')],

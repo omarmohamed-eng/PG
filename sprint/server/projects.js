@@ -275,7 +275,7 @@ export function build(projectId, shape, at = now()) {
       config: {
         swimlane: 'none',
         quick: shape.quick || [],
-        show: ['epic', 'priority', 'points', 'pr', 'assignee', 'kids'],
+        show: ['epic', 'priority', 'points', 'pr', 'assignee', 'kids', 'tests'],
         columns: shape.statuses
           .filter(([n]) => !(shape.kind === 'kanban' && n === 'Backlog'))
           .map(([name]) => ({ name, statuses: [s(name)], max: shape.max?.[name] ?? null })),
@@ -394,6 +394,7 @@ export function copyProject(ctx, id, { name, key, items = false, sandbox = false
     for (const m of all('SELECT * FROM project_members WHERE project_id=?', p.id))
       run('INSERT INTO project_members VALUES (?,?,?)', nid, m.user_id, m.role);
     run('INSERT OR REPLACE INTO project_members VALUES (?,?,?)', nid, ctx.user.id, 'admin');
+    const covers = []; // [number of a test, id of the copied item]
     if (items) {
       const key2 = val('SELECT key FROM projects WHERE id=?', nid),
         sp = new Map(),
@@ -454,7 +455,17 @@ export function copyProject(ctx, id, { name, key, items = false, sandbox = false
         if (map.has(l.from_id) && map.has(l.to_id))
           insert('links', { kind: l.kind, from_id: map.get(l.from_id), to_id: map.get(l.to_id), created_at: now() });
       update('projects', nid, { seq: p.seq });
+      for (const [old, n] of map)
+        for (const x of all(
+          'SELECT t.num FROM test_items x JOIN tests t ON t.id=x.test_id WHERE x.item_id=? AND t.archived_at IS NULL',
+          old,
+        ))
+          covers.push([x.num, n]);
     }
+    for (const t of all('SELECT * FROM tests WHERE project_id=? AND archived_at IS NULL', p.id))
+      insert('tests', { ...t, id: undefined, project_id: nid, last: null, last_at: null });
+    for (const [num_, n] of covers) run('INSERT INTO test_items SELECT id, ? FROM tests WHERE project_id=? AND num=?', n, nid, num_);
+    update('projects', nid, { test_seq: p.test_seq });
     audit(ctx, 'project', sandbox ? 'sandbox made' : 'copied', p.name);
     metaChanged(nid);
     return nid;

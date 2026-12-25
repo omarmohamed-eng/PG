@@ -227,6 +227,7 @@ const OPS = {
   minutes: ['>', '<', '=', 'is EMPTY'],
   yes: ['= yes', '= no'],
   priority: ['=', '!=', 'in', '>', '<'],
+  tests: ['=', '!=', 'in', 'is EMPTY', 'is not EMPTY'],
 };
 const SETOPS = ['=', '!=', 'in', 'not in', 'is EMPTY', 'is not EMPTY', 'was', 'changed'];
 const NICE = {
@@ -299,6 +300,7 @@ function hints(q, at) {
       yes: () => [{ label: 'yes' }, { label: 'no' }],
       approval: () => nm(['pending', 'approved', 'declined']),
       pr: () => nm(['open', 'draft', 'merged', 'closed']),
+      tests: () => nm(['none', 'waiting', 'failing', 'passing']),
       item: () =>
         [...S.items.values()]
           .filter((i) => ty(i.typeId)?.level > 0)

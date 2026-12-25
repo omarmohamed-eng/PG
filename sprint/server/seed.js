@@ -2,6 +2,7 @@
 import { all, get, insert, run, setSetting, tx, update } from './db.js';
 import * as Plans from './plans.js';
 import * as P from './projects.js';
+import * as Q from './quality.js';
 import * as items from './items.js';
 import * as W from './workspace.js';
 import { addDays, isWorkday, startOf, today, token } from './util.js';
@@ -280,6 +281,179 @@ const OTHER = {
     ],
   },
 };
+/** Folder, name, priority, the items it covers (a number or a title), what must be there first, and the steps. */
+const TESTS = [
+  [
+    'Booking/Patient link',
+    'Book a visit from the link',
+    1,
+    [214],
+    'A clinic with two doctors and free times tomorrow.',
+    [
+      ['Open the link of the clinic on a phone', 'The doctors show with their pictures'],
+      ['Choose a doctor, then tomorrow', 'Only free times show'],
+      ['Press 10:00 and confirm', 'The page says the visit is booked, with its day and time'],
+      ['Open the calendar at reception', "The visit is there with the patient's name"],
+    ],
+  ],
+  [
+    'Booking/Patient link',
+    'Move a visit to another day',
+    2,
+    [229],
+    'A visit booked for tomorrow.',
+    [
+      ['Open the link in the message', 'The visit shows with two buttons: move and cancel'],
+      ['Press move and choose the day after', 'Only free times of that day show'],
+      ['Confirm', 'The old time is free again and the new one is taken'],
+    ],
+  ],
+  [
+    'Booking/Patient link',
+    'Cancel a visit from the link',
+    2,
+    [229],
+    '',
+    [
+      ['Open the link in the message and press cancel', 'The page asks once before it cancels'],
+      ['Confirm', 'Reception sees the time as free within a minute'],
+    ],
+  ],
+  [
+    'Booking/Reception',
+    'Two receptionists save the same slot',
+    1,
+    [231],
+    'Two computers signed in to the same branch.',
+    [
+      ['Open the same doctor and the same free slot on both', 'Both see the slot as free'],
+      ['Press save on both within a second', 'One visit is saved'],
+      ['Read the message on the second computer', 'It says who took the slot and offers the next free one'],
+    ],
+  ],
+  [
+    'Booking/Reception',
+    'The calendar follows the day',
+    3,
+    ['Colour the calendar by doctor'],
+    '',
+    [
+      ['Open the calendar at reception before midnight and leave it open', "Today's visits show"],
+      ['Look at it again after midnight', 'The new day shows without a refresh'],
+    ],
+  ],
+  [
+    'Booking/Reception',
+    'Nobody books on a leave day',
+    2,
+    [205],
+    '',
+    [
+      ['Mark tomorrow as leave for a doctor', 'The day turns grey in the calendar'],
+      ['Open the patient link of that doctor', 'Tomorrow offers no times'],
+    ],
+  ],
+  [
+    'Payments',
+    'Pay with a mada card',
+    1,
+    [225],
+    'A test account with the payment provider.',
+    [
+      ['Open a visit that is not paid and press pay', 'The amount is the same as at reception'],
+      ['Pay with a mada test card', 'The visit turns to paid within ten seconds'],
+      ['Open the receipt', 'It has the tax number and the last four digits of the card'],
+    ],
+  ],
+  [
+    'Payments',
+    'Pay with Apple Pay',
+    1,
+    [225],
+    'An iPhone with a test card.',
+    [
+      ['Open the visit in Safari and press Apple Pay', 'The sheet of the phone shows the clinic and the amount'],
+      ['Confirm with the face or the code', 'The visit turns to paid'],
+    ],
+  ],
+  [
+    'Payments',
+    'Refund a cancelled visit',
+    2,
+    ['Refund a cancelled visit'],
+    '',
+    [
+      ['Cancel a paid visit at reception', 'It asks whether to give the money back'],
+      ['Choose yes', 'The refund is in the report of the day with a minus sign'],
+    ],
+  ],
+  [
+    'Payments',
+    'The invoice arrives on WhatsApp',
+    3,
+    [219],
+    '',
+    [
+      ['Finish a visit that is paid', 'A message with a PDF arrives within a minute'],
+      ['Open the PDF', 'Name, visit and total are right, in Arabic and in English'],
+    ],
+  ],
+  [
+    'Prescriptions',
+    'Repeat the last prescription',
+    2,
+    [207],
+    'A patient who had a prescription before.',
+    [
+      ['Open the patient as a doctor and press repeat', 'The drugs and doses of the last visit show'],
+      ['Change one dose and sign', 'The new prescription has the new dose, the old one stays as it was'],
+    ],
+  ],
+  [
+    'Prescriptions',
+    'Two drugs that clash give a warning',
+    1,
+    ['Warn about two drugs that clash'],
+    '',
+    [
+      ['Add warfarin, then aspirin', 'A red warning names both drugs'],
+      ['Sign anyway', 'It asks for a reason and keeps it in the file'],
+    ],
+  ],
+  [
+    'Prescriptions',
+    'Long names fit on the printed page',
+    3,
+    [236],
+    '',
+    [
+      ['Print a prescription for a patient with a name of five parts', 'The name takes two lines and covers nothing'],
+      ['Print the same in English', 'The header has the same height'],
+    ],
+  ],
+  [
+    'Reminders',
+    'The reminder comes one day before',
+    2,
+    [211],
+    'A visit booked for tomorrow.',
+    [
+      ['Wait for the time of the reminder', 'One message arrives, with the clinic, the day and the time'],
+      ['Press the link in it', 'The visit opens without signing in'],
+    ],
+  ],
+  [
+    'Reminders',
+    'No messages in the quiet hours',
+    3,
+    ['Quiet hours for messages'],
+    '',
+    [
+      ['Set the quiet hours from 22:00 to 08:00', 'They show in the settings of the clinic'],
+      ['Book at 23:00 for the next evening', 'The message waits until 08:00'],
+    ],
+  ],
+];
 export function seed() {
   tx(build);
 }
@@ -533,7 +707,8 @@ function build() {
     I = {};
   for (const [n, type, , name, e, pts, who, pr] of [...NOW].sort((a, b) => a[0] - b[0])) {
     run('UPDATE projects SET seq=? WHERE id=?', n - 1, p.id);
-    I[n] = items.create(c(pick(['laila', 'mostafa', 'hana']), at(back(back14, int(2, 9)))), {
+    const said = [pick(['laila', 'mostafa', 'hana']), at(back(back14, int(2, 9)))];
+    I[n] = items.create(c(...(n === 238 ? ['mostafa', at(ahead(back14, 3), 10)] : said)), {
       projectId: p.id,
       typeId: p.t[type],
       summary: name,
@@ -544,7 +719,7 @@ function build() {
       releases: [V['2.4']],
       components: [comp[{ book: 'Patient app', pay: 'API', rx: 'Reception', rem: 'Messages', plat: 'API' }[e]]],
       teamId: teamOf[who] ?? null,
-      start: back14,
+      start: n === 238 ? ahead(back14, 3) : back14,
       due: ahead(back14, int(4, 9)),
     });
     if (n !== 238) items.change(c('karim', at(back(back14, 1), 15)), I[n], { sprintId: cur });
@@ -643,6 +818,72 @@ function build() {
   sub(214, 'nour', 'Slot list by day', true);
   sub(214, 'hana', 'Colours for morning and evening', true, last);
   sub(214, 'nour', 'No free slots message');
+  // ---- tests by hand: a round before the last release, and one that runs for the next
+  const old = (name) => get('SELECT id FROM items WHERE project_id=? AND summary=?', p.id, name).id,
+    N = {};
+  for (const [folder, name, priority, covers, ready, steps] of TESTS)
+    N[name] = Q.save(c('mostafa', at(back(back14, 12))), p.id, {
+      name,
+      folder,
+      priority,
+      ready,
+      steps: steps.map(([a, b]) => ({ do: a, see: b })),
+      items: covers.map((x) => I[x] ?? old(x)),
+    });
+  const tried = (round, name, who, when, more) => Q.result(c(who, when), p.id, round, { num: N[name], ...more });
+  const before = [
+      'The calendar follows the day',
+      'Refund a cancelled visit',
+      'Two drugs that clash give a warning',
+      'No messages in the quiet hours',
+    ],
+    r1 = Q.start(c('mostafa', at(back(back14, 4), 10)), p.id, {
+      name: 'Before 2.3',
+      place: 'Staging',
+      releaseId: V['2.3'],
+      tests: before.map((x) => N[x]),
+      people: [U.mostafa.id],
+    });
+  before.forEach((x, k) => tried(r1, x, 'mostafa', at(back(back14, 3), 10 + k), { result: 'pass' }));
+  Q.change(c('mostafa', at(back(back14, 3), 15)), p.id, r1, { closed: true });
+  const r2 = Q.start(c('mostafa', at(day(2), 10)), p.id, {
+    name: 'Before 2.4',
+    place: 'Staging, iPhone and Android',
+    note: 'Try each one on a phone first. Write the phone in the note when something looks wrong.',
+    releaseId: V['2.4'],
+    tests: Object.values(N).filter((x) => x !== N['The invoice arrives on WhatsApp']),
+  });
+  for (const [who, list] of [
+    ['laila', ['Book a visit from the link', 'Long names fit on the printed page', 'No messages in the quiet hours']],
+    ['mostafa', TESTS.map((x) => x[1]).slice(1, 9)],
+    [
+      'hana',
+      [
+        'Nobody books on a leave day',
+        'Repeat the last prescription',
+        'Two drugs that clash give a warning',
+        'The reminder comes one day before',
+      ],
+    ],
+  ])
+    Q.change(c('mostafa', at(day(2), 10)), p.id, r2, { give: { nums: list.map((x) => N[x]), userId: U[who].id } });
+  tried(r2, 'Nobody books on a leave day', 'hana', at(day(2), 13), { result: 'pass' });
+  tried(r2, 'Repeat the last prescription', 'hana', at(day(2), 13.5), { result: 'pass' });
+  tried(r2, 'Two drugs that clash give a warning', 'hana', at(day(3), 9.5), { result: 'pass' });
+  tried(r2, 'The calendar follows the day', 'mostafa', at(day(3), 9.8), {
+    steps: ['pass', 'fail'],
+    note: 'It stays on yesterday until the page is opened again. Same on both phones.',
+  });
+  Q.bug(c('mostafa', at(day(3), 10)), p.id, r2, { num: N['The calendar follows the day'], item: I[238] });
+  tried(r2, 'Two receptionists save the same slot', 'mostafa', at(day(3), 11), { steps: ['pass', 'fail'], note: 'Both visits are saved.' });
+  Q.bug(c('mostafa', at(day(3), 11.1)), p.id, r2, { num: N['Two receptionists save the same slot'], item: I[231] });
+  tried(r2, 'Pay with a mada card', 'mostafa', at(day(3), 12), {
+    steps: ['pass', 'blocked'],
+    note: 'The provider has not opened the test account yet.',
+  });
+  tried(r2, 'The reminder comes one day before', 'hana', at(day(last), 15), { result: 'pass' });
+  tried(r2, 'Move a visit to another day', 'mostafa', at(day(last), 14), { result: 'pass' });
+  tried(r2, 'Cancel a visit from the link', 'mostafa', at(day(last), 14.2), { result: 'pass' });
   const nx = P.saveSprint(c('karim'), p.id, {
     name: 'Sprint 15',
     start: ahead(sEnd, 1),
@@ -944,6 +1185,7 @@ function build() {
   n('laila', 'mention', I[231], 'karim', back(t, 1), {
     text: 'Fixed with a lock on the slot. @Laila Mansour can you look at the message text before I merge?',
   });
+  n('laila', 'round', null, 'mostafa', day(2), { projectId: p.id, roundId: r2, name: 'Before 2.4', n: 3 });
   n('laila', 'approval', wait, 'salma', t);
   for (const u of ['nour', 'karim', 'salma']) {
     n(u, 'assigned', I[u === 'nour' ? 214 : u === 'karim' ? 231 : 225], 'laila', back(t, 2));

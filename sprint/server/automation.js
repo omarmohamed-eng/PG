@@ -9,6 +9,7 @@ import { audit } from './audit.js';
 import { metaChanged, on } from './bus.js';
 import * as items from './items.js';
 import { compile } from './jql.js';
+import { roundScope } from './quality.js';
 import {
   addDays,
   bad,
@@ -44,6 +45,8 @@ export const TRIGGERS = [
   'sprint.completed',
   'release.created',
   'release.released',
+  'test.failed',
+  'round.closed',
   'branch.created',
   'commit.pushed',
   'pr.opened',
@@ -606,7 +609,9 @@ export function scopeOf(e) {
     build: e.build,
     deploy: e.deploy,
     form: e.form,
+    test: e.test,
   };
+  if (e.roundId) s.round = roundScope(e.roundId);
   if (e.sprintId) {
     const x = get('SELECT * FROM sprints WHERE id=?', e.sprintId);
     s.sprint = { name: x?.name, goal: x?.goal, start: x?.start_date, end: x?.end_date };
@@ -927,6 +932,18 @@ export const LIBRARY = [
       steps: [
         { t: 'cond', jql: 'type = Bug' },
         { t: 'act', kind: 'edit', set: { priority: 2, addLabels: ['came-back'] } },
+      ],
+    },
+  },
+  {
+    group: 'Flow',
+    name: 'A test failed: send the item back and tell its person',
+    doc: {
+      trigger: { kind: 'test.failed' },
+      steps: [
+        { t: 'cond', jql: 'status in ("In review", "Testing")' },
+        { t: 'act', kind: 'move', to: 'In progress' },
+        { t: 'act', kind: 'notify', to: ['assignee'], text: '{{item.key}} came back: "{{test.name}}" failed in {{round.name}}.' },
       ],
     },
   },

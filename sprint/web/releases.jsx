@@ -342,7 +342,9 @@ function Go({ p, r, items, done }) {
     [to, set] = useState(next[0]?.id ?? 0),
     [busy, setBusy] = useState(false);
   const flags = open.filter((i) => i.flagged || i.blockedBy.length),
-    prs = l.filter((i) => cat(i) === 'done' && ['open', 'draft'].includes(i.pr?.state));
+    prs = l.filter((i) => cat(i) === 'done' && ['open', 'draft'].includes(i.pr?.state)),
+    bad = l.filter((i) => i.tests?.fail),
+    unrun = l.filter((i) => i.tests && !i.tests.fail && i.tests.pass < i.tests.n);
   const send = async () => {
     setBusy(true);
     const x = await attempt(() => api.post(`/projects/${p.id}/releases/${r.id}/release`, { to: open.length ? to || null : null }));
@@ -385,6 +387,10 @@ function Go({ p, r, items, done }) {
         </Note>
       )}
       {flags.length > 0 && <Note tone="warn">{t('Stuck: {list}', { list: commas(flags.map((i) => i.key)) })}</Note>}
+      {bad.length > 0 && <Note tone="warn">{t('A test failed for {list}', { list: commas(bad.map((i) => i.key)) })}</Note>}
+      {unrun.length > 0 && (
+        <Note tone="warn">{t('Tests are still waiting for a result: {list}', { list: commas(unrun.map((i) => i.key)) })}</Note>
+      )}
       {open.length > 0 && (
         <Row label={t('What happens to the unfinished items')}>
           <Pick
@@ -526,7 +532,7 @@ function One({ p, r, items }) {
           </section>
         </div>
         <div class="stackwide">
-          {r.status === 'open' && c.n > 0 && <Ready l={l} dev={dev} />}
+          {r.status === 'open' && c.n > 0 && <Ready p={p} r={r} l={l} dev={dev} />}
           <section class="panel">
             <h3>{t('Details')}</h3>
             <Row label={t('Release date')}>
@@ -563,13 +569,16 @@ function One({ p, r, items }) {
   );
 }
 /** What would go wrong if it went out now. */
-function Ready({ l, dev }) {
+function Ready({ p, r, l, dev }) {
   const open = l.filter((i) => cat(i) !== 'done'),
     stuck = open.filter((i) => i.blockedBy.length || i.flagged),
     wait = l.filter((i) => i.approval),
     unmerged = l.filter((i) => cat(i) === 'done' && ['open', 'draft'].includes(i.pr?.state)),
     red = l.filter((i) => i.pr?.checks === 'failed' && i.pr.state !== 'merged'),
     code = (dev || []).length > 0,
+    tests = l.some((i) => i.tests),
+    failed = l.filter((i) => i.tests?.fail),
+    unrun = l.filter((i) => i.tests && !i.tests.fail && i.tests.pass < i.tests.n),
     none = code ? l.filter((i) => cat(i) === 'done' && !i.pr) : [];
   const rows = [
     [open.length, t('{n} not finished', { n: plural(open.length, 'item is', 'items are') }), t('Every item is finished'), open],
@@ -586,10 +595,28 @@ function Ready({ l, dev }) {
           [red.length, t('{n} with failed checks', { n: plural(red.length, 'item', 'items') }), t('No checks have failed'), red],
         ]
       : []),
+    ...(tests
+      ? [
+          [failed.length, t('{n} with a failed test', { n: plural(failed.length, 'item', 'items') }), t('No test failed'), failed],
+          [
+            unrun.length,
+            t('{n} with tests still to run', { n: plural(unrun.length, 'item', 'items') }),
+            t('Every test has a result'),
+            unrun,
+          ],
+        ]
+      : []),
   ];
   return (
     <section class="panel ready_">
-      <h3>{t('Before it goes out')}</h3>
+      <header>
+        <h3>{t('Before it goes out')}</h3>
+        {p.can.edit && p.tabs.includes('tests') && (
+          <Btn small icon="flask-conical" onClick={async () => (await import('./rounds.jsx')).roundFor(p, r)}>
+            {t('Test it')}
+          </Btn>
+        )}
+      </header>
       <ul>
         {rows.map(([n, bad, good, list], i) => (
           <li key={i} class={n ? 'no' : 'yes'}>
