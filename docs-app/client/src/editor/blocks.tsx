@@ -8,17 +8,18 @@ import { fmtDate, parseWall, startOfDay } from '../../../shared/dates.ts'
 import { plain } from '../../../shared/render.ts'
 import type { DateVal } from '../../../shared/types.ts'
 import { call, copyText, pickFiles } from '../api.ts'
-import { fname, L, lang, rtl, size } from '../i18n.ts'
-import { env, oops, person, refOf, S, toast, tryIt, UNTITLED, useT } from '../store.ts'
+import { fname, iso, L, lang, rtl, size } from '../i18n.ts'
+import { env, nameOf, oops, person, refOf, S, toast, tryIt, UNTITLED, useT } from '../store.ts'
 import { cx, drag, Face, Grow, Ib, menu, modal, PIcon, pop, Safe, Spin, touch, type Item } from '../ui.tsx'
 import { DatePick, pickIcon, colorItems, cname } from '../pickers.tsx'
 import { copyLink, pageItems } from '../actions.tsx'
-import { openPage } from '../route.ts'
+import { agentPath, go, openPage } from '../route.ts'
 import { caretIn, find, fresh as freshNode, fromJ, lineOf, newBlk } from './pm.ts'
 import { openTab, tabAt, VIEWS, type BP, type Ed } from './ed.ts'
 import { LANGS } from './code.ts'
 import { embedOf, fullUrl, isUrl, mediaOf, NAMES } from './embeds.ts'
 import { sendInto } from './clip.ts'
+import { isBot } from '../../../shared/agents.ts'
 
 export const useEd = (ed: Ed, t: Parameters<Ed['on']>[0]) => useSyncExternalStore((f) => ed.on(t, f), () => ed.ver(t))
 /** Blocks that were just added open their own question ("which file?") by themselves. */
@@ -228,7 +229,14 @@ function Mention({ ed, node, set }: BP) {
   return <PageM id={a.id} text={a.text} />
 }
 function UserM({ id, text }: { id: string; text: string }) { useT('team'); const p = person(id); return <button className={cx('ment', id === S.me?.id && 'me')} tabIndex={-1} onClick={(e) => { if (p) pop(e.currentTarget, () => <PersonCard id={id} />, { w: 260 }) }}>@{p?.name || text || L('شخص', 'Someone')}</button> }
-export function PersonCard({ id }: { id: string }) { const p = person(id); if (!p) return null; return <div className="pcard"><Face id={id} s={48} tip={false} /><b>{p.name}</b><small className="dim">{p.email}</small></div> }
+export function PersonCard({ id }: { id: string }) { const p = person(id); if (!p) return null; if (isBot(id)) return <BotCard id={id} />; return <div className="pcard"><Face id={id} s={48} tip={false} /><b>{p.name}</b><small className="dim">{p.email}</small></div> }
+/** An agent somebody mentioned: what it does, whose it is, and a way to talk to it. */
+function BotCard({ id }: { id: string }) {
+  useT('team')
+  const b = S.bots.get(id)
+  return <div className="pcard is-bot"><Face id={id} s={48} tip={false} /><b><bdi>{nameOf(id)}</bdi></b>{b ? <>{b.about && <p dir="auto">{b.about}</p>}<small className="dim">{b.on ? L(`بيشتغل بصلاحيات ${iso(nameOf(b.by))}`, `Works with the access of ${iso(nameOf(b.by))}`) : L('متوقف دلوقتي', 'Switched off at the moment')}</small>
+    <div className="row">{b.on && b.call && <button className="btn sm main" onClick={() => go('/ai?agent=' + encodeURIComponent(id))}><MessageSquare size={14} />{L('كلّمه', 'Talk to it')}</button>}<button className="btn sm" onClick={() => go(agentPath(id))}>{L('صفحته', 'Its page')}</button></div></> : <small className="dim">{L('مساعد خاص بحد تاني', 'An agent of somebody else')}</small>}</div>
+}
 export function PageM({ id, text, plain: pl }: { id: string; text?: string; plain?: boolean }) {
   useT('page:' + id)
   const p = refOf(id)

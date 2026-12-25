@@ -31,7 +31,8 @@ export async function newPage(w: Where = {}, o: { kind?: 'page' | 'db'; title?: 
 }
 /** The page that was just made, so its title gets the cursor. */
 export const fresh = { id: '' }
-export const quickNew = () => newPage(isGuest() ? {} : { ws: S.ws.id })
+/** A page of one's own, straight away. Guests have no place for one. */
+export const quickNew = () => { if (!isGuest()) newPage() }
 
 export async function trash(ids: string[], o: { quiet?: boolean } = {}) {
   const r = await tryIt(call('page.trash', { ids }))

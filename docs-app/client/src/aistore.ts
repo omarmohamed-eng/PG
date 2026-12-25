@@ -2,9 +2,9 @@
 import { useEffect } from 'react'
 import { bulk, type AiChat, type AiPart, type AiRef, type AiTurn } from '../../shared/ai.ts'
 import { call } from './api.ts'
-import { bump, local, oops, S, setLocal, toast, useT } from './store.ts'
+import { bump, local, nameOf, oops, S, setLocal, toast, useT } from './store.ts'
 import { errText, L } from './i18n.ts'
-import { go } from './route.ts'
+import { go, parse } from './route.ts'
 import type { Ed } from './editor/ed.ts'
 
 export interface Talk { chat: AiChat; turns: AiTurn[]; ready: boolean }
@@ -57,7 +57,8 @@ export function useTalk(id: string, gone?: () => void): Talk | undefined {
   }, [id])
   return id ? talks.get(id) : undefined
 }
-const top = (c: AiChat) => { if (!list.v || q0) return; list.v = [c, ...list.v.filter((x) => x.id !== c.id)]; bump('ais') }
+/** What an agent does by itself is on its own page, and not among this person's conversations. */
+const top = (c: AiChat) => { if (!list.v || q0 || c.cause) return; list.v = [c, ...list.v.filter((x) => x.id !== c.id)]; bump('ais') }
 const patch = (id: string, x: Partial<AiChat>) => {
   const t = talks.get(id)
   if (t) t.chat = { ...t.chat, ...x }
@@ -91,8 +92,18 @@ const set = (id: string, turn: string, f: (t: AiTurn) => AiTurn | null) => {
   bump('ai:' + id)
 }
 const away = (id: string) => !document.hidden && !shown.get(id)
-const titleOf = (id: string) => talks.get(id)?.chat.title || list.v?.find((c) => c.id === id)?.title || ''
 export const openTalk = (id: string) => go('/ai?c=' + id)
+/** A word about a conversation that is not on the screen. What an agent does by itself is told in the inbox, so only work this person started by hand is announced, and not over the agent's own page, which shows it. */
+async function announce(id: string, end: 'ask' | 'ok' | 'bad') {
+  if (!away(id)) return
+  const c = talks.get(id)?.chat || list.v?.find((x) => x.id === id) || (await call('ai.chat', { id }).catch(() => null))?.chat as AiChat | undefined
+  if (!c || !away(id)) return
+  const r = parse()
+  if (c.cause && (c.cause.k !== 'hand' || c.cause.by !== S.me.id || (r.name === 'agents' && r.id === c.agent))) return
+  const who = c.agent ? nameOf(c.agent) : L('المساعد', 'The assistant'), what = !c.cause && c.title ? `: ${c.title}` : ''
+  const t = end === 'ask' ? L(`${who} مستني موافقتك${what}`, `${who} is waiting for your yes${what}`) : end === 'ok' ? L(`${who} خلّص${what}`, `${who} is done${what}`) : L(`${who} وقف قبل ما يخلّص${what}`, `${who} stopped before the end${what}`)
+  toast(t, { ms: end === 'ask' ? 12000 : 8000, act: { label: end === 'ask' ? L('شوف', 'Look') : L('افتح', 'Open'), f: () => openTalk(id) } })
+}
 export function takeAi(m: any) {
   if (m.t === 'aiw') { writers.get(m.id)?.(m.at, m.add); return }
   if (m.t === 'aif') { takeFill(m); return }
@@ -104,14 +115,14 @@ export function takeAi(m: any) {
   }
   const id: string = m.chat
   if (m.start) { put(m.info ? { ...m.info, live: true } : null, id, m.start, m.gone); patch(id, { live: true }); return }
-  if (m.ask) { patch(id, { ask: true }); bump('ai:' + id); if (away(id)) toast(L(`المساعد مستني موافقتك: ${titleOf(id)}`, `The assistant is waiting for your yes: ${titleOf(id)}`), { ms: 12000, act: { label: L('شوف', 'Look'), f: () => openTalk(id) } }); return }
+  if (m.ask) { patch(id, { ask: true }); bump('ai:' + id); announce(id, 'ask'); return }
   if (m.end) {
     ended.set(id, performance.now())
     set(id, m.turn, (t) => (bulk(t.parts) === m.len ? { ...t, live: false } : null))
     patch(id, { live: false, ask: false, size: m.size, ...(m.title ? { title: m.title } : {}) })
     bump('ai:' + id)
     // A short answer can end before the screen that asked has opened its conversation, so it is looked at a moment later.
-    if (m.end !== 'ai_stopped') setTimeout(() => { if (away(id)) toast(m.end === 'ok' ? L(`المساعد خلّص: ${titleOf(id)}`, `The assistant is done: ${titleOf(id)}`) : L(`المساعد وقف قبل ما يخلّص: ${titleOf(id)}`, `The assistant stopped before the end: ${titleOf(id)}`), { ms: 8000, act: { label: L('افتح', 'Open'), f: () => openTalk(id) } }) }, 700)
+    if (m.end !== 'ai_stopped') setTimeout(() => announce(id, m.end === 'ok' ? 'ok' : 'bad'), 700)
     return
   }
   if (m.cut != null) { set(id, m.turn, (t) => ({ ...t, parts: t.parts.slice(0, m.cut) })); return }

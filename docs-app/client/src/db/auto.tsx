@@ -30,7 +30,7 @@ export function sayEvery(t: Omit<Every, 'k'>): string {
   if (t.unit === 'month') return L(`${every} يوم ${t.date || 1} ${at}`, `${every} on day ${t.date || 1} ${at}`)
   return L(`${every} يوم ${t.date || 1} ${month(t.days?.[0] ?? 0)} ${at}`, `${every} on ${t.date || 1} ${month(t.days?.[0] ?? 0)} ${at}`)
 }
-function EveryBox({ t, set }: { t: Omit<Every, 'k'>; set: (t: any) => void }) {
+export function EveryBox({ t, set }: { t: Omit<Every, 'k'>; set: (t: any) => void }) {
   const put = (o: any) => set({ ...t, ...o }), flip = (d: number) => { const l = t.days || [0]; put({ days: l.includes(d) ? (l.length > 1 ? l.filter((q) => q !== d) : l) : [...l, d] }) }
   return <div className="evry"><div className="row"><span className="mut">{L('كل', 'Every')}</span><input className="inp sm" type="number" min={1} max={60} value={t.n || 1} style={{ width: 60 }} onChange={(e) => put({ n: Math.max(1, Math.min(60, +e.target.value || 1)) })} /><select className="sel" value={t.unit} onChange={(e) => put({ unit: e.target.value, days: e.target.value === 'year' ? [0] : [0], date: 1 })}>{(Object.keys(UNIT) as Every['unit'][]).map((k) => <option key={k} value={k}>{L(UNIT[k][0], UNIT[k][2])}</option>)}</select>
     {t.unit === 'month' && <><span className="mut">{L('يوم', 'on day')}</span><select className="sel" value={t.date || 1} onChange={(e) => put({ date: +e.target.value })}>{Array.from({ length: 31 }, (_, i) => <option key={i} value={i + 1}>{i === 30 ? L('آخر يوم', 'Last day') : i + 1}</option>)}</select></>}
@@ -38,7 +38,7 @@ function EveryBox({ t, set }: { t: Omit<Every, 'k'>; set: (t: any) => void }) {
     <span className="mut">{L('الساعة', 'at')}</span><input className="inp sm" type="time" value={t.time} style={{ width: 118 }} onChange={(e) => e.target.value && put({ time: e.target.value })} /></div>
     {t.unit === 'week' && <div className="wdays">{DAYS.map((d, i) => <button key={i} className={cx((t.days || [0]).includes(i) && 'on')} aria-pressed={(t.days || [0]).includes(i)} onClick={() => flip(i)}>{L(d[0], d[2])}</button>)}</div>}</div>
 }
-const EVERY: Every = { k: 'every', unit: 'week', n: 1, days: [0], time: '09:00' }
+export const EVERY: Every = { k: 'every', unit: 'week', n: 1, days: [0], time: '09:00' }
 
 /* ---------- in words ---------- */
 function sayTrig(t: Trigger, d: DbState): string {
@@ -113,8 +113,8 @@ function Edit({ d, a, back, done, close }: { d: DbState; a: Draft; back: () => v
       <h6>{L('اعمل', 'Do')}</h6><Acts list={v.actions} set={(actions) => put({ actions })} scope={sc} show={tried} /></div>
     <footer className="wf">{tried && bad && <small className="bad">{!v.triggers.length ? L('حدد إيه اللي يشغلها.', 'Say what starts it.') : !v.actions.length ? L('ضيف خطوة واحدة على الأقل.', 'Add at least one step.') : L('في خطوة ناقصة، متعلم عليها بالأحمر.', 'A step is not finished. It is marked in red.')}</small>}<span className="sp" /><button className="btn main" disabled={busy} onClick={save}>{busy && <Spin size={15} />}{L('احفظ', 'Save')}</button></footer></>
 }
-const fresh = (p: Prop): Trigger => (p.type === 'status' ? { k: 'edited', p: p.id, c: 'in', v: ['g:done'] } : p.type === 'checkbox' ? { k: 'edited', p: p.id, c: 'checked' } : { k: 'edited', p: p.id })
-function Changed({ x, t, set }: { x: { db: string; d: DbState; props: Prop[] }; t: Extract<Trigger, { k: 'edited' }>; set: (t: Trigger) => void }) {
+export const fresh = (p: Prop): Trigger => (p.type === 'status' ? { k: 'edited', p: p.id, c: 'in', v: ['g:done'] } : p.type === 'checkbox' ? { k: 'edited', p: p.id, c: 'checked' } : { k: 'edited', p: p.id })
+export function Changed({ x, t, set }: { x: { db: string; d: DbState; props: Prop[] }; t: Extract<Trigger, { k: 'edited' }>; set: (t: Trigger) => void }) {
   const p = x.props.find((q) => q.id === t.p)
   return <><button className="btn sm line vin" onClick={(e) => pickProp(e.currentTarget, x, (q) => set(fresh(q)), { now: t.p })}>{p ? <><PropIcon p={p} s={14} /><span className="ell" dir="auto">{p.name}</span></> : L('خانة اتمسحت', 'Deleted property')}<ChevronDown size={13} /></button>
     {p && <><select className="sel" value={t.c || ''} aria-label={L('الشرط', 'Rule')} onChange={(e) => { const c = e.target.value; set({ k: 'edited', p: t.p, ...(c ? { c, ...(c === 'rel' ? { v: { dir: 'this', n: 1, unit: 'week' } } : ['in', 'not_in', 'all'].includes(c) && Array.isArray(t.v) ? { v: t.v } : {}) } : {}) }) }}><option value="">{L('تتغير بأي شكل', 'changes at all')}</option>{CONDS[kindFor(x, p)].map((c) => <option key={c} value={c}>{c === 'in' ? L('تبقى', 'becomes') : condName(c)}</option>)}</select>{t.c && <div className="trg-v"><LeafValue x={x} f={{ p: t.p, c: t.c, v: t.v }} set={(f) => set({ ...t, v: f.v })} /></div>}</>}</>

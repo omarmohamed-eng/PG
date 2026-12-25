@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react'
 import type { DbData, Icon, Level, PageMeta, Row, User, View } from '../../shared/types.ts'
 import type { Env } from '../../shared/engine.ts'
+import { isBot, type AgentCard } from '../../shared/agents.ts'
 import { toWall } from '../../shared/dates.ts'
 import { ApiError, call } from './api.ts'
 import { lang, L } from './i18n.ts'
@@ -16,7 +17,10 @@ export const S = {
   me: null as any as { id: string; name: string; email: string; avatar?: string | null; color?: string; prefs: any; hasPass?: boolean },
   wss: [] as { id: string; name: string; icon: Icon; role: string; n: number }[],
   ws: null as any as { id: string; name: string; icon: Icon; settings: any; role: string; /** The first workspace on this server: its owners look after the server too. */ main?: boolean },
+  /** Everybody whose name can stand somewhere: people, and agents too. */
   people: new Map<string, Person>(),
+  /** The agents of this person's lists: their own, and those open to the team. */
+  bots: new Map<string, AgentCard>(),
   groups: [] as { id: string; name: string; icon: Icon; users: string[] }[],
   spaces: [] as SpaceOut[],
   pages: new Map<string, PageMeta>(),
@@ -52,11 +56,40 @@ export function on(topic: string, f: () => void): () => void {
 export const useT = (topic: string) => useSyncExternalStore((f) => on(topic, f), () => vers.get(topic) || 0)
 
 /* ---------- people and names ---------- */
-export const person = (id?: string | null): Person | undefined => (id ? S.people.get(id) : undefined)
+export const person = (id?: string | null): Person | undefined => { if (!id) return undefined; const p = S.people.get(id); if (!p && isBot(id)) askBot(id); return p }
 export const nameOf = (id?: string | null) => person(id)?.name || L('شخص', 'Someone')
 export const UNTITLED = () => L('من غير عنوان', 'Untitled')
 export const isAdmin = () => S.ws?.role === 'owner' || S.ws?.role === 'admin'
 export const isGuest = () => S.ws?.role === 'guest'
+
+/* ---------- agents ---------- */
+const asBot = (b: Pick<AgentCard, 'id' | 'name' | 'icon'>): Person => ({ id: b.id, name: b.name, icon: b.icon, email: '', bot: true })
+/** Agents met in pages that are in none of this person's lists. Only their names are known. */
+const strange = new Map<string, Person>(), asked = new Set<string>()
+let askT: any = null
+function askBot(id: string) {
+  if (asked.has(id) || !S.me?.id || !S.ws) return
+  asked.add(id)
+  askT ||= setTimeout(async () => {
+    askT = null
+    const ids = [...asked].filter((x) => !S.people.has(x))
+    try { const m = await call('agent.names', { ids }); for (const x of Object.values<any>(m)) { strange.set(x.id, asBot(x)); S.people.set(x.id, asBot(x)) } bump(...subs.keys()) /* a name can stand anywhere */ } catch { ids.forEach((x) => asked.delete(x)) /* asked again next time */ }
+  }, 30)
+}
+/** An agent was made, changed or taken away. */
+export function putBot(b: AgentCard, drop = false) {
+  if (drop) { S.bots.delete(b.id); strange.set(b.id, asBot(b)) } else S.bots.set(b.id, b)
+  S.people.set(b.id, asBot(b))
+  bump('team', 'bots')
+}
+/** Where agents are working at this moment, by page. */
+export const atWork = new Map<string, { id: string; thread: string | null }[]>()
+export function works(page: string, id: string, thread: string | null, on: boolean) {
+  const l = (atWork.get(page) || []).filter((x) => x.id !== id || x.thread !== thread)
+  if (on) l.push({ id, thread })
+  if (l.length) atWork.set(page, l); else atWork.delete(page)
+  bump('work:' + page)
+}
 
 const want = new Set<string>()
 let wantT: any = null
@@ -179,7 +212,7 @@ export function env(): Env {
   const tz = S.me?.prefs?.tz || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   seenAt = key
   return (seen = {
-    me: S.me?.id || SITE?.me, now: toWall(minute, tz), lang, tz, weekStart: S.me?.prefs?.weekStart ?? 0, user: (id) => S.people.get(id),
+    me: S.me?.id || SITE?.me, now: toWall(minute, tz), lang, tz, weekStart: S.me?.prefs?.weekStart ?? 0, user: person,
     page: (id) => { for (const d of S.dbs.values()) { const r = d.rows?.get(id); if (r) return r } const p = refOf(id); return p && !p.none && !p.trashed ? { title: p.title, icon: p.icon } : undefined },
   })
 }
@@ -192,12 +225,14 @@ export async function boot(ws?: string) {
   S.ws = b.ws
   if (!b.ws) { bump('me'); return b }
   S.people = new Map(b.people.map((p: Person) => [p.id, p]))
+  S.bots = new Map((b.bots || []).map((x: AgentCard) => [x.id, x]))
+  for (const x of [...strange.values(), ...[...S.bots.values()].map(asBot)]) S.people.set(x.id, x)
   S.groups = b.groups; S.spaces = b.spaces; S.recents = b.recents; S.unread = b.unread; S.emojis = b.emojis
   S.kids.clear()
   for (const k in b.roots) { S.kids.set(k, b.roots[k].map((p: PageMeta) => p.id)); for (const p of b.roots[k]) S.pages.set(p.id, p) }
   for (const p of b.favs) if (!S.pages.has(p.id)) S.pages.set(p.id, p)
   S.favs = b.favs.map((p: PageMeta) => p.id)
-  bump('me', 'team', 'tree', 'inbox', 'recents')
+  bump('me', 'team', 'bots', 'tree', 'inbox', 'recents')
   return b
 }
 

@@ -1,6 +1,6 @@
 // Conversations with the assistant. A run goes on here, on the server: closing the tab does not stop it,
 // and every tab the person has open follows along.
-import { isBot, type AgentCause, type May } from '../../shared/agents.ts'
+import { isBot, MANY_ROWS, type AgentCause, type May } from '../../shared/agents.ts'
 import { bulk, type AiChat, type AiPart, type AiRef, type AiSrc, type AiStep, type AiTurn } from '../../shared/ai.ts'
 import { dayName, toWall, wallDay, wallTime } from '../../shared/dates.ts'
 import { all, get, js, newId, run as sql, tx } from '../db.ts'
@@ -19,7 +19,7 @@ import { NOTE } from './note.ts'
 import { takeFile, whole } from './files.ts'
 import { before, undo, type Undo } from './undo.ts'
 
-const STEPS = 60, FULL = 800_000, WAIT = 30 * 60_000, MANY = 25
+const STEPS = 60, FULL = 800_000, WAIT = 30 * 60_000
 
 /* ---------- what is kept ---------- */
 interface ChatRec { id: string; ws: string; user: string; title: string; page: string | null; model: string; setup: string; free: string[]; size: number; box: string | null; ct: number; et: number; agent?: string | null; cause?: AgentCause | null; usd?: number }
@@ -120,7 +120,7 @@ function risky(c: Api, op: string, a: any): string | null {
     case 'move_to_trash': return a.restore ? null : 'trash'
     case 'add_comment': return 'comment'
     case 'send_note': return 'tell'
-    case 'update_rows': return a.rows?.length > MANY ? 'many' : null
+    case 'update_rows': return a.rows?.length > MANY_ROWS ? 'many' : null
     case 'update_database': {
       if (a.remove_columns?.length) return 'columns'
       const d = (() => { try { return dbs.get(find(c, a.id).id) } catch { return null } })()
@@ -394,7 +394,7 @@ async function begin(c: Ctx, a: any) {
   const got = await Promise.all(files.map((f) => takeFile(f, c.uid, ws)))
   if (old && live.has(old.id)) throw new Deny('ai_running', 409)
   const page = seen(c, ws, a.page), about_: PRec[] = (Array.isArray(a.about) ? a.about : []).slice(0, 20).map((x: any) => seen(c, ws, x)).filter(Boolean)
-  const sel = typeof a.sel === 'string' ? a.sel.slice(0, 20_000) : '', may = a.may !== false, deep = !!a.deep
+  const sel = typeof a.sel === 'string' ? a.sel.slice(0, 20_000) : '', may = a.may !== false, deep = !!a.deep || !!rec?.deep
   const now = Date.now()
   const { hash, setup } = old ? { hash: old.setup, setup: js(get('SELECT data FROM ai_setups WHERE hash=?', old.setup)?.data, null) as Setup } : setupFor(set, rec)
   if (!setup) throw new Deny('not_found', 404)
@@ -504,7 +504,7 @@ def({
     const t = newId(), now = Date.now()
     tx(() => { sql('DELETE FROM ai_turns WHERE id=?', last.id); sql('UPDATE ai_turns SET skip=NULL WHERE id=?', q.id); sql('INSERT INTO ai_turns(id,chat,n,role,live,ct) VALUES(?,?,?,?,1,?)', t, chat.id, last.n, 'assistant', now) })
     const past = all('SELECT api FROM ai_turns WHERE chat=? AND skip IS NULL AND n<? ORDER BY n', chat.id, last.n).flatMap((x) => js(x.api, []) as MsgIn[])
-    start(c, chat, t, setup, set, { past, deep: !!a.deep, may: a.may !== false, job: rec && { a: rec, cause: { k: 'chat', by: c.uid }, by: c.uid, shown: chat.page ? [chat.page] : [], alone: false } })
+    start(c, chat, t, setup, set, { past, deep: !!a.deep || !!rec?.deep, may: a.may !== false, job: rec && { a: rec, cause: { k: 'chat', by: c.uid }, by: c.uid, shown: chat.page ? [chat.page] : [], alone: false } })
     const turn: AiTurn = { id: t, role: 'assistant', parts: [], ct: now, live: true }
     toUser(c.uid, { t: 'ai', chat: chat.id, start: [turn], gone: last.id })
     return { turn, gone: last.id }

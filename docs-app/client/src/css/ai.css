@@ -62,6 +62,10 @@
 .ai-tt { display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 30px; padding: 0 8px; border-radius: 8px; font-weight: 600; font-size: 14px } button.ai-tt:not(:disabled):hover { background: var(--hover) } .ai-tt:disabled { opacity: 1 } .ai-tt > svg:last-child { flex: none; color: var(--mut) }
 .panel.ai-side { width: 400px } .ai-side > header { gap: 2px; padding: 9px 9px 7px } .ai-side > header .ai-tt { justify-content: flex-start }
 
+/* An agent: its name over a conversation, and what started its work, where a question would stand. */
+.ai-bot { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 32px; padding: 0 8px 0 5px; border-radius: 9px; font-weight: 600; font-size: 14px } [dir=rtl] .ai-bot { padding: 0 5px 0 8px } .ai-bot:hover { background: var(--hover) } .ai-bot + .ai-tt { font-weight: 400; color: var(--mut) } .ai-hi > .av { margin-bottom: 14px }
+.ai-from { display: flex; align-items: flex-start; gap: 10px; padding: 9px 13px; border-radius: 13px; background: var(--panel); color: var(--ink2); font-size: 14px; line-height: 1.6 } .ai-from > svg { color: var(--acc); margin-top: 4px; flex: none } .ai-from > div { flex: 1; min-width: 0; overflow-wrap: anywhere } .ai-from > small { flex: none } .ai-from blockquote { margin: 5px 0 3px; padding: 0 11px; border-inline-start: 3px solid var(--line2); color: var(--mut); font-size: 13.5px }
+
 /* Writing inside a page. */
 .ai-w { position: absolute; inset-inline: -10px; z-index: 30; padding-bottom: 60px; font: 14px/1.5 var(--body); pointer-events: none } .ai-w > * { pointer-events: auto } .ai-w-in { background: var(--pop); border-radius: 15px; box-shadow: var(--sh3); overflow: hidden } html[data-look=classic] .ai-w-in, html[data-look=classic] .ai-w-l { border-radius: 9px }
 .ai-w-t { padding: 14px 17px 6px; max-height: min(52vh, 560px); overflow: auto; overscroll-behavior: contain } .ai-w-n { display: flex; align-items: center; gap: 8px; padding: 6px 17px; font-size: 13px; color: var(--mut) } .ai-w-n.bad { color: var(--ink); background: var(--bads) } .ai-w-n.bad > svg { color: var(--bad); flex: none }

@@ -2,9 +2,10 @@
 import { Component, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as KE, type ReactNode, type RefObject, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { autoUpdate, computePosition, flip, offset, shift, size, type Placement } from '@floating-ui/react'
-import { Check, ChevronLeft, ChevronRight, FileText, Loader2, Search, Table2, X } from 'lucide-react'
+import { Bot, Check, ChevronLeft, ChevronRight, FileText, Loader2, Search, Table2, X } from 'lucide-react'
 import type { Icon } from '../../shared/types.ts'
 import { fold } from '../../shared/engine.ts'
+import { isBot } from '../../shared/agents.ts'
 import { bump, person, S, toasts, untoast, useT, type Person } from './store.ts'
 import { L, rtl } from './i18n.ts'
 import { PICONS } from './picons.ts'
@@ -283,8 +284,11 @@ export const Spin = ({ size: s = 18 }: { size?: number }) => <Loader2 size={s} c
 export const Loading = () => <div className="loading"><Spin size={22} /></div>
 
 const initials = (n: string) => { const w = n.trim().split(/\s+/); const a = (w[0]?.[0] || '') + (w[1]?.[0] || ''); return /[a-z]/i.test(a) ? a.toUpperCase() : (w[0] || '').slice(0, 1) }
+/** An agent's own sign: its icon on a soft square, so that nobody takes it for a person. */
+export const BotPic = ({ icon, s = 22, cls, tip }: { icon?: any; s?: number; cls?: string; tip?: string }) => <span className={cx('av is-bot', cls)} style={{ width: s, height: s, borderRadius: Math.max(4, s * 0.3) }} data-tip={tip}>{icon ? <PIcon icon={icon} s={Math.round(s * 0.64)} /> : <Bot size={Math.round(s * 0.62)} strokeWidth={1.9} />}</span>
 export function Face({ id, p, s = 22, tip = true, cls }: { id?: string | null; p?: Person; s?: number; tip?: boolean; cls?: string }) {
   const u = p || person(id)
+  if (u?.bot || (!u && isBot(id))) return <BotPic icon={u?.icon} s={s} cls={cls} tip={tip ? u?.name : undefined} />
   const st: CSSProperties = { width: s, height: s, fontSize: Math.max(8, s * 0.42), background: u?.avatar ? undefined : (u?.color || '#a79f96') }
   return <span className={cx('av', cls)} style={st} data-tip={tip ? u?.name : undefined}>{u?.avatar ? <img src={u.avatar} alt="" /> : initials(u?.name || '؟')}</span>
 }
@@ -314,6 +318,8 @@ export function Grow({ value, onChange, className, ...p }: any) {
   useLayoutEffect(() => { const e = r.current!; e.style.height = '0'; e.style.height = e.scrollHeight + 'px' }, [value])
   return <textarea ref={r} rows={1} dir="auto" className={cx('grow', className)} value={value} onChange={onChange} {...p} />
 }
+/** Puts other text in a box together with the place to go on writing, so that what is typed at once after it lands where it should. */
+export const retype = (e: HTMLTextAreaElement, v: string, a: number, b = a) => { e.focus(); e.value = v; e.setSelectionRange(a, b) }
 export function useOutside(ref: RefObject<Element | null>, f: () => void) {
   useEffect(() => { const d = (e: PointerEvent) => { const t = e.target as Element; if (ref.current && !ref.current.contains(t) && !t.closest?.('[data-pop],.veil')) f() }; addEventListener('pointerdown', d, true); return () => removeEventListener('pointerdown', d, true) })
 }
@@ -372,4 +378,7 @@ addEventListener('keydown', (e) => { if (!e.repeat) moved = true }, true)
 export const meant = () => moved || performance.now() - front > 500
 export const useUi = () => { const [, r] = useState(0); return () => r((n) => n + 1) }
 export function Seg<T extends string>({ value, set, list }: { value: T; set: (v: T) => void; list: [T, ReactNode][] }) { return <div className="seg" role="tablist">{list.map(([k, t]) => <button type="button" role="tab" aria-selected={k === value} key={k} className={cx(k === value && 'on')} onClick={() => set(k)}>{t}</button>)}</div> }
-export const people = () => [...S.people.values()].filter((p) => !p.off)
+/** Who can be chosen: people whose account is open. Agents are in a list of their own. */
+export const people = () => [...S.people.values()].filter((p) => !p.off && !p.bot)
+/** Agents this person can call at this moment. */
+export const bots = () => [...S.bots.values()].filter((b) => b.on && b.call && !b.gone).sort((a, b) => a.name.localeCompare(b.name))

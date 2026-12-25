@@ -3,7 +3,7 @@ import { parse } from 'parse5'
 import type { DateVal } from '../shared/types.ts'
 import { walkDoc, type J } from '../shared/schema.ts'
 import { all } from './db.ts'
-import { can, levelFor, need, needRole } from './access.ts'
+import { can, Deny, levelFor, need, roleIn } from './access.ts'
 import { given } from './data.ts'
 import { inTrash, pages } from './store.ts'
 import { appendBlocks, readDoc } from './docs.ts'
@@ -72,7 +72,7 @@ def({
   /** Rows given to this person that are not finished yet, nearest date first. */
   'home.mine': (c, a) => {
     const ws = str(a.ws, 40)
-    needRole(c.uid, ws)
+    if (!roleIn(c.uid, ws)) throw new Deny('no_access')
     const out: { id: string; icon: any; title: string; status: any; due: DateVal | null; dbTitle: string; et: number }[] = []
     for (const t of given(c.uid, ws)) {
       const st = t.props.find((p) => p.type === 'status'), box = st ? null : t.props.find((p) => p.type === 'checkbox'), due = t.props.find((p) => p.type === 'date')

@@ -3,14 +3,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Building2, CalendarClock, ChevronDown, Copy, ExternalLink, EyeOff, Globe, KeyRound, Link2, Lock, Mail, Split, Trash2, Users, X } from 'lucide-react'
 import type { Level, PubCfg } from '../../shared/types.ts'
 import { call, copyText } from './api.ts'
-import { count, L, when } from './i18n.ts'
+import { count, iso, L, when } from './i18n.ts'
 import { isAdmin, isGuest, nameOf, oops, person, putPage, S, toast, tryIt, UNTITLED, useT, refOf } from './store.ts'
 import { cx, Face, Grow, Ib, Loading, Menu, menu, people, PIcon, pop, Seg, Spin, Sw, touch, type Anchor, type Item } from './ui.tsx'
 import { fold } from '../../shared/engine.ts'
 import { coverStyle, DatePick } from './pickers.tsx'
 import { copyLink, spaceIcon } from './actions.tsx'
 import { levelName } from './spaces.tsx'
-import { openPage } from './route.ts'
+import { agentPath, go, openPage } from './route.ts'
 
 export function sharePop(a: Anchor, id: string, tab: 'share' | 'web' = 'share') { pop(a, () => <Share id={id} start={tab} />, { w: 470, side: 'bottom-end', id: 'share' }) }
 const WHAT: Record<string, () => string> = { full: () => L('يعدل ويعلق ويشارك الصفحة مع غيره', 'Edit, comment and share with others'), edit: () => L('يعدل ويعلق', 'Edit and comment'), content: () => L('يعدل الصفوف من غير ما يغير شكل الجدول', 'Edit rows, but not columns or views'), comment: () => L('يقرا ويكتب تعليقات', 'Read and comment'), view: () => L('يقرا بس', 'Read only') }
@@ -55,6 +55,7 @@ function Share({ id, start }: { id: string; start: 'share' | 'web' }) {
           <LevelB now={d.space.settings.member || 'full'} off={!full} list={levels(db)} set={(l) => set({ kind: 'space', sid: d.space.id, level: l })} /></div>}
         {d.invites.map((i: any) => <div className="who" key={i.email}><span className="tile big30"><Mail size={15} /></span><div className="sp"><b className="ltr ell">{i.email}</b><small>{L('الدعوة مستنية', 'Invitation pending')}</small></div><span className="mut lv-t">{levelName(i.level)}</span></div>)}
       </div>
+      <Crew id={id} />
       <h5 className="sh-s">{L('الوصول العام', 'General access')}</h5>
       <div className="who"><span className={cx('tile', 'big30', open === 'link' && 'web')}>{open === 'link' ? <Globe size={16} /> : open === 'ws' ? <Building2 size={16} /> : <Lock size={15} />}</span>
         <div className="sp"><button className="sh-o" disabled={!full} onClick={(e) => menu(e.currentTarget, [
@@ -68,6 +69,14 @@ function Share({ id, start }: { id: string; start: 'share' | 'web' }) {
       <footer className="sh-f">{isAdmin() || full ? <span className="sp" /> : <span className="sp mut">{L('عشان تشارك الصفحة محتاج تحكم كامل.', 'You need full access to share this page.')}</span>}<button className="btn sm" onClick={() => copyLink(id)}><Link2 size={15} />{L('انسخ اللينك', 'Copy link')}</button></footer>
     </>}
   </div>
+}
+
+/** Agents that can reach the page, so that nobody shares it without knowing. Those of other people stay without a link. */
+function Crew({ id }: { id: string }) {
+  const [l, setL] = useState<any[]>([]), [all, setAll] = useState(false)
+  useEffect(() => { if (!isGuest() && S.me?.id) call('agent.here', { page: id }).then(setL).catch(() => {}) }, [id])
+  if (!l.length) return null
+  return <><h5 className="sh-s">{L('مساعدين بيوصلوا للصفحة دي', 'Agents that can reach this page')}</h5><div className="sh-l">{(all ? l : l.slice(0, 3)).map((a) => { const mine = S.bots.has(a.id) || isAdmin(), in1 = <><Face id={a.id} s={30} tip={false} /><div className="sp"><b className="ell"><bdi>{a.name}</bdi></b><small>{L(`بصلاحيات ${iso(nameOf(a.by))}`, `With the access of ${iso(nameOf(a.by))}`)}{!a.on && L('، ومتوقف', ', switched off')}</small></div><span className="mut lv-t">{levelName(a.level)}</span></>; return mine ? <button className="who" key={a.id} onClick={() => go(agentPath(a.id))}>{in1}</button> : <div className="who" key={a.id}>{in1}</div> })}{!all && l.length > 3 && <button className="lnk sh-m" onClick={() => setAll(true)}>{L(`كمان ${l.length - 3}`, `${l.length - 3} more`)}</button>}</div></>
 }
 
 /* ---------- inviting ---------- */

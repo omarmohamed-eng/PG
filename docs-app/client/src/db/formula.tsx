@@ -8,7 +8,7 @@ import { GROUPS, type Fn } from '../../../shared/fnwords.ts'
 import { call } from '../api.ts'
 import { oops, S, UNTITLED } from '../store.ts'
 import { errText, L } from '../i18n.ts'
-import { cx, keys, pop, Spin, type Anchor } from '../ui.tsx'
+import { cx, keys, pop, retype, Spin, type Anchor } from '../ui.tsx'
 import { aiOn } from '../aistore.ts'
 import { Fv } from './cells.tsx'
 import { rowOf, setProp } from './core.tsx'
@@ -79,8 +79,7 @@ export function Formula({ db, p, row, close, value, save, vars }: { db: string; 
     const op = x.fn && ['and', 'or', 'not'].includes(x.fn[0])
     const t = x.p ? `prop("${x.p.name.replace(/(["\\])/g, '\\$1')}")` : op ? x.fn![0] + ' ' : x.fn![0] + '()'
     const n = src.slice(0, from) + t + src.slice(to), at = from + t.length - (x.fn && !op && !['now', 'today', 'pi', 'e', 'id'].includes(x.fn[0]) ? 1 : 0)
-    setSrc(n); setWord(null)
-    requestAnimationFrame(() => { e.focus(); e.setSelectionRange(at, at) })
+    retype(e, n, at); setSrc(n); setWord(null)
   }
   const bad = out?.err
   const done = async () => { if (bad) return; if (save) { save(src.trim()); close(); return } if (src.trim() === first.trim() || (await setProp(db, p!.id, { formula: { src: src.trim() } }))) close() }
@@ -88,14 +87,14 @@ export function Formula({ db, p, row, close, value, save, vars }: { db: string; 
     if (e.key === 'Escape') return
     e.stopPropagation()
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); done(); return }
-    if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); if (word && cur) put(cur); else { const t = e.currentTarget, at = t.selectionStart; setSrc(src.slice(0, at) + '  ' + src.slice(t.selectionEnd)); requestAnimationFrame(() => t.setSelectionRange(at + 2, at + 2)) } return }
+    if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); if (word && cur) put(cur); else { const t = e.currentTarget, at = t.selectionStart, n = src.slice(0, at) + '  ' + src.slice(t.selectionEnd); retype(t, n, at + 2); setSrc(n) } return }
     if (word && flat.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); const i = flat.findIndex((x) => x === cur || (x.p ? x.p.id === cur?.p?.id : x.fn === cur?.fn)); setPick(flat[(i + (e.key === 'ArrowDown' ? 1 : -1) + flat.length) % flat.length]); return }
     if (word && cur && e.key === 'Enter' && !e.shiftKey && word.q.length > 0 && (cur.p ? fold(cur.p.name) !== f || /prop\(/.test(src.slice(word.from, word.to)) : cur.fn![0] !== word.q)) { e.preventDefault(); put(cur); return }
     // Brackets and quotes close themselves, and typing the closing one steps over it.
     const t = e.currentTarget, a = t.selectionStart, b = t.selectionEnd, pair = ({ '(': ')', '[': ']', '"': '"' } as Record<string, string>)[e.key]
     if ([')', ']', '"'].includes(e.key) && a === b && src[a] === e.key) { e.preventDefault(); t.setSelectionRange(a + 1, a + 1); look(src, a + 1); return }
-    if (pair && !(e.key === '"' && /[\w"]$/.test(src.slice(0, a)) && a === b)) { e.preventDefault(); const n = src.slice(0, a) + e.key + src.slice(a, b) + pair + src.slice(b); setSrc(n); requestAnimationFrame(() => { t.setSelectionRange(a + 1, b + 1); look(n, a + 1) }) }
-    if (e.key === 'Backspace' && a === b && a > 0 && ['()', '[]', '""'].includes(src.slice(a - 1, a + 1))) { e.preventDefault(); const n = src.slice(0, a - 1) + src.slice(a + 1); setSrc(n); requestAnimationFrame(() => { t.setSelectionRange(a - 1, a - 1); look(n, a - 1) }) }
+    if (pair && !(e.key === '"' && /[\w"]$/.test(src.slice(0, a)) && a === b)) { e.preventDefault(); const n = src.slice(0, a) + e.key + src.slice(a, b) + pair + src.slice(b); retype(t, n, a + 1, b + 1); setSrc(n); look(n, a + 1) }
+    if (e.key === 'Backspace' && a === b && a > 0 && ['()', '[]', '""'].includes(src.slice(a - 1, a + 1))) { e.preventDefault(); const n = src.slice(0, a - 1) + src.slice(a + 1); retype(t, n, a - 1); setSrc(n); look(n, a - 1) }
   }
   useEffect(() => { list.current?.querySelector('.mi.at')?.scrollIntoView({ block: 'nearest' }) }, [cur])
   const r = row ? rowOf(db, row) : null

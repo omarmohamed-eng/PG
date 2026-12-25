@@ -23,6 +23,8 @@ export type AgentWhen =
 /** Steps others would notice, or that lose something. An agent working alone may take only the ones it was allowed. */
 export const MAYS = ['tell', 'comment', 'many', 'trash', 'values', 'columns', 'move'] as const
 export type May = (typeof MAYS)[number]
+/** Up to this many rows are changed in one step without a word. */
+export const MANY_ROWS = 25
 
 export interface AgentConf {
   /** One line for the people who may call it. */
@@ -46,6 +48,8 @@ export interface Agent extends AgentCard, Omit<AgentConf, 'about' | 'open' | 'pl
   ws: string; mine: boolean
   places: (AgentPlace & { title: string; icon?: Icon; kind?: 'page' | 'db'; /** What its owner may do there, which is the most the agent can do. */ most: Level })[]
   ct: number; et: number; last: number | null; next: number | null; spent: number; busy: boolean
+  /** Searching the web is allowed in this workspace. */
+  net: boolean
   /** Why it does not work at the moment, or what went wrong the last time. */
   stop: string | null; err: string | null
 }

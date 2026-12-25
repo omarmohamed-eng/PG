@@ -541,3 +541,11 @@ test('a column kept from somebody stays kept in formulas, rollups, steps, previe
   assert.match(heard[2], /very-secret/)
   hook.close()
 })
+test('a guest finds what carries their name on the first page, as far as it is open to them', async () => {
+  const db = await boss.call('page.create', { ws: boss.ws, parent: null, space: (await boss.call('boot')).spaces[0].id, kind: 'db', title: 'Visits', props: [{ id: 'who', name: 'Who', type: 'person' }, { id: 'when', name: 'When', type: 'date' }] })
+  const a = await boss.call('row.add', { db: db.id, title: 'Open to the guest', props: { who: [guest.id], when: { s: '2027-01-04' } } }), b = await boss.call('row.add', { db: db.id, title: 'Closed', props: { who: [guest.id], when: { s: '2027-01-05' } } })
+  await boss.call('share.set', { id: a.id, kind: 'user', sid: guest.id, level: 'view' })
+  const l = (await guest.call('home.mine', { ws: guest.ws })).map((x: any) => x.title)
+  assert.ok(l.includes('Open to the guest'), 'their row is there'); assert.ok(!l.includes('Closed'), b.id)
+  await refused(() => new Person(app.base).call('home.mine', { ws: guest.ws }), 'sign_in')
+})

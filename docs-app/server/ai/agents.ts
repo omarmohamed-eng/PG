@@ -243,7 +243,8 @@ function eventFor(j: Job, d: Due): string | null {
 /* ---------- what becomes of it ---------- */
 /** A report without the signs of Markdown, with links by name. */
 const plain = (md: string) => md.replace(/\u27e6\d+\u27e7/g, '').replace(/^#{1,6}\s+/gm, '').replace(/(\*\*|__)(.+?)\1/g, '$2').replace(/`([^`\n]+)`/g, '$1').replace(/^\s*[*+]\s+/gm, '- ').replace(/\n{3,}/g, '\n\n').trim()
-const unlinked = (s: string) => s.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, '$1')
+/** Words alone, for places that show no links. */
+export const unlinked = (s: string) => s.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, '$1')
 /** The same as the parts of a comment: pages and people become what they are elsewhere in the app. */
 function parts(c: Api, md: string): any[] {
   const s = plain(md).slice(0, 4500), out: any[] = []

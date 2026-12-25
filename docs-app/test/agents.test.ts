@@ -336,6 +336,25 @@ test('steps that others notice wait for permission given beforehand, and nobody 
   await boss.call('agent.drop', { id: a.id })
 })
 
+test('how deep an agent thinks is its own setting, also in a conversation. Its report reads as words, without addresses', async () => {
+  const p = await page(boss, 'خطة الفرع'), a = await make(boss, { deep: true, places: [{ k: 'page', id: p.id, level: 'view' }] })
+  const says = async (text: string, chat?: string) => {
+    const seen = plays([], `شوف [خطة الفرع](/p/${p.id}).`), r = await boss.call('ai.send', { ws: boss.ws, agent: a.id, chat, text })
+    for (let i = 0; i < 100 && (await boss.call('ai.chat', { id: r.chat.id })).chat.live; i++) await nap(20)
+    return { id: r.chat.id, effort: seen[0].body.output_config.effort }
+  }
+  const one = await says('إيه الجديد؟')
+  assert.equal(one.effort, 'high')
+  await boss.call('agent.set', { id: a.id, deep: false })
+  assert.equal((await says('وبعدين؟', one.id)).effort, 'medium')
+  plays([], `شوف [خطة الفرع](/p/${p.id}).`)
+  await boss.call('agent.run', { id: a.id })
+  for (let i = 0; i < 150 && (await boss.call('agent.get', { id: a.id })).busy !== false; i++) await nap(20)
+  const r = (await runs(boss, a.id)).find((x: any) => x.cause.k === 'hand')
+  assert.equal(r.text, 'شوف خطة الفرع.')
+  await boss.call('agent.drop', { id: a.id })
+})
+
 test('columns kept from its owner, and columns nobody may change, are the same for an agent', async () => {
   const t = await table(boss, 'مرتبات'), pay = t.col('الراتب').id, st = t.col('الحالة').id, row = await t.add('سارة', { [pay]: 900 })
   await boss.call('prop.set', { db: t.id, id: pay, patch: { access: { view: [boss.id], edit: [boss.id] } } })

@@ -70,7 +70,7 @@ export function LeafValue({ x, f, set, wide }: { x: Pick<Vw, 'props' | 'd' | 'db
   }
   if (['in', 'not_in', 'all'].includes(f.c)) {
     const l: string[] = Array.isArray(v) ? v : v ? [v] : []
-    const pick = (close: () => void) => p.type === 'relation' ? <RelPick db={x.db} p={{ ...p, relation: { ...p.relation!, limit: 0 } }} value={l} set={(n) => set({ ...f, v: n })} close={close} plain /> : ['person', 'created_by', 'edited_by'].includes(p.type) || k === 'person' ? <PeoplePick value={l} set={(n) => set({ ...f, v: n })} close={close} me /> : <Choices p={p} l={l} set={(n) => set({ ...f, v: n })} />
+    const pick = (close: () => void) => p.type === 'relation' ? <RelPick db={x.db} p={{ ...p, relation: { ...p.relation!, limit: 0 } }} value={l} set={(n) => set({ ...f, v: n })} close={close} plain /> : ['person', 'created_by', 'edited_by'].includes(p.type) || k === 'person' ? <PeoplePick value={l} set={(n) => set({ ...f, v: n })} close={close} me crew /> : <Choices p={p} l={l} set={(n) => set({ ...f, v: n })} />
     if (wide) return <div className="lv-in">{pick(() => {})}</div>
     return <button className="btn sm line wide" onClick={(e) => pop(e.currentTarget, pick, { w: 260 })}><span className="ell">{l.length ? leafText(x, { ...f, c: 'in' }) : L('اختار', 'Choose')}</span><ChevronDown size={14} /></button>
   }

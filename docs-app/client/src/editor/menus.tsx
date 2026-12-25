@@ -11,7 +11,7 @@ import { fold } from '../../../shared/engine.ts'
 import { call, copyText } from '../api.ts'
 import { keyOf, L, lang, rtl } from '../i18n.ts'
 import { env, oops, putPage, refOf, S, toast, tryIt, UNTITLED, useT } from '../store.ts'
-import { cx, Face, Ib, keys, Menu, menu, people, PIcon, pop, touch, type Anchor, type Item } from '../ui.tsx'
+import { bots, cx, Face, Ib, keys, Menu, menu, people, PIcon, pop, touch, type Anchor, type Item } from '../ui.tsx'
 import { colorItems, findEmos, loadEmos, PagePick, pickIcon, readDate } from '../pickers.tsx'
 import { urlOf } from '../actions.tsx'
 import { go, openPage, pagePath } from '../route.ts'
@@ -250,6 +250,7 @@ async function atRows(ed: Ed, q: string, k: '@' | '['): Promise<Row[]> {
     if (d || rem) { const s = d ? (d.length > 10 ? d : d + 'T09:00') : today(1) + 'T09:00'; out.push({ id: 'rem', icon: <Clock />, text: L('فكرني ', 'Remind me ') + fmtDate({ s }, e.now, lang), run: put(mentionDate({ s, rem: '0m' })) }) }
     const ps = people().filter((p) => !f || fold(p.name).split(' ').some((w) => w.startsWith(f)) || fold(p.name).includes(f)).slice(0, f ? 8 : 5)
     ps.forEach((p, i) => out.push({ id: p.id, icon: <Face id={p.id} s={20} tip={false} />, text: p.name, head: i ? undefined : L('ناس', 'People'), run: put(schema.nodes.mention.create({ k: 'user', id: p.id, text: p.name, uid: bid() })) }))
+    bots().filter((b) => !f || fold(b.name).includes(f)).slice(0, f ? 6 : 3).forEach((b, i) => out.push({ id: b.id, icon: <Face id={b.id} s={20} tip={false} />, text: b.name, desc: b.about || undefined, head: i ? undefined : L('مساعدين', 'Agents'), run: put(schema.nodes.mention.create({ k: 'user', id: b.id, text: b.name, uid: bid() })) }))
   }
   const r = S.ws ? await call('search', { ws: S.ws.id, q, titles: true, plain: true, n: 12 }).catch(() => ({ list: [] })) : { list: [] }
   r.list.filter((p: any) => p.id !== ed.id).slice(0, k === '[' ? 12 : 7).forEach((p: any, i: number) => out.push({ id: p.id, icon: <PIcon icon={p.icon} kind={p.kind} s={18} />, text: p.title || UNTITLED(), desc: (p.crumbs || []).map((x: string) => x || UNTITLED()).join(' / ') || undefined, head: i ? undefined : L('صفحات', 'Pages'), run: put(schema.nodes.mention.create({ k: p.kind === 'db' ? 'db' : 'page', id: p.id, text: p.title, uid: bid() })) }))

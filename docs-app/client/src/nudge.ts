@@ -1,8 +1,8 @@
 // A new line in the inbox, made known: a notification from the device while the app is out of sight, and a soft sound.
 import { call } from './api.ts'
 import { lang, rtl } from './i18n.ts'
-import { noteText } from './inbox.tsx'
-import { go, openPage } from './route.ts'
+import { noteBody, noteText, openNote } from './inbox.tsx'
+import { go } from './route.ts'
 import { bump, S } from './store.ts'
 
 export function nudge(n: any) {
@@ -10,12 +10,12 @@ export function nudge(n: any) {
   if (p.sound) ding()
   if (!p.desk || !('Notification' in window) || Notification.permission !== 'granted' || document.hasFocus()) return
   try {
-    const x = new Notification(noteText(n), { body: [n.title, n.data.text].filter(Boolean).join('\n').slice(0, 240), icon: '/icon-192.png', tag: n.id, lang, dir: rtl() ? 'rtl' : 'ltr', silent: !!p.sound })
+    const x = new Notification(noteText(n), { body: [n.title, noteBody(n)].filter(Boolean).join('\n').slice(0, 240), icon: '/icon-192.png', tag: n.id, lang, dir: rtl() ? 'rtl' : 'ltr', silent: !!p.sound })
     x.onclick = () => {
       window.focus()
       x.close()
       call('notif.set', { ws: S.ws.id, ids: [n.id], read: true }).then((r) => { S.unread = r.unread; bump('inbox') }).catch(() => {})
-      if (n.page) openPage(n.page, null, { block: n.data.block, thread: n.data.thread }); else go('/inbox')
+      if (!openNote(n, null)) go('/inbox')
     }
   } catch { /* Phones take these from installed apps only. */ }
 }

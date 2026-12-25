@@ -1,17 +1,19 @@
 // The assistant: a page of its own with every conversation, and a panel beside the open page.
 import './css/ai.css'
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Brain, ChevronDown, Copy, CornerUpRight, Eye, FilePlus2, FileText, Folder, Globe, History, Key, ListChecks, Maximize2, MessageSquare, Mic, MicOff, MoreHorizontal, PanelRight, Paperclip, PencilLine, Plus, RefreshCw, RotateCcw, Search, Sparkles, SquarePen, Table2, TextQuote, Trash2, TriangleAlert, Undo2, Users, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Brain, ChevronDown, Copy, CornerUpRight, Eye, FilePlus2, FileText, Folder, Globe, History, Key, ListChecks, Maximize2, MessageSquare, Mic, MicOff, MoreHorizontal, PanelRight, Paperclip, PencilLine, Plus, RefreshCw, RotateCcw, Search, Send, Sparkles, SquarePen, Table2, TextQuote, Trash2, TriangleAlert, Undo2, Users, X, Zap } from 'lucide-react'
 import type { AiChat, AiPart, AiRef, AiSrc, AiStep, AiTurn } from '../../shared/ai.ts'
 import { call, pickFiles, upload } from './api.ts'
 import { ago, count, errText, fname, L, size } from './i18n.ts'
-import { bump, did, isAdmin, oops, putPage, refOf, S, toast, tryIt, UNTITLED, useT } from './store.ts'
-import { ask, askText, cx, Grow, Ib, Loading, menu, PIcon, pop, Safe, Spin, touch, useSize, type Item } from './ui.tsx'
+import { bump, did, isAdmin, isGuest, nameOf, oops, putPage, refOf, S, toast, tryIt, UNTITLED, useT } from './store.ts'
+import { ask, askText, cx, Face, Grow, Ib, Loading, menu, PIcon, pop, retype, Safe, Seg, Spin, touch, useSize, type Item } from './ui.tsx'
 import { go, openPage, pagePath, queryOf, setQuery, useRoute } from './route.ts'
 import { PagePick } from './pickers.tsx'
 import { apart, copyAnswer, lean, TextV } from './aitext.tsx'
 import { aiOn, beside, clearDraft, draftOf, how, list, loadList, put, useTalk, type Draft } from './aistore.ts'
 import { canHear, listen, type Ear } from './voice.ts'
+import { sayCause } from './agentwords.tsx'
+import { agentPath } from './route.ts'
 import type { Ed } from './editor/ed.ts'
 
 /* ---------- what a step says ---------- */
@@ -33,16 +35,19 @@ const W: Record<string, Words> = {
   add_comment: [MessageSquare, 'بكتب تعليق على', 'كتبت تعليق على', 'Commenting on', 'Commented on'],
   move_page: [CornerUpRight, 'بنقل', 'نقلت', 'Moving', 'Moved'],
   move_to_trash: [Trash2, 'بنقل للمهملات', 'نقلت للمهملات', 'Moving to the trash', 'Moved to the trash'],
+  send_note: [Send, 'ببعت رسالة لـ', 'بعت رسالة لـ', 'Writing to', 'Wrote to'],
 }
 const BACK: Words = [RotateCcw, 'برجّع من المهملات', 'رجّعت من المهملات', 'Restoring', 'Restored']
 /** Steps that only read. They are folded into one line once the answer goes on. */
 const READS = new Set(['search', 'fetch', 'list_pages', 'get_database', 'query_database', 'list_comments', 'list_people'])
-const WANT: Record<string, [string, string]> = { trash: ['عايز أنقل للمهملات', 'I would like to move to the trash'], comment: ['عايز أكتب تعليق على', 'I would like to comment on'], many: ['عايز أعدّل', 'I would like to update'], columns: ['عايز أمسح أعمدة من', 'I would like to remove columns from'], values: ['عايز أغيّر أعمدة في', 'I would like to change columns of'], move: ['عايز أنقل', 'I would like to move'] }
+const WANT: Record<string, [string, string]> = { trash: ['عايز أنقل للمهملات', 'I would like to move to the trash'], comment: ['عايز أكتب تعليق على', 'I would like to comment on'], many: ['عايز أعدّل', 'I would like to update'], columns: ['عايز أمسح أعمدة من', 'I would like to remove columns from'], values: ['عايز أغيّر أعمدة في', 'I would like to change columns of'], move: ['عايز أنقل', 'I would like to move'], tell: ['عايز أبعت رسالة لـ', 'I would like to write to'] }
 const WHY: Record<string, [string, string]> = {
   trash: ['هتفضل في المهملات وتقدر ترجّعها من هناك.', 'They stay in the trash, where you can restore them.'], comment: ['التعليق هيظهر باسمك، وهيوصل للي متابعين الصفحة.', 'It appears under your name, and people who follow the page are told.'],
-  many: ['ده تعديل على صفوف كتير مرة واحدة.', 'This changes many rows at once.'], columns: ['القيم اللي في الأعمدة دي هتتمسح معاها.', 'The values in these columns go with them.'], values: ['فيه قيم موجودة ممكن تضيع مع التغيير ده.', 'Some values that are there now may be lost.'], move: ['مكانها الجديد بيشوفه ناس مختلفة.', 'Different people can see the new place.'],
+  many: ['ده تعديل على صفوف كتير مرة واحدة.', 'This changes many rows at once.'], columns: ['القيم اللي في الأعمدة دي هتتمسح معاها.', 'The values in these columns go with them.'], values: ['فيه قيم موجودة ممكن تضيع مع التغيير ده.', 'Some values that are there now may be lost.'], move: ['مكانها الجديد بيشوفه ناس مختلفة.', 'Different people can see the new place.'], tell: ['هتوصلهم في الوارد باسمي.', 'It reaches their inbox under my name.'],
 }
 const WHAT: Record<string, [string, string]> = { title: ['العنوان', 'title'], icon: ['الأيقونة', 'icon'], cover: ['الغلاف', 'cover'], text: ['النص', 'text'], values: ['الأعمدة', 'columns'] }
+/** Steps whose words are shown: other people read them. */
+const SAYS = new Set(['add_comment', 'send_note'])
 const rowsN = (n = 0) => count(n, ['صف واحد', 'صفين', 'صفوف', 'صف'], ['row', 'rows'])
 
 export function RefB({ r }: { r: AiRef }) {
@@ -68,6 +73,7 @@ function StepWords({ p }: { p: AiStep }): ReactNode {
     case 'update_database': return <>{verb} <Refs p={p} />{!!p.what?.length && <span className="mut"> · {p.what.slice(0, 5).join(L('، ', ', '))}</span>}</>
     case 'create_page': case 'create_database': return <>{verb} <Refs p={p} />{(p.to || done) && <> {L('في', 'in')} <Place r={p.to || { id: '', title: '' }} /></>}</>
     case 'move_page': return <>{verb} <Refs p={p} /> {L('لـ', 'to')} {p.to && <Place r={p.to} />}</>
+    case 'send_note': return <>{verb}{p.what?.length ? <bdi className="ai-b">{p.what.slice(0, 3).join(L('، ', ', '))}</bdi> : L('حد في الفريق', ' somebody in the team')}{(p.what?.length || 0) > 3 && <span className="mut num"> +{p.what!.length - 3}</span>}{!!p.on?.length && <> {L('عن', 'about')} <Refs p={p} /></>}</>
     default: return <>{verb} <Refs p={p} /></>
   }
 }
@@ -115,7 +121,7 @@ function Act({ p, chat, turn }: { p: AiStep; chat: string; turn: string }) {
   const say = async (ok: string) => { setBusy(true); await tryIt(call('ai.answer', { chat, id: p.id, ok })); setBusy(false) }
   if (p.st === 'ask') return <div className="ai-ask">
     <div className="ai-ask-h"><span className="im-t c-orange"><I size={16} /></span><div className="sp"><b><StepWords p={p} /></b>{p.why && WHY[p.why] && <small>{L(...WHY[p.why])}</small>}</div></div>
-    {p.op === 'add_comment' && p.q && <blockquote dir={lean(p.q)}>{p.q}</blockquote>}
+    {SAYS.has(p.op) && p.q && <blockquote dir={lean(p.q)}>{p.q}</blockquote>}
     <div className="row wrap"><button className="btn sm main" disabled={busy} onClick={() => say('yes')}>{L('نفّذ', 'Allow')}</button><button className="btn sm" disabled={busy} onClick={() => say('no')}>{L('لأ', "Don't")}</button><span className="sp" /><button className="btn sm ghost" disabled={busy} onClick={() => say('all')}>{L('وافق على النوع ده في المحادثة كلها', 'Allow this kind for the whole chat')}</button></div>
   </div>
   const wait = p.st === 'prep' || p.st === 'run'
@@ -126,7 +132,7 @@ function Act({ p, chat, turn }: { p: AiStep; chat: string; turn: string }) {
       {p.st === 'bad' && <small className="bad-t">{L('ماظبطتش', 'This did not work')}</small>}
       {p.st === 'no' && <small>{L('ماتنفذتش', 'Not done')}</small>}
       {!!p.undone && <small>{L('اتراجع عنها', 'Undone')}</small>}
-      {p.op === 'add_comment' && p.st === 'ok' && p.q && <small dir={lean(p.q)} className="ell2">{p.q}</small>}</div>
+      {SAYS.has(p.op) && p.st === 'ok' && p.q && <small dir={lean(p.q)} className="ell2">{p.q}</small>}</div>
     {p.undo && !p.undone && p.st === 'ok' && <button className="btn sm ghost" disabled={busy} onClick={back}>{busy ? <Spin size={14} /> : <Undo2 size={14} className="flip2" />}{L('تراجع', 'Undo')}</button>}
   </div>
 }
@@ -171,7 +177,8 @@ async function toNew(title: string, s: string) {
 const aboutOf = (t?: AiTurn) => t?.parts.find((p) => p.k === 'about')?.on.map((r) => r.id).join() || ''
 const Question = memo(function Question({ t, was }: { t: AiTurn; /** What the question before was about: said again only when it changes. */ was: string }) {
   const [all, setAll] = useState(false), text = words(t), long = text.length > 900 || text.split('\n').length > 14
-  const files = t.parts.filter((p) => p.k === 'file'), sel = t.parts.find((p) => p.k === 'sel'), on = aboutOf(t) === was ? undefined : t.parts.find((p) => p.k === 'about')
+  const files = t.parts.filter((p) => p.k === 'file'), sel = t.parts.find((p) => p.k === 'sel'), on = aboutOf(t) === was ? undefined : t.parts.find((p) => p.k === 'about'), from = t.parts.find((p) => p.k === 'cause')
+  if (from) return <div className="ai-from"><Zap size={14} /><div><span>{sayCause({ ...from.c, on: null })}{from.c.k === 'assign' && from.c.s && <> · <bdi>{from.c.s}</bdi></>}</span>{from.c.on && <RefB r={from.c.on} />}{from.c.s && from.c.k !== 'assign' && <blockquote dir={lean(from.c.s)}>{from.c.s}</blockquote>}</div><small className="dim">{ago(t.ct)}</small></div>
   return <article className="ai-q">
     {on && <div className="ai-on">{on.on.map((r) => <RefB key={r.id} r={r} />)}</div>}
     {!!files.length && <div className="ai-files">{files.map((f) => f.mime.startsWith('image/') ? <a key={f.url} href={f.url} target="_blank" rel="noopener"><img src={f.url} alt={f.name} /></a> : <a key={f.url} className="chip" href={f.url} target="_blank" rel="noopener"><Paperclip size={13} /><bdi className="ell">{fname(f.name)}</bdi></a>)}</div>}
@@ -183,7 +190,7 @@ const Question = memo(function Question({ t, was }: { t: AiTurn; /** What the qu
 
 /* ---------- the box to write in ---------- */
 let nf = 0
-function Box({ k, id, page, ed, live, open, auto }: { k: string; id: string; page?: string; ed?: Ed | null; live: boolean; open: (id: string) => void; auto?: boolean }) {
+function Box({ k, id, page, ed, live, open, auto, bot }: { k: string; id: string; page?: string; ed?: Ed | null; live: boolean; open: (id: string) => void; auto?: boolean; /** The agent spoken to: what it may do and how deep it thinks are in its own settings. */ bot?: string }) {
   useT('aidraft'); useT('aihow'); useT(page ? 'page:' + page : 'none')
   const d = draftOf(k), [busy, setBusy] = useState(false), [q, setQ] = useState<{ q: string; at: number } | null>(null), [found, setFound] = useState<any[]>([]), [n, setN] = useState(0), [ear, setEar] = useState<Ear | null>(null), [now, setNow] = useState('')
   const box = useRef<HTMLFormElement>(null), hear = useRef<Ear | null>(null)
@@ -194,7 +201,7 @@ function Box({ k, id, page, ed, live, open, auto }: { k: string; id: string; pag
   useEffect(() => { if (!q) { setFound([]); return } let on = true; const h = setTimeout(() => call('search', { ws: S.ws.id, q: q.q, titles: true, plain: true, n: 7 }).then((r) => { if (on) { setFound(r.list); setN(0) } }).catch(() => {}), q.q ? 130 : 0); return () => { on = false; clearTimeout(h) } }, [q?.q])
   const look = (v: string, c: number) => { const m = /(^|[\s(])@([^@\n]{0,40})$/.exec(v.slice(0, c)); setQ(m ? { q: m[2], at: c - m[2].length - 1 } : null) }
   const attach = (p: any) => { const cur = draftOf(k); if (!cur.about.some((x) => x.id === p.id) && p.id !== page) set({ about: [...cur.about, { id: p.id, title: p.title, icon: p.icon, kind: p.kind }] }) }
-  const pick = (p: any) => { const e = ta(), c = e.selectionStart, t = p.title || UNTITLED(); attach(p); set({ text: d.text.slice(0, q!.at) + t + ' ' + d.text.slice(c) }); const at = q!.at + t.length + 1; setQ(null); setTimeout(() => { e.focus(); e.setSelectionRange(at, at) }) }
+  const pick = (p: any) => { const e = ta(), t = p.title || UNTITLED(), v = d.text.slice(0, q!.at) + t + ' ' + d.text.slice(e.selectionStart); attach(p); retype(e, v, q!.at + t.length + 1); set({ text: v }); setQ(null) }
   const add = async (l: File[]) => {
     for (const f of l.slice(0, 10)) {
       const x = { id: ++nf, name: f.name || 'image.png', mime: f.type, size: f.size, p: 0, pic: f.type.startsWith('image/') ? URL.createObjectURL(f) : undefined } as Draft['files'][0]
@@ -207,7 +214,7 @@ function Box({ k, id, page, ed, live, open, auto }: { k: string; id: string; pag
     if (!text.trim() && !d.files.length) return
     hear.current?.stop()
     setBusy(true)
-    const r = await tryIt(call('ai.send', { chat: id || undefined, ws: S.ws.id, text: text.trim(), files: d.files.map((f) => f.url), page: page && d.noPage !== page ? page : undefined, about: d.about.map((x) => x.id), sel: d.sel, may: how.may, deep: how.deep }))
+    const r = await tryIt(call('ai.send', { chat: id || undefined, ws: S.ws.id, text: text.trim(), files: d.files.map((f) => f.url), page: page && d.noPage !== page ? page : undefined, about: d.about.map((x) => x.id), sel: d.sel, ...(bot ? { agent: bot } : { may: how.may, deep: how.deep }) }))
     setBusy(false)
     if (!r) return
     d.files.forEach((f) => f.pic && URL.revokeObjectURL(f.pic))
@@ -232,15 +239,15 @@ function Box({ k, id, page, ed, live, open, auto }: { k: string; id: string; pag
       {d.files.map((f) => f.pic ? <span key={f.id} className={cx('ai-pic', !f.url && 'is-wait')} title={f.name}><img src={f.pic} alt={f.name} />{!f.url && <Spin size={16} />}<button type="button" aria-label={L('شيل', 'Remove')} onClick={() => set({ files: d.files.filter((x) => x.id !== f.id) })}><X size={12} /></button></span>
         : <span key={f.id} className="chip">{f.url ? <Paperclip size={13} /> : <Spin size={13} />}<bdi className="ell">{fname(f.name)}</bdi><small className="dim">{size(f.size)}</small><button type="button" className="x" aria-label={L('شيل', 'Remove')} onClick={() => set({ files: d.files.filter((x) => x.id !== f.id) })}><X size={13} /></button></span>)}
     </div>}
-    <Grow value={d.text} dir={lean(d.text) || (d.text ? 'auto' : undefined)} rows={1} placeholder={live ? L('استنى الرد، أو اكتب السؤال الجاي', 'Wait for the answer, or write the next question') : L('اسأل أو اطلب أي حاجة، و@ لاختيار صفحة', 'Ask or request anything, @ for a page')} onFocus={grab} onChange={(e: any) => { set({ text: e.target.value }); look(e.target.value, e.target.selectionStart) }} onBlur={() => setTimeout(() => setQ(null), 160)} onKeyDown={(e: any) => {
+    <Grow value={d.text} dir={lean(d.text) || (d.text ? 'auto' : undefined)} rows={1} placeholder={live ? L('استنى الرد، أو اكتب السؤال الجاي', 'Wait for the answer, or write the next question') : bot ? L(`اكتب لـ${nameOf(bot)}، و@ لاختيار صفحة`, `Write to ${nameOf(bot)}, @ for a page`) : L('اسأل أو اطلب أي حاجة، و@ لاختيار صفحة', 'Ask or request anything, @ for a page')} onFocus={grab} onChange={(e: any) => { set({ text: e.target.value }); look(e.target.value, e.target.selectionStart) }} onBlur={() => setTimeout(() => setQ(null), 160)} onKeyDown={(e: any) => {
       if (q && found.length) { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setN((n + (e.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length); return } if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(found[n]); return } if (e.key === 'Escape') { e.stopPropagation(); setQ(null); return } }
       if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !touch) { e.preventDefault(); if (can) send() }
     }} />
     {now && <p className="ai-now" dir={lean(now)}>{now}</p>}
     <div className="ai-bar">
       <Ib tip={L('ملف أو صفحة', 'File or page')} onClick={(e: any) => { const el = e.currentTarget; menu(el, [{ text: L('ارفع ملف أو صورة', 'Upload a file or picture'), desc: L('صور، PDF، Word، Excel، نص', 'Pictures, PDF, Word, Excel, text'), icon: <Paperclip />, f: async () => add(await pickFiles('', true)) }, { text: L('ضيف صفحة أو جدول', 'Add a page or database'), icon: <FileText />, f: () => setTimeout(() => pop(el, (close) => <PagePick close={close} pick={attach} skip={(x) => x.id === page} />, { w: 320 })) }], { w: 260 }) }}><Plus size={18} /></Ib>
-      <button type="button" className={cx('ai-tg', how.may && 'on')} data-tip={how.may ? L('يقدر يعمل صفحات ويعدّل فيها بصلاحياتك. كل تعديل ليه زرار تراجع.', 'It can make and change pages with your rights. Every change has an undo button.') : L('يقرا ويجاوب بس، من غير ما يغيّر حاجة.', 'It reads and answers, and changes nothing.')} aria-pressed={how.may} onClick={() => { how.may = !how.may }}>{how.may ? <PencilLine size={14} /> : <Eye size={14} />}<span>{how.may ? L('يقدر يعدّل', 'Can edit') : L('قراءة بس', 'Read only')}</span></button>
-      <button type="button" className={cx('ai-tg', how.deep && 'on')} data-tip={L('بياخد وقت أطول وبيكلف أكتر، ومناسب للأسئلة الصعبة.', 'Slower and costs more. For hard questions.')} aria-pressed={how.deep} aria-label={L('تفكير أعمق', 'Think deeper')} onClick={() => { how.deep = !how.deep }}><Brain size={14} /><span className="hide-n">{L('تفكير أعمق', 'Think deeper')}</span></button>
+      {!bot && <><button type="button" className={cx('ai-tg', how.may && 'on')} data-tip={how.may ? L('يقدر يعمل صفحات ويعدّل فيها بصلاحياتك. كل تعديل ليه زرار تراجع.', 'It can make and change pages with your rights. Every change has an undo button.') : L('يقرا ويجاوب بس، من غير ما يغيّر حاجة.', 'It reads and answers, and changes nothing.')} aria-pressed={how.may} onClick={() => { how.may = !how.may }}>{how.may ? <PencilLine size={14} /> : <Eye size={14} />}<span>{how.may ? L('يقدر يعدّل', 'Can edit') : L('قراءة بس', 'Read only')}</span></button>
+      <button type="button" className={cx('ai-tg', how.deep && 'on')} data-tip={L('بياخد وقت أطول وبيكلف أكتر، ومناسب للأسئلة الصعبة.', 'Slower and costs more. For hard questions.')} aria-pressed={how.deep} aria-label={L('تفكير أعمق', 'Think deeper')} onClick={() => { how.deep = !how.deep }}><Brain size={14} /><span className="hide-n">{L('تفكير أعمق', 'Think deeper')}</span></button></>}
       <span className="sp" />
       {canHear && <Ib tip={ear ? L('وقّف التسجيل', 'Stop listening') : L('اتكلم بدل ما تكتب', 'Speak instead of typing')} on={!!ear} onClick={talk}>{ear ? <MicOff size={17} /> : <Mic size={17} />}</Ib>}
       {live ? <button type="button" className="ai-go stop" aria-label={L('وقّف', 'Stop')} data-tip={L('وقّف', 'Stop')} onClick={() => tryIt(call('ai.stop', { chat: id }))}><i /></button> : <button className="ai-go" disabled={!can} aria-label={L('ابعت', 'Send')}>{busy ? <Spin size={16} /> : <ArrowUp size={18} />}</button>}
@@ -258,8 +265,10 @@ const ideas = (page?: string): Idea[] => {
   if (p) return [[<TextQuote />, 'لخص الصفحة دي', 'Summarise this page'], [<ListChecks />, 'طلّع المهام اللي في الصفحة', 'Pull the action items out of this page'], [<PencilLine />, 'راجع الكتابة واقترح تحسينات', 'Review the writing and suggest improvements'], [<Search />, 'هات صفحات عندنا ليها علاقة بدي', 'Find our pages that relate to this one']]
   return [[<Search />, 'إيه أهم اللي اتكتب في صفحاتنا الأسبوع ده؟', 'What mattered in our pages this week?'], [<ListChecks />, 'اعمل لي خطة مشروع جديد', 'Make a plan for a new project'], [<Table2 />, 'اعمل جدول متابعة عملاء', 'Make a client tracking database'], [<FileText />, 'ساعدني أكتب محضر اجتماع', 'Help me write up a meeting']]
 }
-function Hello({ page, side, send }: { page?: string; side?: boolean; send: (t: string) => void }) {
+function Hello({ page, side, send, bot }: { page?: string; side?: boolean; send: (t: string) => void; bot?: string }) {
+  useT('team')
   const name = (S.me?.name || '').split(' ')[0]
+  if (bot) return <div className="ai-hi"><Face id={bot} s={54} tip={false} /><h1><bdi>{nameOf(bot)}</bdi></h1><p dir="auto">{S.bots.get(bot)?.about || L('اطلب منه أي حاجة من شغلانته، أو اسأله عمل إيه.', 'Ask it for anything that is part of its job, or what it has done.')}</p></div>
   return <div className={cx('ai-hi', side && 'is-side')}>
     <span className="ai-mark"><Sparkles size={side ? 20 : 24} /></span>
     <h1>{side ? L('أساعدك في إيه هنا؟', 'What can I do here?') : L(`أهلا يا ${name}، أساعدك في إيه؟`, `Hello ${name}, what can I do for you?`)}</h1>
@@ -267,9 +276,9 @@ function Hello({ page, side, send }: { page?: string; side?: boolean; send: (t: 
     <div className="ai-ideas">{ideas(page).map(([i, ar, en]) => <button key={en} onClick={() => send(L(ar, en))}>{i}<span>{L(ar, en)}</span></button>)}</div>
   </div>
 }
-function Chat({ id, page, ed, open, side }: { id: string; page?: string; ed?: Ed | null; open: (id: string) => void; side?: boolean }) {
-  const t = useTalk(id, () => open('')), sc = useRef<HTMLDivElement>(null), pin = useRef(true), [low, setLow] = useState(true)
-  const live = !!t?.chat.live, k = (side ? 's:' : '') + (id || 'new'), last = t?.turns.at(-1)
+function Chat({ id, page, ed, open, side, agent }: { id: string; page?: string; ed?: Ed | null; open: (id: string) => void; side?: boolean; agent?: string }) {
+  const t = useTalk(id, () => open('')), bot = t?.chat.agent || (id ? undefined : agent), sc = useRef<HTMLDivElement>(null), pin = useRef(true), [low, setLow] = useState(true)
+  const live = !!t?.chat.live, k = (side ? 's:' : '') + (id || (bot ? 'new:' + bot : 'new')), last = t?.turns.at(-1)
   const down = (smooth = false) => { const e = sc.current; if (e) e.scrollTo({ top: e.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }) }
   useLayoutEffect(() => { pin.current = true; down() }, [id, !!t?.ready])
   useLayoutEffect(() => { if (last?.role === 'assistant' && last.live && !last.parts.length) pin.current = true; if (pin.current) down() }, [last, t?.turns.length])
@@ -277,15 +286,15 @@ function Chat({ id, page, ed, open, side }: { id: string; page?: string; ed?: Ed
   const hello = !id
   return <div className={cx('ai-chat', side && 'is-side', hello && 'is-hello')}>
     {hello && side && <div className="ai-sc"><Hello side page={page} send={(s) => sender.f?.(s)} /></div>}
-    {hello && !side && <div className="ai-mid"><Hello page={page} send={(s) => sender.f?.(s)} /></div>}
+    {hello && !side && <div className="ai-mid"><Hello page={page} bot={bot} send={(s) => sender.f?.(s)} /></div>}
     {!hello && <div className="ai-sc" ref={sc} onScroll={see}><div className="ai-col">
       {!t?.ready && !t?.turns.length && <Loading />}
       {t?.turns.map((x, i) => x.role === 'user' ? <Question key={x.id} t={x} was={aboutOf(t.turns.slice(0, i).findLast((y) => y.role === 'user'))} /> : <Safe key={x.id} small><Answer t={x} chat={id} last={i === t.turns.length - 1} title={t.chat.title} page={page && S.pages.get(page)?.kind === 'page' && ed?.o.edit ? page : undefined} /></Safe>)}
     </div></div>}
     <div className="ai-under">
       {!hello && !low && <button className="ai-down" aria-label={L('انزل لآخر الكلام', 'Go to the end')} onClick={() => { pin.current = true; down(true) }}><ArrowDown size={17} /></button>}
-      {(t?.chat.size || 0) > 400_000 && !live && <p className="ai-long">{L('المحادثة بقت طويلة. لو الموضوع اتغير، ', 'This conversation has become long. If the subject has changed, ')}<button className="lnk" onClick={() => open('')}>{L('ابدأ واحدة جديدة', 'start a new one')}</button>{L(' وهترد أسرع.', '. It will answer faster.')}</p>}
-      <Box k={k} id={id} page={page} ed={ed} live={live} open={open} auto={!side || !!id} />
+      {(t?.chat.size || 0) > 400_000 && !live && <p className="ai-long">{L('المحادثة بقت طويلة. لو الموضوع اتغير، ', 'This conversation has become long. If the subject has changed, ')}<button className="lnk" onClick={() => (bot && !side ? go('/ai?agent=' + encodeURIComponent(bot)) : open(''))}>{L('ابدأ واحدة جديدة', 'start a new one')}</button>{L(' وهترد أسرع.', '. It will answer faster.')}</p>}
+      <Box k={k} id={id} page={page} ed={ed} live={live} open={open} auto={!side || !!id} bot={bot} />
       {!side && <small className="ai-fine">{L('المساعد بيشتغل بـClaude وممكن يغلط. راجع المهم قبل ما تعتمد عليه.', 'The assistant runs on Claude and can make mistakes. Check what matters.')}</small>}
     </div>
   </div>
@@ -297,7 +306,7 @@ export const chatItems = (c: AiChat, gone: () => void): Item[] => [
   { text: L('امسح', 'Delete'), icon: <Trash2 />, danger: true, f: async () => { if (await ask({ title: L('تمسح المحادثة دي؟', 'Delete this conversation?'), text: L('الصفحات اللي المساعد عملها هتفضل زي ما هي.', 'Pages the assistant made stay as they are.'), yes: L('امسح', 'Delete'), danger: true })) if (await tryIt(call('ai.drop', { id: c.id }))) gone() } },
 ]
 function Past({ at, pick, auto }: { at: string; pick: (id: string) => void; auto?: boolean }) {
-  useT('ais')
+  useT('ais'); useT('team')
   const [q, setQ] = useState('')
   useEffect(() => { const h = setTimeout(() => loadList(q).catch(oops), q ? 180 : 0); return () => clearTimeout(h) }, [q])
   useEffect(() => () => { loadList('').catch(() => {}) }, [])
@@ -307,36 +316,40 @@ function Past({ at, pick, auto }: { at: string; pick: (id: string) => void; auto
   return <>
     <label className="msearch"><Search size={15} /><input autoFocus={auto} value={q} placeholder={L('ابحث في المحادثات', 'Search conversations')} onChange={(e) => setQ(e.target.value)} /></label>
     <div className="ai-past">{!list.v ? <Loading /> : !list.v.length ? <p className="mempty">{q ? L('مفيش محادثة فيها الكلام ده', 'No conversation has these words') : L('محادثاتك هتظهر هنا', 'Your conversations appear here')}</p> : list.v.map((c) => { const h = head(c.et), first = h !== was; was = h; return <div key={c.id}>{first && <h6>{h}</h6>}
-      <div className={cx('leaf', c.id === at && 'on')} onClick={() => pick(c.id)} title={ago(c.et)}>{c.ask ? <span className="ai-dot ask" /> : c.live ? <Spin size={13} /> : null}<span className="ell sp"><bdi>{c.title}</bdi></span><span className="leaf-b" onClick={(e) => e.stopPropagation()}><Ib className="s" tip={L('خيارات', 'More')} onClick={(e: any) => menu(e.currentTarget, chatItems(c, () => { if (c.id === at) pick('') }), { w: 180 })}><MoreHorizontal size={15} /></Ib></span></div></div> })}</div>
+      <div className={cx('leaf', c.id === at && 'on')} onClick={() => pick(c.id)} title={ago(c.et)}>{c.ask ? <span className="ai-dot ask" /> : c.live ? <Spin size={13} /> : null}{c.agent && <Face id={c.agent} s={18} />}<span className="ell sp"><bdi>{c.title}</bdi></span><span className="leaf-b" onClick={(e) => e.stopPropagation()}><Ib className="s" tip={L('خيارات', 'More')} onClick={(e: any) => menu(e.currentTarget, chatItems(c, () => { if (c.id === at) pick('') }), { w: 180 })}><MoreHorizontal size={15} /></Ib></span></div></div> })}</div>
   </>
 }
 
 /* ---------- the page ---------- */
+/** The two sides of the assistant: conversations, and agents that work by themselves. */
+export const AiSeg = ({ at }: { at: 'ai' | 'agents' }) => <Seg value={at} set={(k) => go(k === 'ai' ? '/ai' : agentPath())} list={[['ai', L('محادثات', 'Conversations')], ['agents', L('مساعدين', 'Agents')]]} />
 export function AiPage() {
-  useT('me'); useRoute()
-  const id = queryOf('c'), q = queryOf('q'), [ref, w] = useSize<HTMLDivElement>(), wide = w > 860
+  useT('me'); useT('team'); useRoute()
+  const id = queryOf('c'), q = queryOf('q'), agent = queryOf('agent') || undefined, [ref, w] = useSize<HTMLDivElement>(), wide = w > 860
   const [hist, setHist] = useState(true)
-  const open = (c: string) => setQuery({ c: c || null, q: null }, !id && !!c)
+  const open = (c: string) => setQuery({ c: c || null, q: null, agent: null }, !id && !!c)
   useEffect(() => { if (!q || !aiOn()) return; draftOf('new').text = q; setQuery({ q: null }, true); setTimeout(() => sender.f?.(q)) }, [q])
-  const t = useTalk(id)
+  const t = useTalk(id), bot = t?.chat.agent || (id ? undefined : agent)
   if (!aiOn()) return <><div className="topbar thin" /><div className="scroller"><NoKey /></div></>
   return <div className="ai-page" ref={ref}>
-    {wide && hist && <aside className="ai-hist"><div className="row"><b className="sp">{L('المحادثات', 'Conversations')}</b><Ib tip={L('اخفي القايمة', 'Hide the list')} onClick={() => setHist(false)}><PanelRight size={17} className="flip" /></Ib></div><button className="btn line wide" onClick={() => open('')}><SquarePen size={15} />{L('محادثة جديدة', 'New conversation')}</button><Past at={id} pick={open} /></aside>}
+    {wide && hist && <aside className="ai-hist"><div className="row"><AiSeg at="ai" /><span className="sp" /><Ib tip={L('اخفي القايمة', 'Hide the list')} onClick={() => setHist(false)}><PanelRight size={17} className="flip" /></Ib></div><button className="btn line wide" onClick={() => open('')}><SquarePen size={15} />{L('محادثة جديدة', 'New conversation')}</button><Past at={id} pick={open} /></aside>}
     <section className="ai-main">
       <div className="topbar">
         {(!wide || !hist) && <Ib tip={L('المحادثات القديمة', 'Earlier conversations')} onClick={(e: any) => (wide ? setHist(true) : pop(e.currentTarget, (close) => <div className="ai-pop"><Past at={id} auto={!touch} pick={(c) => { close(); open(c) }} /></div>, { w: 320 }))}><History size={18} /></Ib>}
+        {(!wide || !hist) && !id && !bot && <AiSeg at="ai" />}
+        {bot && <button className="ai-bot" data-tip={L('افتح صفحته', 'Open its page')} onClick={() => go(agentPath(bot))}><Face id={bot} s={22} tip={false} /><bdi className="ell">{nameOf(bot)}</bdi></button>}
         {t && <button className="ai-tt" onClick={(e) => menu(e.currentTarget, chatItems(t.chat, () => open('')), { w: 180 })}><bdi className="ell">{t.chat.title}</bdi><ChevronDown size={14} /></button>}
-        <span className="sp" />{(!wide || !hist) && !!id && <button className="btn sm" onClick={() => open('')}><SquarePen size={15} />{L('محادثة جديدة', 'New')}</button>}
+        <span className="sp" />{(!wide || !hist || !!bot) && !!id && <button className="btn sm" onClick={() => (bot ? go('/ai?agent=' + encodeURIComponent(bot)) : open(''))}><SquarePen size={15} />{bot ? L('محادثة جديدة معاه', 'New with this agent') : L('محادثة جديدة', 'New')}</button>}
       </div>
-      <Chat id={id} open={open} />
+      <Chat id={id} open={open} agent={agent} />
     </section>
   </div>
 }
 /** What an administrator sees before there is a key, and what everybody else sees. */
-function NoKey() {
-  const admin = isAdmin()
-  return <div className="empty gate-p"><span className="gate-i"><Sparkles size={26} /></span><h3>{L('المساعد لسه مش متوصل', 'The assistant is not connected yet')}</h3>
-    <p>{admin ? L('المساعد بيشتغل بـClaude، ومحتاج مفتاح API من حساب الشركة عند Anthropic. الاستخدام بيتحاسب على الحساب ده، وتقدر تحط حد شهري.', "The assistant runs on Claude and needs an API key from your company's Anthropic account. Use is billed there, and you can set a monthly limit.") : L('اطلب من مدير مساحة العمل يوصّله من الإعدادات.', 'Ask a workspace admin to connect it in settings.')}</p>
+export function NoKey() {
+  const admin = isAdmin(), out = isGuest()
+  return <div className="empty gate-p"><span className="gate-i"><Sparkles size={26} /></span><h3>{out ? L('المساعد لأعضاء الفريق بس', 'The assistant is for members of the team') : L('المساعد لسه مش متوصل', 'The assistant is not connected yet')}</h3>
+    <p>{out ? L('إنت هنا ضيف، والصفحات اللي متشاركة معاك مفتوحة لك عادي.', 'You are a guest here. The pages shared with you are open as usual.') : admin ? L('المساعد بيشتغل بـClaude، ومحتاج مفتاح API من حساب الشركة عند Anthropic. الاستخدام بيتحاسب على الحساب ده، وتقدر تحط حد شهري.', "The assistant runs on Claude and needs an API key from your company's Anthropic account. Use is billed there, and you can set a monthly limit.") : L('اطلب من مدير مساحة العمل يوصّله من الإعدادات.', 'Ask a workspace admin to connect it in settings.')}</p>
     {admin && <button className="btn main" onClick={() => import('./settings.tsx').then((m) => m.openSettings('ai'))}><Key size={16} />{L('حط المفتاح', 'Add the key')}</button>}</div>
 }
 

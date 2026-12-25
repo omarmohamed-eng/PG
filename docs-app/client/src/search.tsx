@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowUpDown, Calendar, CaseSensitive, CornerDownLeft, FileText, Folder, Globe, Inbox, LayoutTemplate, Moon, Plus, Search, Settings, Sparkles, Table2, User, X } from 'lucide-react'
 import { call } from './api.ts'
 import { ago, L } from './i18n.ts'
-import { nameOf, oops, S, UNTITLED } from './store.ts'
+import { isGuest, nameOf, oops, S, UNTITLED } from './store.ts'
 import { cx, menu, modal, PIcon, pop, Spin } from './ui.tsx'
 import { go, openPage } from './route.ts'
 import { newPage, spaceIcon } from './actions.tsx'
@@ -31,16 +31,18 @@ function SearchWin({ close, q0 }: { close: () => void; q0: string }) {
   const plain = !q && !Object.values(f).some(Boolean), page = isUrl(q)
   const web = { t: page ? L('احفظ الصفحة دي من الويب', 'Save this page from the web') : L('احفظ صفحة من الويب', 'Save a page from the web'), k: 'web clipper save link url ويب لينك رابط موقع مقال ' + (page && q), i: <Globe size={17} />, f: () => { import('./clipper.tsx').then((m) => m.clipWin({ url: page ? fullUrl(q) : '' })).catch(oops) } }
   const acts = [
-    ...(page ? [web] : []),
-    { t: q ? L(`صفحة جديدة باسم "${q}"`, `New page called "${q}"`) : L('صفحة جديدة', 'New page'), k: 'new page جديد', i: <Plus size={17} />, f: () => newPage({}, { title: q }) },
-    { t: L('جدول جديد', 'New database'), k: 'new database table', i: <Table2 size={17} />, f: () => newPage({}, { kind: 'db', title: '' }) },
-    ...(page ? [] : [web]),
-    { t: L('القوالب', 'Templates'), k: 'templates', i: <LayoutTemplate size={17} />, f: () => go('/templates') },
+    ...(isGuest() ? [] : [
+      ...(page ? [web] : []),
+      { t: q ? L(`صفحة جديدة باسم "${q}"`, `New page called "${q}"`) : L('صفحة جديدة', 'New page'), k: 'new page جديد', i: <Plus size={17} />, f: () => newPage({}, { title: q }) },
+      { t: L('جدول جديد', 'New database'), k: 'new database table', i: <Table2 size={17} />, f: () => newPage({}, { kind: 'db', title: '' }) },
+      ...(page ? [] : [web]),
+      { t: L('القوالب', 'Templates'), k: 'templates', i: <LayoutTemplate size={17} />, f: () => go('/templates') },
+    ]),
     { t: L('الوارد', 'Inbox'), k: 'inbox notifications', i: <Inbox size={17} />, f: () => go('/inbox') },
     { t: L('الإعدادات', 'Settings'), k: 'settings', i: <Settings size={17} />, f: () => { import('./settings.tsx').then((m) => m.openSettings()) } },
     { t: isDark() ? L('وضع فاتح', 'Light mode') : L('وضع غامق', 'Dark mode'), k: 'dark light theme', i: <Moon size={17} />, f: () => setLook({ mode: isDark() ? 'light' : 'dark' }) },
     ...(aiOn() && q ? [{ t: L(`اسأل المساعد: ${q}`, `Ask the assistant: ${q}`), k: q, i: <Sparkles size={17} />, f: () => go('/ai?q=' + encodeURIComponent(q)) }] : []),
-  ].filter((a, i) => (i === 0 ? true : !!q && (a.t + ' ' + a.k).toLowerCase().includes(q.toLowerCase())))
+  ].filter((a, i) => (i === 0 && !isGuest() ? true : !!q && (a.t + ' ' + a.k).toLowerCase().includes(q.toLowerCase())))
   const rows: any[] = [...(plain ? S.recents.slice(0, 8).map((r) => ({ ...r, rec: true })) : list || []), ...acts.map((a) => ({ act: a }))]
   const run = (r: any, e?: any) => { if (!r) return; close(); if (r.act) r.act.f(); else openPage(r.id, e) }
   const chip = (on: any, icon: any, text: string, fn: (e: any) => void, clear?: () => void) => <button className={cx('chip', on && 'on')} onClick={fn}>{icon}<span className="ell">{text}</span>{on && clear && <span className="x" onClick={(e) => { e.stopPropagation(); clear() }}><X size={13} /></span>}</button>

@@ -3,7 +3,7 @@
 import { BOT, FRESH, MAYS, REACHES, type Agent, type AgentCard, type AgentCause, type AgentDraft, type AgentPlace, type AgentRun, type AgentWhen } from '../../shared/agents.ts'
 import { all, get, js, newId, run as sql } from '../db.ts'
 import { can, canSeeSpace, Deny, givenLevel, isAdmin, levelFor, need, needRole, roleIn, spaceLevel } from '../access.ts'
-import { agents, dbs, inTrash, isRow, pages, saveAgent, spaces, users, type AgentRec, type PRec } from '../store.ts'
+import { agents, dbs, inTrash, isRow, pages, saveAgent, spaces, users, wss, type AgentRec, type PRec } from '../store.ts'
 import { wsTz } from '../compute.ts'
 import { bootMore, cleanIcon } from '../pages.ts'
 import { notify } from '../notify.ts'
@@ -11,7 +11,7 @@ import { nextRun } from '../auto.ts'
 import { keptFrom } from '../keep.ts'
 import { conns, send } from '../rt.ts'
 import { arr, audit, bad, def, limit, oneOf, str, type Ctx } from '../rpc.ts'
-import { news, sendAgent, stateOf, stopAgent, working } from './agents.ts'
+import { news, sendAgent, stateOf, stopAgent, unlinked, working } from './agents.ts'
 import { boxed, isLive } from './chat.ts'
 import { aiPace, aiSet, askJson, mayCall, mayMake, MODELS, spentBy } from './client.ts'
 import { draftRules } from './words.ts'
@@ -61,7 +61,7 @@ function agentOut(a: AgentRec, uid: string): Agent {
   const own = a.by === uid, next = a.on ? a.when.flatMap((t) => (t.k === 'every' && t.next ? [t.next] : [])) : []
   return {
     ...cardOf(a, uid), ws: a.ws, mine: own, job: own ? a.job : '', places: own ? a.places.map((x) => placeOf(x, uid)) : [], when: own ? a.when : [], may: own ? a.may : [],
-    web: a.web, deep: a.deep, model: a.model, cap: a.cap, tell: a.tell, ct: a.ct, et: a.et, last: a.last, next: next.length ? Math.min(...next) : null, spent: spentBy(a.id, a.ws), busy: working(a.id),
+    web: a.web, deep: a.deep, model: a.model, cap: a.cap, tell: a.tell, ct: a.ct, et: a.et, last: a.last, next: next.length ? Math.min(...next) : null, spent: spentBy(a.id, a.ws), busy: working(a.id), net: !!wss.get(a.ws)?.settings.ai?.web,
     stop: stateOf(a), err: a.err,
   }
 }
@@ -225,7 +225,7 @@ def({
       more: l.length > 30,
       list: l.slice(0, 30).map((r): AgentRun => {
         const own = r.user === c.uid, cause: AgentCause = js(r.cause, null) || { k: 'chat', by: r.user }, d = js(r.done, null), live = isLive(r.id)
-        return { id: r.id, cause: own ? cause : { k: cause.k, by: cause.by, ...(cause.n ? { n: cause.n } : {}) }, ct: r.ct, et: r.et, ...(live ? { live } : {}), end: live ? null : d?.end || 'ok', text: own ? d?.text || '' : '', on: own ? d?.on || [] : [], n: d?.n || 0, ...(d?.quiet ? { quiet: true } : {}), usd: r.usd, mine: own }
+        return { id: r.id, cause: own ? cause : { k: cause.k, by: cause.by, ...(cause.n ? { n: cause.n } : {}) }, ct: r.ct, et: r.et, ...(live ? { live } : {}), end: live ? null : d?.end || 'ok', text: own ? unlinked(d?.text || '') : '', on: own ? d?.on || [] : [], n: d?.n || 0, ...(d?.quiet ? { quiet: true } : {}), usd: r.usd, mine: own }
       }),
     }
   },

@@ -8,10 +8,11 @@ import { DAY, addMonths, dayName, fmtDate, monthName, parseWall, startOfDay, sta
 import { fold } from '../../shared/engine.ts'
 import { pickFiles, upload } from './api.ts'
 import { L, lang } from './i18n.ts'
-import { env, oops, S, tryIt, UNTITLED, useT } from './store.ts'
+import { env, nameOf, oops, S, tryIt, UNTITLED, useT } from './store.ts'
 import { call } from './api.ts'
-import { cx, Face, FG, Menu, people, PIcon, Seg, Spin, touch, type Anchor, type Item, pop } from './ui.tsx'
+import { bots, cx, Face, FG, Menu, people, PIcon, pop, Seg, Spin, touch, type Anchor, type Item } from './ui.tsx'
 import { PICON_AR, PICONS } from './picons.ts'
+import { isBot } from '../../shared/agents.ts'
 
 /* ---------- icons ---------- */
 interface Emo { unicode: string; label: string; tags?: string[]; group?: number; skins?: { unicode: string }[] }
@@ -153,12 +154,15 @@ export function DatePick({ value, set, close, day = false, range = !day, reminde
 }
 
 /* ---------- people ---------- */
-export function PeoplePick({ value, set, one, close, me = false }: { value: string[]; set: (v: string[]) => void; one?: boolean; close: () => void; me?: boolean }) {
+/** `crew` adds agents, for columns and rules that can hold one. */
+export function PeoplePick({ value, set, one, close, me = false, crew = false }: { value: string[]; set: (v: string[]) => void; one?: boolean; close: () => void; me?: boolean; crew?: boolean }) {
   useT('team')
   const [v, setV] = useState(value)
   const put = (n: string[]) => { setV(n); set(n); if (one) close() }
+  const robots = crew ? [...bots(), ...value.filter((x) => isBot(x) && !bots().some((b) => b.id === x)).map((id) => ({ id, name: nameOf(id), about: '' }))] : []
   const items: Item[] = [...(me ? [{ id: 'me', text: L('أنا', 'Me'), icon: <Face id={S.me.id} s={20} />, on: v.includes('me'), keep: true, f: () => put(v.includes('me') ? v.filter((x) => x !== 'me') : one ? ['me'] : [...v, 'me']) }] : []),
-    ...people().sort((a, b) => +v.includes(b.id) - +v.includes(a.id) || a.name.localeCompare(b.name)).map((p) => ({ id: p.id, text: p.name, find: p.email, icon: <Face p={p} s={22} tip={false} />, right: p.role === 'guest' ? <small className="dim">{L('ضيف', 'Guest')}</small> : undefined, on: v.includes(p.id), keep: true, f: () => put(v.includes(p.id) ? v.filter((x) => x !== p.id) : one ? [p.id] : [...v, p.id]) }))]
+    ...people().sort((a, b) => +v.includes(b.id) - +v.includes(a.id) || a.name.localeCompare(b.name)).map((p) => ({ id: p.id, text: p.name, find: p.email, icon: <Face p={p} s={22} tip={false} />, right: p.role === 'guest' ? <small className="dim">{L('ضيف', 'Guest')}</small> : undefined, on: v.includes(p.id), keep: true, f: () => put(v.includes(p.id) ? v.filter((x) => x !== p.id) : one ? [p.id] : [...v, p.id]) })),
+    ...(robots.length ? [{ head: L('مساعدين', 'Agents') }] : []), ...robots.map((b): Item => ({ id: b.id, text: b.name, find: b.about, icon: <Face id={b.id} s={22} tip={false} />, on: v.includes(b.id), keep: true, f: () => put(v.includes(b.id) ? v.filter((x) => x !== b.id) : one ? [b.id] : [...v, b.id]) }))]
   return <Menu items={items} search={L('ابحث عن شخص', 'Search people')} close={close} />
 }
 export const PEOPLE_NONE = <UserPlus size={15} />

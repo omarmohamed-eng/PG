@@ -6,6 +6,8 @@ import { oops, S, useT } from './store.ts'
 import { errText, L, lang } from './i18n.ts'
 import { ask, cx, Face, Grow, Seg, Spin, Sw } from './ui.tsx'
 import { H, Row, wsSet } from './settings.tsx'
+import { Money } from './agentwords.tsx'
+import { isBot } from '../../shared/agents.ts'
 
 const KEYS = 'https://platform.claude.com/keys/api-keys'
 /** The three that can be chosen. Prices are for a million tokens. */
@@ -14,9 +16,7 @@ const MODELS: [string, string, string, string, string][] = [
   ['claude-sonnet-5-6', 'Sonnet 5.6', '$2 / $10', 'أسرع وبنص التكلفة، وكفاية لأغلب الشغل', 'Faster at half the cost, and enough for most work'],
   ['claude-haiku-5-5', 'Haiku 5.5', '$0.1 / $0.5', 'الأسرع والأرخص. للملخصات وملء الأعمدة', 'The fastest and cheapest. For summaries and filling columns'],
 ]
-const KINDS: Record<string, [string, string]> = { chat: ['المحادثات', 'Conversations'], write: ['الكتابة في الصفحات', 'Writing in pages'], fill: ['ملء الأعمدة', 'Filling columns'], formula: ['المعادلات', 'Formulas'], title: ['أسماء المحادثات', 'Conversation names'], meeting: ['ملخصات الاجتماعات', 'Meeting notes'] }
-const money = (n: number) => (n > 0 && n < 0.01 ? '<$0.01' : '$' + n.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
-const Money = ({ n }: { n: number }) => <span className="num ltr">{money(n)}</span>
+const KINDS: Record<string, [string, string]> = { chat: ['المحادثات', 'Conversations'], write: ['الكتابة في الصفحات', 'Writing in pages'], fill: ['ملء الأعمدة', 'Filling columns'], formula: ['المعادلات', 'Formulas'], title: ['أسماء المحادثات', 'Conversation names'], meeting: ['ملخصات الاجتماعات', 'Meeting notes'], agent: ['المساعدين', 'Agents'] }
 const set = (ai: any) => wsSet({ settings: { ai } })
 
 /** What stands in the way. When it is something we have no words for, the service's own are shown. */
@@ -65,7 +65,7 @@ function Use({ cap }: { cap: number }) {
   const n = u.people.reduce((s: number, p: any) => s + p.n, 0), months = [...u.months].reverse(), kinds = Object.entries<any>(u.kinds).sort((a, b) => b[1].usd - a[1].usd)
   const name = (m: string) => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(m + '-15T00:00:00Z'))
   return <><h3>{L('الاستخدام الشهر ده', 'This month')}</h3>
-    <div className="tiles"><div><small>{L('التكلفة', 'Cost')}</small><b className="num"><Money n={u.usd} /></b></div><div><small>{L('عدد الطلبات', 'Requests')}</small><b className="num">{n.toLocaleString('en')}</b></div><div><small>{L('استخدموه', 'People using it')}</small><b className="num">{u.people.length}</b></div></div>
+    <div className="tiles"><div><small>{L('التكلفة', 'Cost')}</small><b className="num"><Money n={u.usd} /></b></div><div><small>{L('عدد الطلبات', 'Requests')}</small><b className="num">{n.toLocaleString('en')}</b></div><div><small>{L('استخدموه', 'People using it')}</small><b className="num">{u.people.filter((p: any) => !isBot(p.u)).length}</b></div></div>
     {cap > 0 && <div className={cx('aic', u.usd >= cap && 'full')}><i><i style={{ width: `${Math.min(100, (100 * u.usd) / cap)}%` }} /></i><small>{u.usd >= cap ? L(`وصل للحد. المساعد هيرجع يشتغل أول الشهر الجاي، أو لما الحد يتزود.`, 'The limit is reached. The assistant is back next month, or when the limit is raised.') : <>{L('اتصرف ', 'Spent ')}<Money n={u.usd} />{L(' من ', ' of ')}<Money n={cap} /></>}</small></div>}
     {u.people.length > 0 && <Bars list={(all ? u.people : u.people.slice(0, 6)).map((p: any) => ({ k: p.u, t: <><Face id={p.u} s={24} tip={false} /><span className="ell"><bdi>{p.name}</bdi></span></>, n: p.usd, d: L(`${p.n} طلب`, `${p.n} request${p.n === 1 ? '' : 's'}`) }))} />}
     {!all && u.people.length > 6 && <button className="lnk" onClick={() => setAll(true)}>{L(`باقي الناس (${u.people.length - 6})`, `Everyone else (${u.people.length - 6})`)}</button>}
@@ -89,6 +89,7 @@ export default function AiTab() {
     <div className="aimod" role="radiogroup">{MODELS.map(([k, n, price, ar, en], i) => <button key={k} role="radio" aria-checked={model === k} className={cx(model === k && 'on')} onClick={() => model !== k && set({ model: k })}><span className="row"><b className="ltr">{n}</b>{i === 0 && <small className="aimod-r">{L('المقترح', 'Suggested')}</small>}<span className="sp" />{model === k && <Check size={16} />}</span><span>{L(ar, en)}</span><small className="num"><span className="ltr">{price}</span></small></button>)}</div>
     <p className="dim note">{L('السعر لكل مليون توكن (التوكن جزء من كلمة): اللي بيقراه / اللي بيكتبه. ومع Opus 5.6 شركة Anthropic بتحتفظ بالطلبات 30 يوم.', 'Price per million tokens (a token is part of a word): read / written. With Opus 5.6, Anthropic keeps requests for 30 days.')}</p>
     <Row t={L('مين يستخدمه', 'Who can use it')} d={L('الضيوف مابيستخدموهوش في الحالتين.', 'Guests cannot use it either way.')}><Seg value={a.who === 'admins' ? 'admins' : 'members'} set={(who) => set({ who })} list={[['members', L('كل الفريق', 'Whole team')], ['admins', L('الأدمن بس', 'Admins')]]} /></Row>
+    <Row t={L('مين يعمل مساعدين بيشتغلوا لوحدهم', 'Who can make agents')} d={L('كل واحد بيشتغل بصلاحيات صاحبه وبحد شهري. واللي معمولين قبل كده بيفضلوا شغّالين.', 'Each works with its owner’s access and has a monthly limit. The ones made before stay on.')}><Seg value={a.agents || ''} set={(agents) => set({ agents })} list={[['', L('كل الفريق', 'Whole team')], ['admins', L('الأدمن بس', 'Admins')], ['off', L('محدش', 'Nobody')]]} /></Row>
     <Row t={<span className="row"><Globe size={16} className="dim" />{L('يدور على الويب', 'Search the web')}</span>} d={L('لما السؤال يحتاج معلومة من بره. كل بحث بسنت واحد تقريبا.', 'When a question needs something from outside. Each search costs about one cent.')}><Sw on={!!a.web} set={(web) => set({ web })} /></Row>
     <Row t={L('حد التكلفة في الشهر', 'Monthly limit')} d={L('لما يوصله، المساعد بيقف لأول الشهر. سيبه فاضي لو مش عايز حد.', 'When it is reached, the assistant stops until next month. Leave empty for no limit.')}><label className="aimod-c ltr"><span>$</span><input className="inp sm" type="number" min={0} step={5} dir="ltr" value={cap} placeholder="50" onChange={(e) => setCap(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLElement).blur() }} onBlur={() => { const n = Math.max(0, +cap || 0); if (n !== (a.cap || 0)) set({ cap: n }) }} /></label></Row>
     <h3>{L('حاجات يعرفها دايما', 'What it should always know')}</h3>

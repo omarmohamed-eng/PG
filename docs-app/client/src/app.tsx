@@ -28,6 +28,7 @@ const Writer = lazy(() => import('./aiwrite.tsx').then((m) => ({ default: m.AiWr
 const Meet = lazy(() => import('./meet.tsx').then((m) => ({ default: m.MeetDock })))
 const Clip = lazy(() => import('./clipper.tsx').then((m) => ({ default: m.ClipPage })))
 const Ai = lazy(() => import('./ai.tsx').then((m) => ({ default: m.AiPage })))
+const Agents = lazy(() => import('./agents.tsx').then((m) => ({ default: m.AgentsPage })))
 
 /** The box that writes in a page, fetched the first time somebody asks for it. */
 function WriterLayer() { useT('aiwriter'); return writer.v ? <Suspense fallback={null}><Writer /></Suspense> : null }
@@ -44,6 +45,7 @@ function Screen() {
     case 'templates': return <>{top}<div className="scroller"><Templates /></div></>
     case 'import': return <>{top}<div className="scroller"><Import /></div></>
     case 'ai': return <Ai />
+    case 'agents': return <Agents id={r.id} />
     default: return <>{top}<div className="scroller"><HomePage /></div></>
   }
 }

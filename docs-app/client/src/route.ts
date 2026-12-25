@@ -1,5 +1,6 @@
 // Addresses and the row of open tabs. Each tab remembers its own address; the browser's back button works across them.
 import type { Icon } from '../../shared/types.ts'
+import { BOT } from '../../shared/agents.ts'
 import { EMBED, SITE } from './sitecfg.ts'
 import { bump, local, S, setLocal, useT } from './store.ts'
 
@@ -7,6 +8,7 @@ export interface Tab { k: number; path: string }
 export type Route =
   | { name: 'page'; id: string; view?: string; peek?: string; mode?: string; thread?: string; hash?: string }
   | { name: 'home' | 'inbox' | 'trash' | 'templates' | 'import' | 'ai' | 'spaces' }
+  | { name: 'agents'; id?: string }
   | { name: 'join' | 'link'; token: string }
   | { name: 'oauth' | 'clip' }
 
@@ -33,6 +35,7 @@ export function parse(path = R.path): Route {
   if (p[0] === 'p' && p[1]) return { name: 'page', id: p[1], view: u.searchParams.get('v') || undefined, peek: u.searchParams.get('peek') || undefined, mode: u.searchParams.get('m') || undefined, thread: u.searchParams.get('c') || undefined, hash: u.hash.slice(1) || undefined }
   if ((p[0] === 'join' || p[0] === 'link') && p[1]) return { name: p[0], token: p[1] }
   if (p[0] === 'oauth' || p[0] === 'clip') return { name: p[0] }
+  if (p[0] === 'agents') return { name: 'agents', id: p[1] && BOT + p[1] }
   if (['inbox', 'trash', 'templates', 'import', 'ai', 'spaces'].includes(p[0])) return { name: p[0] as 'inbox' }
   return { name: 'home' }
 }
@@ -81,6 +84,8 @@ const slugOf = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '
 /** The same address the server gives a page of a site: its title, then its id. */
 const sitePath = (id: string) => (id === SITE!.root ? SITE!.base || '/' : `${SITE!.base}/${[slugOf((S.pages.get(id) || S.refs.get(id) || SITE!.nav.find((n) => n.id === id))?.title || ''), id].filter(Boolean).join('-')}`)
 export const pagePath = (id: string, o: { view?: string; block?: string; thread?: string } = {}) => `${SITE ? sitePath(id) : '/p/' + id}${o.view || o.thread ? '?' + new URLSearchParams({ ...(o.view ? { v: o.view } : {}), ...(o.thread ? { c: o.thread } : {}) }) : ''}${o.block ? '#' + o.block : ''}`
+/** The page of one agent, or of all of them. */
+export const agentPath = (id?: string) => '/agents' + (id ? '/' + id.slice(BOT.length) : '')
 /** Opens a page, in a new tab when Ctrl or the middle button was used. */
 export const openPage = (id: string, e?: { ctrlKey?: boolean; metaKey?: boolean; button?: number; shiftKey?: boolean } | null, o: { view?: string; block?: string; thread?: string } = {}) => {
   const p = pagePath(id, o)

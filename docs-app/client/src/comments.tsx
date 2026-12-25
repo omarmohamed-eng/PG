@@ -5,15 +5,16 @@ import { fold } from '../../shared/engine.ts'
 import { fmtDate } from '../../shared/dates.ts'
 import type { FileVal } from '../../shared/types.ts'
 import { call, copyText, pickFiles, upload } from './api.ts'
-import { ago, fname, L, lang, size, when } from './i18n.ts'
-import { bump, env, nameOf, oops, person, S, toast, tryIt, UNTITLED, useT } from './store.ts'
-import { ask, cx, Face, Grow, Ib, menu, people, PIcon, pop, Seg, Spin, touch, type Anchor } from './ui.tsx'
+import { ago, fname, iso, L, lang, size, when } from './i18n.ts'
+import { atWork, bump, env, nameOf, oops, person, S, toast, tryIt, UNTITLED, useT } from './store.ts'
+import { ask, bots, cx, Face, Grow, Ib, menu, people, PIcon, pop, retype, Seg, Spin, touch, type Anchor } from './ui.tsx'
 import { news } from './live.ts'
 import { pickIcon } from './pickers.tsx'
 import { pagePath } from './route.ts'
 import { blockAt, find, isText, markWords, outline } from './editor/pm.ts'
 import type { Ed } from './editor/ed.ts'
 import { jump, lightbox, PageM, PersonCard, useEd } from './editor/blocks.tsx'
+import { isBot } from '../../shared/agents.ts'
 
 export type Part = string | { u: string; n: string } | { p: string; n: string } | { d: string }
 export interface Cmt { id: string; thread: string; by: string | null; ct: number; et: number | null; body: Part[]; files: FileVal[]; reacts: Record<string, string[]> }
@@ -63,10 +64,10 @@ export function Composer({ send, place, auto, value, files: f0, cancel, page, sm
   const ta = () => box.current!.querySelector('textarea')!
   useEffect(() => { if (auto) setTimeout(() => { const e = box.current && ta(); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length) } }, 20) }, [])
   const look = (v: string, c: number) => { const m = /(^|[\s(])@([^@\n]{0,30})$/.exec(v.slice(0, c)); setQ(m && !(m[2].includes(' ') && !cand(m[2]).length) ? { q: m[2], at: c - m[2].length - 1 } : null); setN(0) }
-  const cand = (s: string) => { const f = fold(s); return people().filter((p) => p.id !== S.me?.id && (!f || fold(p.name).startsWith(f) || fold(p.name).split(' ').some((w) => w.startsWith(f)))).slice(0, 6) }
+  const cand = (s: string) => { const f = fold(s), is = (p: { name: string }) => !f || fold(p.name).startsWith(f) || fold(p.name).split(' ').some((w) => w.startsWith(f)); return [...people().filter((p) => p.id !== S.me?.id && is(p)).slice(0, 6), ...bots().filter(is).slice(0, f ? 6 : 3)] }
   useEffect(() => { if (!q || q.q.trim().length < 2) { setPages([]); return } let on = true; const h = setTimeout(() => call('search', { ws: S.ws.id, q: q.q, titles: true, plain: true, n: 4 }).then((r) => on && setPages(r.list)).catch(() => {}), 150); return () => { on = false; clearTimeout(h) } }, [q?.q])
   const list = q ? [...cand(q.q).map((p) => ({ k: 'u' as const, id: p.id, n: p.name, icon: <Face id={p.id} s={20} tip={false} /> })), ...pages.map((p) => ({ k: 'p' as const, id: p.id, n: p.title || UNTITLED(), icon: <PIcon icon={p.icon} kind={p.kind} /> }))] : []
-  const pick = (x: (typeof list)[0]) => { const e = ta(), c = e.selectionStart; const v = t.slice(0, q!.at) + '@' + x.n + ' ' + t.slice(c); setT(v); setMs((l) => [...l, { k: x.k, id: x.id, n: x.n }]); setQ(null); const at = q!.at + x.n.length + 2; setTimeout(() => { e.focus(); e.setSelectionRange(at, at) }) }
+  const pick = (x: (typeof list)[0]) => { const e = ta(), c = e.selectionStart; const v = t.slice(0, q!.at) + '@' + x.n + ' ' + t.slice(c); retype(e, v, q!.at + x.n.length + 2); setT(v); setMs((l) => [...l, { k: x.k, id: x.id, n: x.n }]); setQ(null) }
   const add = async (l: File[]) => { for (const f of l) { setUp((x) => x + 1); try { const r = await upload(f, { ws: S.ws.id, page }); setFiles((o) => [...o, { url: r.url, name: r.name, size: r.size, mime: r.mime }]) } catch (e) { oops(e) } finally { setUp((x) => x - 1) } } }
   const go = async () => { const v = t.trim(); if ((!v && !files.length) || busy || up) return; setBusy(true); try { await send(partsOf(v, ms), files); setT(''); setMs([]); setFiles([]) } catch (e) { oops(e) } finally { setBusy(false) } }
   return <form ref={box} className={cx('cmp', small && 'small')} onSubmit={(e) => { e.preventDefault(); go() }} onPaste={(e) => { const l = [...e.clipboardData.files]; if (l.length) { e.preventDefault(); add(l) } }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); add([...e.dataTransfer.files]) }}>
@@ -76,8 +77,8 @@ export function Composer({ send, place, auto, value, files: f0, cancel, page, sm
       if (e.key === 'Escape' && cancel) { e.stopPropagation(); cancel() }
     }} />
     {!!files.length && <div className="cmp-f">{files.map((f, i) => <span key={f.url} className="chip"><Paperclip size={13} /><span className="ell" dir="auto">{fname(f.name)}</span><button type="button" className="x" aria-label={L('شيل', 'Remove')} onClick={() => setFiles(files.filter((_, k) => k !== i))}><X size={13} /></button></span>)}</div>}
-    <div className="cmp-b">{up > 0 && <Spin size={15} />}<Ib className="s" tip={L('ملف', 'Attach')} onClick={async () => add(await pickFiles('', true))}><Paperclip size={15} /></Ib><Ib className="s" tip={L('منشن', 'Mention')} onClick={() => { const e = ta(); const c = e.selectionStart; const v = t.slice(0, c) + (c && !/\s$/.test(t.slice(0, c)) ? ' @' : '@') + t.slice(c); setT(v); setTimeout(() => { e.focus(); const p = v.length - (t.length - c); e.setSelectionRange(p, p); look(v, p) }) }}><AtSign size={15} /></Ib>{cancel && <button type="button" className="btn sm ghost" onClick={cancel}>{L('إلغاء', 'Cancel')}</button>}<button className="cmp-go" disabled={(!t.trim() && !files.length) || busy || up > 0} aria-label={L('ابعت', 'Send')}>{busy ? <Spin size={15} /> : <ArrowUp size={16} />}</button></div>
-    {q && !!list.length && <div className="cmp-l" onMouseDown={(e) => e.preventDefault()}>{list.map((x, i) => <div key={x.id} className={cx('mi', i === n && 'at')} onPointerMove={() => setN(i)} onClick={() => pick(x)}><span className="mic">{x.icon}</span><span className="mtx"><span dir="auto">{x.n}</span></span></div>)}</div>}
+    <div className="cmp-b">{up > 0 && <Spin size={15} />}<Ib className="s" tip={L('ملف', 'Attach')} onClick={async () => add(await pickFiles('', true))}><Paperclip size={15} /></Ib><Ib className="s" tip={L('منشن', 'Mention')} onClick={() => { const e = ta(); const c = e.selectionStart; const v = t.slice(0, c) + (c && !/\s$/.test(t.slice(0, c)) ? ' @' : '@') + t.slice(c), p = v.length - (t.length - c); retype(e, v, p); setT(v); look(v, p) }}><AtSign size={15} /></Ib>{cancel && <button type="button" className="btn sm ghost" onClick={cancel}>{L('إلغاء', 'Cancel')}</button>}<button className="cmp-go" disabled={(!t.trim() && !files.length) || busy || up > 0} aria-label={L('ابعت', 'Send')}>{busy ? <Spin size={15} /> : <ArrowUp size={16} />}</button></div>
+    {q && !!list.length && <div className="cmp-l" onMouseDown={(e) => e.preventDefault()}>{list.map((x, i) => <div key={x.id} className={cx('mi', i === n && 'at')} onPointerMove={() => setN(i)} onClick={() => pick(x)}><span className="mic">{x.icon}</span><span className="mtx"><span dir="auto">{x.n}</span></span>{isBot(x.id) && <small className="dim">{L('مساعد', 'Agent')}</small>}</div>)}</div>}
   </form>
 }
 
@@ -108,6 +109,7 @@ function One({ m, t, first, may }: { m: Cmt; t: Thread; first: boolean; may: boo
     </div></div>
 }
 export function ThreadBox({ t, may, page, reply = true, quote = true, onJump, onDone }: { t: Thread; may: boolean; page: string; reply?: boolean; quote?: boolean; onJump?: () => void; onDone?: () => void }) {
+  useT('work:' + page)
   const [all, setAll] = useState(t.comments.length <= 4)
   const [write, setWrite] = useState(false)
   const l = all ? t.comments : [t.comments[0], ...t.comments.slice(-2)]
@@ -115,6 +117,7 @@ export function ThreadBox({ t, may, page, reply = true, quote = true, onJump, on
   return <div className={cx('thr', t.done && 'done')}>
     {(quote && t.quote) || onJump || S.me?.id ? <div className="thr-q">{quote && t.quote ? <button className="ell2" dir="auto" onClick={onJump}>{t.quote}</button> : <span className="sp">{t.done ? <small className="dim"><Check size={13} /> {L('اتقفلت بواسطة ', 'Resolved by ') + nameOf(t.dby)}</small> : null}</span>}{S.me?.id && <Ib className="s ok" tip={t.done ? L('افتحها تاني', 'Reopen') : L('خلصت', 'Resolve')} onClick={done}>{t.done ? <RotateCcw size={15} /> : <Check size={16} />}</Ib>}</div> : null}
     {l.map((m, i) => <div key={m.id}>{!all && i === 1 && <button className="thr-more" onClick={() => setAll(true)}><bdi>{L(`${t.comments.length - 3} ردود كمان`, `${t.comments.length - 3} more replies`)}</bdi></button>}<One m={m} t={t} first={m === t.comments[0]} may={may} /></div>)}
+    {(atWork.get(page) || []).filter((w) => w.thread === t.id).map((w) => <div key={w.id} className="cm-1 cm-w"><Face id={w.id} s={26} tip={false} /><small className="mut"><Spin size={13} />{L(`${iso(nameOf(w.id))} بيشتغل على ده`, `${iso(nameOf(w.id))} is on it`)}</small></div>)}
     {reply && S.me?.id && (write || !touch ? <div className="thr-r"><Face id={S.me.id} s={26} tip={false} /><Composer page={page} small place={L('اكتب رد', 'Reply')} auto={write} send={async (body, files) => { put(await call('comment.add', { thread: t.id, body, files })) }} /></div> : <button className="thr-more" onClick={() => setWrite(true)}><CornerDownLeft size={14} />{L('رد', 'Reply')}</button>)}
   </div>
 }

@@ -1,6 +1,6 @@
 # DigiTell Docs
 
-Pages, databases, templates and a company wiki in one place, on our own server: a block editor people write in together, databases with eleven kinds of view, formulas, automations, forms, published sites, imports from Notion, Excel and Word, exports to PDF and Word, twenty ready templates, meeting notes, tables that follow outside sources, calendar links, pages shown as slides, a browser button that saves any web page, an API, and an assistant. Arabic and English, light and dark, computer and phone.
+Pages, databases, templates and a company wiki in one place, on our own server: a block editor people write in together, databases with eleven kinds of view, formulas, automations, forms, published sites, imports from Notion, Excel and Word, exports to PDF and Word, twenty ready templates, meeting notes, tables that follow outside sources, calendar links, pages shown as slides, a browser button that saves any web page, an API, an assistant, and agents that work by themselves at a set time, when something changes, or when somebody calls them. Arabic and English, light and dark, computer and phone.
 
 One Node 22 process with one SQLite file. No outside service is needed. The assistant needs a Claude API key, the map view asks OpenStreetMap for pictures.
 
@@ -109,7 +109,7 @@ docker run --rm -v digitell-docs-data:/d:ro -v "$PWD":/out node:22-slim sh -c 'c
 | `server/` | The engine. `access.ts` who may do what, `pages.ts` pages and sharing, `data.ts` databases, `docs.ts` writing together, `compute.ts` formulas, `auto.ts` automations, `site.ts` published pages, `cals.ts` calendar links, `clip.ts` pages saved from the web, `backup.ts` copies |
 | `server/import`, `server/export` | Notion, Excel, Word and Markdown in; HTML, PDF, Word, Markdown and CSV out |
 | `server/feeds` | Tables that follow Google Sheets, calendars, GitHub, Jira, Notion, Sprint, Tasks, or any list on the web |
-| `server/ai` | The assistant, column filling and meeting notes |
+| `server/ai` | The assistant, agents that work by themselves (`agents.ts` how they work, `crew.ts` making and running them), column filling and meeting notes |
 | `server/api` | The API (`/v1`), and the connection for Claude and ChatGPT (`/mcp`) |
 | `server/templates` | The ready templates, in both languages |
 | `shared/` | The shape of a page, dates, filters and formulas: the same code on the server and in the browser |

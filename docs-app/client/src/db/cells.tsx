@@ -10,7 +10,7 @@ import { safeLink } from '../../../shared/schema.ts'
 import { call, pickFiles, upload } from '../api.ts'
 import { env, loadDb, nameOf, oops, putRow, refOf, S, toast, tryIt, UNTITLED, useT, type Ref } from '../store.ts'
 import { errText, fname, L, lang, size, when } from '../i18n.ts'
-import { ask, cx, drag, Face, Ib, menu, onPhone, PIcon, pop, Spin, Tag, touch, type Anchor, type Item } from '../ui.tsx'
+import { ask, bots, cx, drag, Face, Ib, menu, onPhone, people, PIcon, pop, Spin, Tag, touch, type Anchor, type Item } from '../ui.tsx'
 import { cname, DatePick, PeoplePick, readDate } from '../pickers.tsx'
 import { openPage } from '../route.ts'
 import { addOpt, rowOf, setProp, setVal, setVals } from './core.tsx'
@@ -114,7 +114,7 @@ export function editCell(o: EditO): boolean {
   switch (p.type) {
     case 'select': case 'status': case 'multi': pop(el, (close) => <OptPick db={db} p={p} value={now == null ? [] : Array.isArray(now) ? now : [now]} init={o.init} set={(v) => put(p.type === 'multi' ? v : v[0] ?? null)} close={close} mayDb={o.mayDb} />, { over: o.over !== false, w: 280, onClose: end }); return true
     case 'date': pop(el, (close) => <DatePick value={now} set={put} close={close} />, { onClose: end }); return true
-    case 'person': pop(el, (close) => <PeoplePick value={now || []} one={p.person?.limit === 1} set={(v) => put(v)} close={close} />, { w: 270, onClose: end }); return true
+    case 'person': pop(el, (close) => <PeoplePick crew value={now || []} one={p.person?.limit === 1} set={(v) => put(v)} close={close} />, { w: 270, onClose: end }); return true
     case 'relation': pop(el, (close) => <RelPick db={db} p={p} r={r} value={now || []} set={put} close={close} />, { w: 340, over: o.over !== false, onClose: end }); return true
     case 'files': pop(el, () => <FilesPick db={db} p={p} id={r.id} put={put} />, { w: 330, onClose: end }); return true
     case 'place': pop(el, (close) => <PlacePick value={now} set={put} close={close} />, { w: 330, onClose: end }); return true
@@ -133,7 +133,7 @@ export function fromText(p: Prop, t: string): any {
     case 'number': return numFrom(s, p)
     case 'multi': return s.split(/\s*[,،]\s*/).filter(Boolean)
     case 'date': { const [a, b] = s.split(/\s*(?:→|->| to )\s*/); const x = readDate(a, env().now), y = b ? readDate(b, env().now) : null; return x ? { s: x, ...(y ? { e: y } : {}) } : null }
-    case 'person': { const l = s.split(/\s*[,،]\s*/).map(fold); return [...S.people.values()].filter((u) => l.includes(fold(u.name)) || l.includes(u.email)).map((u) => u.id) }
+    case 'person': { const l = s.split(/\s*[,،]\s*/).map(fold); return [...people().filter((u) => l.includes(fold(u.name)) || l.includes(u.email)), ...bots().filter((b) => l.includes(fold(b.name)))].map((u) => u.id) }
     case 'relation': { const l = s.split(/\s*[,،]\s*/).map(fold); return [...(S.dbs.get(p.relation?.db || '')?.rows?.values() || [])].filter((r) => l.includes(fold(r.title))).map((r) => r.id) }
     case 'files': return /^(https?:|\/f\/)/.test(s) ? [{ url: s, name: s.split('/').pop() || s }] : null
     case 'place': return null

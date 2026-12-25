@@ -4,7 +4,7 @@ import { Activity, Bell, Bot, Building2, ChartNoAxesColumn, Copy, DatabaseBackup
 import { ApiError, call, copyText, pickFiles, upload } from './api.ts'
 import { ago, count, errText, L, lang, setLang, size, when } from './i18n.ts'
 import { bump, isAdmin, isGuest, nameOf, oops, S, savePrefs, toast, tryIt, UNTITLED, useT } from './store.ts'
-import { ask, askText, cx, Edit, Face, Ib, Loading, menu, modal, PIcon, pop, Seg, Spin, Sw, type Item } from './ui.tsx'
+import { ask, askText, cx, Edit, Face, Ib, Loading, menu, modal, people, PIcon, pop, Seg, Spin, Sw, type Item } from './ui.tsx'
 import { look, setLook, type Look, type Mode } from './look.ts'
 import { openPage } from './route.ts'
 import { PeoplePick, pickIcon } from './pickers.tsx'
@@ -113,7 +113,7 @@ function PeopleTab() {
   const [d, setD] = useState<any>(null), [q, setQ] = useState(''), [t, setT] = useState<'p' | 'g' | 'gr' | 'i'>('p')
   useT('team')
   const load = () => call('member.list', { ws: S.ws.id }).then(setD).catch(oops)
-  useEffect(() => { load() }, [S.people.size])
+  useEffect(() => { load() }, [people().length])
   if (!d) return <Loading />
   const adm = isAdmin()
   const list = d.people.filter((p: any) => (t === 'g') === (p.role === 'guest') && (p.name + p.email).toLowerCase().includes(q.toLowerCase()))
@@ -191,6 +191,7 @@ const KN: Record<string, [string, string]> = {
   'cal.make': ['عمل لينك تقويم', 'made a calendar link'], 'cal.stop': ['وقّف لينك تقويم', 'stopped a calendar link'],
   'member.link': ['عمل لينك باسورد لشخص', 'made a password link for a person'], 'backup.new': ['عمل نسخة احتياطية', 'made a backup'], 'backup.get': ['نزّل نسخة احتياطية', 'downloaded a backup'],
   'member.invite': ['دعا ناس', 'invited people'], 'member.join': ['انضم', 'joined'], 'member.role': ['غيّر دور شخص', 'changed a role'], 'member.remove': ['شال شخص', 'removed a person'], 'member.leave': ['خرج من مساحة العمل', 'left the workspace'], 'invite.link': ['عمل لينك دعوة', 'made an invitation link'], 'group.set': ['عدّل مجموعة', 'changed a group'], 'group.drop': ['مسح مجموعة', 'deleted a group'], 'space.new': ['عمل فريق', 'made a teamspace'], 'space.set': ['عدّل فريق', 'changed a teamspace'], 'ws.set': ['غيّر الإعدادات', 'changed settings'], 'token.new': ['عمل مفتاح وصول', 'made an access key'], 'token.drop': ['ألغى مفتاح وصول', 'revoked an access key'], 'app.new': ['وصّل برنامج', 'connected a program'], 'app.drop': ['فصل برنامج', 'disconnected a program'], 'app.cut': ['ربط برنامج اتقفل للأمان', 'a connection was closed for safety'], 'ai.fill': ['ملا عمود بالمساعد', 'filled a column with the assistant'], 'ai.clear': ['مسح محادثاته مع المساعد', 'deleted their conversations with the assistant'],
+  'agent.new': ['عمل مساعد بيشتغل لوحده', 'made an agent'], 'agent.set': ['غيّر إعدادات مساعد', 'changed an agent'], 'agent.drop': ['مسح مساعد', 'deleted an agent'], 'agent.keep': ['رجّع مساعد اتمسح', 'brought back a deleted agent'], 'agent.give': ['سلّم مساعد لحد تاني', 'handed an agent over'],
   'row.new': ['ضاف صف في جدول', 'added a row to a database'], 'row.set': ['عدّل بيانات صف', 'changed a row’s properties'], 'prop.new': ['ضاف عمود', 'added a property'], 'prop.set': ['عدّل عمود', 'changed a property'], 'prop.drop': ['مسح عمود', 'deleted a property'], 'prop.back': ['رجّع عمود اتمسح', 'brought back a deleted property'], 'db.set': ['غيّر إعدادات جدول', 'changed a database’s settings'], 'db.feature': ['غيّر مزايا جدول', 'changed a database’s features'], 'auto.set': ['عدّل أتمتة', 'changed an automation'], 'auto.drop': ['مسح أتمتة', 'deleted an automation'], 'form.share': ['غيّر مشاركة فورم', 'changed how a form is shared'], 'form.answer': ['رد على فورم', 'answered a form'],
   'tpl.use': ['استخدم قالب', 'used a template'], 'tpl.keep': ['حفظ صفحة كقالب للفريق', 'kept a page as a team template'], 'tpl.drop': ['شال قالب من الفريق', 'removed a team template'], import: ['استورد ملفات أو صفحات', 'imported pages'], export: ['صدّر صفحات', 'exported pages'],
 }

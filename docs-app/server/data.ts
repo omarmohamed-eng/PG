@@ -282,14 +282,12 @@ export function openDb(id: string, uid: string | null) {
   return { db: dbOut(id, uid, l), page: metaOutOf(p, uid, l), rows, tpls: kids(id, { tpl: true }).map((r) => rowOut(r, calc, hide)), refs: relRefs(seen, id, uid), level: l }
 }
 
-/** The rows of a workspace that carry this person's name, table by table, with only the columns they see. */
+/** The rows of a workspace that carry this person's name, table by table, with only the columns they see. A row can be open to them without its table. */
 export function* given(uid: string, ws: string): Generator<{ page: PRec; props: Prop[]; hide: Set<string>; rows: PRec[] }> {
   for (const [id, d] of dbs) {
     const page = pages.get(id)
     if (!page || page.ws !== ws || inTrash(id) || !d.props.some((p) => p.type === 'person')) continue
-    const l = levelFor(uid, id)
-    if (!can(l, 'view') && !d.settings.rowAccess?.length) continue
-    const { hide } = hiddenProps(uid, id, l), props = d.props.filter((p) => !hide.has(p.id)), who = props.filter((p) => p.type === 'person')
+    const { hide } = hiddenProps(uid, id, levelFor(uid, id)), props = d.props.filter((p) => !hide.has(p.id)), who = props.filter((p) => p.type === 'person')
     const rows = who.length ? kids(id).filter((r) => !r.tpl && !r.trashed && who.some((p) => (r.props[p.id] as string[] | undefined)?.includes?.(uid)) && can(levelFor(uid, r.id), 'view')) : []
     if (rows.length) yield { page, props, hide, rows }
   }

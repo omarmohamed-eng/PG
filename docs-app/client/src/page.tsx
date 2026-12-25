@@ -5,7 +5,7 @@ import { atLeast, type Cover, type PageMeta, type PageOpt, type Row } from '../.
 import { B, docText } from '../../shared/schema.ts'
 import { call, copyText } from './api.ts'
 import { ago, count, keyOf, L, rtl, when } from './i18n.ts'
-import { addRefs, bump, knowPeople, loadDb, local, nameOf, on, oops, putPage, S, setLocal, toast, tryIt, UNTITLED, useT } from './store.ts'
+import { addRefs, atWork, bump, knowPeople, loadDb, local, nameOf, on, oops, person, putPage, S, setLocal, toast, tryIt, UNTITLED, useT } from './store.ts'
 import { ask, cx, drag, Face, Faces, Grow, Ib, keys, Loading, menu, onPhone, PIcon, pop, popOpen, Safe, Seg, Sw, touch, useSize, winOpen, type Item, MenuOf } from './ui.tsx'
 import { closeDoc, openDoc, presence, unwatch, watch } from './live.ts'
 import { go, leaving, openPage, pagePath, setQuery, useRoute } from './route.ts'
@@ -188,10 +188,10 @@ function Crumbs({ p, o }: { p: PageMeta; o: Open }) {
 }
 const Sep = () => <span className="sep">{rtl() ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}</span>
 function Present({ id }: { id: string }) {
-  useT('doc:' + id)
+  useT('doc:' + id); useT('work:' + id)
   const d = presence(id), [, re] = useState(0)
   useEffect(() => { if (!d) return; const f = () => re((n) => n + 1); d.aw.on('change', f); return () => d.aw.off('change', f) }, [d])
-  const ids = [...new Set([...(d?.aw.getStates().values() || [])].map((s: any) => s.user?.id).filter((u) => u && u !== S.me?.id))]
+  const ids = [...new Set([...(d?.aw.getStates().values() || [])].map((s: any) => s.user?.id).filter((u) => u && u !== S.me?.id)), ...(atWork.get(id) || []).map((w) => w.id)]
   return ids.length ? <span className="here-now"><Faces ids={ids} s={28} max={4} /></span> : null
 }
 
@@ -330,7 +330,7 @@ function Chips({ p, o }: { p: PageMeta; o: Open }) {
   const by = p.eb || p.cb
   return <div className="p-chips">
     {p.opt.backlinks !== 'open' && !!back && <button className="chip" onClick={(e) => pop(e.currentTarget, (close) => <Backlinks id={p.id} close={close} />, { w: 340 })}><CornerUpRight size={14} /><bdi>{count(back, ['صفحة بتشاور هنا', 'صفحتين بيشاوروا هنا', 'صفحات بتشاور هنا', 'صفحة بتشاور هنا'], ['backlink', 'backlinks'])}</bdi></button>}
-    {by && S.people.has(by) && <span className="chip in-dt"><Face id={by} s={18} tip={false} /><span className="ell" dir="auto">{nameOf(by)}</span></span>}
+    {by && person(by) && <span className="chip in-dt"><Face id={by} s={18} tip={false} /><span className="ell" dir="auto">{nameOf(by)}</span></span>}
     <span className="chip in-dt" title={when(p.et)}><Clock size={14} />{L('اتعدلت ', 'Edited ') + ago(p.et)}</span>
     {p.opt.backlinks === 'open' && !!back && <div className="p-back"><Backlinks id={p.id} close={() => {}} /></div>}
   </div>

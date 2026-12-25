@@ -1,6 +1,6 @@
 // The steps behind buttons and automations: what each does, how it is set up, and how it reads in one line.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Bell, Copy, ExternalLink, FilePen, FilePlus2, GripVertical, Mail, MessageCircleQuestion, MoreHorizontal, MousePointerClick, PencilLine, Plus, Sigma, SquareCheckBig, SquareFunction, Table2, TextCursorInput, Trash2, Webhook, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bell, Bot, ChevronDown, Copy, ExternalLink, FilePen, FilePlus2, GripVertical, Mail, MessageCircleQuestion, MoreHorizontal, MousePointerClick, PencilLine, Plus, Sigma, SquareCheckBig, SquareFunction, Table2, TextCursorInput, Trash2, Webhook, X } from 'lucide-react'
 import { COLORS, type Action, type FilterGroup, type Prop } from '../../../shared/types.ts'
 import { toShown, toStored } from '../../../shared/formula.ts'
 import { fmtDate } from '../../../shared/dates.ts'
@@ -8,9 +8,10 @@ import { optOf } from '../../../shared/engine.ts'
 import { call } from '../api.ts'
 import { env, loadDb, nameOf, oops, S, useT, type DbState } from '../store.ts'
 import { L, lang, iso } from '../i18n.ts'
-import { cx, Face, Ib, menu, modal, PIcon, pop, Seg, Spin, Sw, Tag, type Anchor, type Item } from '../ui.tsx'
+import { bots, cx, Face, Ib, menu, modal, PIcon, pop, Seg, Spin, Sw, Tag, type Anchor, type Item } from '../ui.tsx'
 import { cname, DatePick, PagePick, PeoplePick, pickIcon } from '../pickers.tsx'
 import { LocalBody } from '../editor/body.tsx'
+import { aiOn } from '../aistore.ts'
 import { titleOf, tplName } from './core.tsx'
 import { OptPick, PageTag, PlacePick, RelPick } from './cells.tsx'
 import { GroupBox, newLeaf, pickProp } from './filter.tsx'
@@ -30,6 +31,7 @@ const KINDS: [K, any, string, string, string, string][] = [
   ['notify', Bell, 'ابعت إشعار', 'Send notification', 'لناس محددين أو للمسؤول', 'To people, or whoever owns it'],
   ['mail', Mail, 'ابعت إيميل', 'Send email', 'لأي عنوان', 'To any address'],
   ['task', SquareCheckBig, 'اعمل مهمة في DigiTell Tasks', 'Make a DigiTell task', 'ومعاها لينك الصفحة', 'With a link to the page'],
+  ['agent', Bot, 'شغّل مساعد', 'Run an agent', 'مساعد يكمّل الشغل على الصفحة دي', 'An agent takes it from here'],
   ['webhook', Webhook, 'ابعت لبرنامج تاني', 'Send webhook', 'Webhook ببيانات الصفحة', 'The page’s values to any URL'],
   ['open', ExternalLink, 'افتح صفحة أو لينك', 'Open page or link', '', ''],
   ['confirm', MessageCircleQuestion, 'اسأل الأول', 'Show confirmation', 'رسالة تأكيد قبل باقي الخطوات', 'A question before the next steps'],
@@ -100,7 +102,7 @@ function ValueIn({ db, p, x, set, scope, vars }: { db: string; p: Prop; x: Val1;
     case 'checkbox': body = <Seg value={v ? '1' : '0'} set={(k) => set({ v: k === '1' })} list={[['1', L('متعلم', 'Checked')], ['0', L('مش متعلم', 'Unchecked')]]} />; break
     case 'select': case 'multi': case 'status': { const l: string[] = Array.isArray(v) ? v : v ? [v] : []; body = btn(l.length ? l.map((q) => { const o = optOf(p, q); return o && <Tag key={q} c={o.color} dot={p.type === 'status'}>{o.name}</Tag> }) : pick, (el) => pop(el, (close) => <OptPick db={db} p={p} value={l} set={(n) => set({ v: p.type === 'multi' ? n : n[0] ?? null })} close={close} plain />, { w: 260 }), !l.length); break }
     case 'date': body = btn(v ? valueText(p, x) : pick, (el) => menu(el, [{ text: L('يوم ما الخطوة تتنفذ', 'The day it runs'), on: v === 'today', f: () => set({ v: 'today' }) }, { text: L('اليوم والساعة', 'The day and time'), on: v === 'now', f: () => set({ v: 'now' }) }, { sep: true }, { text: L('تاريخ محدد', 'A set date'), on: typeof v === 'object' && !!v, f: () => { setTimeout(() => pop(el, (close) => <DatePick value={typeof v === 'object' ? v : null} set={(d) => set({ v: d })} close={close} />)) } }], { w: 210 }), !v); break
-    case 'person': { const l: string[] = v || []; body = btn(l.length ? <Whos l={l} /> : pick, (el) => pop(el, (close) => <PeoplePick me value={l} one={p.person?.limit === 1} set={(n) => set({ v: n })} close={close} />, { w: 270 }), !l.length); break }
+    case 'person': { const l: string[] = v || []; body = btn(l.length ? <Whos l={l} /> : pick, (el) => pop(el, (close) => <PeoplePick me crew value={l} one={p.person?.limit === 1} set={(n) => set({ v: n })} close={close} />, { w: 270 }), !l.length); break }
     case 'relation': { const l: string[] = v || []; body = btn(l.length ? l.map((q) => <PageTag key={q} id={q} link={false} />) : pick, (el) => pop(el, (close) => <RelPick db={db} p={p} value={l} set={(n) => set({ v: n })} close={close} plain />, { w: 320 }), !l.length); break }
     case 'place': body = btn(v ? v.name || v.addr : pick, (el) => pop(el, (close) => <PlacePick value={v} set={(n) => set({ v: n })} close={close} />, { w: 330 }), !v); break
     default: return null
@@ -157,6 +159,8 @@ function Body({ a, set, scope, vars }: { a: Action; set: (a: Action) => void; sc
     case 'confirm': return <><Row t={L('السؤال', 'Question')}><input className="inp sm" dir="auto" value={a.msg} placeholder={L('متأكد إنك عايز تكمل؟', 'Are you sure?')} onChange={(e) => set({ ...a, msg: e.target.value })} /></Row><Row t={L('الزراير', 'Buttons')}><input className="inp sm" dir="auto" value={a.yes || ''} placeholder={L('أيوه', 'Continue')} onChange={(e) => set({ ...a, yes: e.target.value })} /><input className="inp sm" dir="auto" value={a.no || ''} placeholder={L('لأ', 'Cancel')} onChange={(e) => set({ ...a, no: e.target.value })} /></Row></>
     case 'archive': return <><Row t={L('إيه اللي يتنقل', 'What')}><Seg value={a.db ? 'db' : 'me'} set={(k) => set(k === 'db' ? { k: 'archive', db: scope.db || '' } : { k: 'archive' })} list={[...(scope.kind === 'every' ? [] : [['me', L('الصفحة دي', 'This page')] as ['me', string]]), ['db', L('صفحات من جدول', 'Pages in a database')]]} />{a.db != null && <DbBtn id={a.db} set={(db) => set({ k: 'archive', db })} />}</Row>{a.db && <Row t={L('الصفحات', 'Pages')} top><Which db={a.db} f={a.filter} set={(filter) => set({ ...a, filter })} /></Row>}</>
     case 'task': return <Row t={L('المهمة', 'Task')}><Tokens value={a.title} set={(title) => set({ ...a, title })} ph={L('اسم المهمة', 'Name of the task')} {...t} /></Row>
+    case 'agent': return <><Row t={L('المساعد', 'Agent')}><button className={cx('btn sm line vin', !a.id && 'none')} onClick={(e) => { const l = bots(); menu(e.currentTarget, l.length ? l.map((b): Item => ({ id: b.id, text: b.name, desc: b.about || undefined, icon: <Face id={b.id} s={22} tip={false} />, on: b.id === a.id, f: () => set({ ...a, id: b.id }) })) : [{ text: L('مفيش مساعد شغّال تقدر تستخدمه', 'There is no agent you can use yet'), desc: L('اعمل واحد من صفحة المساعد', 'Make one on the assistant’s page'), icon: <Bot />, off: true }], { w: 280 }) }}>{a.id ? <><Face id={a.id} s={18} tip={false} /><span className="ell"><bdi>{nameOf(a.id)}</bdi></span></> : L('اختار مساعد', 'Choose an agent')}<ChevronDown size={13} /></button></Row>
+      <Row t={L('تقوله إيه', 'Tell it')} top><Tokens multi value={a.note || ''} set={(note) => set({ ...a, note })} ph={L('اختياري. شغلانته عنده، وده كلام زيادة للخطوة دي', 'Optional. It knows its job, this is something extra for this step')} {...t} /></Row></>
     case 'var': return <Row t={L('الاسم', 'Name')}><input className="inp sm" dir="auto" style={{ width: 130, flex: 'none' }} value={a.name} placeholder="total" onChange={(e) => set({ ...a, name: e.target.value.replace(/[^\p{L}\p{N}_]/gu, '_').replace(/^\d+/, '') })} /><button className={cx('btn sm line vin f', !a.f && 'none')} onClick={(e) => openFormula(e.currentTarget, scope, a.f, vars, (f) => set({ ...a, f }))}><SquareFunction size={14} /><span className="ell" dir="ltr">{a.f ? toShown(a.f, propsOf(scope.db)) : L('اكتب المعادلة', 'Write the formula')}</span></button></Row>
   }
 }
@@ -173,6 +177,7 @@ const start = (k: K, s: Scope): Action => {
     case 'confirm': return { k, msg: '' }
     case 'archive': return s.kind === 'every' ? { k, db: s.db || '' } : { k }
     case 'task': return { k, title: s.kind === 'every' ? '' : '{{title}}' }
+    case 'agent': return { k, id: '' }
     default: return { k: 'var', name: 'x', f: '' }
   }
 }
@@ -188,6 +193,7 @@ export function lacks(a: Action): boolean {
     case 'open': return !a.page && !a.url
     case 'archive': return a.db === ''
     case 'task': return !a.title.trim()
+    case 'agent': return !a.id
     case 'var': return !a.name || !a.f
   }
   return false
@@ -199,7 +205,7 @@ export function Acts({ list, set, scope, show }: { list: Action[]; set: (l: Acti
   keys.current.length = list.length
   const reorder = (f: (l: { a: Action; k: number }[]) => { a: Action; k: number }[]) => { const l = f(list.map((a, i) => ({ a, k: keys.current[i] }))); keys.current = l.map((q) => q.k); set(l.map((q) => q.a)) }
   const at = (i: number, a: Action) => set(list.map((q, k) => (k === i ? a : q)))
-  const kinds = KINDS.filter(([k]) => !NOT[scope.kind].includes(k) && (k !== 'task' || S.pub?.tasks) && (k !== 'set' || scope.db))
+  const kinds = KINDS.filter(([k]) => !NOT[scope.kind].includes(k) && (k !== 'task' || S.pub?.tasks) && (k !== 'agent' || aiOn()) && (k !== 'set' || scope.db))
   const add = (el: Element) => menu(el, kinds.map(([k, I, ar, en, da, de]): Item => ({ id: k, text: L(ar, en), desc: L(da, de) || undefined, icon: <I />, f: () => set([...list, start(k, scope)]) })), { w: 290 })
   return <div className="steps">{list.map((a, i) => {
     const [, I, ar, en] = kindOf(a.k)
@@ -221,6 +227,7 @@ export function sayAct(a: Action, scope: Scope): string {
     case 'webhook': { let h = a.url; try { h = new URL(a.url).host } catch { /* not finished yet */ } return L(`ابعت البيانات لـ ${iso(h)}`, `send the values to ${iso(h)}`) }
     case 'archive': return far ? L(`انقل صفحات من ${iso(far)} للمهملات`, `move pages from ${iso(far)} to trash`) : L('انقل الصفحة للمهملات', 'move the page to trash')
     case 'task': return L(`اعمل مهمة: ${iso(say(a.title, scope.db))}`, `make a task: ${iso(say(a.title, scope.db))}`)
+    case 'agent': return L(`شغّل ${iso(nameOf(a.id))}`, `run ${iso(nameOf(a.id))}`)
     case 'var': return L(`احسب ${iso(a.name)}`, `work out ${iso(a.name)}`)
     default: return lang === 'ar' ? name : name.toLowerCase()
   }

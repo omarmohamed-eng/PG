@@ -1,7 +1,7 @@
 // The live connection: news about pages and rows, and shared editing of page bodies.
 import * as Y from 'yjs'
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness'
-import { S, boot, bump, dropPage, loadDb, putPage, putRow, reloadDb, toast } from './store.ts'
+import { atWork, S, boot, bump, dropPage, loadDb, putBot, putPage, putRow, reloadDb, toast, works } from './store.ts'
 import { call } from './api.ts'
 import { L } from './i18n.ts'
 import { SITE, texts } from './sitecfg.ts'
@@ -93,6 +93,9 @@ function take(m: any) {
     case 'notif': if (!m.n.ws || m.n.ws === S.ws?.id) { S.unread = m.unread; bump('inbox') } news.notif(m.n); if (S.me?.prefs.desk || S.me?.prefs.sound) import('./nudge.ts').then((x) => x.nudge(m.n)); break
     case 'unread': if (m.ws === S.ws?.id) { S.unread = m.n; bump('inbox') } break
     case 'team': boot(S.ws?.id).catch(() => {}); break
+    case 'bot': putBot(m.bot, m.drop); break
+    // Where it works is told to everybody on the page, and that there is news to whoever looks after it.
+    case 'agent': if (m.page) works(m.page, m.id, m.thread, m.on); else bump('bot:' + m.id, 'botnews'); break
     case 'ai': case 'aiw': case 'aif': takeAi(m); break
     case 'feed': { const s = S.dbs.get(m.db)?.db.settings.sync; if (s) { s.busy = m.n; bump('db:' + m.db) } break }
     case 'job': S.jobs.set(m.j.id, m.j); bump('job:' + m.j.id); if (m.j.state === 'done' || m.j.state === 'fail') import('./import.tsx').then((x) => x.jobNews(m.j)); break
@@ -113,7 +116,7 @@ export function connect() {
     for (const d of docs.values()) d.start()
     for (const db of watching.keys()) say({ t: 'watch', db })
     // After a break, whatever changed meanwhile is fetched again.
-    if (ever && S.me) { boot(S.ws?.id).catch(() => {}); for (const db of watching.keys()) { const o = [...S.views.keys()].find((k) => S.views.get(k)!.some((v) => v.db === db)) || db; loadDb(db, o, true).catch(() => {}) } bump('again'); aiAgain() }
+    if (ever && S.me) { for (const p of [...atWork.keys()]) { atWork.delete(p); bump('work:' + p) } boot(S.ws?.id).catch(() => {}); for (const db of watching.keys()) { const o = [...S.views.keys()].find((k) => S.views.get(k)!.some((v) => v.db === db)) || db; loadDb(db, o, true).catch(() => {}) } bump('again'); aiAgain() }
     ever = true
   }
   s.onclose = (e) => {

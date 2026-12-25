@@ -6,9 +6,9 @@ import { aggsFor, columnKind } from '../../../shared/engine.ts'
 import { NUM_FORMATS } from '../../../shared/numbers.ts'
 import { fmtDate, wallDay } from '../../../shared/dates.ts'
 import { call } from '../api.ts'
-import { env, loadDb, refOf, S, tryIt, useT } from '../store.ts'
+import { env, loadDb, nameOf, refOf, S, tryIt, useT } from '../store.ts'
 import { L, lang } from '../i18n.ts'
-import { ask, cx, Face, Ib, Loading, Menu, menu, people, pop, Seg, Sw, Tag, touch, type Anchor, type Item } from '../ui.tsx'
+import { ask, bots, cx, Face, Ib, Loading, Menu, menu, people, pop, Seg, Sw, Tag, touch, type Anchor, type Item } from '../ui.tsx'
 import { cname, PagePick, pickIcon } from '../pickers.tsx'
 import { aiOn } from '../aistore.ts'
 import { feedName } from '../feedkinds.tsx'
@@ -185,10 +185,10 @@ function RollSets({ db, p, set }: { db: string; p: Prop; set: (x: Partial<Prop>)
 }
 /** Limits who sees or changes one column. */
 function Access({ h, id }: { h: Host; id: string }) {
-  useT('db:' + h.db)
+  useT('db:' + h.db); useT('team')
   const p = propOf(h.db, id)!, a = p.access || {}
   const put = (k: 'view' | 'edit', v: string[] | undefined) => { const n = { ...a, [k]: v }; if (!v) delete n[k]; setProp(h.db, id, { access: n }) }
-  const box = (k: 'view' | 'edit', t: string) => { const l = a[k]; return <section><Line t={t}><Pick now={l ? 'some' : 'all'} set={(v) => put(k, v === 'all' ? undefined : [S.me.id])} list={[['all', L('كل اللي يفتح الجدول', 'Everyone with access')], ['some', L('ناس محددة', 'Specific people')]]} /></Line>{l && <div className="chipsx">{l.map((q) => <span key={q} className="chipx">{q.startsWith('g:') ? S.groups.find((g: any) => g.id === q.slice(2))?.name : <><Face id={q} s={18} tip={false} />{S.people.get(q)?.name}</>}<button aria-label={L('شيل', 'Remove')} onClick={() => put(k, l.filter((x) => x !== q))}>×</button></span>)}<button className="btn sm ghost" onClick={(e) => menu(e.currentTarget, [...S.groups.map((g: any): Item => ({ id: g.id, text: g.name, icon: <Layers />, on: l.includes('g:' + g.id), f: () => put(k, [...new Set([...l, 'g:' + g.id])]) })), ...people().map((u): Item => ({ id: u.id, text: u.name, icon: <Face p={u} s={20} tip={false} />, on: l.includes(u.id), f: () => put(k, [...new Set([...l, u.id])]) }))], { search: true, w: 240 })}><Plus size={14} />{L('ضيف', 'Add')}</button></div>}</section> }
+  const box = (k: 'view' | 'edit', t: string) => { const l = a[k]; return <section><Line t={t}><Pick now={l ? 'some' : 'all'} set={(v) => put(k, v === 'all' ? undefined : [S.me.id])} list={[['all', L('كل اللي يفتح الجدول', 'Everyone with access')], ['some', L('ناس محددة', 'Specific people')]]} /></Line>{l && <div className="chipsx">{l.map((q) => <span key={q} className="chipx">{q.startsWith('g:') ? S.groups.find((g: any) => g.id === q.slice(2))?.name : <><Face id={q} s={18} tip={false} />{nameOf(q)}</>}<button aria-label={L('شيل', 'Remove')} onClick={() => put(k, l.filter((x) => x !== q))}>×</button></span>)}<button className="btn sm ghost" onClick={(e) => menu(e.currentTarget, [...S.groups.map((g: any): Item => ({ id: g.id, text: g.name, icon: <Layers />, on: l.includes('g:' + g.id), f: () => put(k, [...new Set([...l, 'g:' + g.id])]) })), ...people().map((u): Item => ({ id: u.id, text: u.name, icon: <Face p={u} s={20} tip={false} />, on: l.includes(u.id), f: () => put(k, [...new Set([...l, u.id])]) })), ...(bots().length ? [{ head: L('مساعدين', 'Agents') } as Item, ...bots().map((u): Item => ({ id: u.id, text: u.name, icon: <Face id={u.id} s={20} tip={false} />, on: l.includes(u.id), f: () => put(k, [...new Set([...l, u.id])]) }))] : [])], { search: true, w: 240 })}><Plus size={14} />{L('ضيف', 'Add')}</button></div>}</section> }
   return <div className="pp">{box('view', L('يشوفه', 'Can see'))}{box('edit', L('يعدله', 'Can edit'))}<p className="dim note">{L('اللي معاه صلاحية كاملة على الجدول بيشوف ويعدل كل الأعمدة.', 'People with full access always see and edit every column.')}</p></div>
 }
 /* ---------- a new column ---------- */

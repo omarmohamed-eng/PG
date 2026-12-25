@@ -8,7 +8,8 @@ import { toHtml, toMd, type RenderO } from '../../../shared/render.ts'
 import { fmtDate } from '../../../shared/dates.ts'
 import { upload } from '../api.ts'
 import { lang } from '../i18n.ts'
-import { env, oops, refOf, S } from '../store.ts'
+import { env, oops, person, refOf, S } from '../store.ts'
+import { bots, people } from '../ui.tsx'
 import { pagePath } from '../route.ts'
 import { blockAt, build, cutSel, find, flatten, fresh, fromJ, inCell, insertBlocks, isText, lineOf, picked, place, plainSlice, roots, type Drop } from './pm.ts'
 import { hooks, type Ed } from './ed.ts'
@@ -19,7 +20,7 @@ let last: { text: string; json: string } | null = null
 /** How our blocks read in other programs. */
 export const outside = (): RenderO => ({
   page: (id) => { const r = refOf(id); return { title: r?.title || '', href: location.origin + pagePath(id), icon: r?.icon } },
-  file: (s) => (s.startsWith('/') ? location.origin + s : s), user: (id, t) => S.people.get(id)?.name || t, date: (d) => fmtDate(d, env().now, lang),
+  file: (s) => (s.startsWith('/') ? location.origin + s : s), user: (id, t) => person(id)?.name || t, date: (d) => fmtDate(d, env().now, lang),
 })
 /** Rows, blocks or words that are selected now. */
 export function selected(ed: Ed): { bs?: Node[]; inl?: Fragment; cells?: Node } | null {
@@ -86,11 +87,13 @@ export async function mdTexts(md: string): Promise<{ md: string; html: string }>
 }
 
 /* ---------- pasting ---------- */
+/** A person by name, or an agent when no person has it. */
+const named = (n: string) => (people().find((p) => p.name === n) || bots().find((b) => b.name === n))?.id
 /** Blocks from HTML someone copied from a web page, Word, Google Docs, Notion or a sheet. */
 export function htmlBlocks(html: string): J[] {
   const dom = new DOMParser().parseFromString(html, 'text/html')
   const page = (href: string) => { try { const u = new URL(href); const m = u.origin === location.origin && /^\/p\/([0-9a-z]+)$/.exec(u.pathname); if (m) { const r = refOf(m[1]); return { id: m[1], title: r?.title || '' } } } catch { /* not an address */ } return null }
-  return cleanDoc(blocksOf(fromDom(dom.body), { page, user: (n) => [...S.people.values()].find((p) => p.name === n)?.id })).content || []
+  return cleanDoc(blocksOf(fromDom(dom.body), { page, user: named })).content || []
 }
 export async function mdBlocks(md: string): Promise<J[]> { const { mdHtml } = await import('../../../shared/md.ts'); return htmlBlocks(mdHtml(md, { breaks: true })) }
 /** Blocks as text that can be read back into the same blocks, for the assistant to work on. */
@@ -100,7 +103,7 @@ export async function richBlocks(md: string, hold?: (id: string) => J | null): P
   const { mdHtml } = await import('../../../shared/md.ts')
   const dom = new DOMParser().parseFromString(mdHtml(md.replace(/\r\n?/g, '\n'), { html: true, breaks: true, rich: true }), 'text/html')
   const page = (href: string) => { const m = /^(https?:\/\/[^/]+)?\/p\/([\w-]{6,40})(?:[?#].*)?$/.exec(href.trim()); if (!m || (m[1] && m[1] !== location.origin)) return null; const r = refOf(m[2]); return { id: m[2], title: r?.title || '', kind: r?.kind === 'db' ? 'db' : 'page' } }
-  const user = (x: string) => (S.people.has(x) ? x : [...S.people.values()].find((p) => p.name === x || p.email === x)?.id)
+  const user = (x: string) => (S.people.has(x) ? x : named(x) || people().find((p) => p.email === x)?.id)
   return cleanDoc(blocksOf(fromDom(dom.body), { rich: true, page, user, hold })).content || []
 }
 const looksMd = (t: string) => /^(#{1,4} \S|[-*+] \S|\d+[.)] \S|> \S|```|\|.+\|\s*$|- \[[ xX]\] )/m.test(t) || /\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:/.test(t)
