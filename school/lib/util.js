@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const { mobile, of: countryOf } = require('./countries');
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const bad = (m) => new HttpError(400, m);
@@ -6,7 +7,8 @@ const text = (s, max = 200) => String(s ?? '').trim().slice(0, max);
 const need = (s, msg, max) => { const v = text(s, max); if (!v) throw bad(msg); return v; };
 // الأرقام العربية تتحول لأرقام إنجليزية قبل أي فحص
 const digits = (s) => String(s ?? '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.').replace(/[,٬\s]/g, '');
-const phone = (s) => digits(s).replace(/[^\d+]/g, '').slice(0, 16);
+// رقم الموبايل بصيغة واحدة بكود البلد، أو خطأ فيه مثال من بلد المدرسة
+const phone = (s, country) => { const p = mobile(s); if (!p) throw bad(`رقم الموبايل مش صحيح. اكتبه زي ${countryOf(country).phone}`); return p; };
 // تحويل مبلغ مكتوب إلى قرش أو هللة، والحساب كله بأعداد صحيحة
 function money(v, { min = 0, name = 'المبلغ' } = {}) {
   const n = Number(digits(v === undefined || v === null || v === '' ? 0 : v));
@@ -44,4 +46,4 @@ function checkPassword(p, stored) {
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const now = () => new Date().toISOString();
 const addDays = (d, n) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-module.exports = { HttpError, bad, text, need, digits, phone, money, num, isDay, day, coords, distance, hashPassword, checkPassword, sha, now, addDays, crypto };
+module.exports = { HttpError, bad, text, need, digits, phone, mobile, countryOf, money, num, isDay, day, coords, distance, hashPassword, checkPassword, sha, now, addDays, crypto };

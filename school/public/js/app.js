@@ -4,13 +4,24 @@ const RICON = { principal: 'sun', supervisor: 'clipboard-check', teacher: 'calen
 const authPage = (body) => h`<div class="auth"><div class="ph"><h1>المدير والمشرف والمدرس على جدول واحد</h1><p>الحضور، والبديل لكل مدرس غايب، والحصص الإضافية محسوبة لوحدها.</p></div><div class="bx"><div class="row sp" style="margin-bottom:26px"><div class="brand">${ic('bell-ring')}جرس</div><button class="btn s" data-act="lang">${ic('languages')}<span>${raw(LANG === 'ar' ? 'English' : 'العربية')}</span></button></div>${body}</div></div>`;
 function login(pick) {
   document.body.className = '';
-  paint($('#app'), authPage(h`${PUB.demo ? h`<h2>جرّب السيستم</h2><p class="mut" style="margin:4px 0 16px">اختار هتدخل بدور مين. الأسماء والأرقام كلها وهمية.</p><div class="roles">${PUB.people.map((p) => h`<button data-act="demo" data-id="${p.id}">${ic(RICON[p.role])}<span>${ROLE[p.role]}<small class="sub">${p.name}</small></span></button>`)}</div><p class="mut sm mt">التجربة بتبدأ الساعة 9:33 الصبح في يوم دراسة، والبيانات بترجع لأولها كل 4 ساعات.</p>`
-    : h`<h2 style="margin-bottom:14px">دخول</h2><form id="auth" class="stack s14" novalidate>${field({ k: 'phone', l: 'رقم الموبايل', type: 'tel' })}<label class="f"><span>كلمة السر</span><input name="password" type="password" autocomplete="current-password"></label>${pick && field({ k: 'school_id', l: 'اختار المدرسة', opts: pick.map((s) => [s.id, s.name]) })}<div class="err-box" role="alert" hidden></div><button class="btn p big">دخول</button><p class="mut sm">نسيت كلمة السر؟ اطلب من إدارة المدرسة رابط دخول جديد.</p></form>`}`));
+  const seg = (list) => h`<div class="seg land" role="group" aria-label="البلد">${list.map((c) => h`<button type="button" data-act="land" data-c="${c.code}" class="${c.code === LAND ? 'on' : ''}" aria-pressed="${c.code === LAND}">${c.name}</button>`)}</div>`, sch = PUB.demo && (PUB.schools.find((x) => x.country === LAND) || PUB.schools[0]);
+  paint($('#app'), authPage(PUB.demo ? h`<h2>جرّب السيستم</h2><p class="mut" style="margin:4px 0 14px">اختار البلد، وبعدها هتدخل بدور مين. الأسماء والأرقام كلها وهمية.</p>${seg(PUB.countries)}<p class="b" style="margin:14px 0 10px">${sch.name}</p><div class="roles">${sch.people.map((p) => h`<button data-act="demo" data-id="${p.id}">${ic(RICON[p.role])}<span>${ROLE[p.role]}<small class="sub">${p.name}</small></span></button>`)}</div><p class="mut sm mt">التجربة بتبدأ الساعة 9:33 الصبح في يوم دراسة، والبيانات بترجع لأولها كل 4 ساعات.</p>`
+    : h`<h2 style="margin-bottom:14px">دخول</h2><form id="auth" class="stack s14" novalidate>${field({ k: 'phone', l: 'رقم الموبايل', type: 'tel', hint: PUB.countries && `${PUB.countries.map((c) => `${c.name} ${c.phone}`).join(' · ')}` })}<label class="f"><span>كلمة السر</span><input name="password" type="password" autocomplete="current-password"></label>${pick && field({ k: 'school_id', l: 'اختار المدرسة', opts: pick.map((s) => [s.id, s.name]) })}<div class="err-box" role="alert" hidden></div><button class="btn p big">دخول</button><p class="mut sm">نسيت كلمة السر؟ اطلب من إدارة المدرسة رابط دخول جديد.</p>${PUB.signup && h`<a class="btn" href="#/start">افتح حساب لمدرستك</a>`}</form>`));
   $('#auth')?.addEventListener('submit', async (e) => { e.preventDefault(); const v = values(e.target), er = $('.err-box'); er.hidden = true; try { const r = await post('/login', v); if (r.schools) { login(r.schools); $('[name=phone]').value = v.phone; $('[name=password]').value = v.password; return; } await boot(); } catch (x) { er.hidden = false; er.textContent = tr(x.message); } });
 }
+// فتح حساب لمدرسة جديدة: البلد أول اختيار، وهو اللي بيظبط العملة والموبايل والإجازات والمواد
+function start() {
+  if (!PUB.signup) return login();
+  const c = PUB.countries.find((x) => x.code === LAND);
+  document.body.className = '';
+  paint($('#app'), authPage(h`<h2>افتح حساب لمدرستك</h2><p class="mut" style="margin:4px 0 14px">المدرسة فين؟ البلد بتظبط العملة وكود الموبايل والتوقيت والإجازات.</p><div class="seg land" role="group" aria-label="البلد">${PUB.countries.map((x) => h`<button type="button" data-act="land" data-c="${x.code}" class="${x.code === LAND ? 'on' : ''}" aria-pressed="${x.code === LAND}">${x.name}</button>`)}</div>
+    <form id="su" class="stack s14 mt" novalidate>${[{ k: 'school', l: 'اسم المدرسة' }, { k: 'name', l: 'اسم المدير' }, { k: 'phone', l: 'رقم الموبايل', type: 'tel', ph: c.phone }, { k: 'password', l: 'كلمة السر', type: 'password', hint: '8 حروف أو أرقام على الأقل' }, { k: 'code', l: 'كود الاشتراك' }].map(field)}<div class="err-box" role="alert" hidden></div><button class="btn p big">افتح الحساب</button><a class="btn" href="#/">عندي حساب</a></form>`));
+  $('#su').addEventListener('submit', async (e) => { e.preventDefault(); const er = $('.err-box'); er.hidden = true; try { await post('/signup', { ...values(e.target), country: LAND }); location.hash = '#/'; await boot(); } catch (x) { er.hidden = false; er.textContent = tr(x.message); } });
+}
+ACT.land = ({ c }) => { const f = $('#su'), v = f && values(f); setLand(c); if (!f) return login(); start(); for (const [k, x] of Object.entries(v)) $(`#su [name=${k}]`).value = x; };
 async function invite(token) {
-  let d; try { d = await get(`/invite/${token}`); } catch (e) { paint($('#app'), authPage(h`${empty('circle-alert', e.message)}`)); return; }
-  paint($('#app'), authPage(h`<h2>أهلاً ${d.name}</h2><p class="mut" style="margin:4px 0 16px">${d.school}. اعمل كلمة سر، وبعدها ادخل برقمك ${d.phone}.</p><form id="inv" class="stack s14">${field({ k: 'password', l: 'كلمة سر جديدة', type: 'password', hint: '8 حروف أو أرقام على الأقل' })}<div class="err-box" role="alert" hidden></div><button class="btn p big">احفظ وادخل</button></form>`));
+  let d; try { PUB = await get('/public'); d = await get(`/invite/${token}`); setLand(d.country); } catch (e) { paint($('#app'), authPage(h`${empty('circle-alert', e.message)}`)); return; }
+  paint($('#app'), authPage(h`<h2>أهلاً ${d.name}</h2><p class="mut" style="margin:4px 0 16px">${d.school}. اعمل كلمة سر، وبعدها ادخل برقمك ${tel(d.phone, PUB.countries?.find((c) => c.code === d.country)?.dial || '')}.</p><form id="inv" class="stack s14">${field({ k: 'password', l: 'كلمة سر جديدة', type: 'password', hint: '8 حروف أو أرقام على الأقل' })}<div class="err-box" role="alert" hidden></div><button class="btn p big">احفظ وادخل</button></form>`));
   $('#inv').addEventListener('submit', async (e) => { e.preventDefault(); try { await post(`/invite/${token}`, values(e.target)); history.replaceState(null, '', '/'); await boot(); } catch (x) { const er = $('.err-box'); er.hidden = false; er.textContent = tr(x.message); } });
 }
 ACT.demo = async ({ id }) => { await post('/demo-login', { id }); location.hash = ''; await boot(); };
@@ -56,7 +67,7 @@ async function boot() {
   try { PUB = await get('/public'); ME = await get('/me'); localStorage.setItem('me', JSON.stringify(ME)); useMe(); }
   catch (e) { // من غير نت: التطبيق يفتح باسم آخر واحد دخل عشان يقدر يسجل حضوره
     ME = null; try { if (e.offline) { ME = JSON.parse(localStorage.getItem('me')); if (ME) useMe(); } } catch { ME = null; }
-    if (!ME) { localStorage.removeItem('me'); return login(); }
+    if (!ME) { localStorage.removeItem('me'); return location.hash === '#/start' ? start() : login(); }
   }
   SKEW = ME.now ? ME.now - Date.now() : 0; if (PUB.demo === undefined) SKEW = 0;
   shell(); await route(); flushQueue();
@@ -65,6 +76,6 @@ async function boot() {
   timer = setInterval(async () => { if (!ME || document.hidden || $('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return; const k = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] || home(); if (['today', 'my', 'board', 'duty'].includes(k)) { try { const m = await get('/me'); if (m.today !== ME.today) return location.reload(); ME = m; SKEW = m.now - Date.now(); } catch { return; } refresh(); } }, 30000);
 }
 document.addEventListener('change', (e) => { const f = CHG[e.target.dataset?.chg]; if (f) f(e.target); });
-addEventListener('hashchange', () => { closeAll(); if (/^#\/invite\//.test(location.hash)) boot(); else route(); });
+addEventListener('hashchange', () => { closeAll(); if (/^#\/(invite\/|start$)/.test(location.hash) || (!ME && $('.auth'))) boot(); else route(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 boot();

@@ -1,4 +1,5 @@
 // المدرسين والمواد والفصول، الجدول، المواعيد، التقويم، الإعدادات، والاستيراد من Excel
+const { COUNTRIES } = require('../lib/countries');
 const ROLES = ['principal', 'deputy', 'supervisor', 'teacher', 'accountant'];
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
@@ -23,20 +24,19 @@ module.exports = (ctx) => {
     res.json({ list, subjects: q('SELECT b.id, b.name, b.supervisor_id, u.name supervisor FROM subjects b LEFT JOIN users u ON u.id = b.supervisor_id WHERE b.school_id = ? ORDER BY b.id').all(s.id).filter((b) => u.role !== 'supervisor' || b.supervisor_id === u.id), classes: q('SELECT id, name, section FROM classes WHERE school_id = ? ORDER BY name').all(s.id), period: cur?.n || null });
   });
   function setTeaches(req, uid, ids) { q('DELETE FROM teaches WHERE user_id = ?').run(uid); for (const i of new Set((ids || []).map(Number).filter(Boolean))) q('INSERT INTO teaches (user_id, subject_id) VALUES (?,?)').run(uid, own(req, 'subjects', i).id); }
-  function person(b) {
-    const o = { name: need(b.name, 'اكتب الاسم', 80), phone: phone(b.phone), role: b.role, gender: b.gender === 'f' ? 'f' : 'm', nisab: num(b.nisab ?? 20, { min: 0, max: 60, int: true, name: 'النصاب' }), rate: b.rate === '' || b.rate == null ? null : money(b.rate, { name: 'سعر الحصة' }), arrive: b.arrive === 'first' ? 'first' : 'day', can_extra: b.can_extra === 0 || b.can_extra === false ? 0 : 1, leave_days: num(b.leave_days ?? 21, { min: 0, max: 90, name: 'رصيد الإجازات' }) };
-    if (o.phone.length < 8) throw bad('رقم الموبايل مش صحيح');
+  function person(b, s) {
+    const c = U.countryOf(s.country), o = { name: need(b.name, 'اكتب الاسم', 80), phone: phone(b.phone, s.country), role: b.role, gender: b.gender === 'f' ? 'f' : 'm', nisab: num(b.nisab ?? c.nisab, { min: 0, max: 60, int: true, name: 'النصاب' }), rate: b.rate === '' || b.rate == null ? null : money(b.rate, { name: 'سعر الحصة' }), arrive: b.arrive === 'first' ? 'first' : 'day', can_extra: b.can_extra === 0 || b.can_extra === false ? 0 : 1, leave_days: num(b.leave_days ?? c.leave_days, { min: 0, max: 90, name: 'رصيد الإجازات' }) };
     if (!ROLES.includes(o.role)) throw bad('اختار الوظيفة');
     return o;
   }
   app.post('/api/staff', auth(...MANAGERS), (req, res) => {
-    const o = person(req.body);
+    const o = person(req.body, req.school);
     if (o.role === 'principal' && req.user.role !== 'principal') throw new HttpError(403, 'المدير بس اللي يضيف مدير');
     const uid = tx(() => { const n = id(q('INSERT INTO users (school_id, name, phone, role, gender, nisab, rate, arrive, can_extra, leave_days) VALUES (?,?,?,?,?,?,?,?,?,?)').run(req.school.id, o.name, o.phone, o.role, o.gender, o.nisab, o.rate, o.arrive, o.can_extra, o.leave_days)); setTeaches(req, n, req.body.subjects); audit(req, 'staff', `إضافة ${o.name}`); return n; });
     res.json({ id: uid });
   });
   app.post('/api/staff/:id', auth(...MANAGERS), (req, res) => {
-    const u = own(req, 'users', req.params.id), o = person(req.body);
+    const u = own(req, 'users', req.params.id), o = person(req.body, req.school);
     if ((u.role === 'principal' || o.role === 'principal') && req.user.role !== 'principal') throw new HttpError(403, 'بيانات المدير يعدلها المدير بس');
     if (u.role === 'principal' && o.role !== 'principal') lastPrincipal(req, u);
     tx(() => {
@@ -152,8 +152,8 @@ module.exports = (ctx) => {
           if (i === 0 && /اسم|يوم|name|day/i.test(r[0])) return;
           try {
             if (kind === 'staff') { // الاسم، الموبايل، النوع، المواد، النصاب
-              const o = person({ name: r[0], phone: r[1], role: /مشرف|اول|أول/.test(r[5] || '') ? 'supervisor' : 'teacher', gender: /انث|أنث|بنت|سيد|معلمه|معلمة|^f/i.test(r[2] || '') ? 'f' : 'm', nisab: digits(r[4]) || 20 });
-              const n = id(q('INSERT INTO users (school_id, name, phone, role, gender, nisab) VALUES (?,?,?,?,?,?)').run(s.id, o.name, o.phone, o.role, o.gender, o.nisab));
+              const o = person({ name: r[0], phone: r[1], role: /مشرف|اول|أول/.test(r[5] || '') ? 'supervisor' : 'teacher', gender: /انث|أنث|بنت|سيد|معلمه|معلمة|^f/i.test(r[2] || '') ? 'f' : 'm', nisab: digits(r[4]) || undefined }, s);
+              const n = id(q('INSERT INTO users (school_id, name, phone, role, gender, nisab, leave_days) VALUES (?,?,?,?,?,?,?)').run(s.id, o.name, o.phone, o.role, o.gender, o.nisab, o.leave_days));
               setTeaches(req, n, String(r[3] || '').split(/[+/،-]/).map((x) => x.trim()).filter(Boolean).map(getSub));
             } else if (kind === 'timetable') { // اليوم، الحصة، الفصل، المادة، المدرس
               const wd = dayNo(r[0]); if (wd < 0) throw bad(`اليوم "${r[0]}" مش مفهوم`);
@@ -181,9 +181,27 @@ module.exports = (ctx) => {
     let last = 0;
     return list.map((p, i) => { const [a, b] = [String(p[0]), String(p[1])]; if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(a) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(b) || plan.toMin(b) <= plan.toMin(a) || plan.toMin(a) < last) throw bad(`مواعيد الحصة ${i + 1} داخلة في بعض`); last = plan.toMin(b); return [a, b]; });
   };
+  // المبالغ متسجلة بعملة البلد، فالبلد يتثبت أول ما يبقى فيه مستحقات
+  const priced = (s) => !!q('SELECT 1 FROM covers WHERE school_id = ?1 AND rate IS NOT NULL UNION ALL SELECT 1 FROM months WHERE school_id = ?1 UNION ALL SELECT 1 FROM adjustments WHERE school_id = ?1 LIMIT 1').get(s.id);
+  // بداية سريعة: فصول ومواد المرحلة بأسماء بلد المدرسة، واللي موجود قبل كده ما بيتكررش
+  app.post('/api/quickstart', auth(...MANAGERS), (req, res) => {
+    const s = req.school, c = U.countryOf(s.country), b = req.body, pick = (Array.isArray(b.stages) ? b.stages : []).filter((k) => Object.hasOwn(c.stages, k)), n = num(b.per_grade, { min: 1, max: 12, int: true, name: 'عدد الفصول' });
+    if (!pick.length) throw bad('اختار مرحلة واحدة على الأقل');
+    const cls = new Set(q('SELECT name FROM classes WHERE school_id = ?').all(s.id).map((x) => norm(x.name))), sub = new Set(q('SELECT name FROM subjects WHERE school_id = ?').all(s.id).map((x) => norm(x.name))), made = { classes: 0, subjects: 0 };
+    tx(() => {
+      for (const k of pick) {
+        const st = c.stages[k];
+        for (let g = 1; g <= st.grades; g++) for (const l of [...'أبجدهوزحطيكل'].slice(0, n)) { const name = `${g} ${st.name}/${l}`; if (cls.has(norm(name))) continue; cls.add(norm(name)); q('INSERT INTO classes (school_id, name) VALUES (?,?)').run(s.id, name); made.classes++; }
+        for (const name of st.subjects) if (!sub.has(norm(name))) { sub.add(norm(name)); q('INSERT INTO subjects (school_id, name) VALUES (?,?)').run(s.id, name); made.subjects++; }
+      }
+      audit(req, 'setup', `تجهيز ${pick.map((k) => c.stages[k].name).join(' و')}: ${made.classes} فصل، ${made.subjects} مادة`);
+    });
+    res.json(made);
+  });
   app.get('/api/setup', auth(...MANAGERS), (req, res) => {
     const s = req.school, today = P.today(s);
-    res.json({ name: s.name, country: s.country, settings: P.settings(s), gate: `/gate/${s.gate_token}`, bells: q('SELECT * FROM bells WHERE school_id = ? ORDER BY is_default DESC, id').all(s.id).map((b) => ({ ...b, periods: JSON.parse(b.periods) })), calendar: q('SELECT c.*, b.name bell FROM calendar c LEFT JOIN bells b ON b.id = c.bell_id WHERE c.school_id = ? AND c.day >= ? ORDER BY c.day LIMIT 200').all(s.id, addDays(today, -7)), today });
+    const c = U.countryOf(s.country);
+    res.json({ name: s.name, country: s.country, countries: Object.entries(COUNTRIES).map(([k, x]) => [k, x.name]), locked: priced(s), stages: Object.entries(c.stages).map(([k, x]) => ({ k, ...x })), year: c.year, official: c.calendar.filter((x) => x[2] >= today).map(([title, from, to, when]) => ({ title, from: from < today ? today : from, to, when })), settings: P.settings(s), gate: `/gate/${s.gate_token}`, bells: q('SELECT * FROM bells WHERE school_id = ? ORDER BY is_default DESC, id').all(s.id).map((b) => ({ ...b, periods: JSON.parse(b.periods) })), calendar: q('SELECT c.*, b.name bell FROM calendar c LEFT JOIN bells b ON b.id = c.bell_id WHERE c.school_id = ? AND c.day >= ? ORDER BY c.day LIMIT 200').all(s.id, addDays(today, -7)), today });
   });
   app.post('/api/setup', auth(...MANAGERS), (req, res) => {
     const s = req.school, b = req.body, c = P.settings(s), t = (v, k) => { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw bad(`${k} مش صحيح`); return v; };
@@ -192,8 +210,11 @@ module.exports = (ctx) => {
       quiet_from: t(b.quiet_from ?? c.quiet_from, 'وقت الهدوء'), quiet_to: t(b.quiet_to ?? c.quiet_to, 'وقت الهدوء'), weekend: Array.isArray(b.weekend) ? [...new Set(b.weekend.map(Number))].filter((d) => d >= 0 && d <= 6) : c.weekend, gps: b.gps === undefined ? c.gps : b.gps ? 1 : 0, radius: Math.max(50, n('radius', 5000, 'المسافة')), auto: b.auto === undefined ? c.auto : b.auto ? 1 : 0, lat: c.lat, lng: c.lng };
     if (b.lat !== undefined) Object.assign(o, U.coords(b));
     if (o.weekend.length > 6) throw bad('لازم يكون فيه يوم دراسة واحد على الأقل');
+    const country = b.country === undefined ? s.country : b.country; if (!Object.hasOwn(COUNTRIES, String(country))) throw bad('البلد مش معروف');
+    if (country !== s.country) { if (req.user.role !== 'principal') throw new HttpError(403, 'المدير بس اللي يغير البلد'); if (priced(s)) throw bad('البلد ما يتغيرش بعد ما اتسجلت مستحقات، لأن المبالغ متسجلة بعملته'); }
     if (o.gps && o.lat == null) throw bad('حدد مكان المدرسة الأول');
-    q('UPDATE schools SET settings = ?, name = ? WHERE id = ?').run(JSON.stringify(o), b.name === undefined ? s.name : need(b.name, 'اكتب اسم المدرسة', 100), s.id);
+    q('UPDATE schools SET settings = ?, name = ?, country = ? WHERE id = ?').run(JSON.stringify(o), b.name === undefined ? s.name : need(b.name, 'اكتب اسم المدرسة', 100), country, s.id);
+    if (country !== s.country) audit(req, 'setup', `البلد: ${U.countryOf(s.country).name} ← ${U.countryOf(country).name}`);
     const diff = Object.keys(o).filter((k) => JSON.stringify(o[k]) !== JSON.stringify(c[k])).map((k) => `${k}: ${k === 'rate' ? c[k] / 100 : c[k]} ← ${k === 'rate' ? o[k] / 100 : o[k]}`);
     if (diff.length) audit(req, 'setup', diff.join(' · ')); res.json({ ok: true });
   });
@@ -209,7 +230,11 @@ module.exports = (ctx) => {
     res.json({ ok: true });
   });
   app.post('/api/calendar', auth(...MANAGERS), (req, res) => { // إجازة، أو أيام بمواعيد مختلفة زي رمضان والامتحانات
-    const s = req.school, b = req.body, from = U.day(b.from_day), to = U.day(b.to_day) || from, bell = b.bell_id ? own(req, 'bells', b.bell_id).id : null;
+    if (Array.isArray(req.body.rows)) { tx(() => req.body.rows.slice(0, 40).forEach((r) => mark(req, { title: r.title, from_day: r.from_day, to_day: r.to_day }))); return res.json({ ok: true }); }
+    mark(req, req.body); res.json({ ok: true });
+  });
+  function mark(req, b) {
+    const s = req.school, from = U.day(b.from_day), to = U.day(b.to_day) || from, bell = b.bell_id ? own(req, 'bells', b.bell_id).id : null;
     if (!from) throw bad('اختار التاريخ'); if (to < from || to > addDays(from, 120)) throw bad('تاريخ النهاية مش صحيح');
     if (from < P.today(s)) throw bad('التقويم يتعدل من النهارده أو بعده');
     tx(() => {
@@ -220,8 +245,7 @@ module.exports = (ctx) => {
       }
       audit(req, 'setup', `${b.remove ? 'حذف' : 'تقويم'} ${b.title || ''} ${from} ← ${to}`);
     });
-    res.json({ ok: true });
-  });
+  }
   app.get('/api/audit', auth(...MANAGERS), (req, res) => res.json({ list: q('SELECT a.*, u.name FROM audit a LEFT JOIN users u ON u.id = a.user_id WHERE a.school_id = ? ORDER BY a.id DESC LIMIT 300').all(req.school.id) }));
   app.get('/api/export', auth('principal'), (req, res) => { // نسخة كاملة من بيانات المدرسة، من غير كلمات السر
     const out = {}, sid = req.school.id;

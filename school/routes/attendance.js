@@ -17,7 +17,7 @@ module.exports = ({ app, q, tx, id, clock, P, U, N, auth, own, audit, throttle, 
     const codes = Array.from({ length: 240 }, (_, i) => codeAt(s, step + i));
     // مربعات الـ QR كأرقام مختصرة، والشاشة ترسمها بنفسها من غير نت
     const qr = codes.map((c) => { const m = QRCode.create(`${req.protocol}://${req.get('host')}/#/in/${c}`, { errorCorrectionLevel: 'M' }).modules; return [m.size, Buffer.from(Array.from({ length: Math.ceil(m.data.length / 8) }, (_, i) => { let b = 0; for (let k = 0; k < 8; k++) b = b * 2 + (m.data[i * 8 + k] ? 1 : 0); return b; })).toString('base64')]; });
-    res.json({ school: s.name, now, step, codes, qr, present: [...st.att.values()].filter((a) => a.status === 'present').length, total: st.staff.filter((u) => u.active).length });
+    res.json({ school: s.name, country: s.country, now, step, codes, qr, present: [...st.att.values()].filter((a) => a.status === 'present').length, total: st.staff.filter((u) => u.active).length });
   });
 
   const lateness = (s, st, u, at) => { const e = st.expected(u); if (e == null) return 0; const m = P.local(s, at).min - e; return m > P.settings(s).grace ? m : 0; };

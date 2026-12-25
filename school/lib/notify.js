@@ -1,5 +1,6 @@
 // الإشعارات: تتسجل جوه السيستم فوراً، والإشعار على الموبايل يستنى للصبح لو مش مستعجل ووقته هدوء
 const webpush = require('web-push');
+const words = require('./words');
 const PUSH_HOSTS = /(^|\.)(googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/;
 
 module.exports = function notifier({ q, clock, send = webpush.sendNotification }) {
@@ -13,11 +14,11 @@ module.exports = function notifier({ q, clock, send = webpush.sendNotification }
   async function flush(isQuiet) {
     if (running) return; running = true;
     try {
-      for (const n of q('SELECT * FROM notes WHERE pushed = 0 ORDER BY id LIMIT 300').all()) {
+      for (const n of q('SELECT n.*, s.country FROM notes n JOIN schools s ON s.id = n.school_id WHERE n.pushed = 0 ORDER BY n.id LIMIT 300').all()) {
         if (!n.urgent && isQuiet(n.school_id)) continue;
         q('UPDATE notes SET pushed = 1 WHERE id = ?').run(n.id);
         for (const p of q('SELECT * FROM push_subs WHERE user_id = ?').all(n.user_id)) {
-          try { await send(JSON.parse(p.sub), JSON.stringify({ title: n.title, body: n.body, link: n.link }), { vapidDetails, TTL: 3600, timeout: 8000, urgency: n.urgent ? 'high' : 'normal' }); }
+          try { await send(JSON.parse(p.sub), JSON.stringify({ title: words(n.country, n.title), body: words(n.country, n.body), link: n.link }), { vapidDetails, TTL: 3600, timeout: 8000, urgency: n.urgent ? 'high' : 'normal' }); }
           catch (e) { if (e.statusCode === 404 || e.statusCode === 410) q('DELETE FROM push_subs WHERE endpoint = ?').run(p.endpoint); }
         }
       }

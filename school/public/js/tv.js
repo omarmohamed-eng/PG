@@ -1,7 +1,9 @@
 // شاشة غرفة المدرسين: بتتحدث كل نص دقيقة، ولو النت فصل بتفضل على آخر بيانات
 const T = location.pathname.split('/').pop(), box = document.getElementById('tv');
 let D = null, skew = 0;
-const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter((k) => k != null && k !== false)); return e; };
+const say = (k) => (typeof k === 'string' && D?.country === 'SA' ? sayIt(k) : k); // صياغة بلد المدرسة
+const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter((k) => k != null && k !== false).map(say)); return e; };
+const hij = (d) => (D.hijri ? ` · ${new Date(d + 'T12:00:00Z').toLocaleDateString('ar-SA-u-ca-islamic-umalqura-nu-latn', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' })}` : '');
 const fmt = (o) => new Date(Date.now() + skew).toLocaleString('ar-EG-u-nu-latn-ca-gregory', { timeZone: D.tz, ...o });
 const day = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('ar-EG-u-nu-latn-ca-gregory', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
 const card = (title, rows, none) => el('section', '', el('h2', '', title), ...(rows.length ? rows : [el('p', 'mu', none)]));
@@ -11,7 +13,7 @@ function draw() {
   const [H, M] = fmt({ hour: '2-digit', minute: '2-digit', hour12: false }).split(':').map(Number), min = (H % 24) * 60 + M, cur = !D.off && D.periods.find((p) => min < p.e), left = cur && (min < cur.s ? `الحصة ${cur.n} بعد ${cur.s - min} دقيقة` : `الحصة ${cur.n} · فاضل ${cur.e - min} دقيقة`);
   const open = (D.covers || []).filter((c) => !c.teacher).length;
   box.replaceChildren(
-    el('header', '', el('div', 'f1', el('h1', '', D.school), el('p', '', D.motto || day(D.day))), el('div', 'now', el('b', '', fmt({ hour: '2-digit', minute: '2-digit' })), el('span', '', D.off || left || 'اليوم الدراسي خلص'))),
+    el('header', '', el('div', 'f1', el('h1', '', D.school), el('p', '', D.hijri ? day(D.day) + hij(D.day) : D.motto || day(D.day))), el('div', 'now', el('b', '', fmt({ hour: '2-digit', minute: '2-digit' })), el('span', '', D.off || left || 'اليوم الدراسي خلص'))),
     D.notice ? el('div', 'nt', D.notice) : '',
     el('main', '', ...[
       D.covers && card(open ? `الحصص البديلة · ${open} لسه من غير مدرس` : 'الحصص البديلة', D.covers.slice(0, 9).map((c) => line(`الحصة ${c.period} · ${c.class}`, `${c.subject} · بدل ${c.absent}`, el('strong', c.teacher ? '' : 'r', c.teacher || 'محتاجة مدرس'))), 'كل المدرسين في حصصهم'),

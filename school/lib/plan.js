@@ -2,7 +2,6 @@
 const U = require('./util');
 const { bad, HttpError, addDays } = U;
 
-const TZ = { EG: 'Africa/Cairo', SA: 'Asia/Riyadh' };
 const DEFAULTS = {
   grace: 10,            // دقايق سماح قبل ما يتحسب تأخير
   rate: 5000,           // سعر الحصة الإضافية بالقرش
@@ -20,12 +19,14 @@ const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const weekday = (day) => new Date(`${day}T00:00:00Z`).getUTCDay();
 const weekStart = (day) => addDays(day, -weekday(day));
 
-module.exports = function plan({ q, tx, clock, notify, audit }) {
+// zone: نسخة التجربة بتحط المدرستين على نفس الساعة، عشان الاتنين يبدأوا في نفس اللحظة من اليوم الدراسي
+module.exports = function plan({ q, tx, clock, notify, audit, zone }) {
+  const tz = (s) => zone || U.countryOf(s.country).tz;
   const settings = (s) => ({ ...DEFAULTS, ...JSON.parse(s.settings || '{}') });
   const iso = () => new Date(clock()).toISOString();
   const fmts = {};
   function local(s, at = clock()) {
-    const f = fmts[s.country] ||= new Intl.DateTimeFormat('en-CA', { timeZone: TZ[s.country], year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const f = fmts[tz(s)] ||= new Intl.DateTimeFormat('en-CA', { timeZone: tz(s), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     const p = Object.fromEntries(f.formatToParts(new Date(at)).map((x) => [x.type, x.value]));
     return { day: `${p.year}-${p.month}-${p.day}`, min: Number(p.hour) * 60 + Number(p.minute) };
   }
@@ -152,7 +153,7 @@ module.exports = function plan({ q, tx, clock, notify, audit }) {
       if (own.length && u.arrive === 'first' && (c.period < own[0] || c.period > own.at(-1))) { score -= 25; why.push('هيستنى مخصوص'); }
       if (own.includes(c.period - 1) && own.includes(c.period + 1) && run.length > 2) { score -= 15; why.push('حصص ورا بعض'); }
       if (wish.has(u.id)) { score -= 45; why.push('طالب الوقت ده فاضي'); }
-      why.push(n === 0 ? 'ماخدش إضافي الشهر ده' : n === 1 ? 'عنده حصة إضافية واحدة الشهر ده' : `عنده ${n} حصص إضافية الشهر ده`);
+      why.push(n === 0 ? 'ماخدش إضافي الشهر ده' : n === 1 ? 'عنده حصة إضافية واحدة الشهر ده' : n === 2 ? 'عنده حصتين إضافي الشهر ده' : `عنده ${n} حصص إضافية الشهر ده`);
       list.push({ id: u.id, name: u.name, phone: u.phone, score, same: same.has(u.id), here, month: n, why });
     }
     return list.sort((a, b) => b.score - a.score || a.month - b.month || a.id - b.id);
@@ -263,6 +264,6 @@ module.exports = function plan({ q, tx, clock, notify, audit }) {
     return r;
   }
 
-  return { settings, local, today, iso, at, schedule, slotsOn, slotsRaw, coversOn, cover, dayState, sync, cancel, label, busy, candidates, offer, offerBest, reopen, next, tellManagers, tick, finish, started, ended, monthOf, assertOpen, closed, payroll, closeMonth, weekLoad, counts };
+  return { settings, tz, local, today, iso, at, schedule, slotsOn, slotsRaw, coversOn, cover, dayState, sync, cancel, label, busy, candidates, offer, offerBest, reopen, next, tellManagers, tick, finish, started, ended, monthOf, assertOpen, closed, payroll, closeMonth, weekLoad, counts };
 };
-Object.assign(module.exports, { DEFAULTS, TZ, toMin, weekday, weekStart });
+Object.assign(module.exports, { DEFAULTS, toMin, weekday, weekStart });

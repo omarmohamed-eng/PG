@@ -240,13 +240,13 @@ module.exports = ({ app, q, tx, id, clock, P, U, N, auth, own, audit, isManager,
   const norm = (t) => String(t).replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[.,،؟!]/g, ' ').replace(/\s+/g, ' ').trim();
   app.post('/api/voice', auth(...BOSS), (req, res) => {
     const s = req.school, said = need(req.body.text, 'ما سمعتش حاجة، جرّب تاني', 600), t = norm(said), today = P.today(s);
-    const day = /بعد بكره/.test(t) ? addDays(today, 2) : /بكره/.test(t) ? addDays(today, 1) : today;
-    const m = /^(?:ابعت|بلغ|قول|اكتب)\s+(?:تعميم\s+)?(?:للكل|لكل المدرسين|للمدرسين|كل المدرسين|الكل|تعميم)\s*(?:ان|:)?\s*(.+)$/.exec(t);
+    const day = /بعد (بكره|باكر|غد)/.test(t) ? addDays(today, 2) : /بكره|باكر|(^| )غدا?( |$)/.test(t) ? addDays(today, 1) : today;
+    const m = /^(?:ابعت|ابلغ|بلغ|قول|قل|اكتب|ارسل)\s+(?:تعميم(?:ا)?\s+)?(?:للكل|للجميع|الجميع|(?:ل|لل)?(?:كل |جميع )?(?:ال)?(?:مدرسين|معلمين)|الكل|تعميم)\s*(?:ان|:)?\s*(.+)$/.exec(t);
     if (m) { const words = said.trim().split(/\s+/), keep = m[1].split(' ').length; return res.json({ kind: 'announce', body: words.slice(-keep).join(' ') }); }
     const words = ` ${t} `;
     const scored = q("SELECT id, name FROM users WHERE school_id = ? AND active = 1 AND role IN ('teacher','supervisor')").all(s.id).filter((x) => leadsTeacher(req.user, x.id)).map((x) => { const p = norm(x.name).split(' '); return { ...x, full: words.includes(` ${norm(x.name)} `), first: words.includes(` ${p[0]} `), hits: p.filter((w) => words.includes(` ${w} `)).length }; }).filter((x) => x.first);
     const best = Math.max(0, ...scored.map((x) => (x.full ? 9 : x.hits))), people = scored.filter((x) => (x.full ? 9 : x.hits) === best).map(({ id: i, name }) => ({ id: i, name }));
-    const kind = /غايب|غاب|غياب|مش جاي|مش هيجي|مش هتيجي|اجازه|تعبان|اعتذر/.test(t) ? 'absent' : /وصل|حضر|موجود|جه |جت /.test(`${t} `) ? 'present' : null;
+    const kind = /غايب|غائب|غاب|غياب|بيغيب|سيغيب|لن يحضر|لن ياتي|ما راح يجي|مو جاي|مريض|مستاذن|مش جاي|مش هيجي|مش هتيجي|اجازه|تعبان|اعتذر/.test(t) ? 'absent' : /وصل|حضر|موجود|جه |جت /.test(`${t} `) ? 'present' : null;
     if (!kind || !people.length) return res.json({ kind: 'none', said });
     res.json({ kind, day, people });
   });

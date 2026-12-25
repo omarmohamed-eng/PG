@@ -1,5 +1,6 @@
 const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
+const { mobile } = require('./lib/countries');
 const path = require('node:path');
 
 // المبالغ بالقرش أو الهللة. الأيام نص YYYY-MM-DD بتوقيت المدرسة، واللحظات ISO بتوقيت UTC.
@@ -113,6 +114,8 @@ function open(file = process.env.DB_FILE || path.join(__dirname, 'data', 'school
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 4000;');
   db.exec(SCHEMA);
+  // أرقام اتسجلت قبل ما الموبايل يتحفظ بكود البلد
+  for (const u of db.prepare("SELECT id, phone FROM users WHERE phone NOT LIKE '+%'").all()) { const p = mobile(u.phone); if (p) db.prepare('UPDATE OR IGNORE users SET phone = ? WHERE id = ?').run(p, u.id); }
   return db;
 }
 const TABLES = [...SCHEMA.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);

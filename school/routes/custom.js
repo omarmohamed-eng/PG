@@ -33,7 +33,7 @@ module.exports = (ctx) => {
   // ---------- إعدادات التخصيص ----------
   app.get('/api/custom', auth(...MANAGERS), (req, res) => {
     const s = req.school, p = prefs(s);
-    res.json({ ...p, tv_token: undefined, mods: MODS, permissions: Object.fromEntries(Object.entries(PERMS).map(([k, x]) => [k, { choose: x.choose, on: p.perms[k] ?? x.on }])), forms: forms(s, true), staff: q("SELECT id, name, role FROM users WHERE school_id = ? AND active = 1 AND role != 'teacher' ORDER BY name").all(s.id) });
+    res.json({ ...p, tv_token: undefined, hijri: ctx.hijri(s), local_leaves: U.countryOf(s.country).leave_types, mods: MODS, permissions: Object.fromEntries(Object.entries(PERMS).map(([k, x]) => [k, { choose: x.choose, on: p.perms[k] ?? x.on }])), forms: forms(s, true), staff: q("SELECT id, name, role FROM users WHERE school_id = ? AND active = 1 AND role != 'teacher' ORDER BY name").all(s.id) });
   });
   app.post('/api/custom', auth(...MANAGERS), (req, res) => {
     const s = req.school, o = cleanPrefs(s, req.body);

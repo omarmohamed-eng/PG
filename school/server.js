@@ -6,7 +6,8 @@ const U = require('./lib/util');
 const makePlan = require('./lib/plan');
 const notifier = require('./lib/notify');
 const makePrefs = require('./lib/prefs');
-const { HttpError, bad, need, phone, crypto } = U;
+const { COUNTRIES } = require('./lib/countries');
+const { HttpError, bad, need, phone, mobile, countryOf, crypto } = U;
 
 const SESSION_DAYS = 60;
 const MANAGERS = ['principal', 'deputy'];
@@ -38,7 +39,7 @@ function createApp(db = open(), opts = {}) {
   const id = (r) => Number(r.lastInsertRowid);
   const N = notifier({ q, clock, send: opts.push });
   const audit = (req, action, detail = '') => q('INSERT INTO audit (school_id, user_id, action, detail, at) VALUES (?,?,?,?,?)').run(req.school.id, req.user?.id ?? null, action, String(detail).slice(0, 500), new Date(clock()).toISOString());
-  const P = makePlan({ q, tx, clock, notify: N.notify, audit });
+  const P = makePlan({ q, tx, clock, notify: N.notify, audit, zone: demo ? COUNTRIES.EG.tz : null });
   const F = makePrefs({ q });
   const isQuiet = (sid) => { const s = q('SELECT * FROM schools WHERE id = ?').get(sid), c = P.settings(s), m = P.local(s).min, a = makePlan.toMin(c.quiet_from), b = makePlan.toMin(c.quiet_to); return a > b ? m >= a || m < b : m >= a && m < b; };
   const flush = () => N.flush(isQuiet).catch((e) => console.error('push', e.message));
@@ -88,21 +89,25 @@ function createApp(db = open(), opts = {}) {
 
   // ---------- الدخول ----------
   app.get('/api/public', (req, res) => {
-    const out = { demo };
-    if (demo) out.people = q("SELECT id, name, role, gender FROM users WHERE active = 1 AND school_id = 1 AND role IN ('principal','supervisor','teacher','accountant') ORDER BY CASE role WHEN 'principal' THEN 0 WHEN 'supervisor' THEN 1 WHEN 'teacher' THEN 2 ELSE 3 END, id").all().filter((u, i, a) => a.findIndex((x) => x.role === u.role) === i);
-    // مدرس التجربة: اللي قدامه عرض حصة إضافية، عشان الزائر يشوف الموافقة
-    if (demo) { const o = q("SELECT u.id, u.name, u.role, u.gender FROM offers o JOIN covers c ON c.id = o.cover_id JOIN users u ON u.id = o.user_id WHERE c.school_id = 1 AND c.status = 'offered' AND o.state = 'offered' ORDER BY c.day, c.period LIMIT 1").get(); if (o?.role === 'teacher') out.people = out.people.map((u) => (u.role === 'teacher' ? o : u)); }
+    const out = { demo, signup: !demo && !!process.env.SIGNUP_CODE, countries: Object.entries(COUNTRIES).map(([code, c]) => ({ code, name: c.name, phone: c.phone, dial: c.dial })) };
+    // نسخة التجربة فيها مدرسة لكل بلد، ومن كل مدرسة شخص لكل دور
+    if (demo) out.schools = q('SELECT id, name, country FROM schools ORDER BY id').all().map((s) => {
+      const people = q("SELECT id, name, role, gender FROM users WHERE active = 1 AND school_id = ? AND role IN ('principal','supervisor','teacher','accountant') ORDER BY CASE role WHEN 'principal' THEN 0 WHEN 'supervisor' THEN 1 WHEN 'teacher' THEN 2 ELSE 3 END, id").all(s.id).filter((u, i, a) => a.findIndex((x) => x.role === u.role) === i);
+      // مدرس التجربة: اللي قدامه عرض حصة إضافية، عشان الزائر يشوف الموافقة
+      const o = q("SELECT u.id, u.name, u.role, u.gender FROM offers o JOIN covers c ON c.id = o.cover_id JOIN users u ON u.id = o.user_id WHERE c.school_id = ? AND c.status = 'offered' AND o.state = 'offered' ORDER BY c.day, c.period LIMIT 1").get(s.id);
+      return { name: s.name, country: s.country, people: o?.role === 'teacher' ? people.map((u) => (u.role === 'teacher' ? o : u)) : people };
+    });
     res.json(out);
   });
   app.post('/api/demo-login', (req, res) => {
     if (!demo) throw new HttpError(404, 'غير موجود');
-    const u = q('SELECT id FROM users WHERE id = ? AND school_id = 1 AND active = 1').get(Number(req.body.id) || 0);
+    const u = q('SELECT id FROM users WHERE id = ? AND active = 1').get(Number(req.body.id) || 0);
     if (!u) throw bad('اختار حساب');
     startSession(res, u.id); res.json({ ok: true });
   });
   const dummy = U.hashPassword('x');
   app.post('/api/login', (req, res) => {
-    const ph = phone(req.body.phone), pass = String(req.body.password || '').slice(0, 200);
+    const ph = mobile(req.body.phone) || U.digits(req.body.phone).slice(0, 16), pass = String(req.body.password || '').slice(0, 200);
     throttle(`ip:${req.ip}`, 400); // المدرسة كلها على نفس الشبكة
     throttle(`ph:${ph}`, 10);
     // نفس الشخص ممكن يشتغل في مدرستين بنفس الرقم
@@ -117,8 +122,8 @@ function createApp(db = open(), opts = {}) {
   });
   app.post('/api/logout', (req, res) => { const t = cookie(req); if (t) q('DELETE FROM sessions WHERE token_hash = ?').run(U.sha(t)); res.setHeader('Set-Cookie', 'sid=; Path=/; Max-Age=0'); res.json({ ok: true }); });
   // رابط الدعوة بدل كلمة سر مكتوبة على ورقة: يشتغل مرة واحدة ولمدة أسبوع
-  const invited = (token) => { const u = q('SELECT u.*, s.name school FROM users u JOIN schools s ON s.id = u.school_id WHERE u.invite_hash = ? AND u.active = 1').get(U.sha(String(token || ''))); if (!u || u.invite_until < U.now()) throw new HttpError(404, 'الرابط ده خلص، اطلب رابط جديد من المدرسة'); return u; };
-  app.get('/api/invite/:t', (req, res) => { throttle(`inv:${req.ip}`, 400); const u = invited(req.params.t); res.json({ name: u.name, school: u.school, phone: u.phone }); });
+  const invited = (token) => { const u = q('SELECT u.*, s.name school, s.country FROM users u JOIN schools s ON s.id = u.school_id WHERE u.invite_hash = ? AND u.active = 1').get(U.sha(String(token || ''))); if (!u || u.invite_until < U.now()) throw new HttpError(404, 'الرابط ده خلص، اطلب رابط جديد من المدرسة'); return u; };
+  app.get('/api/invite/:t', (req, res) => { throttle(`inv:${req.ip}`, 400); const u = invited(req.params.t); res.json({ name: u.name, school: u.school, phone: u.phone, country: u.country }); });
   app.post('/api/invite/:t', (req, res) => {
     throttle(`inv:${req.ip}`, 400);
     const u = invited(req.params.t), pass = String(req.body.password || '');
@@ -130,13 +135,12 @@ function createApp(db = open(), opts = {}) {
   app.post('/api/signup', (req, res) => {
     if (demo) throw bad('فتح مدرسة جديدة مقفول في نسخة التجربة');
     if (!process.env.SIGNUP_CODE || String(req.body.code || '') !== process.env.SIGNUP_CODE) { throttle(`su:${req.ip}`, 10); throw new HttpError(403, 'كود الاشتراك غلط'); }
-    const ph = phone(req.body.phone), pass = String(req.body.password || '');
-    if (ph.length < 8) throw bad('رقم الموبايل مش صحيح');
+    const country = Object.hasOwn(COUNTRIES, String(req.body.country)) ? req.body.country : 'EG', c = COUNTRIES[country], ph = phone(req.body.phone, country), pass = String(req.body.password || '');
     if (pass.length < 8) throw bad('كلمة السر 8 حروف أو أرقام على الأقل');
     const uid = tx(() => {
-      const country = req.body.country === 'SA' ? 'SA' : 'EG';
       const sid = id(q('INSERT INTO schools (name, country, gate_token, gate_secret, created_at) VALUES (?,?,?,?,?)').run(need(req.body.school, 'اكتب اسم المدرسة', 100), country, crypto.randomBytes(16).toString('hex'), crypto.randomBytes(32).toString('hex'), U.now()));
-      q('INSERT INTO bells (school_id, name, is_default, periods) VALUES (?,?,1,?)').run(sid, 'اليوم العادي', JSON.stringify([['08:00', '08:45'], ['08:45', '09:30'], ['09:45', '10:30'], ['10:30', '11:15'], ['11:30', '12:15'], ['12:15', '13:00'], ['13:00', '13:45']]));
+      q('INSERT INTO bells (school_id, name, is_default, periods) VALUES (?,?,1,?)').run(sid, 'اليوم العادي', JSON.stringify(c.bell));
+      F.save({ id: sid }, { leave_types: c.leave_types.map((name, i) => ({ k: `x${i + 1}`, name, balance: 0 })) });
       return id(q('INSERT INTO users (school_id, name, phone, role, pass) VALUES (?,?,?,?,?)').run(sid, need(req.body.name, 'اكتب اسمك', 80), ph, 'principal', U.hashPassword(pass.slice(0, 200))));
     });
     startSession(res, uid); res.json({ ok: true });
@@ -145,11 +149,11 @@ function createApp(db = open(), opts = {}) {
   // اللي الواجهة محتاجاه من التخصيص في كل شاشة
   const look = (s) => { const p = F.prefs(s); return { color: p.color, logo: p.logo, hero: p.hero, motto: p.motto, off: p.off, names: p.names, roles: p.roles, leave_types: p.leave_types, extra_types: p.extra_types, show_score: p.show_score }; };
   app.get('/api/me', auth(), (req, res) => {
-    const s = req.school, u = req.user, cfg = P.settings(s), l = P.local(s);
+    const s = req.school, u = req.user, cfg = P.settings(s), l = P.local(s), c = countryOf(s.country);
     res.json({
       id: u.id, name: u.name, role: u.role, phone: u.phone, gender: u.gender, manager: isManager(u), demo,
-      school: { name: s.name, country: s.country, gps: !!cfg.gps }, currency: s.country === 'SA' ? 'ر.س' : 'ج.م', dial: s.country === 'SA' ? '966' : '20',
-      now: clock(), today: l.day, min: l.min, tz: makePlan.TZ[s.country], vapid: N.publicKey,
+      school: { name: s.name, country: s.country, gps: !!cfg.gps }, currency: c.currency, dial: c.dial, phone_ex: c.phone, speech: c.speech, nisab: c.nisab, leave_days: c.leave_days, nisab_note: c.nisab_note, titles: c.titles, hijri: F.hijri(s),
+      now: clock(), today: l.day, min: l.min, tz: P.tz(s), vapid: N.publicKey,
       subjects: u.role === 'supervisor' ? q('SELECT id, name FROM subjects WHERE supervisor_id = ?').all(u.id) : [],
       teaches: !!q('SELECT 1 FROM slots WHERE teacher_id = ? AND (to_day IS NULL OR to_day >= ?)').get(u.id, l.day) || u.role === 'teacher',
       look: look(s), can: Object.fromEntries(Object.keys(makePrefs.PERMS).map((k) => [k, F.allowed(s, u, k)])), mine: F.mine(u),
@@ -178,7 +182,7 @@ function createApp(db = open(), opts = {}) {
     res.json({ ok: true });
   });
 
-  const ctx = { app, q, tx, id, clock, demo, P, N, U, auth, own, audit, throttle, isManager, leads, leadsTeacher, mySubjects, MANAGERS, plan: makePlan, prefs: F.prefs, savePrefs: F.save, cleanPrefs: F.clean, allowed: F.allowed, can: F.can, mod: F.mod, ticks: [] };
+  const ctx = { app, q, tx, id, clock, demo, P, N, U, auth, own, audit, throttle, isManager, leads, leadsTeacher, mySubjects, MANAGERS, plan: makePlan, prefs: F.prefs, hijri: F.hijri, savePrefs: F.save, cleanPrefs: F.clean, allowed: F.allowed, can: F.can, mod: F.mod, ticks: [] };
   for (const f of ['custom', 'attendance', 'covers', 'people', 'talk', 'money', 'sched', 'work', 'grow']) require(`./routes/${f}`)(ctx);
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'غير موجود')));

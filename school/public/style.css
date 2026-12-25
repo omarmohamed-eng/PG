@@ -188,3 +188,5 @@ img.av{object-fit:cover;padding:0}
 .app .days{gap:calc(6px / var(--z))}.app .days a{font-size:calc(13px / var(--z))}
 [dir=ltr] svg.i.fx{transform:scaleX(-1)!important}
 .line .bar.mark{margin:8px 0 7px}
+.seg.land{align-self:stretch;width:100%}.seg.land button{flex:1;border:0;background:none;padding:10px 14px;border-radius:10px;font-weight:700;color:var(--in);cursor:pointer;min-height:44px}.seg.land .on{background:var(--card);color:var(--gt)}.nw{white-space:nowrap}
+.offl{max-height:52vh;overflow:auto}.ofr{display:grid;grid-template-columns:1fr 148px 148px;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}.ofr:last-child{border:0}.ofr label{align-items:flex-start}@media (max-width:560px){.ofr{grid-template-columns:1fr 1fr}.ofr label{grid-column:1/-1}}

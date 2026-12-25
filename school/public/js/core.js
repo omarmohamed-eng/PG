@@ -10,9 +10,14 @@ const $ = (s, el = document) => el.querySelector(s);
 
 // ---------- اللغة: النص العربي هو المفتاح، والأرقام داخله تتبدل بـ # ----------
 let LANG = localStorage.getItem('lang') === 'en' ? 'en' : 'ar';
+// المدرسة السعودية بتشوف العربي بصياغتها (sa.js). قبل الدخول: آخر بلد اتفتح على الجهاز
+let LAND = localStorage.getItem('country') === 'SA' ? 'SA' : 'EG';
+const setLand = (c) => { LAND = c; localStorage.setItem('country', c); };
+const plain = () => LANG === 'ar' && LAND !== 'SA';
 const AR = /[\u0600-\u06FF]/;
 function tr(text) {
-  if (LANG === 'ar' || !AR.test(text)) return text;
+  if (plain() || !AR.test(text)) return text;
+  if (LANG === 'ar') return sayIt(text);
   const s = text.trim();
   if (EN[s]) return text.replace(s, EN[s]);
   const nums = []; const k = s.replace(/\d[\d,.]*/g, (m) => { nums.push(m); return '#'; });
@@ -23,9 +28,9 @@ function tr(text) {
   return text;
 }
 function localize(el) {
-  if (LANG === 'ar') return;
+  if (plain()) return;
   const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  while (w.nextNode()) { const n = w.currentNode; if (AR.test(n.data)) n.data = tr(n.data); }
+  while (w.nextNode()) { const n = w.currentNode; if (AR.test(n.data) && !n.parentElement.closest('[translate=no]')) n.data = tr(n.data); } // كلام الناس نفسه (رسايل، ملاحظات) ما بيتغيرش
   for (const x of el.querySelectorAll('[placeholder],[title],[aria-label]')) for (const a of ['placeholder', 'title', 'aria-label']) if (x.hasAttribute(a)) x.setAttribute(a, tr(x.getAttribute(a)));
 }
 function setLang(l) { LANG = l; localStorage.setItem('lang', l); document.documentElement.lang = l; document.documentElement.dir = l === 'ar' ? 'rtl' : 'ltr'; }
@@ -55,9 +60,14 @@ const dd = (s) => s ? new Date(s.length === 10 ? s + 'T12:00:00Z' : s).toLocaleD
 const plus = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const p2 = (n) => String(n).padStart(2, '0'), hm = (m) => `${p2(Math.floor(m / 60))}:${p2(m % 60)}`;
 const wday = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString(loc(), { timeZone: 'UTC', weekday: 'long' }), dm = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString(loc(), { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
+// التاريخ الهجري (أم القرى) جنب الميلادي، للمدرسة اللي مشغلاه
+const hij = (d, o = { day: 'numeric', month: 'long', year: 'numeric' }) => new Date(d + 'T12:00:00Z').toLocaleDateString(LANG === 'ar' ? 'ar-SA-u-ca-islamic-umalqura-nu-latn' : 'en-GB-u-ca-islamic-umalqura-nu-latn', { timeZone: 'UTC', ...o });
+const dmh = (d) => (ME.hijri ? h`${dm(d)} · <span class="nw">${hij(d)}</span>` : dm(d));
 const mName = (m) => new Date(m + '-15T12:00:00Z').toLocaleDateString(loc(), { timeZone: 'UTC', month: 'long', year: 'numeric' });
 const empty = (icon, text) => h`<div class="empty">${ic(icon)}<div>${text}</div></div>`;
-const wa = (phone, text) => { let p = String(phone).replace(/\D/g, ''); if (p.startsWith('0')) p = ME.dial + p.slice(1); return `https://wa.me/${p}?text=${encodeURIComponent(text)}`; };
+const wa = (phone, text) => `https://wa.me/${String(phone).replace(/\D/g, '')}?text=${encodeURIComponent(tr(text))}`;
+// الرقم متسجل بكود البلد، وبيتعرض بالشكل المحلي لو من نفس بلد المدرسة
+const tel = (p, dial = ME.dial) => { const s = String(p || ''); return s.startsWith(`+${dial}`) ? `0${s.slice(dial.length + 1)}` : s; };
 const av = (n, c = '') => h`<span class="av ${c}" aria-hidden="true">${(String(n || '').trim()[0] || '').replace(/[أإآ]/, 'ا')}</span>`;
 
 // ---------- رسائل ونوافذ ----------

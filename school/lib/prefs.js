@@ -21,7 +21,7 @@ const ALERTS = {
 const DEFAULTS = {
   color: '#9c3b2c', logo: null, hero: null, motto: '', off: [], names: {}, roles: {}, perms: {}, leave_types: [], extra_types: [], profile_fields: [],
   weights: WEIGHTS, show_score: 1, swap_ok: 1, alerts: ALERTS, home: [], tv: { covers: 1, duty: 1, events: 1, kudos: 1, notice: '' }, tv_token: null,
-  gen: { same_day: 1, run: 4 },
+  gen: { same_day: 1, run: 4 }, hijri: null, // التاريخ الهجري: من غير اختيار يمشي على بلد المدرسة
 };
 const uid = () => `x${U.crypto.randomBytes(4).toString('hex')}`;
 
@@ -57,7 +57,7 @@ module.exports = ({ q }) => {
     if (b.extra_types !== undefined) o.extra_types = list(b.extra_types, 15).map((x) => ({ k: keep(x.k, cur.extra_types), name: need(x.name, 'اكتب اسم نوع الحصة', 40), rate: x.rate === '' || x.rate == null ? null : money(x.rate, { name: 'سعر الحصة' }) }));
     if (b.profile_fields !== undefined) o.profile_fields = list(b.profile_fields, 12).map((x) => ({ k: keep(x.k, cur.profile_fields), name: need(x.name, 'اكتب اسم الخانة', 40) }));
     if (b.weights !== undefined) { o.weights = Object.fromEntries(Object.keys(WEIGHTS).map((k) => [k, num(b.weights[k] ?? 0, { min: 0, max: 100, int: true, name: 'الوزن' })])); if (!Object.values(o.weights).some(Boolean)) throw bad('لازم بند واحد على الأقل يكون له وزن'); }
-    for (const k of ['show_score', 'swap_ok']) if (b[k] !== undefined) o[k] = b[k] ? 1 : 0;
+    for (const k of ['show_score', 'swap_ok', 'hijri']) if (b[k] !== undefined) o[k] = b[k] ? 1 : 0;
     if (b.alerts !== undefined) o.alerts = Object.fromEntries(Object.entries(ALERTS).map(([k, v]) => { const x = b.alerts[k] || cur.alerts[k]; return [k, { on: x.on ? 1 : 0, n: num(x.n, { min: 1, max: v.max, int: true, name: 'الرقم' }), to: ['self', 'managers', 'both'].includes(x.to) ? x.to : v.to }]; }));
     if (b.tv !== undefined) o.tv = { ...Object.fromEntries(['covers', 'duty', 'events', 'kudos'].map((k) => [k, b.tv[k] ? 1 : 0])), notice: text(b.tv.notice, 200) };
     if (b.gen !== undefined) o.gen = { same_day: num(b.gen.same_day, { min: 1, max: 3, int: true, name: 'عدد الحصص' }), run: num(b.gen.run, { min: 2, max: 8, int: true, name: 'الحصص المتتالية' }) };
@@ -65,6 +65,7 @@ module.exports = ({ q }) => {
   }
   // تفضيلات الشخص نفسه: حجم الخط، الوضع الليلي، وترتيب الصفحة الرئيسية
   const mine = (u) => ({ size: 1, dark: 'off', home: null, pins: [], ...JSON.parse(q('SELECT data FROM user_prefs WHERE user_id = ?').get(u.id)?.data || '{}') });
-  return { mine, prefs, save, allowed, can, mod, clean };
+  const hijri = (s) => prefs(s).hijri ?? U.countryOf(s.country).hijri;
+  return { mine, prefs, hijri, save, allowed, can, mod, clean };
 };
 Object.assign(module.exports, { MODS, PERMS, ALERTS, WEIGHTS });

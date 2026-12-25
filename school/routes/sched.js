@@ -248,7 +248,7 @@ module.exports = (ctx) => {
     throttle(`tv:${req.ip}`, 2000); const row = /^[a-f0-9]{32}$/.test(req.params.t) && q("SELECT school_id id FROM prefs WHERE json_extract(data, '$.tv_token') = ?").get(req.params.t), s = row && q('SELECT * FROM schools WHERE id = ?').get(row.id), p = s && prefs(s);
     if (!s || p.off.includes('tv')) throw new HttpError(404, 'رابط الشاشة غلط');
     const l = P.local(s), sch = P.schedule(s, l.day), on = (k) => p.tv[k] && !p.off.includes({ duty: 'duty', events: 'events', kudos: 'kudos' }[k]), first = (n) => n;
-    res.json({ school: s.name, color: p.color, motto: p.motto, notice: p.tv.notice, day: l.day, min: l.min, now: clock(), tz: plan.TZ[s.country], off: sch.off && sch.title, periods: sch.periods,
+    res.json({ school: s.name, color: p.color, motto: p.motto, notice: p.tv.notice, day: l.day, min: l.min, now: clock(), tz: P.tz(s), country: s.country, hijri: ctx.hijri(s), off: sch.off && sch.title, periods: sch.periods,
       covers: p.tv.covers ? P.coversOn(s, l.day).filter((c) => c.period && c.slot_id && !P.ended(s, c)).map((c) => ({ period: c.period, class: c.class, subject: c.subject, absent: c.absent, teacher: ['accepted', 'done'].includes(c.status) ? first(c.teacher) : null })) : null,
       duty: on('duty') && !sch.off ? dutyOf(s, l.day).filter((d) => min(d.end) > l.min).map((d) => ({ name: d.name, start: d.start, end: d.end, people: d.people.filter((x) => !x.away).map((x) => x.name) })) : null,
       events: on('events') ? q('SELECT title, from_day, to_day FROM events WHERE school_id = ? AND to_day >= ? ORDER BY from_day LIMIT 4').all(s.id, l.day) : null,

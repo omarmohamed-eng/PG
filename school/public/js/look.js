@@ -42,7 +42,8 @@ function sees(k) {
 const pages = () => Object.keys(PAGE).filter(sees);
 const DEF_ROLE = { principal: 'مدير', deputy: 'وكيل', supervisor: 'مشرف مادة', teacher: 'مدرس', accountant: 'حسابات' };
 const DEF_KIND = { sick: 'مرضي', casual: 'عارضة', annual: 'اعتيادية', permission: 'إذن', official: 'مأمورية', unpaid: 'من غير مرتب' };
-function useMe() { // بعد كل تحميل لبيانات الشخص: الألوان والأسماء وأنواع الإجازات بتاعة المدرسة
+function useMe() {
+  setLand(ME.school.country); // بعد كل تحميل لبيانات الشخص: الألوان والأسماء وأنواع الإجازات بتاعة المدرسة
   applyLook(ME.look, ME.mine); Object.assign(ROLE, DEF_ROLE, ME.look.roles);
   for (const k of Object.keys(KIND)) delete KIND[k]; Object.assign(KIND, DEF_KIND, Object.fromEntries(ME.look.leave_types.map((t) => [t.k, t.name])));
 }
