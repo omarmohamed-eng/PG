@@ -523,7 +523,8 @@ function build() {
   }
   P.startSprint(c('karim', at(back14, 9)), p.id, cur, { start: back14, end: sEnd });
   items.change(c('karim', at(back(t, 2), 11)), I[238], { sprintId: cur });
-  const day = (n) => ahead(back14, n);
+  const day = (n) => ahead(back14, n),
+    last = 4; // the last working day before today: news for the daily stand-up
   const go = (n, who, steps) => {
     for (const [s, d, h] of steps) items.move(c(who, at(day(d), h)), I[n], { to: p.s[s] });
   };
@@ -543,12 +544,12 @@ function build() {
     ['In progress', 0, 11],
     ['In review', 2, 10],
     ['Testing', 3, 11],
-    ['Done', 3, 16],
+    ['Done', last, 16],
   ]);
   go(229, 'mostafa', [
     ['In progress', 0, 12],
     ['In review', 2, 15],
-    ['Testing', 3, 13],
+    ['Testing', last, 13],
   ]);
   go(233, 'mostafa', [
     ['In progress', 2, 10],
@@ -557,23 +558,23 @@ function build() {
   ]);
   go(231, 'karim', [
     ['In progress', 2, 9],
-    ['In review', 3, 9],
+    ['In review', last, 9],
   ]);
   go(238, 'nour', [
     ['In progress', 4, 9],
     ['In review', 4, 12],
   ]);
   go(225, 'salma', [['In progress', 0, 13]]);
-  go(214, 'nour', [['In progress', 3, 17]]);
+  go(214, 'nour', [['In progress', last, 9]]);
   go(228, 'youssef', [['In progress', 1, 9]]);
   prNo = 74;
   dev(I[205], 'karim', at(day(0), 16), at(day(1), 11), 'merged', 'success', 75);
   dev(I[207], 'hana', at(day(1), 14), at(day(2), 10), 'merged', 'success', 77);
   dev(I[211], 'nour', at(day(2), 10), at(day(3), 11), 'merged', 'success', 79);
   dev(I[229], 'mostafa', at(day(2), 15), at(day(3), 13), 'merged', 'success', 84);
-  dev(I[231], 'karim', at(day(3), 9), null, 'open', 'success', 87);
+  dev(I[231], 'karim', at(day(last), 9), null, 'open', 'success', 87);
   dev(I[238], 'nour', at(day(4), 12), null, 'open', 'running', 89);
-  dev(I[214], 'nour', at(day(4), 9), null, 'branch');
+  dev(I[214], 'nour', at(day(last), 10), null, 'branch');
   dev(I[228], 'youssef', at(day(1), 10), null, 'branch');
   items.link(c('salma', at(day(1))), I[222], { kind: 'blocks', to: I[225] });
   items.link(c('karim', at(day(0))), I[231], { kind: 'relates to', to: I[214] });
@@ -581,10 +582,10 @@ function build() {
   for (const [n, who, m, d, note] of [
     [225, 'salma', '5h', 1, 'Read the provider guide'],
     [225, 'salma', '6h', 2, 'Payment page'],
-    [214, 'nour', '3h', 3, 'Slot list'],
+    [214, 'nour', '3h', last, 'Slot list'],
     [231, 'karim', '4h', 2, 'Lock around save'],
     [228, 'youssef', '7h', 2, 'Copy script'],
-    [229, 'mostafa', '2h', 3, 'Checked on two phones'],
+    [229, 'mostafa', '2h', last, 'Checked on two phones'],
   ])
     items.work(c(who), I[n], { minutes: m, day: day(d), note });
   items.change(c('mostafa', at(day(0), 9)), I[231], {
@@ -594,11 +595,11 @@ function build() {
   const say = (n, who, d, h, body, more = {}) => items.comment(c(who, at(day(d), h)), I[n], { body, ...more });
   const tag = (u) => `<span class="mention" data-type="mention" data-id="${U[u].id}" data-label="${U[u].name}">@${U[u].name}</span>`;
   say(231, 'mostafa', 1, 11, '<p>Happens on the Riyadh branch every morning around nine.</p>');
-  say(231, 'karim', 3, 9.5, `<p>Fixed with a lock on the slot. ${tag('laila')} can you look at the message text before I merge?</p>`);
-  say(225, 'salma', 3, 12, '<p>The provider needs a company account before we can test Apple Pay.</p>');
-  say(225, 'karim', 3, 13, '<p>Client asked for a date. Not promising one until the account is open.</p>', { teamOnly: true });
-  say(229, 'mostafa', 4, 9.5, '<p>Works on both phones. One question left about visits on the same day.</p>');
-  const sub = (n, who, name, done) => {
+  say(231, 'karim', last, 9.5, `<p>Fixed with a lock on the slot. ${tag('laila')} can you look at the message text before I merge?</p>`);
+  say(225, 'salma', last, 12, '<p>The provider needs a company account before we can test Apple Pay.</p>');
+  say(225, 'karim', last, 13, '<p>Client asked for a date. Not promising one until the account is open.</p>', { teamOnly: true });
+  say(229, 'mostafa', last, 14.5, '<p>Works on both phones. One question left about visits on the same day.</p>');
+  const sub = (n, who, name, done, d = 2) => {
     const s = items.create(c(who, at(day(0), 11)), {
       projectId: p.id,
       typeId: p.t.Subtask,
@@ -606,13 +607,13 @@ function build() {
       summary: name,
       assigneeId: U[who].id,
     });
-    if (done) items.move(c(who, at(day(2), 12)), s, { to: p.s.Done });
+    if (done) items.move(c(who, at(day(d), 12)), s, { to: p.s.Done });
   };
   sub(225, 'salma', 'Payment page in Arabic and English', true);
   sub(225, 'salma', 'Receipt after paying');
   sub(225, 'mostafa', 'Refund when the visit is cancelled');
   sub(214, 'nour', 'Slot list by day', true);
-  sub(214, 'hana', 'Colours for morning and evening', true);
+  sub(214, 'hana', 'Colours for morning and evening', true, last);
   sub(214, 'nour', 'No free slots message');
   const nx = P.saveSprint(c('karim'), p.id, {
     name: 'Sprint 15',

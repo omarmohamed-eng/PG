@@ -67,6 +67,7 @@ import { FilterBar, useFilter } from './filter.jsx';
 import { BulkBar, clearSel, pickItem, sel, useSel } from './bulk.jsx';
 import { QuickAdd } from './create.jsx';
 import { drag } from './dnd.js';
+import { StandUp, keepRound, newRound, savedRound } from './standup.jsx';
 import { Zig, leftOf } from './zig.jsx';
 import { addDays, daysBetween } from '../shared/dates.js';
 
@@ -293,14 +294,21 @@ export function Board({ p }) {
     [pickSp, setSp] = useState(null),
     sp = active.find((s) => s.id === pickSp) || active[0];
   const scrum = p.kind === 'scrum';
-  const [laneP, setLane] = usePref(`lane.${board.id}`, board.swimlane || 'none'),
+  const [round, putRound] = useState(() => (p.can.edit ? savedRound(p) : null)), // the daily stand-up, while it runs
+    setRound = (r) => {
+      keepRound(p, r);
+      putRound(r);
+    },
+    turn = round?.order?.[round.at];
+  const [laneOwn, setLane] = usePref(`lane.${board.id}`, board.swimlane || 'none'),
+    laneP = round ? 'none' : laneOwn,
     [dense, setDense] = usePref('denseCards', !!view().dense),
     [shut, setShut] = useState([]),
     [dragging, setDrag] = useState(null),
     [add, setAdd] = useState(null),
     picked = useSel();
   useEffect(() => () => clearSel(), [board.id]);
-  const list = useMemo(() => {
+  const cards = useMemo(() => {
     const since = new Date(Date.now() - (board.hideDoneAfter ?? 14) * 864e5).toISOString();
     return items
       .filter(
@@ -308,11 +316,14 @@ export function Board({ p }) {
           ty(i.typeId)?.level === 0 &&
           (scrum
             ? sp && (active.length > 1 && !pickSp ? active.some((s) => s.id === i.sprintId) : i.sprintId === sp.id)
-            : st(i.statusId)?.cat !== 'done' || !i.resolvedAt || i.resolvedAt > since) &&
-          x.test(i),
+            : st(i.statusId)?.cat !== 'done' || !i.resolvedAt || i.resolvedAt > since),
       )
       .sort((a, b) => a.rank - b.rank || a.id - b.id);
-  }, [items, x.test, sp?.id, pickSp, scrum, board]);
+  }, [items, sp?.id, pickSp, scrum, board]);
+  const list = useMemo(
+    () => cards.filter(!round ? x.test : (i) => turn === undefined || (i.assigneeId ?? 0) === turn),
+    [cards, x.test, !round, turn],
+  );
   const lanes = lanesOf(laneP, list, p),
     u = unitOf(p),
     order = list.map((i) => i.id);
@@ -392,7 +403,12 @@ export function Board({ p }) {
           (add === `${c.name}|${lane.k}` ? (
             <QuickAdd
               p={p}
-              base={{ statusId: c.statuses[0], ...(scrum ? { sprintId: sp.id } : {}), ...(lane.patch || {}) }}
+              base={{
+                statusId: c.statuses[0],
+                ...(scrum ? { sprintId: sp.id } : {}),
+                ...(turn ? { assigneeId: turn } : {}),
+                ...(lane.patch || {}),
+              }}
               onClose={() => setAdd(null)}
             />
           ) : (
@@ -437,67 +453,71 @@ export function Board({ p }) {
   const cssCols = { gridTemplateColumns: `repeat(${cols.length},minmax(${cols.length > 4 ? 200 : 224}px,1fr))`, '--phone': cols.length };
   return (
     <div class="boardpage">
-      {look === 'digitell' && scrum && <SprintCard p={p} s={sp} items={list} />}
-      <FilterBar p={p} x={x} board={board} chips={look === 'digitell'} ids={null}>
-        {active.length > 1 && (
+      {look === 'digitell' && scrum && !round && <SprintCard p={p} s={sp} items={list} />}
+      {round && ready && <StandUp p={p} cards={cards} round={round} set={setRound} />}
+      {!round && (
+        <FilterBar p={p} x={x} board={board} chips={look === 'digitell'} ids={null}>
+          {active.length > 1 && (
+            <Pick
+              small
+              value={pickSp}
+              options={[{ id: null, label: t('All running sprints') }, ...active.map((s) => ({ id: s.id, label: s.name }))]}
+              onChange={setSp}
+            />
+          )}
+          {p.boards.length > 1 && (
+            <Pick
+              value={board.id}
+              icon="columns-3"
+              options={p.boards.map((b) => ({ id: b.id, label: b.name }))}
+              onChange={(v) => go(`/p/${p.key}/board/${v}`)}
+            />
+          )}
+          {scrum && look !== 'digitell' && (
+            <>
+              <SprintLeft s={sp} />
+              {p.can.sprint && <Btn onClick={() => completeSprint(p, sp)}>{t('Complete sprint')}</Btn>}
+            </>
+          )}
           <Pick
-            small
-            value={pickSp}
-            options={[{ id: null, label: t('All running sprints') }, ...active.map((s) => ({ id: s.id, label: s.name }))]}
-            onChange={setSp}
+            value={laneP}
+            options={LANES()}
+            onChange={setLane}
+            show={(c) => <span>{laneP === 'none' ? t('Group@do') : t('Group: {name}', { name: c?.label })}</span>}
           />
-        )}
-        {p.boards.length > 1 && (
-          <Pick
-            value={board.id}
-            icon="columns-3"
-            options={p.boards.map((b) => ({ id: b.id, label: b.name }))}
-            onChange={(v) => go(`/p/${p.key}/board/${v}`)}
+          {p.can.edit && <Btn icon="users-round" label={t('Start the stand-up')} onClick={() => setRound(newRound())} />}
+          {scrum && (
+            <Drop align="end" width={370} button={(b) => <Btn icon="chart-no-axes-column" label={t('How the sprint is going')} {...b} />}>
+              <Peek p={p} s={sp} />
+            </Drop>
+          )}
+          <Menu
+            align="end"
+            button={(b) => <Btn icon="ellipsis" label={t('More actions')} {...b} />}
+            items={[
+              scrum && p.can.sprint && { icon: 'pencil', label: t('Edit sprint'), onClick: () => editSprint(p, sp) },
+              scrum && { icon: 'chart-spline', label: t('Sprint report'), onClick: () => go(`/p/${p.key}/reports/sprint?s=${sp.id}`) },
+              { icon: 'rows-3', label: t('Compact cards'), on: !!dense, onClick: () => setDense(!dense) },
+              laneP !== 'none' && {
+                icon: 'chevrons-down-up',
+                label: shut.length ? t('Unfold all groups') : t('Fold all groups'),
+                onClick: () => setShut(shut.length ? [] : lanes.map((l) => l.k)),
+              },
+              {
+                icon: 'square-check',
+                label: t('Select all cards'),
+                onClick: () => order.forEach((i) => !sel.ids.has(i) && pickItem(i, null, order)),
+              },
+              p.can.manage && '-',
+              p.can.manage && {
+                icon: 'settings-2',
+                label: t('Board settings'),
+                onClick: () => go(`/p/${p.key}/settings/board?b=${board.id}`),
+              },
+            ]}
           />
-        )}
-        {scrum && look !== 'digitell' && (
-          <>
-            <SprintLeft s={sp} />
-            {p.can.sprint && <Btn onClick={() => completeSprint(p, sp)}>{t('Complete sprint')}</Btn>}
-          </>
-        )}
-        <Pick
-          value={laneP}
-          options={LANES()}
-          onChange={setLane}
-          show={(c) => <span>{laneP === 'none' ? t('Group@do') : t('Group: {name}', { name: c?.label })}</span>}
-        />
-        {scrum && (
-          <Drop align="end" width={370} button={(b) => <Btn icon="chart-no-axes-column" label={t('How the sprint is going')} {...b} />}>
-            <Peek p={p} s={sp} />
-          </Drop>
-        )}
-        <Menu
-          align="end"
-          button={(b) => <Btn icon="ellipsis" label={t('More actions')} {...b} />}
-          items={[
-            scrum && p.can.sprint && { icon: 'pencil', label: t('Edit sprint'), onClick: () => editSprint(p, sp) },
-            scrum && { icon: 'chart-spline', label: t('Sprint report'), onClick: () => go(`/p/${p.key}/reports/sprint?s=${sp.id}`) },
-            { icon: 'rows-3', label: t('Compact cards'), on: !!dense, onClick: () => setDense(!dense) },
-            laneP !== 'none' && {
-              icon: 'chevrons-down-up',
-              label: shut.length ? t('Unfold all groups') : t('Fold all groups'),
-              onClick: () => setShut(shut.length ? [] : lanes.map((l) => l.k)),
-            },
-            {
-              icon: 'square-check',
-              label: t('Select all cards'),
-              onClick: () => order.forEach((i) => !sel.ids.has(i) && pickItem(i, null, order)),
-            },
-            p.can.manage && '-',
-            p.can.manage && {
-              icon: 'settings-2',
-              label: t('Board settings'),
-              onClick: () => go(`/p/${p.key}/settings/board?b=${board.id}`),
-            },
-          ]}
-        />
-      </FilterBar>
+        </FilterBar>
+      )}
       {!ready ? (
         <Bones n={4} h={90} />
       ) : laneP === 'none' ? (

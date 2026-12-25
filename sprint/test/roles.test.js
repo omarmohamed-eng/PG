@@ -213,6 +213,7 @@ const RULES = {
   'GET /projects/:id/forms': 'view',
   'GET /projects/:id/dev': 'view',
   'GET /projects/:id/reports/:name': ['view', (x) => `/projects/${x.p}/reports/velocity`],
+  'GET /projects/:id/standup': 'edit',
   'GET /projects/:id/alike': 'view',
   'POST /projects/:id/sprints/:x/start': 'sprint',
   'POST /projects/:id/sprints/:x/complete': 'sprint',

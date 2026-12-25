@@ -4,10 +4,10 @@ import { get, run, update, val } from '../server/db.js';
 import * as Plans from '../server/plans.js';
 import * as P from '../server/projects.js';
 import * as R from '../server/reports.js';
-import { addDays, startOf, today } from '../server/util.js';
+import { addDays, isWorkday, startOf, today } from '../server/util.js';
 import { saveTeam } from '../server/workspace.js';
 import { capacity, blocks, clashes, schedule } from '../shared/plan.js';
-import { add, as, code, fresh, items, one, project, shift } from './helpers.js';
+import { add, as, code, fresh, items, one, person, project, shift } from './helpers.js';
 
 let owner, nour, karim, p;
 const D = (n) => addDays(today(), n),
@@ -102,6 +102,43 @@ test('the sprint room says whether the sprint will make it and what needs a pers
       [c, 'nobody'],
     ],
   );
+});
+test('the stand-up tells what each person got done since the last working day began', () => {
+  let y = -1;
+  while (!isWorkday(D(y))) y--;
+  const mk = (n, who) => add(nour, p, n, { assigneeId: who?.id ?? null, at: at(-20) }),
+    a = mk('Finished', nour),
+    b = mk('Moved by someone else', karim),
+    c = mk('Long ago', karim),
+    d = mk('There and back', nour),
+    e = mk('Nobody owns it');
+  const go = (i, to, day, h = 10, who = nour) => items.move(as(who, { at: at(day, h) }), i, { to: p.s[to] });
+  go(a, 'In progress', y - 6);
+  go(a, 'In review', y, 9);
+  go(a, 'Done', y, 12);
+  go(b, 'In progress', y, 9, nour);
+  go(c, 'In progress', y - 8);
+  go(d, 'In progress', y, 9);
+  go(d, 'To do', y, 10);
+  go(e, 'In progress', y, 9, karim);
+  items.comment(as(karim), a, { body: '<p>Good</p>' });
+  items.work(as(karim), b, { minutes: 120, day: D(y) });
+  items.work(as(karim), b, { minutes: 300, day: D(y - 1) });
+  const r = R.standup(nour, p.id);
+  assert.equal(r.since, D(y));
+  assert.deepEqual(
+    r.people[nour.id].done.map((i) => i.id),
+    [a],
+  );
+  assert.deepEqual(r.people[nour.id].moved, [], 'a card that went back where it was is no news');
+  assert.deepEqual(
+    r.people[karim.id].moved.map((i) => [i.id, i.from, i.to]),
+    [b, e].map((i) => [i, p.s['To do'], p.s['In progress']]),
+    'work belongs to who it is given to, or to who moved it when nobody owns it',
+  );
+  assert.equal(r.people[karim.id].comments, 1);
+  assert.equal(r.people[karim.id].minutes, 120);
+  assert.throws(() => R.standup(person('Guest', 'guest'), p.id));
 });
 test('flow, cycle time and created against resolved', () => {
   const { a } = sprint();

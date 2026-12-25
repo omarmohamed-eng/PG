@@ -596,6 +596,7 @@ export function makeApp() {
   G('/reports/created', (c, q) => R.createdResolved(c.user, q.query));
   G('/reports/time', (c, q) => R.timesheet(c.user, q.query));
   G('/activity', (c, q) => R.activity(c.user, q.query));
+  G('/projects/:id/standup', (c, q) => R.standup(c.user, pid(q)));
   G('/projects/:id/alike', (c, q) => {
     need(c.user, pid(q), 'view');
     return { items: R.alike(c.user, pid(q), q.query.title), points: R.guessPoints(c.user, pid(q), q.query.title) };

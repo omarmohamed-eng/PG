@@ -689,6 +689,42 @@ export function activity(u, { projectId, userId, limit = 40, before }) {
       }));
   return [...rows, ...c].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, limit);
 }
+/** What each person got done since the last working day began, for the daily stand-up. Work belongs to who it is given to, whoever moved the card. */
+export function standup(u, projectId) {
+  const p = need(u, projectId, 'edit'),
+    cats = catOf(),
+    people = {},
+    of = (id) => (people[id] ||= { done: [], moved: [], comments: 0, minutes: 0 });
+  let day = addDays(today(), -1);
+  for (let n = 0; n < 14 && !isWorkday(day); n++) day = addDays(day, -1);
+  const since = startOf(day),
+    seen = `i.project_id=${p.id} AND i.archived_at IS NULL AND ${visibleSql(u)}`,
+    m = new Map();
+  for (const r of all(
+    `SELECT i.id, i.key, i.summary, i.type_id typeId, i.assignee_id a, h.user_id who, h.from_val f, h.to_val t FROM history h JOIN items i ON i.id=h.item_id JOIN types y ON y.id=i.type_id WHERE h.field='status' AND h.at>=? AND y.level<=0 AND ${seen} ORDER BY h.id`,
+    since,
+  )) {
+    const x = m.get(r.id);
+    if (x) Object.assign(x, { t: r.t, who: r.who });
+    else m.set(r.id, r);
+  }
+  for (const { a, who, f, t, ...i } of m.values()) {
+    if (!(a ?? who) || f === t) continue;
+    if (cats.get(Number(t)) !== 'done') of(a ?? who).moved.push({ ...i, from: Number(f), to: Number(t) });
+    else if (cats.get(Number(f)) !== 'done') of(a ?? who).done.push(i);
+  }
+  for (const r of all(
+    `SELECT c.user_id who, count(*) n FROM comments c JOIN items i ON i.id=c.item_id WHERE c.user_id IS NOT NULL AND c.created_at>=? AND ${seen} GROUP BY c.user_id`,
+    since,
+  ))
+    of(r.who).comments = r.n;
+  for (const r of all(
+    `SELECT w.user_id who, sum(w.minutes) n FROM worklogs w JOIN items i ON i.id=w.item_id WHERE w.user_id IS NOT NULL AND w.day>=? AND ${seen} GROUP BY w.user_id`,
+    day,
+  ))
+    of(r.who).minutes = r.n;
+  return { since: day, people };
+}
 /** What a new item might be a copy of: titles that share most of their words. */
 export function alike(u, projectId, title) {
   const words = uniq(

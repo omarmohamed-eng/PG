@@ -1496,3 +1496,321 @@ a.tag_:hover {
 [dir='rtl'] .card > p {
   padding-left: 12px;
 }
+
+/* ---- the daily stand-up, above the board ---- */
+.standup {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+  margin: 14px 0 12px;
+  padding: 14px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r3);
+  min-height: 130px;
+}
+[data-look='digitell'] .standup {
+  border: 0;
+  box-shadow: var(--sh1);
+}
+.sutop {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.suclock {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.suface {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.suface svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+[dir='rtl'] .suface svg {
+  transform: rotate(-90deg) scaleY(-1);
+}
+.suface circle {
+  fill: none;
+  stroke: var(--soft);
+  stroke-width: 4;
+}
+.suface .on {
+  stroke: var(--acc);
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.5s linear;
+}
+.suclock.soon .on {
+  stroke: var(--s-warn);
+}
+.suclock.over .on {
+  stroke: var(--s-crit);
+}
+.suname {
+  min-width: 0;
+}
+.suname h2 {
+  font-size: 20px;
+  line-height: 1.3;
+}
+.sutime small,
+.suname small {
+  color: var(--mut);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.sutime {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: start;
+  padding: 5px 13px 5px 11px;
+  margin-inline-start: 8px;
+  border-radius: var(--r2);
+  background: var(--sub);
+  color: var(--ink2);
+}
+[data-theme='dark'] .sutime {
+  background: var(--soft);
+}
+.sutime:hover {
+  background: var(--hover);
+}
+.sutime > span {
+  display: grid;
+  min-width: 46px;
+}
+.sutime b {
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.suclock.over b {
+  color: var(--bad);
+}
+.suclock.paused b {
+  color: var(--mut);
+}
+.sufaces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-inline: auto;
+}
+.sufaces button {
+  position: relative;
+  border-radius: 50%;
+  padding: 2px;
+  line-height: 0;
+  opacity: 0.62;
+}
+.sufaces button:hover {
+  opacity: 1;
+}
+.sufaces .now {
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--acc);
+}
+.sufaces .away {
+  opacity: 0.32;
+  filter: grayscale(1);
+}
+.sufaces .i {
+  position: absolute;
+  inset-block-end: -1px;
+  inset-inline-end: -1px;
+  background: var(--ok);
+  color: var(--panel);
+  border-radius: 50%;
+  padding: 2px;
+  width: 15px;
+  height: 15px;
+}
+.suends {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.surow {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px 26px;
+}
+.sudid {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 26px;
+  align-items: flex-end;
+}
+.sudid > p {
+  font-size: 13.5px;
+  line-height: 32px;
+}
+.sugroup h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink2);
+  margin-bottom: 5px;
+}
+.sugroup h4.okink {
+  color: var(--ok);
+}
+.sugroup h4.bad-ink {
+  color: var(--bad);
+}
+.sugroup > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.ichip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 320px;
+  height: 32px;
+  padding: 0 10px 0 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--card);
+  font-size: 13px;
+}
+[dir='rtl'] .ichip {
+  padding: 0 7px 0 10px;
+}
+.ichip:hover {
+  background: var(--hover);
+  border-color: var(--line2);
+}
+.ichip b {
+  font-weight: 500;
+  color: var(--mut);
+  white-space: nowrap;
+}
+.ichip em {
+  font-style: normal;
+  color: var(--bad);
+  white-space: nowrap;
+}
+.ichip .pill {
+  font-style: normal;
+}
+.sunote {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--mut);
+  width: 350px;
+  flex: none;
+}
+.sunote:focus-within {
+  border-color: var(--acc);
+}
+.sunote input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  height: 28px;
+  padding: 0;
+  font-size: 13.5px;
+  color: var(--ink);
+  outline: 0;
+}
+.surecap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  margin-top: 16px;
+}
+.surecap section {
+  display: flex;
+  gap: 13px;
+}
+.surecap section > div {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+.surecap h4 {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14.5px;
+}
+.surecap h4 small {
+  color: var(--mut);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.surecap p {
+  font-size: 13.5px;
+}
+.surecap em {
+  font-style: normal;
+  color: var(--bad);
+}
+.surecap .said {
+  border-inline-start: 3px solid var(--acc);
+  padding-inline-start: 9px;
+  margin-top: 3px;
+}
+@media (max-width: 1180px) {
+  .surow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sunote {
+    width: auto;
+  }
+}
+@media (max-width: 760px) {
+  .standup {
+    padding: 12px;
+    margin-top: 10px;
+  }
+  .sutop {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+  .suclock {
+    width: 100%;
+  }
+  .sutime {
+    margin-inline-start: auto;
+  }
+  .suends {
+    width: 100%;
+  }
+  .suends .btn.hot {
+    flex: 1;
+  }
+  .sufaces {
+    order: 3;
+    width: 100%;
+  }
+  .ichip {
+    max-width: 100%;
+  }
+}
