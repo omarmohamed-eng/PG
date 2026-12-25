@@ -6,7 +6,7 @@ import { toShown, toStored } from '../../../shared/formula.ts'
 import { fmtDate } from '../../../shared/dates.ts'
 import { optOf } from '../../../shared/engine.ts'
 import { env, loadDb, nameOf, S, useT, type DbState } from '../store.ts'
-import { L, lang } from '../i18n.ts'
+import { L, lang, iso } from '../i18n.ts'
 import { cx, Face, Ib, menu, modal, PIcon, pop, Seg, Spin, Sw, Tag, type Anchor, type Item } from '../ui.tsx'
 import { cname, DatePick, PagePick, PeoplePick, pickIcon } from '../pickers.tsx'
 import { LocalBody } from '../editor/body.tsx'
@@ -212,15 +212,15 @@ export function Acts({ list, set, scope, show }: { list: Action[]; set: (l: Acti
 export function sayAct(a: Action, scope: Scope): string {
   const own = propsOf(scope.db), [, , ar, en] = kindOf(a.k), name = L(ar, en), far = 'db' in a && a.db ? titleOf(S.dbs.get(a.db)?.page || S.refs.get(a.db)) : ''
   switch (a.k) {
-    case 'set': { const p = own.find((q) => q.id === a.p || (a.p === 'title' && q.type === 'title')); if (!p) return name; return a.op === 'clear' ? L(`فضي ${p.name}`, `clear ${p.name}`) : a.op === 'toggle' ? L(`اعكس ${p.name}`, `toggle ${p.name}`) : a.op === 'add' ? L(`ضيف ${valueText(p, a, scope)} على ${p.name}`, `add ${valueText(p, a, scope)} to ${p.name}`) : a.op === 'remove' ? L(`شيل ${valueText(p, a, scope)} من ${p.name}`, `remove ${valueText(p, a, scope)} from ${p.name}`) : a.op === 'inc' ? L(`زود ${p.name} بـ ${valueText(p, a, scope)}`, `raise ${p.name} by ${valueText(p, a, scope)}`) : L(`خلي ${p.name} ${valueText(p, a, scope)}`, `set ${p.name} to ${valueText(p, a, scope)}`) }
-    case 'addPage': return L(`اعمل صفحة في ${far}`, `add a page to ${far}`)
-    case 'editPages': return L(`عدّل صفحات في ${far}`, `edit pages in ${far}`)
-    case 'notify': { const to = [...a.to.map((q) => (q === 'me' ? L('اللي عملها', 'whoever did it') : nameOf(q))), ...(a.toProp === 'cb' ? [L('اللي عمل الصفحة', 'whoever made it')] : a.toProp ? [own.find((p) => p.id === a.toProp)?.name || ''] : [])]; return L(`ابعت إشعار لـ ${to.join('، ')}`, `notify ${to.join(', ')}`) }
-    case 'mail': return L(`ابعت إيميل لـ ${say(a.to, scope.db)}`, `email ${say(a.to, scope.db)}`)
-    case 'webhook': { let h = a.url; try { h = new URL(a.url).host } catch { /* not finished yet */ } return L(`ابعت البيانات لـ ${h}`, `send the values to ${h}`) }
-    case 'archive': return far ? L(`انقل صفحات من ${far} للمهملات`, `move pages from ${far} to trash`) : L('انقل الصفحة للمهملات', 'move the page to trash')
-    case 'task': return L(`اعمل مهمة: ${say(a.title, scope.db)}`, `make a task: ${say(a.title, scope.db)}`)
-    case 'var': return L(`احسب ${a.name}`, `work out ${a.name}`)
+    case 'set': { const p = own.find((q) => q.id === a.p || (a.p === 'title' && q.type === 'title')); if (!p) return name; return a.op === 'clear' ? L(`فضي ${iso(p.name)}`, `clear ${iso(p.name)}`) : a.op === 'toggle' ? L(`اعكس ${iso(p.name)}`, `toggle ${iso(p.name)}`) : a.op === 'add' ? L(`ضيف ${iso(valueText(p, a, scope))} على ${iso(p.name)}`, `add ${iso(valueText(p, a, scope))} to ${iso(p.name)}`) : a.op === 'remove' ? L(`شيل ${iso(valueText(p, a, scope))} من ${iso(p.name)}`, `remove ${iso(valueText(p, a, scope))} from ${iso(p.name)}`) : a.op === 'inc' ? L(`زود ${iso(p.name)} بـ ${iso(valueText(p, a, scope))}`, `raise ${iso(p.name)} by ${iso(valueText(p, a, scope))}`) : L(`خلي ${iso(p.name)} ${iso(valueText(p, a, scope))}`, `set ${iso(p.name)} to ${iso(valueText(p, a, scope))}`) }
+    case 'addPage': return L(`اعمل صفحة في ${iso(far)}`, `add a page to ${iso(far)}`)
+    case 'editPages': return L(`عدّل صفحات في ${iso(far)}`, `edit pages in ${iso(far)}`)
+    case 'notify': { const to = [...a.to.map((q) => (q === 'me' ? L('اللي عملها', 'whoever did it') : nameOf(q))), ...(a.toProp === 'cb' ? [L('اللي عمل الصفحة', 'whoever made it')] : a.toProp ? [own.find((p) => p.id === a.toProp)?.name || ''] : [])]; return L(`ابعت إشعار لـ ${to.map(iso).join('، ')}`, `notify ${to.map(iso).join(', ')}`) }
+    case 'mail': return L(`ابعت إيميل لـ ${iso(say(a.to, scope.db))}`, `email ${iso(say(a.to, scope.db))}`)
+    case 'webhook': { let h = a.url; try { h = new URL(a.url).host } catch { /* not finished yet */ } return L(`ابعت البيانات لـ ${iso(h)}`, `send the values to ${iso(h)}`) }
+    case 'archive': return far ? L(`انقل صفحات من ${iso(far)} للمهملات`, `move pages from ${iso(far)} to trash`) : L('انقل الصفحة للمهملات', 'move the page to trash')
+    case 'task': return L(`اعمل مهمة: ${iso(say(a.title, scope.db))}`, `make a task: ${iso(say(a.title, scope.db))}`)
+    case 'var': return L(`احسب ${iso(a.name)}`, `work out ${iso(a.name)}`)
     default: return lang === 'ar' ? name : name.toLowerCase()
   }
 }

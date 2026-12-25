@@ -6,7 +6,7 @@ import { aggregate, aggsFor, columnKind, groupName, groupRows, type Env, type Gr
 import { addMonths, DAY, fmtDay, monthName, parseWall, wallDay } from '../../../shared/dates.ts'
 import { showNumber } from '../../../shared/numbers.ts'
 import { UNTITLED } from '../store.ts'
-import { count, L, lang } from '../i18n.ts'
+import { count, L, lang, iso } from '../i18n.ts'
 import { cx, Ib, Menu, MenuOf, menu, PIcon, pop, Seg, Sw, touch, useSize, type Anchor, type Item } from '../ui.tsx'
 import { cname } from '../pickers.tsx'
 import { HUE, Plot, PlotTable, REST, savePlot, SLOTS, type PlotP } from '../plot.tsx'
@@ -35,7 +35,7 @@ function paints(l: Group[], how: string | undefined, all: Group[]): string[] {
   return l.map((g) => (g.key === '' || g.key === '…' ? REST : named ? HUE[g.color!] || REST : SLOTS[all.filter((q) => q.key).findIndex((q) => q.key === g.key) % SLOTS.length] || REST))
 }
 /** An amount written with Arabic letters keeps its order in a drawing on an English page. */
-const whole = (s: string) => (/[\u0600-\u06ff]/.test(s) ? `\u2068${s}\u2069` : s)
+const whole = (s: string) => (/[\u0600-\u06ff]/.test(s) ? iso(s) : s)
 export function chartData(x: Src, c: ChartCfg, name: string, h: number): ChartD | null {
   const { props, env } = x, yp = c.y?.p ? props.find((p) => p.id === c.y!.p) : undefined, fn: AggFn = yp ? c.y!.fn : 'count_all'
   const pct = fn.startsWith('percent'), num = (n: number) => (pct ? `${Math.round(n * 1000) / 10}%` : whole(showNumber(Math.round(n * 100) / 100, ADD.has(fn) && fn !== 'sum' ? 'commas' : yp?.num?.fmt && yp.num.fmt !== 'number' ? yp.num.fmt : 'commas', yp?.num?.dec, lang)))

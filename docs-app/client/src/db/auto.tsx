@@ -5,7 +5,7 @@ import type { Automation, Prop, Trigger } from '../../../shared/types.ts'
 import { CONDS } from '../../../shared/engine.ts'
 import { bump, loadDb, oops, S, toast, tryIt, UNTITLED, useT, type DbState } from '../store.ts'
 import { call } from '../api.ts'
-import { ago, errText, L, lang, when } from '../i18n.ts'
+import { ago, errText, L, lang, when, iso } from '../i18n.ts'
 import { ask, cx, Ib, Loading, menu, modal, pop, Spin, Sw, type Anchor, type Item } from '../ui.tsx'
 import { openPage } from '../route.ts'
 import { titleOf } from './core.tsx'
@@ -47,9 +47,9 @@ function sayTrig(t: Trigger, d: DbState): string {
   if (t.p === '*') return L('أي حاجة تتغير', 'anything changes')
   const p = d.db.props.find((q) => q.id === t.p)
   if (!p) return L('خانة اتمسحت', 'a deleted property changes')
-  if (!t.c) return L(`${p.name} تتغير`, `${p.name} changes`)
+  if (!t.c) return L(`${iso(p.name)} تتغير`, `${iso(p.name)} changes`)
   const v = leafText({ props: d.db.props, d }, { p: t.p, c: t.c, v: t.v })
-  return t.c === 'in' ? L(`${p.name} تبقى ${v}`, `${p.name} becomes ${v}`) : `${p.name} ${v}`
+  return t.c === 'in' ? L(`${iso(p.name)} تبقى ${iso(v)}`, `${iso(p.name)} becomes ${iso(v)}`) : `${iso(p.name)} ${iso(v)}`
 }
 export function sayAuto(a: Draft, d: DbState): string {
   const sc: Scope = { db: d.id, page: d.id, kind: a.triggers[0]?.k === 'every' ? 'every' : 'auto' }

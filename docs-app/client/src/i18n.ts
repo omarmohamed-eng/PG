@@ -81,6 +81,8 @@ const ERR: Record<string, [string, string]> = {
 const FERR: Record<string, [string, string]> = {
   circle: ['المعادلة بترجع لنفسها.', 'This formula refers to itself.'], incomplete: ['المعادلة ناقصة.', 'The formula is not finished.'], unclosed_text: ['نص ناقصه علامة " في الآخر.', 'A text is missing its closing ".'], not_number: ['محتاج رقم هنا.', 'A number is needed here.'], not_date: ['محتاج تاريخ هنا.', 'A date is needed here.'], not_page: ['محتاج صفحة هنا.', 'A page is needed here.'], prop_name: ['اكتب اسم العمود بين علامتين ".', 'Put the column name in quotes.'], bad_pattern: ['نمط البحث مش صحيح.', 'The search pattern is not valid.'], too_long: ['المعادلة أطول من اللازم.', 'The formula runs too long.'], failed: ['المعادلة فيها مشكلة.', 'Something is wrong in the formula.'],
 }
+/** A name, date or amount inside a sentence of the other language keeps its own direction and does not pull its neighbours along. */
+export const iso = (s: string) => (s ? `\u2068${s}\u2069` : s)
 export function errText(code: string): string {
   const e = ERR[code] || FERR[code]
   if (e) return L(e[0], e[1])
