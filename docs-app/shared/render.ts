@@ -18,7 +18,9 @@ export const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':
 const colorCss = (c?: string | null) => (!c ? '' : c.endsWith('_background') ? `background:${HEXB[c.slice(0, -11)] || ''}` : `color:${HEX[c] || ''}`)
 const lineOf = (b: J) => b.content?.find((x) => x.type === 'line')?.content || []
 const kidsOf = (b: J): J[] => (b.content || []).filter((x) => x.type === 'kids').flatMap((x) => x.content || [])
-const iconText = (i: any) => (i?.t === 'emoji' ? i.v : typeof i === 'string' ? i : '')
+/** A callout keeps its icon as an emoji, an address, or one of the drawn ones; "none" means the person took it off. */
+export const calloutIcon = (i: any): Icon => (!i || i === 'none' ? null : typeof i !== 'string' ? i : /^(\/|https?:|data:)/.test(i) ? { t: 'img', v: i } : { t: 'emoji', v: i })
+const iconText = (i: any) => { const c = calloutIcon(i); return c?.t === 'emoji' ? c.v : '' }
 export const plain = (xs: J[], o: RenderO = {}): string => xs.map((x) => (x.type === 'text' ? x.text : x.type === 'br' ? '\n' : x.type === 'mention' ? mention(x, o).text : x.type === 'imath' ? x.attrs?.tex : x.type === 'emoji' ? `:${x.attrs?.name}:` : '')).join('')
 function mention(x: J, o: RenderO): { text: string; href?: string } {
   const a = x.attrs || {}
@@ -67,7 +69,7 @@ export function toHtml(bs: J[], o: RenderO = {}): string {
       } else if (t === 'toggle' || a.tog) out += `<details${sty}><summary dir="auto">${/^h\d$/.test(t) ? `<${t} style="display:inline">${text}</${t}>` : text}</summary>${under}</details>`
       else if (/^h[1-4]$/.test(t)) out += `<${t} id="${esc(a.id)}" dir="auto"${sty}>${text}</${t}>${under}`
       else if (t === 'quote') out += `<blockquote dir="auto"${sty}>${text}${under}</blockquote>`
-      else if (t === 'callout') out += `<aside class="callout" dir="auto" style="${colorCss(a.c || 'gray_background')};padding:12px 16px;border-radius:10px">${a.icon ? `<span class="ci">${iconText(a.icon) || ''}</span> ` : ''}${text}${under}</aside>`
+      else if (t === 'callout') out += `<aside class="callout" dir="auto" style="${colorCss(a.c || 'gray_background')};padding:12px 16px;border-radius:10px">${iconText(a.icon) ? `<span class="ci">${iconText(a.icon)}</span> ` : ''}${text}${under}</aside>`
       else out += `<p dir="auto"${sty}>${text || '&nbsp;'}</p>${under ? `<div class="in" style="margin-inline-start:24px">${under}</div>` : ''}`
       continue
     }
@@ -134,7 +136,7 @@ export function toMd(bs: J[], o: RenderO = {}, pad = ''): string {
       if (list) s = mark + text.replace(/\n/g, '\n' + ' '.repeat(mark.length > 3 ? 4 : mark.length))
       else if (/^h[1-4]$/.test(t)) s = '#'.repeat(+t[1]) + ' ' + text
       else if (t === 'quote') s = ind(text || ' ', '> ')
-      else if (t === 'callout') s = ind((a.icon ? iconText(a.icon) + ' ' : '') + text, '> ')
+      else if (t === 'callout') s = ind((iconText(a.icon) ? iconText(a.icon) + ' ' : '') + text, '> ')
       else s = text
       if (ks.length) { const k = toMd(ks, o); s += list ? '\n' + ind(k, '    ') : t === 'quote' || t === 'callout' ? '\n>\n' + ind(k, '> ') : '\n\n' + (t === 'p' ? ind(k, '    ') : k) }
       was = t

@@ -125,6 +125,7 @@ export function inlineOf(nodes: HNode[], o: HtmlOpts, ms: Mark[] = [], pre = fal
     }
     if (n.tag === 'time') {
       const t = textOf(n).replace(/^@/, '').trim()
+      if (/^\d{4}-\d\d-\d\d/.test(n.at.datetime || '')) { push({ type: 'mention', attrs: { k: 'date', id: null, text: t, d: { s: n.at.datetime.slice(0, 16), ...(n.at['data-end'] ? { e: n.at['data-end'].slice(0, 16) } : {}) }, uid: bid() } }); continue }
       const ms1 = Date.parse(t + ' UTC')
       if (!Number.isNaN(ms1) && !/[→]/.test(t)) {
         const d = new Date(ms1).toISOString()
@@ -139,6 +140,7 @@ export function inlineOf(nodes: HNode[], o: HtmlOpts, ms: Mark[] = [], pre = fal
       continue
     }
     if (n.tag === 'img') {
+      if (has(n, 'cemoji') && n.at.src) { const f = o.file?.(n.at.src); push({ type: 'emoji', attrs: { src: f?.url || n.at.src, name: n.at.alt || '' } }); continue }
       const emoji = n.at.alt && /\p{Extended_Pictographic}/u.test(n.at.alt)
       if (emoji) push(mk(n.at.alt, ms))
       continue
@@ -303,7 +305,7 @@ export function blocksOf(nodes: HNode[], o: HtmlOpts = {}): J[] {
       case 'video': case 'audio': { const s = n.at.src || byTag(n, 'source')?.at.src; return s ? [mediaFrom(s, o, { k: n.tag })] : [] }
       case 'iframe': return n.at.src && /^https?:/.test(n.at.src) ? [N('embed', { url: n.at.src, kind: embedKind(n.at.src) })] : []
       case 'table': return tableOf(n)
-      case 'nav': return has(n, 'table_of_contents') ? [N('toc', { c: color })] : blocksOf(n.kids, o)
+      case 'nav': return has(n, 'table_of_contents') ? [N('toc', { c: color })] : has(n, 'breadcrumbs') ? [N('crumbs')] : blocksOf(n.kids, o)
       case 'figure': return figure(n, color)
       case 'a': return has(n, 'bookmark') ? figure({ tag: 'figure', at: {}, kids: [n] }, color) : blocksOf(n.kids, o)
       case 'div': case 'section': case 'article': case 'main': {
@@ -415,11 +417,12 @@ export function blocksOf(nodes: HNode[], o: HtmlOpts = {}): J[] {
       const body = iconEl ? parts.slice(1) : parts
       const img = iconEl && byTag(iconEl, 'img')
       const f = img && o.file?.(img.at.src)
-      const icon = f ? f.url : iconEl ? textOf(iconEl).trim() || (img && /^https?:/.test(img.at.src) ? img.at.src : null) : null
+      const own = iconEl && findEl(iconEl, (e) => !!e.at['data-icon'])?.at['data-icon'].split(':')
+      const icon = own ? { t: 'icon', v: own[0], ...(own[1] ? { c: own[1] } : {}) } : f ? f.url : iconEl ? textOf(iconEl).trim() || (img && /^https?:/.test(img.at.src) ? img.at.src : null) : null
       const inner = body.length === 1 && body[0].tag === 'div' ? body[0].kids : body
       const ks = blocksOf(inner, o)
       const first = ks[0]?.type === 'blk' && ks[0].attrs!.t === 'p' ? ks.shift()! : null
-      return [B('callout', first?.content?.[0]?.content || [], [...(first?.content?.[1]?.content || []), ...ks], { icon, c: color || 'gray_background' })]
+      return [B('callout', first?.content?.[0]?.content || [], [...(first?.content?.[1]?.content || []), ...ks], { icon: icon || 'none', c: color || 'gray_background' })]
     }
     if (has(n, 'link-to-page')) {
       const a = byTag(n, 'a')
@@ -443,6 +446,7 @@ export function blocksOf(nodes: HNode[], o: HtmlOpts = {}): J[] {
       if (href) {
         const f = o.file?.(href)
         if (f || !/^https?:/.test(href)) return [mediaFrom(href, o, { cap })]
+        if (has(n, 'embed')) return [N('embed', { url: href, kind: embedKind(href), cap })]
         const k = embedKind(href)
         const ek = extKind(href)
         if (ek !== 'file') return [mediaFrom(href, o, { k: ek, cap })]
@@ -451,7 +455,9 @@ export function blocksOf(nodes: HNode[], o: HtmlOpts = {}): J[] {
     }
     const img = byTag(n, 'img')
     if (img?.at.src) return [mediaFrom(img.at.src, o, { k: 'image', cap, w: px(img), alt: img.at.alt || '', al: /text-align:\s*(center|right|left)/i.exec(n.at.style || '')?.[1] || null })]
-    return blocksOf(n.kids.filter((k) => k !== capEl), o)
+    const rest = blocksOf(n.kids.filter((k) => k !== capEl), o)
+    if (cap && rest.length === 1 && ['pre', 'media'].includes(rest[0].type)) rest[0].attrs!.cap = cap
+    return rest
   }
 }
 

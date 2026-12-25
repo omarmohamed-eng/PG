@@ -1,4 +1,7 @@
 // Tables as text: reading any CSV people have, and writing one that Excel opens with Arabic intact.
+import type { Prop, Row } from './types.ts'
+import { cellText, type Env } from './engine.ts'
+
 export function readCsv(text: string): string[][] {
   let s = text.replace(/^\ufeff/, '')
   const sep = delimiter(s)
@@ -35,3 +38,10 @@ const q = (s: string) => (/[",\n\r]/.test(s) || /^\s|\s$/.test(s) ? '"' + s.repl
 /** Text that a spreadsheet would run as a formula is kept as text. */
 const tame = (s: string) => (/^[=+@\t\r]/.test(s) || (/^-/.test(s) && !/^-?[\d.,]+%?$/.test(s)) ? "'" + s : s)
 export const writeCsv = (rows: string[][]) => '\ufeff' + rows.map((r) => r.map((c) => q(tame(c ?? ''))).join(',')).join('\r\n')
+/** A cell the way every spreadsheet reads it: plain dates, and no thousands marks to trip over. */
+export function csvText(p: Prop, r: Row, env: Env): string {
+  const v = r.props[p.id] as any
+  if (p.type === 'date' && v?.s) return [v.s, v.e].filter(Boolean).map((d: string) => d.replace('T', ' ')).join(' → ')
+  if (p.type === 'files' && Array.isArray(v)) return v.map((f) => f.name).join(', ')
+  return cellText(p, r, env)
+}

@@ -1,8 +1,9 @@
 // Everything about a view in one small window: layout, columns, filter, sort, groups, colours, and the database's own settings.
+import { csvText, writeCsv } from '../../../shared/csv.ts'
 import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { ArrowDownUp, ArrowLeft, ArrowRight, CalendarDays, ChartColumn, Copy, Eye, EyeOff, FileSpreadsheet, GalleryVerticalEnd, GanttChart, GitBranch, GripVertical, Kanban, Layers, LayoutDashboard, LayoutGrid, Link2, List, ListFilter, ListTree, Lock, MapPinned, MoreHorizontal, Newspaper, Paintbrush, Plus, RefreshCw, Rows3, ShieldCheck, SquarePen, Table2, Trash2, Unlock, X, Zap } from 'lucide-react'
 import { COLORS, LEVELS, type Color, type GroupBy, type Level, type Prop, type Row, type View, type ViewType } from '../../../shared/types.ts'
-import { cellText, CONDS, groupRows, type Kind } from '../../../shared/engine.ts'
+import { CONDS, groupRows, type Kind } from '../../../shared/engine.ts'
 import { call } from '../api.ts'
 import { toast, tryIt, UNTITLED } from '../store.ts'
 import { count, L, lang } from '../i18n.ts'
@@ -198,12 +199,8 @@ function RowAccess({ x }: { x: Vw }) {
 /* ---------- a file with what is on screen ---------- */
 export function csv(x: Vw) {
   const ps = x.v.type === 'table' ? x.shown : orderProps(x.props, x.cfg.order).filter((p) => p.type !== 'button')
-  const q = (s: string) => (/[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : /^[=+\-@\t]/.test(s) && !/^[-+]?[\d.,]+%?$/.test(s) ? "'" + s : s)
-  // Dates are written the way every spreadsheet reads them.
-  const text = (p: Prop, r: Row) => { const v = r.props[p.id] as any; return p.type === 'date' && v?.s ? [v.s, v.e].filter(Boolean).map((d) => d.replace('T', ' ')).join(' → ') : cellText(p, r, x.env) }
-  const t = [ps.map((p) => q(p.name)).join(','), ...x.rows.map((r) => ps.map((p) => q(text(p, r))).join(','))].join('\r\n')
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob(['\ufeff' + t], { type: 'text/csv;charset=utf-8' }))
+  a.href = URL.createObjectURL(new Blob([writeCsv([ps.map((p) => p.name), ...x.rows.map((r) => ps.map((p) => csvText(p, r, x.env)))])], { type: 'text/csv;charset=utf-8' }))
   a.download = (x.title || 'database').replace(/[\\/:*?"<>|]/g, ' ') + '.csv'
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 4000)

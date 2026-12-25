@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react'
 import { AlignLeft, AtSign, BadgeCheck, CalendarDays, CalendarPlus, CalendarClock, CheckSquare, CircleDot, FileText, Hash, Link2, Loader, MapPin, MousePointerClick, Paperclip, Phone, Search, SquareFunction, Tags, Type, UserPlus, UserRoundPen, Users, ArrowUpRight, Fingerprint } from 'lucide-react'
 import type { Prop, PropType } from '../../../shared/types.ts'
+import { AGG_NAMES, AGG_SHORT } from '../../../shared/words.ts'
 import { L } from '../i18n.ts'
 import { PIcon } from '../ui.tsx'
 
@@ -39,12 +40,8 @@ export const TYPES: [PropType, string, string, string, string][] = [
 export const typeName = (t: PropType) => { const x = TYPES.find((q) => q[0] === t); return x ? L(x[1], x[2]) : L('الاسم', 'Title') }
 export const EDITABLE = new Set<PropType>(['title', 'text', 'number', 'select', 'multi', 'status', 'date', 'person', 'files', 'checkbox', 'url', 'email', 'phone', 'relation', 'place'])
 export const TEXTY = new Set<PropType>(['title', 'text', 'url', 'email', 'phone', 'number'])
-export const AGG_NAMES: Record<string, [string, string]> = {
-  none: ['من غير', 'None'], count_all: ['عدد الصفوف', 'Count all'], count_values: ['عدد القيم', 'Count values'], count_unique: ['قيم مختلفة', 'Count unique values'], count_empty: ['عدد الفاضي', 'Count empty'], count_not_empty: ['عدد المليان', 'Count not empty'], percent_empty: ['نسبة الفاضي', 'Percent empty'], percent_not_empty: ['نسبة المليان', 'Percent not empty'],
-  sum: ['المجموع', 'Sum'], average: ['المتوسط', 'Average'], median: ['الوسيط', 'Median'], min: ['الأقل', 'Min'], max: ['الأكبر', 'Max'], range: ['الفرق', 'Range'], earliest: ['أقرب تاريخ', 'Earliest date'], latest: ['أبعد تاريخ', 'Latest date'], date_range: ['المدة', 'Date range'],
-  checked: ['المتعلّم عليه', 'Checked'], unchecked: ['غير المتعلّم', 'Unchecked'], percent_checked: ['نسبة المتعلّم', 'Percent checked'], percent_unchecked: ['نسبة غير المتعلّم', 'Percent unchecked'], show_original: ['اعرض القيم', 'Show original'], show_unique: ['اعرض من غير تكرار', 'Show unique values'],
-}
+export { AGG_NAMES }
 export const aggName = (f: string) => L(...(AGG_NAMES[f] || AGG_NAMES.none))
 /** Shorter names for the row of totals. */
-export const aggShort = (f: string) => ({ count_all: L('العدد', 'Count'), count_values: L('القيم', 'Values'), count_unique: L('مختلف', 'Unique'), count_empty: L('فاضي', 'Empty'), count_not_empty: L('مليان', 'Filled'), percent_empty: L('فاضي', 'Empty'), percent_not_empty: L('مليان', 'Filled'), percent_checked: L('خلص', 'Checked'), percent_unchecked: L('باقي', 'Unchecked') } as Record<string, string>)[f] || aggName(f)
+export const aggShort = (f: string) => (AGG_SHORT[f] ? L(...AGG_SHORT[f]) : aggName(f))
 export const typeRow = (t: PropType): { icon: ReactNode; text: string; desc?: string } => { const x = TYPES.find((q) => q[0] === t)!; return { icon: <TypeIcon t={t} />, text: L(x[1], x[2]), desc: L(x[3], x[4]) } }

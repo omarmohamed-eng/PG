@@ -248,3 +248,7 @@ export function walkDoc(j: J | null | undefined, f: (n: J, block: J | null) => v
   f(j, b)
   j.content?.forEach((c) => walkDoc(c, f, b))
 }
+
+const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/, LTR = /[A-Za-z\u00C0-\u02AF\u0370-\u052F\u1E00-\u1FFF\u2C60-\u2C7F\uA720-\uA7FF]/
+/** The direction of a text by its first letter that has one. */
+export function dirOf(s: string): 'rtl' | 'ltr' | '' { for (const c of s) { if (RTL.test(c)) return 'rtl'; if (LTR.test(c)) return 'ltr' } return '' }

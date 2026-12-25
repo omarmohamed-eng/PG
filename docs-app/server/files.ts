@@ -68,11 +68,19 @@ function publicFile(f: any): boolean {
   if (used.some((d) => pages.has(d.id) && isPublic(d.id))) { openCache.set(f.id, Date.now()); return true }
   return false
 }
+function mayFile(f: any, uid: string | null): boolean {
+  const role = f && uid ? roleIn(uid, f.ws) : null
+  return !!f && ((!!role && role !== 'guest') || (!!uid && f.by === uid) || (!!uid && !!f.page && can(levelFor(uid, f.page, { link: true }), 'view')) || !!role || publicFile(f))
+}
+/** A file as this person may open it, for putting into something they take with them. */
+export function fileFor(url: string, uid: string | null): { id: string; name: string; mime: string; size: number; path: string } | null {
+  const id = /^\/f\/([0-9a-z]+)/.exec(url || '')?.[1]
+  const f = id ? get('SELECT * FROM files WHERE id=?', id) : null
+  return f && mayFile(f, uid) && fs.existsSync(fileAt(f.id)) ? { id: f.id, name: f.name, mime: f.mime, size: f.size, path: fileAt(f.id) } : null
+}
 export function sendFile(req: Request, res: Response, uid: string | null) {
   const f = get('SELECT * FROM files WHERE id=?', String(req.params.id))
-  const role = f && uid ? roleIn(uid, f.ws) : null
-  const ok = f && ((role && role !== 'guest') || (uid && f.by === uid) || (uid && f.page && can(levelFor(uid, f.page, { link: true }), 'view')) || !!role || publicFile(f))
-  if (!ok || !fs.existsSync(fileAt(f.id))) throw new Deny('not_found', 404)
+  if (!mayFile(f, uid) || !fs.existsSync(fileAt(f.id))) throw new Deny('not_found', 404)
   const show = /^(image|video|audio)\//.test(f.mime) || f.mime === 'application/pdf' || f.mime === 'text/plain'
   res.setHeader('X-Content-Type-Options', 'nosniff')
   // A picture file can carry scripts; shown on its own it gets no rights at all.

@@ -1,4 +1,5 @@
 // Choosing things: icons, covers, dates, people, pages, colours.
+import { GRADS } from '../../shared/covers.ts'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ImagePlus, Search, Shuffle, Trash2, Upload, UserPlus } from 'lucide-react'
 import type { Color, Cover, DateVal, Icon } from '../../shared/types.ts'
@@ -56,9 +57,7 @@ export const pickIcon = (a: Anchor, set: (i: Icon) => void, o: { page?: string |
 
 /* ---------- covers ---------- */
 export const COVERS: [string, string, string][] = [['riyadh', 'الرياض', 'Riyadh'], ['riyadh2', 'الرياض بالليل', 'Riyadh at night'], ['cairo', 'القاهرة', 'Cairo'], ['pyramids', 'الأهرامات', 'Pyramids'], ['nile', 'النيل', 'The Nile'], ['desert', 'صحرا', 'Desert'], ['dunes', 'كثبان', 'Dunes'], ['valley', 'وادي', 'Valley'], ['beach', 'بحر', 'Beach'], ['fog', 'ضباب', 'Fog'], ['stars', 'نجوم', 'Stars'], ['office', 'مكتب', 'Office'], ['desk', 'مكتب شغل', 'Desk'], ['workspace', 'مساحة شغل', 'Workspace'], ['team', 'فريق', 'Team'], ['meeting', 'اجتماع', 'Meeting'], ['notebook', 'كشكول', 'Notebook'], ['paper', 'ورق', 'Paper'], ['paint', 'ألوان', 'Paint'], ['abstract', 'تجريدي', 'Abstract'], ['cleaning', 'تنضيف', 'Cleaning'], ['grad1', 'تدرج 1', 'Gradient 1'], ['grad2', 'تدرج 2', 'Gradient 2'], ['grad3', 'تدرج 3', 'Gradient 3']]
-export const GRADS: Record<string, string> = {
-  sand: 'linear-gradient(120deg,#f6d9c4,#e9b69a)', coral: 'linear-gradient(120deg,#f8b195,#d9572b)', dusk: 'linear-gradient(120deg,#355c7d,#c06c84 60%,#f8b195)', mint: 'linear-gradient(120deg,#d4f1e4,#7cc7a4)', sea: 'linear-gradient(120deg,#a8d8ea,#3a7ca5)', night: 'linear-gradient(120deg,#1f2937,#4b5d7a)', lilac: 'linear-gradient(120deg,#e6dcf7,#a88bd8)', gold: 'linear-gradient(120deg,#fbe8b0,#e0a526)', rose: 'linear-gradient(120deg,#fde2ea,#e58bab)', stone: 'linear-gradient(120deg,#efece8,#c9bfb3)',
-}
+export { GRADS }
 export const coverStyle = (c: Cover) => (!c ? {} : c.t === 'grad' ? { background: GRADS[c.v] || GRADS.sand } : { backgroundImage: `url("${c.v.replace(/"/g, '%22')}")`, backgroundPosition: `center ${c.y ?? 50}%` })
 export const randomCover = (): Cover => { const c = COVERS[Math.floor(Math.random() * COVERS.length)]; return { t: 'img', v: `/covers/${c[0]}.jpg` } }
 export function CoverPick({ set, close, page }: { set: (c: Cover) => void; close: () => void; page?: string | null }) {

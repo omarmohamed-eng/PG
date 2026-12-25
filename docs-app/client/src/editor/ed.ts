@@ -9,7 +9,7 @@ import { gapCursor } from 'prosemirror-gapcursor'
 import { InputRule, inputRules } from 'prosemirror-inputrules'
 import { CellSelection, columnResizing, goToNextCell, tableEditing, TableView, updateColumnsOnResize } from 'prosemirror-tables'
 import { absolutePositionToRelativePosition, initProseMirrorDoc, redo, relativePositionToAbsolutePosition, undo, yCursorPlugin, ySyncPlugin, ySyncPluginKey, yUndoPlugin, yUndoPluginKey } from 'y-prosemirror'
-import { schema, type J, type TextType } from '../../../shared/schema.ts'
+import { dirOf, schema, type J, type TextType } from '../../../shared/schema.ts'
 import type { Doc } from '../live.ts'
 import { S } from '../store.ts'
 import { L, rtl } from '../i18n.ts'
@@ -34,9 +34,7 @@ export const hooks = {
   key: null as null | ((ed: Ed, e: KeyboardEvent) => boolean),
 }
 
-const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/, LTR = /[A-Za-z\u00C0-\u02AF\u0370-\u052F\u1E00-\u1FFF\u2C60-\u2C7F\uA720-\uA7FF]/
-/** The direction of a text by its first letter that has one. */
-export function dirOf(s: string): 'rtl' | 'ltr' | '' { for (const c of s) { if (RTL.test(c)) return 'rtl'; if (LTR.test(c)) return 'ltr' } return '' }
+export { dirOf }
 const h = (tag: string, cls = '', ...kids: (HTMLElement | string)[]) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e }
 
 export class Ed {
