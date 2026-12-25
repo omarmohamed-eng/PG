@@ -43,6 +43,7 @@ import {
   Area,
   Avatar,
   Btn,
+  Check,
   DatePick,
   Dialog,
   Drop,
@@ -251,6 +252,18 @@ export const TestMark = ({ x }) => {
   );
 };
 
+/** How much of the check list in its description is ticked. */
+export const BoxMark = ({ x }) => {
+  if (!x) return null;
+  const say = t('Check list: {done} of {n} ticked', x);
+  return (
+    <span class={cx('kids', x.done === x.n && 'is-done')} role="img" aria-label={say} data-tip={say}>
+      <Icon n="square-check" s={14} />
+      <bdi dir="ltr">{`${x.done}/${x.n}`}</bdi>
+    </span>
+  );
+};
+
 // ---- what may be done
 export const can = (i, a) => !!S.projects.get(i.projectId)?.can[a];
 export const flowFor = (projectId, typeId) => {
@@ -368,11 +381,16 @@ function Needs({ i, e, more, done }) {
     merged: t('Merge its pull request first.'),
     tests: t('Its tests have to pass first. {n} of {max} did.', { n: i.tests?.pass ?? 0, max: i.tests?.n ?? 0 }),
   };
+  if (!can(i, 'edit')) stuck.boxes = t('Its check list is not finished: {done} of {n} ticked.', i.boxes || { done: 0, n: 0 });
   const cant = e.need.filter((n) => stuck[n]),
     ask = e.need.filter((n) => !stuck[n]);
   const step = flowFor(i.projectId, i.typeId).doc.transitions.find((x) => x.id === e.transitionId);
   const filled = (n) =>
-    n.startsWith('field:') ? v[n] != null && v[n] !== '' : v[n] != null && v[n] !== '' && (!Array.isArray(v[n]) || v[n].length);
+    n === 'boxes'
+      ? v.boxes?.length === e.boxes.length
+      : n.startsWith('field:')
+        ? v[n] != null && v[n] !== ''
+        : v[n] != null && v[n] !== '' && (!Array.isArray(v[n]) || v[n].length);
   const go_ = async () => {
     setBusy(true);
     const f = {},
@@ -383,6 +401,7 @@ function Needs({ i, e, more, done }) {
     if (v.due) f.due = v.due;
     if (v.release) f.releases = v.release;
     if (v.component) f.components = v.component;
+    if (v.boxes) f.ticks = v.boxes.map((b) => ({ ...b, on: true }));
     if (v.description) f.description = `<p>${v.description.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`;
     for (const n of ask) if (n.startsWith('field:')) (f.fields ||= {})[n.slice(6)] = v[n];
     if (v.resolution) x.resolution = v.resolution;
@@ -417,6 +436,19 @@ function Needs({ i, e, more, done }) {
         );
       case 'resolution':
         return <Pick value={v[n]} options={RES.map((r) => ({ id: r, label: t(r) }))} onChange={(x) => put(n, x)} />;
+      case 'boxes':
+        return (
+          <div class="openboxes" role="group" aria-label={name(n)}>
+            {e.boxes.map((b) => (
+              <Check
+                key={b.n}
+                on={v.boxes?.includes(b)}
+                label={<span dir="auto">{b.text || t('Empty line')}</span>}
+                onChange={(on) => put('boxes', on ? [...(v.boxes || []), b] : v.boxes.filter((x) => x !== b))}
+              />
+            ))}
+          </div>
+        );
       case 'description':
       case 'comment':
         return <Area value={v[n]} onInput={(x) => put(n, x)} />;
@@ -436,6 +468,7 @@ function Needs({ i, e, more, done }) {
       resolution: t('How it ended'),
       description: t('Description'),
       comment: t('Comment'),
+      boxes: t('Still open in its check list'),
     })[n] || field(n.slice(6))?.name;
   return (
     <Dialog

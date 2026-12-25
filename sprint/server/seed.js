@@ -5,7 +5,7 @@ import * as P from './projects.js';
 import * as Q from './quality.js';
 import * as items from './items.js';
 import * as W from './workspace.js';
-import { addDays, isWorkday, startOf, today, token } from './util.js';
+import { addDays, boxList, isWorkday, startOf, today, token } from './util.js';
 
 let r = 7;
 const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647,
@@ -790,11 +790,31 @@ function build() {
     [228, 'youssef', '7h', 2, 'Copy script'],
     [229, 'mostafa', '2h', last, 'Checked on two phones'],
   ])
-    items.work(c(who), I[n], { minutes: m, day: day(d), note });
+    items.work(c(who, at(day(d), 17)), I[n], { minutes: m, day: day(d), note });
   items.change(c('mostafa', at(day(0), 9)), I[231], {
     description:
       '<p>Two people at reception can save a visit in the same slot when they press save within the same second. The second visit should be refused with a clear message.</p><h3>Steps to reproduce</h3><ol><li><p>Open the same doctor and slot on two computers.</p></li><li><p>Press save on both at the same time.</p></li></ol><h3>What should happen</h3><p>The second person sees who took the slot and the next free one.</p>',
   });
+  // Two items with a check list: one that is under way, and one that only waits for its last line.
+  for (const [n, who, text, list, done] of [
+    [
+      225,
+      'salma',
+      '<p>Patients pay when they book, with mada or Apple Pay. Reception sees the payment beside the visit.</p><h3>Before it goes out</h3>',
+      ['Works with a mada card', 'Works with Apple Pay', 'Texts read well in Arabic', 'Reception knows how to give the money back'],
+      { 'Works with a mada card': 2, 'Texts read well in Arabic': last },
+    ],
+    [
+      229,
+      'nour',
+      '<p>The link in the message lets a patient cancel, or move to another free slot, without a call.</p><h3>Before it goes out</h3>',
+      ['The old slot is free again at once', 'Reception gets a message', 'Tried on a phone'],
+      { 'The old slot is free again at once': 1, 'Reception gets a message': 2 },
+    ],
+  ]) {
+    items.change(c(who, at(day(0), 13)), I[n], { description: text + boxList(list.map((x) => [false, x])) });
+    for (const [x, d] of Object.entries(done)) items.change(c(who, at(day(d), 15)), I[n], { ticks: [{ text: x, on: true }] });
+  }
   const say = (n, who, d, h, body, more = {}) => items.comment(c(who, at(day(d), h)), I[n], { body, ...more });
   const tag = (u) => `<span class="mention" data-type="mention" data-id="${U[u].id}" data-label="${U[u].name}">@${U[u].name}</span>`;
   say(231, 'mostafa', 1, 11, '<p>Happens on the Riyadh branch every morning around nine.</p>');

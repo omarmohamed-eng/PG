@@ -62,6 +62,7 @@ import {
   steps,
   unitName,
   unitOf,
+  BoxMark,
   TestMark,
 } from './bits.jsx';
 import { FilterBar, useFilter } from './filter.jsx';
@@ -117,6 +118,7 @@ export const Card = memo(({ i, show: s, on, stripe, dense, onPointerDown, onPick
           </span>
         )
       )),
+    boxes = has('boxes') && i.boxes && <BoxMark x={i.boxes} />,
     tests = has('tests') && i.tests && <TestMark x={i.tests} />;
   return (
     <article
@@ -147,13 +149,21 @@ export const Card = memo(({ i, show: s, on, stripe, dense, onPointerDown, onPick
           </button>
         )}
       />
-      {(epic || kids || pr || tests) && (
+      {(epic || kids || boxes || pr || tests) && (
         <div class="cardline">
-          {epic && <Epic e={e} />}
-          <span class="sp" />
-          {kids}
-          {tests}
-          {pr}
+          {epic && (
+            <span class="cardepic">
+              <Epic e={e} />
+            </span>
+          )}
+          {(kids || boxes || tests || pr) && (
+            <span class="marks">
+              {kids}
+              {boxes}
+              {tests}
+              {pr}
+            </span>
+          )}
         </div>
       )}
       {stuck && (

@@ -983,6 +983,7 @@ const SHOW = {
   assignee: T('Assignee'),
   pr: T('Pull request'),
   kids: T('Subtasks'),
+  boxes: T('Check list'),
   tests: T('Tests'),
   labels: T('Labels'),
   due: T('Due date'),
@@ -1039,7 +1040,7 @@ const plainBoard = (b) => ({
   columns: b.columns.map((c) => ({ name: c.name, statuses: [...c.statuses], min: c.min ?? null, max: c.max ?? null })),
   swimlane: b.swimlane || 'none',
   quick: (b.quick || []).map((q) => ({ ...q })),
-  show: b.show?.length ? b.show : ['epic', 'priority', 'points', 'pr', 'assignee', 'kids', 'tests'],
+  show: b.show?.length ? b.show : ['epic', 'priority', 'points', 'pr', 'assignee', 'kids', 'boxes', 'tests'],
   colorBy: b.colorBy || 'none',
   hideDoneAfter: b.hideDoneAfter ?? 14,
 });

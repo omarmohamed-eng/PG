@@ -354,6 +354,7 @@ export const FIELD = {
   reporter: T('Reporter'),
   points: T('Story points'),
   estimate: T('Time estimate'),
+  time: T('Time estimate'),
   remaining: T('Time left'),
   type: T('Type'),
   parent: T('Parent'),

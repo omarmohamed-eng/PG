@@ -14,6 +14,7 @@ import * as Rules from './automation.js';
 import { closeAll, online, subscribe, touched } from './bus.js';
 import * as Dev from './dev.js';
 import * as I from './items.js';
+import * as Live from './live.js';
 import { importCsv, preview } from './importer.js';
 import { FIELDS, FUNCS, compile } from './jql.js';
 import { rpc } from './mcp.js';
@@ -144,6 +145,23 @@ export function makeApp() {
       return { ok: true };
     }),
   );
+
+  // A search that Google Sheets or Excel reads by itself. Its address is the proof.
+  app.get('/live/:token.csv', (req, res) => {
+    res.set({ 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'private, max-age=60' });
+    try {
+      A.limit(`live:${req.ip}`, 600);
+      const text = Live.csv(req.params.token);
+      // Excel needs the mark that says the text is UTF-8. Google shows it as a letter in the first cell.
+      res.end(/google/i.test(req.get('user-agent') || '') ? text : `\uFEFF${text}`);
+    } catch (e) {
+      if (!e.status) console.error(e);
+      res
+        .status(e.status || 500)
+        .type('text')
+        .send(e.status === 429 ? 'Too many requests. Try again in a few minutes.' : 'This link is turned off.');
+    }
+  });
 
   const json = express.json({ limit: '2mb' }),
     big = express.json({ limit: '60mb' }),
@@ -332,6 +350,12 @@ export function makeApp() {
   S('/me/keys', (c, q) => A.addKey(c, q.body.name));
   X('/me/keys/:id', (c, q) => {
     A.dropKey(c, q.params.id);
+  });
+  G('/me/live', (c) => Live.mine(c.user));
+  S('/me/live', (c, q) => Live.make(c, q.body));
+  U('/me/live/:id', (c, q) => Live.change(c, q.params.id, q.body));
+  X('/me/live/:id', (c, q) => {
+    Live.drop(c, q.params.id);
   });
   S('/stars/:kind/:id', (c, q) => ({ on: W.star(c.user, q.params.kind, q.params.id) }));
   S('/visits/project/:id', (c, q) => {
@@ -689,6 +713,7 @@ export function makeApp() {
     D.saveSettings(c, q.body);
     return D.adminSettings(c.user);
   });
+  G('/admin/live', (c) => Live.everyone(c.user));
   S('/admin/ips', (c, q) => {
     adm(c);
     A.setAllowed(c, q.body.list);

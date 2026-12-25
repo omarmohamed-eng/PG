@@ -275,7 +275,7 @@ export function build(projectId, shape, at = now()) {
       config: {
         swimlane: 'none',
         quick: shape.quick || [],
-        show: ['epic', 'priority', 'points', 'pr', 'assignee', 'kids', 'tests'],
+        show: ['epic', 'priority', 'points', 'pr', 'assignee', 'kids', 'boxes', 'tests'],
         columns: shape.statuses
           .filter(([n]) => !(shape.kind === 'kanban' && n === 'Backlog'))
           .map(([name]) => ({ name, statuses: [s(name)], max: shape.max?.[name] ?? null })),

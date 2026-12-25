@@ -10,7 +10,7 @@ const str = (description) => ({ type: 'string', description }),
   int = (description) => ({ type: 'integer', description });
 const EDIT = {
   summary: str('Title'),
-  description: str('Plain text'),
+  description: str('Plain text. A line that starts with [ ] is a box to tick, and [x] a ticked one.'),
   assignee: str('Full name, "me", or "none"'),
   priority: { type: 'string', enum: items.PRIORITIES },
   points: { type: 'number' },
@@ -51,7 +51,16 @@ const TOOLS = [
     description: 'Change an item, move it to another status, or both.',
     inputSchema: {
       type: 'object',
-      properties: { key: str('Item key'), status: str('Name of the new status'), ...EDIT },
+      properties: {
+        key: str('Item key'),
+        status: str('Name of the new status'),
+        done_boxes: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Ticks these boxes of the description, by their words, and leaves the rest of the text as it is',
+        },
+        ...EDIT,
+      },
       required: ['key'],
     },
   },
@@ -138,6 +147,7 @@ function patchOf(u, a, p) {
   const o = {};
   for (const k of ['summary', 'points', 'due', 'start', 'labels']) if (a[k] !== undefined) o[k] = a[k];
   if (a.description !== undefined) o.description = textHtml(a.description);
+  if (a.done_boxes?.length) o.ticks = a.done_boxes.map((text) => ({ text: String(text), on: true }));
   if (a.priority) o.priority = items.PRIORITIES.indexOf(a.priority) + 1 || 3;
   if (a.assignee !== undefined) {
     const n = norm(a.assignee);

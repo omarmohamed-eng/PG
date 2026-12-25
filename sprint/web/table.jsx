@@ -21,6 +21,7 @@ import {
   releaseOpts,
   save,
   sprintOpts,
+  BoxMark,
   TestMark,
 } from './bits.jsx';
 import { Parent } from './create.jsx';
@@ -203,6 +204,7 @@ export const COLS = {
   estimate: [T('Time estimate'), 110, (i) => fmtMin(i.estimate), (i) => i.estimate ?? -1],
   spent: [T('Time spent'), 110, (i) => (i.spent ? fmtMin(i.spent) : ''), (i) => i.spent],
   resolution: [T('How it ended'), 130, (i) => i.resolution && t(i.resolution), (i) => i.resolution || '\uffff'],
+  checklist: [T('Check list'), 96, (i) => <BoxMark x={i.boxes} />, (i) => (i.boxes ? i.boxes.done / i.boxes.n : 9)],
   tests: [T('Tests'), 84, (i) => <TestMark x={i.tests} />, (i) => (!i.tests ? 9 : i.tests.fail ? 0 : i.tests.pass < i.tests.n ? 1 : 2)],
   created: [T('Created'), 116, (i) => <When iso={i.createdAt} />, (i) => i.createdAt],
   updated: [T('Changed'), 116, (i) => <When iso={i.updatedAt} />, (i) => i.updatedAt],
@@ -251,14 +253,16 @@ export const colName = (id) =>
   col(id)?.[4] ||
   { summary: 'summary', parent: 'epic', project: 'project', estimate: 'time', spent: 'spent', release: 'release' }[id] ||
   id;
-export function ColumnPick({ cols, setCols, fields = [] }) {
-  const all = [...Object.keys(COLS), ...fields.map((f) => `field:${f.id}`)].filter((x) => x !== 'summary');
+export const columnTitle = (id) => t(col(id)?.[0] ?? id);
+export const columnOpts = (fields = [...S.idx.fields.values()]) =>
+  [...Object.keys(COLS), ...fields.map((f) => `field:${f.id}`)].map((id) => ({ id, label: columnTitle(id) }));
+export function ColumnPick({ cols, setCols, fields }) {
   return (
     <Drop align="end" button={(b) => <Btn icon="columns-3-cog" label={t('Columns')} {...b} />}>
       <PickList
         multi
         search
-        options={all.map((id) => ({ id, label: t(col(id)[0]) }))}
+        options={columnOpts(fields).filter((x) => x.id !== 'summary')}
         value={cols}
         onChange={(v, id) => setCols(cols.includes(id) ? cols.filter((x) => x !== id) : [...cols, id])}
         foot={

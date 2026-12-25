@@ -47,6 +47,36 @@ test('trigger, condition, then actions, with values filled in', async () => {
     ['done', 'nothing'],
   );
 });
+test('a rule can watch every field that the page offers', async () => {
+  const a = add(nour, p, 'S'),
+    team = saveTeam(as(owner), { name: 'Phone app' }),
+    epic = add(nour, p, 'E', { typeId: p.t.Epic }),
+    to = {
+      summary: { summary: 'T' },
+      description: { description: '<p>Why</p>' },
+      priority: { priority: 1 },
+      points: { points: 3 },
+      estimate: { estimate: '3h' },
+      due: { due: '2026-12-30' },
+      start: { start: '2026-12-20' },
+      sprint: { sprintId: P.saveSprint(as(owner), p.id, { name: 'S1' }) },
+      release: { releases: [P.saveRelease(as(owner), p.id, { name: '1.0' })] },
+      labels: { labels: ['hot'] },
+      component: { components: [P.saveComponent(as(owner), p.id, { name: 'API' })] },
+      parent: { parentId: epic },
+      team: { teamId: team },
+      flagged: { flagged: true },
+      type: { typeId: p.t.Bug },
+      reporter: { reporterId: karim.id },
+    };
+  for (const f of Object.keys(to)) rule({ trigger: { kind: 'item.updated', fields: [f] }, steps: [act('comment', { text: f })] }, f);
+  for (const patch of Object.values(to)) items.change(as(nour), a, patch);
+  await A.settle();
+  assert.deepEqual(
+    all('SELECT body FROM comments ORDER BY id').map((c) => c.body.replace(/<.*?>/g, '')),
+    Object.keys(to),
+  );
+});
 test('finishing the last subtask finishes the parent, and rules do not run in circles', async () => {
   const lib = A.LIBRARY.find((l) => l.name.startsWith('All subtasks finished'));
   rule(lib.doc);

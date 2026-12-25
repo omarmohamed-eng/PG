@@ -51,6 +51,7 @@ import {
 } from './ui.jsx';
 import { FieldList, Head, SaveBar } from './settings.jsx';
 import { Sections } from './sections.jsx';
+import { EveryLive } from './live.jsx';
 import { Columns, Figure, Stat } from './charts.jsx';
 import { errText } from './errors.js';
 import { roleName } from './teams.jsx';
@@ -1302,6 +1303,21 @@ function Security() {
           setErr(null);
         }}
       />
+      <h3 class="seth">{t('Live links for sheets')}</h3>
+      <p class="mut mb">
+        {t(
+          'A search that Google Sheets or Excel reads without signing in. It holds what its maker may see. Like public forms and client pages, it also works from outside the networks above.',
+        )}
+      </p>
+      <Switch
+        on={d.live}
+        label={t('People may make live links')}
+        onChange={async (live) => {
+          await attempt(() => api.patch('/admin/settings', { live }), t('Saved'));
+          again();
+        }}
+      />
+      {d.live && <EveryLive />}
       <h3 class="seth">{t('What is always on')}</h3>
       <ul class="plainlist sec_">
         {[

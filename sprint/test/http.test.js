@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { dataDir, get, open, run, update, val } from '../server/db.js';
+import { dataDir, get, open, run, setSetting, update, val } from '../server/db.js';
 import * as Auth from '../server/auth.js';
 import { settle } from '../server/automation.js';
 import { makeApp } from '../server/index.js';
@@ -467,4 +467,26 @@ test('every path of the page and every unknown API path answers sensibly', async
   assert.equal((await call('GET', '/healthz', undefined, { as: null })).body, 'ok');
   assert.equal((await call('GET', '/server/index.js', undefined, { as: null })).status, 404);
   assert.match((await call('GET', '/healthz', undefined, { as: null })).headers.get('content-security-policy'), /frame-ancestors/);
+});
+test('a live link opens from anywhere without signing in, and only that link', async () => {
+  const l = await ok('POST', '/api/me/live', { name: 'Open', jql: '', cols: [['key', 'Key']] }),
+    at = `/live/${l.token}.csv`;
+  setSetting('ip_allow', ['10.9.9.9']);
+  assert.equal((await call('GET', '/api/hello')).body.error, 'ip_blocked');
+  const r = await call('GET', at, undefined, { as: null });
+  setSetting('ip_allow', []);
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type'), /^text\/csv/);
+  assert.match(r.body, /^\uFEFF?Key\r\n/);
+  const sheets = await call('GET', at, undefined, {
+    as: null,
+    headers: { 'user-agent': 'Mozilla/5.0 (compatible; GoogleDocs; apps-spreadsheets)' },
+  });
+  assert.match(sheets.body, /^Key\r\n/);
+  assert.equal((await call('GET', '/live/nothing.csv', undefined, { as: null })).status, 404);
+  assert.equal((await call('GET', '/api/me/live', undefined, { as: null })).status, 401);
+  assert.equal((await ok('GET', '/api/me/live'))[0].hits, 2);
+  assert.equal((await ok('GET', '/api/admin/live'))[0].token, undefined);
+  await ok('DELETE', `/api/me/live/${l.id}`);
+  assert.equal((await call('GET', at, undefined, { as: null })).status, 404);
 });

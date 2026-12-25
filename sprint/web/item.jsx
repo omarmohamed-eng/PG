@@ -89,6 +89,7 @@ import {
   typeOpts,
   unitName,
   unitOf,
+  BoxMark,
   Result,
 } from './bits.jsx';
 import { Parent, QuickAdd } from './create.jsx';
@@ -658,23 +659,22 @@ function Description({ i, d, e, load, p }) {
         </div>
       </Sec>
     );
+  /** Only this box is sent, so two people can go through the list together. */
   const tick = async (x) => {
-    if (x.target.type !== 'checkbox' || !e) return;
-    const all = [...x.currentTarget.querySelectorAll('ul[data-type=taskList] input')],
-      n = all.indexOf(x.target);
-    const b = document.createElement('div');
-    b.innerHTML = d.description;
-    const li = b.querySelectorAll('ul[data-type=taskList] li')[n];
-    if (!li) return;
-    const on = x.target.checked;
-    li.dataset.checked = String(on);
-    const inp = li.querySelector('input');
-    if (inp) on ? inp.setAttribute('checked', 'checked') : inp.removeAttribute('checked');
-    await save(i, { description: b.innerHTML });
+    if (!e) return x.preventDefault();
+    const n = [...x.currentTarget.querySelectorAll('li[data-checked]')].indexOf(x.target.closest('li[data-checked]'));
+    if (n < 0) return;
+    const r = await attempt(() => api.patch(`/items/${i.key}`, { ticks: [{ n, text: d.boxTexts[n], on: x.target.checked }] }));
+    if (r) putItems([r]);
+    else x.target.checked = !x.target.checked;
     load();
   };
   return (
-    <Sec title={t('Description')} end={e && d.description && <Ib n="pencil" s={15} label={t('Edit')} onClick={() => setEdit(true)} />}>
+    <Sec
+      title={t('Description')}
+      n={i.boxes && <BoxMark x={i.boxes} />}
+      end={e && d.description && <Ib n="pencil" s={15} label={t('Edit')} onClick={() => setEdit(true)} />}
+    >
       {d.description ? (
         <Html
           html={d.description}
@@ -1318,7 +1318,7 @@ export function Change({ h }) {
     v = (x) =>
       h.field === 'due' || h.field === 'start'
         ? fmtDay(x, true)
-        : h.field === 'estimate' || h.field === 'remaining' || h.field === 'worklog'
+        : ['time', 'estimate', 'remaining', 'worklog'].includes(h.field)
           ? fmtMin(Number(x)) || x
           : h.field === 'priority' || h.field === 'resolution'
             ? t(x)
@@ -1348,6 +1348,12 @@ export function Change({ h }) {
     return n < 0 ? t('took back {n} of work', { n: fmtMin(-n) }) : t('logged {n} of work', { n: fmtMin(n) });
   }
   if (h.field === 'description') return t('changed the description');
+  if (h.field === 'box')
+    return (
+      <>
+        {h.b ? t('ticked') : t('took the tick off')} <b dir="auto">{h.b || h.a}</b>
+      </>
+    );
   if (h.field === 'archived') return h.b === 'Yes' ? t('archived it') : t('brought it back from the archive');
   if (h.field === 'approval') return h.b === 'Approved' ? t('approved it') : t('declined it');
   if (h.field === 'flagged') return h.b && !['0', 'false', 'No'].includes(h.b) ? t('flagged it as stuck') : t('removed the flag');

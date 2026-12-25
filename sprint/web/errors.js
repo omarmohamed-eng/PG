@@ -12,6 +12,7 @@ const NEED = (t) => ({
   children: t('everything under it finished'),
   unblocked: t('nothing blocking it'),
   merged: t('a merged pull request'),
+  boxes: t('its check list finished'),
   tests: t('its tests to pass'),
   resolution: t('a resolution'),
 });
@@ -58,6 +59,10 @@ export function errText(e, t) {
     no_transition: () => t('The workflow has no step from here to {to}.', { to: e.to }),
     transition_needs: () =>
       t('Before this step it needs {list}.', { list: (e.need || []).map((n) => needText(n, t, e.fieldName)).join(t(', ')) }),
+    no_columns: () => t('Choose at least one column.'),
+    live_off: () => t('An admin has turned live links off.'),
+    too_many_links: () => t('You have 50 live links already. Turn off one that nobody uses.'),
+    no_box: () => t('That line of the check list is gone or has other words now. Look at it again.'),
     needs_approval: () => t('It is waiting for approval, so it moves when the approvers answer.'),
     not_approver: () => t('You are not one of the approvers.'),
     no_approval: () => t('Nothing here is waiting for approval.'),

@@ -46,6 +46,7 @@ import {
 import { Head, Sorted } from './settings.jsx';
 import { myMenu } from './shell.jsx';
 import { Sections } from './sections.jsx';
+import { LiveLinks } from './live.jsx';
 import { setLang, setView } from './panels.jsx';
 import { errText } from './errors.js';
 
@@ -566,6 +567,7 @@ function Connect() {
           ))}
         </div>
       )}
+      <LiveLinks />
     </>
   );
 }

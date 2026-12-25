@@ -101,6 +101,7 @@ export const FIELDS = {
   workauthor: 'person',
   approval: 'approval',
   tests: 'tests',
+  checklist: 'checklist',
   pr: 'pr',
   branch: 'yes',
   rank: 'number',
@@ -127,6 +128,8 @@ export const FUNCS = [
   'endOfYear()',
 ];
 
+/** How the check list of a description stands. */
+const BOXED = { none: 'i.boxes=0', open: 'i.ticked<i.boxes', done: '(i.boxes>0 AND i.ticked=i.boxes)' };
 const NONE = {
   project: 'There is no project called "{word}"',
   type: 'There is no type called "{word}"',
@@ -588,6 +591,7 @@ export function compile(src, user) {
       return `(${inList('i.parent_id', e)} OR i.parent_id IN (SELECT id FROM items WHERE ${inList('parent_id', e)}))`;
     },
     tests: (l) => l.map((v) => covered[norm(v.v)] || fail('Use none, waiting, failing or passing', v.at)).join(' OR '),
+    checklist: (l) => l.map((v) => BOXED[norm(v.v)] || fail('Use none, open or done', v.at)).join(' OR '),
     pr: (l) =>
       `EXISTS (SELECT 1 FROM dev_items x JOIN dev d ON d.id=x.dev_id WHERE x.item_id=i.id AND d.kind='pr' AND d.state IN (${l.map((v) => q(norm(v.v))).join(',')}))`,
   };
@@ -634,6 +638,7 @@ export function compile(src, user) {
     comment: 'NOT EXISTS (SELECT 1 FROM comments x WHERE x.item_id=i.id)',
     approval: 'NOT EXISTS (SELECT 1 FROM approvals x WHERE x.item_id=i.id)',
     tests: covered.none,
+    checklist: BOXED.none,
     pr: "NOT EXISTS (SELECT 1 FROM dev_items x JOIN dev d ON d.id=x.dev_id WHERE x.item_id=i.id AND d.kind='pr')",
     priority: '0',
     status: '0',
@@ -847,6 +852,7 @@ export function compile(src, user) {
     release: "(SELECT min(v.name) FROM item_versions x JOIN versions v ON v.id=x.version_id WHERE x.item_id=i.id AND x.kind='fix')",
     parent: '(SELECT key FROM items x WHERE x.id=i.parent_id)',
     tests: `CASE WHEN ${covered.failing} THEN 0 WHEN ${covered.waiting} THEN 1 WHEN ${covered.passing} THEN 2 END`,
+    checklist: 'CASE WHEN i.boxes>0 THEN 1.0*i.ticked/i.boxes END',
   };
   const by = order.map((o) => {
     if (o.field === 'priority') return `i.priority ${o.dir === 'DESC' ? 'ASC' : 'DESC'}`;

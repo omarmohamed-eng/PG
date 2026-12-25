@@ -160,14 +160,28 @@ header.under em {
   border-radius: 3px;
   background: var(--stripe);
 }
+/* The name of the epic keeps room to be read. Marks that do not fit beside it go under it. */
 .cardline {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 5px 8px;
   margin-top: 8px;
 }
-.cardline .epic {
+.cardepic {
+  flex: 1 1 76px;
   min-width: 0;
+  display: flex;
+}
+.cardepic .epic {
+  min-width: 0;
+}
+.marks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin-inline-start: auto;
 }
 .block {
   display: flex;
@@ -223,6 +237,9 @@ header.under em {
   color: var(--mut);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
+}
+.kids.is-done {
+  color: var(--ok);
 }
 .cardmenu {
   position: absolute;

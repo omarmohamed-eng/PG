@@ -4,7 +4,26 @@ import path from 'node:path';
 import { all, dataDir, get, insert, J, run, tx, update, val, rekey } from './db.js';
 import { can, isAdmin, need, project, roleIn, seeItem, visibleSql } from './access.js';
 import { emit, poke, touched } from './bus.js';
-import { bad, cleanHtml, day, denied, line, mentions, minutes, missing, norm, now, num, plain, today, uniq } from './util.js';
+import {
+  bad,
+  boxes,
+  cleanHtml,
+  counted,
+  day,
+  denied,
+  line,
+  mentions,
+  minutes,
+  missing,
+  norm,
+  now,
+  num,
+  plain,
+  setBoxes,
+  tick,
+  today,
+  uniq,
+} from './util.js';
 import { compile, LINKS } from './jql.js';
 
 export const PRIORITIES = ['Highest', 'High', 'Medium', 'Low', 'Lowest'];
@@ -93,6 +112,7 @@ export function light(rows) {
       releases: v.filter((x) => x.kind === 'fix').map((x) => x.version_id),
       affects: v.filter((x) => x.kind === 'affects').map((x) => x.version_id),
       fields: J(r.fields, {}),
+      boxes: r.boxes ? { n: r.boxes, done: r.ticked } : null,
       comments: cc.get(r.id)?.[0].n || 0,
       files: fc.get(r.id)?.[0].n || 0,
       kids: k ? { n: k.n, done: k.d, prog: k.w, points: k.p, pointsDone: k.pd } : null,
@@ -120,9 +140,10 @@ export function light(rows) {
     };
   });
 }
-export function search(user, jql, { limit = 100, offset = 0, idsOnly = false } = {}) {
+/** What a search finds for a person. `open` leaves out what only some people may see. */
+export function search(user, jql, { limit = 100, offset = 0, idsOnly = false, open = false } = {}) {
   const c = compile(jql, user);
-  const from = `FROM items i JOIN statuses s ON s.id=i.status_id WHERE ${visibleSql(user)} AND ${c.sql}`;
+  const from = `FROM items i JOIN statuses s ON s.id=i.status_id WHERE ${visibleSql(user)} AND ${c.sql}${open ? ' AND i.security_id IS NULL' : ''}`;
   const total = val(`SELECT count(*) ${from}`, ...c.args);
   if (idsOnly) return { total, ids: all(`SELECT i.id ${from} ORDER BY ${c.order} LIMIT 10000`, ...c.args).map((r) => r.id) };
   return { total, items: light(all(`SELECT i.* ${from} ORDER BY ${c.order} LIMIT ? OFFSET ?`, ...c.args, Math.min(limit, 5000), offset)) };
@@ -178,6 +199,7 @@ export function full(user, key) {
     children: light(
       all(`SELECT i.* FROM items i WHERE i.parent_id=? AND i.archived_at IS NULL AND ${visibleSql(user)} ORDER BY i.rank, i.id`, i.id),
     ),
+    boxTexts: i.boxes ? boxes(i.description).map((b) => b.text) : [],
     linkList: links.map((l) => ({ id: l.id, kind: l.kind, out: l.from_id === i.id, item: rel.get(l.iid) })).filter((l) => l.item),
     webLinks: all('SELECT id, title, url FROM web_links WHERE item_id=?', i.id),
     fileList: all('SELECT id, name, mime, size, user_id userId, created_at at FROM files WHERE item_id=? ORDER BY id', i.id),
@@ -392,7 +414,8 @@ export function create(ctx, input) {
       if (sp.state === 'closed') throw bad('sprint_closed');
       if (type.level !== 0) throw bad('not_in_sprint');
     }
-    const estimate = minutes(input.estimate);
+    const estimate = minutes(input.estimate),
+      description = cleanHtml(input.description);
     const id = insert('items', {
       project_id: p.id,
       num: n,
@@ -400,7 +423,8 @@ export function create(ctx, input) {
       type_id: type.id,
       parent_id: parent?.id,
       summary,
-      description: cleanHtml(input.description),
+      description,
+      ...counted(description),
       status_id: st,
       priority: PRIORITIES[(input.priority || 3) - 1] ? Number(input.priority || 3) : 3,
       assignee_id: assignee,
@@ -468,6 +492,7 @@ const claimFiles = (ctx, id, html) => {
 };
 
 // ---- change
+const sameWords = (a, b) => setBoxes(a, () => false) === setBoxes(b, () => false);
 const SIMPLE = {
   // column, how to clean the value, how to name it in history
   summary: [
@@ -529,6 +554,7 @@ export function change(ctx, idOrRow, patch) {
       )
         throw denied(p.archived_at ? 'archived' : 'no_permission');
     }
+    if (patch.ticks) patch = { ...patch, description: tick(patch.description ?? it.description, patch.ticks) };
     const row = {},
       changes = [];
     const note = (field, a, b, x, y) => {
@@ -571,6 +597,14 @@ export function change(ctx, idOrRow, patch) {
       const v = clean(patch[k]);
       if (v === it[col]) continue;
       row[col] = v;
+      if (k === 'description') {
+        Object.assign(row, counted(v));
+        if (sameWords(v, it.description)) {
+          const was = boxes(it.description);
+          boxes(v).forEach((b, n) => b.on !== was[n].on && note('box', null, null, b.on ? null : b.text, b.on ? b.text : null));
+          continue;
+        }
+      }
       note(
         name || k,
         k === 'description' ? null : it[col],
@@ -678,6 +712,7 @@ export function change(ctx, idOrRow, patch) {
       );
     touched([it.id, it.parent_id, row.parent_id].filter(Boolean), p.id);
     fire(ctx, 'item.updated', next, { changes });
+    if (next.boxes && next.ticked === next.boxes && it.ticked < it.boxes) fire(ctx, 'boxes.done', next, { changes });
     if (row.assignee_id !== undefined) fire(ctx, 'item.assigned', next, { changes });
     return it.id;
   });
@@ -720,6 +755,7 @@ function missingFor(it, t, input, p) {
       "SELECT 1 FROM links l JOIN items b ON b.id=l.from_id JOIN statuses s ON s.id=b.status_id WHERE l.kind='blocks' AND l.to_id=? AND s.cat<>'done' AND b.archived_at IS NULL",
       it.id,
     ),
+    boxes: it.ticked >= it.boxes,
     tests: !get(
       "SELECT 1 FROM checked x JOIN tests t ON t.id=x.test_id WHERE x.item_id=? AND t.archived_at IS NULL AND t.last IS NOT 'pass'",
       it.id,
@@ -754,7 +790,13 @@ export function move(ctx, id, input) {
         it = get('SELECT * FROM items WHERE id=?', it.id);
       }
       const miss = ctx.via === 'automation' ? [] : missingFor(it, t, input, p);
-      if (miss.length) throw bad('transition_needs', { need: miss, to, transitionId: t.id });
+      if (miss.length)
+        throw bad('transition_needs', {
+          need: miss,
+          to,
+          transitionId: t.id,
+          boxes: miss.includes('boxes') ? boxes(it.description).flatMap((b, n) => (b.on ? [] : [{ n, text: b.text }])) : undefined,
+        });
     }
     const from = status(it.status_id),
       at = ctx.at || now(),
@@ -1107,7 +1149,7 @@ export function clone(ctx, id, { summary, children, links: keepLinks } = {}) {
       projectId: b.projectId,
       typeId: b.typeId,
       summary: summary || b.summary,
-      description: it.description,
+      description: setBoxes(it.description, () => false),
       priority: b.priority,
       assigneeId: b.assigneeId,
       points: b.points,
@@ -1132,7 +1174,7 @@ export function clone(ctx, id, { summary, children, links: keepLinks } = {}) {
             projectId: c.project_id,
             typeId: c.type_id,
             summary: c.summary,
-            description: c.description,
+            description: setBoxes(c.description, () => false),
             priority: c.priority,
             assigneeId: c.assignee_id,
             points: c.points,

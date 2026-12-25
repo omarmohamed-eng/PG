@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
-import { norm } from './util.js';
+import { counted, norm } from './util.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS items (
   type_id INTEGER NOT NULL, parent_id INTEGER, summary TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', status_id INTEGER NOT NULL,
   priority INTEGER NOT NULL DEFAULT 3, assignee_id INTEGER, reporter_id INTEGER, sprint_id INTEGER, points REAL, estimate INTEGER, remaining INTEGER, spent INTEGER NOT NULL DEFAULT 0,
   start_date TEXT, due_date TEXT, rank REAL NOT NULL, resolution TEXT, resolved_at TEXT, team_id INTEGER, security_id INTEGER, flagged INTEGER NOT NULL DEFAULT 0,
-  color INTEGER, fields TEXT NOT NULL DEFAULT '{}', search TEXT NOT NULL DEFAULT '', status_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by INTEGER, archived_at TEXT, source TEXT);
+  color INTEGER, fields TEXT NOT NULL DEFAULT '{}', search TEXT NOT NULL DEFAULT '', status_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by INTEGER, archived_at TEXT, source TEXT,
+  boxes INTEGER NOT NULL DEFAULT 0, ticked INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS items_project ON items (project_id, status_id); CREATE INDEX IF NOT EXISTS items_parent ON items (parent_id);
 CREATE INDEX IF NOT EXISTS items_sprint ON items (sprint_id); CREATE INDEX IF NOT EXISTS items_assignee ON items (assignee_id);
 CREATE TABLE IF NOT EXISTS item_sprints (item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, sprint_id INTEGER NOT NULL, PRIMARY KEY (item_id, sprint_id));
@@ -72,6 +73,9 @@ CREATE TABLE IF NOT EXISTS approvals (id INTEGER PRIMARY KEY, item_id INTEGER NO
   yes_id INTEGER, no_id INTEGER, state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','approved','declined','cancelled')), created_at TEXT NOT NULL, closed_at TEXT);
 CREATE TABLE IF NOT EXISTS approval_votes (approval_id INTEGER NOT NULL REFERENCES approvals(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, vote TEXT NOT NULL CHECK (vote IN ('yes','no')), note TEXT, at TEXT NOT NULL, PRIMARY KEY (approval_id, user_id));
 
+-- A search as an address that a sheet reads by itself. It can do nothing else, so the address is kept as it is, to be copied again.
+CREATE TABLE IF NOT EXISTS live (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, token TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+  jql TEXT NOT NULL, filter_id INTEGER, cols TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0, last_at TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS filters (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, name TEXT NOT NULL, jql TEXT NOT NULL, shared INTEGER NOT NULL DEFAULT 0, columns TEXT, description TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS stars (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, ref_id INTEGER NOT NULL, sort INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, kind, ref_id));
 CREATE TABLE IF NOT EXISTS visits (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, ref_id INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (user_id, kind, ref_id));
@@ -247,4 +251,9 @@ const onCards = (what) =>
 /** What rows that are already there need on the day their new column comes. */
 const ONCE = {
   'projects.test_seq': () => onCards('tests'),
+  'items.ticked': () => {
+    onCards('boxes');
+    for (const i of all("SELECT id, description FROM items WHERE description LIKE '%data-checked=%'"))
+      update('items', i.id, counted(i.description));
+  },
 };

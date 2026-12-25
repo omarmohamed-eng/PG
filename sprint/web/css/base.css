@@ -1272,6 +1272,21 @@ textarea.inp {
   gap: 9px;
   cursor: pointer;
 }
+.openboxes {
+  display: grid;
+  gap: 2px;
+}
+.openboxes .check {
+  align-items: flex-start;
+  padding: 7px 9px;
+  border-radius: var(--r);
+}
+.openboxes .check:hover {
+  background: var(--hover);
+}
+.openboxes .check input {
+  margin-top: 2px;
+}
 .check input,
 input[type='checkbox'].box {
   width: 16px;

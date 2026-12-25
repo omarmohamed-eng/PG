@@ -1,6 +1,6 @@
 // A project: its title, its tabs, and the page under them.
 import { useEffect } from 'preact/hooks';
-import { S, api, attempt, cx, go, plural, project, t, toast, uniq, use, useTight, useTitle, user, view } from './lib.js';
+import { S, api, attempt, cx, go, guest, plural, project, t, toast, uniq, use, useTight, useTitle, user, view } from './lib.js';
 import { Btn, Dialog, Empty, Faces, Ib, Icon, Menu, Note, Switch, copy, show } from './ui.jsx';
 import { Square } from './bits.jsx';
 import { TABS } from './panels.jsx';
@@ -123,6 +123,12 @@ export function Project({ k, tab }) {
                   location.href = `/api/export.csv?jql=${encodeURIComponent(`project = ${p.key} ORDER BY key`)}`;
                 },
               },
+              S.settings.live &&
+                !guest() && {
+                  icon: 'file-spreadsheet',
+                  label: t('Live link for Google Sheets and Excel'),
+                  onClick: async () => (await import('./live.jsx')).liveLink({ name: p.name, jql: `project = ${p.key} ORDER BY key` }),
+                },
             ]}
           />
           {look === 'digitell' ? (

@@ -144,6 +144,10 @@ const RULES = {
   'GET /me/sessions': 'self',
   'DELETE /me/sessions/:id': 'self',
   'GET /me/keys': 'self',
+  'GET /me/live': 'self',
+  'POST /me/live': ['staff', null, { name: 'New', jql: '', cols: [['key', 'Key']] }],
+  'PATCH /me/live/:id': ['theirs', () => `/me/live/${id.live}`, { name: 'Changed' }],
+  'DELETE /me/live/:id': ['theirs', () => `/me/live/${id.live}`],
   'POST /me/keys': 'self',
   'DELETE /me/keys/:id': 'self',
   'POST /logout': 'self',
@@ -284,6 +288,7 @@ const RULES = {
   'GET /admin/settings': 'company',
   'PATCH /admin/settings': 'company',
   'POST /admin/ips': ['company', null, { list: [] }],
+  'GET /admin/live': 'company',
   'GET /admin/people': 'company',
   'POST /admin/people': ['company', null, { name: 'X', email: 'x@example.com', role: 'owner' }],
   'POST /admin/people/many': ['company', null, { text: 'x@example.com' }],
@@ -400,6 +405,7 @@ test('the examples are ready', () => {
   id.filter =
     get('SELECT id FROM filters WHERE owner_id=?', id.owner)?.id ??
     insert('filters', { owner_id: id.owner, name: 'Hers', jql: '', shared: 1, created_at: now() });
+  id.live = insert('live', { user_id: id.owner, token: 'x', name: 'Hers', jql: '', cols: '[]', created_at: now() });
   id.team = get('SELECT id FROM teams WHERE lead_id IS NOT ? ORDER BY id DESC', id.member).id;
 });
 test('a guest who may only look cannot change a project, or open company pages', async () => {

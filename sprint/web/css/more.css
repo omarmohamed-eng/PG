@@ -991,6 +991,22 @@ a.tag_:hover {
 .stepsl.plain_ {
   gap: 12px;
 }
+.livesteps {
+  margin-top: 18px;
+}
+.livesteps p {
+  margin: 0;
+}
+.livejql {
+  display: block;
+  margin-top: 4px;
+  color: var(--mut);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.switch + .rlist {
+  margin-top: 14px;
+}
 .code {
   background: var(--sub);
   border: 1px solid var(--line);

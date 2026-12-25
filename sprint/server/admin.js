@@ -37,6 +37,7 @@ export const publicSettings = () => ({
   welcome: setting('welcome', null),
   tasksUrl: process.env.TASKS_URL || null,
   digitell: !!process.env.DIGITELL_LOGIN_URL,
+  live: setting('live', true),
 });
 export const adminSettings = (u) => {
   must(u);
@@ -84,6 +85,7 @@ export function saveSettings(ctx, b) {
     );
   if (b.autoJoin !== undefined) setSetting('auto_join', !!b.autoJoin);
   if (b.rulesPaused !== undefined) setSetting('rules_paused', !!b.rulesPaused);
+  if (b.live !== undefined) setSetting('live', !!b.live);
   if (b.welcome !== undefined)
     setSetting(
       'welcome',
@@ -239,6 +241,7 @@ export function dropTemplate(ctx, id) {
 }
 
 // ---- taking data out
+/** What the columns of a list say in a file. */
 const COLS = {
   key: (i) => i.key,
   type: (i, n) => n('types', i.typeId),
@@ -258,6 +261,8 @@ const COLS = {
   estimate: (i) => i.estimate,
   spent: (i) => i.spent,
   remaining: (i) => i.remaining,
+  checklist: (i) => (i.boxes ? `${Math.round((i.boxes.done / i.boxes.n) * 100)}%` : ''),
+  tests: (i) => (!i.tests ? '' : i.tests.fail ? 'failing' : i.tests.pass < i.tests.n ? 'waiting' : 'passing'),
   resolution: (i) => i.resolution,
   team: (i, n) => n('teams', i.teamId),
   project: (i, n) => n('projects', i.projectId),
@@ -265,7 +270,9 @@ const COLS = {
   updated: (i) => i.updatedAt,
   resolved: (i) => i.resolvedAt,
 };
-export function exportCsv(u, jql, cols) {
+export const isColumn = (c) => Object.hasOwn(COLS, c) || /^field:\d+$/.test(c);
+/** One row of values for each item. `other` says some columns in another way. */
+export function cells(list, cols, other = {}) {
   const names = new Map(),
     n = (t, id) => {
       if (id == null) return '';
@@ -273,7 +280,18 @@ export function exportCsv(u, jql, cols) {
       if (!names.has(k)) names.set(k, get(`SELECT name FROM ${t} WHERE id=?`, id)?.name ?? '');
       return names.get(k);
     };
-  const fields = all('SELECT id, name, kind FROM fields');
+  const fields = new Map(all('SELECT id, kind FROM fields').map((f) => [String(f.id), f.kind]));
+  return list.map((i) =>
+    cols.map((c) => {
+      const f = other[c] || (Object.hasOwn(COLS, c) && COLS[c]);
+      if (f) return f(i, n);
+      const v = i.fields[c.slice(6)];
+      return fields.get(c.slice(6)) === 'user' ? n('users', v) : [].concat(v ?? '').join(', ');
+    }),
+  );
+}
+export const csvOf = (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
+export function exportCsv(u, jql, cols) {
   const use = (
     cols?.length
       ? cols
@@ -299,17 +317,11 @@ export function exportCsv(u, jql, cols) {
           'updated',
           'resolved',
         ]
-  ).filter((c) => COLS[c] || /^field:\d+$/.test(c));
-  const head = use.map((c) => (COLS[c] ? c[0].toUpperCase() + c.slice(1) : fields.find((f) => f.id === Number(c.slice(6)))?.name || c));
-  const rows = items.search(u, jql, { limit: 5000 }).items.map((i) =>
-    use.map((c) => {
-      if (COLS[c]) return COLS[c](i, n);
-      const f = fields.find((x) => x.id === Number(c.slice(6))),
-        v = i.fields[c.slice(6)];
-      return f?.kind === 'user' ? n('users', v) : [].concat(v ?? '').join(', ');
-    }),
+  ).filter(isColumn);
+  const head = use.map((c) =>
+    c.startsWith('field:') ? get('SELECT name FROM fields WHERE id=?', Number(c.slice(6)))?.name || c : c[0].toUpperCase() + c.slice(1),
   );
-  return `\uFEFF${[head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}`;
+  return `\uFEFF${csvOf([head, ...cells(items.search(u, jql, { limit: 5000 }).items, use)])}`;
 }
 export function exportProject(u, id) {
   const p = need(u, Number(id), 'manage');

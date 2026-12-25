@@ -5,7 +5,7 @@ import { audit } from './audit.js';
 import { metaChanged } from './bus.js';
 import * as items from './items.js';
 import { build, createProject } from './projects.js';
-import { bad, cleanHtml, esc, isDay, norm, now, startOf, uniq } from './util.js';
+import { bad, boxList, cleanHtml, counted, esc, isDay, norm, now, startOf, uniq } from './util.js';
 import { parseCsv } from '../shared/sheet.js';
 
 const GUESS = [
@@ -92,7 +92,7 @@ export function wiki(src) {
   let list = null;
   const close = () => {
     if (list) {
-      out.push(`<${list[0]}>${list[1].map((l) => `<li><p>${l}</p></li>`).join('')}</${list[0]}>`);
+      out.push(list[0] === 'box' ? boxList(list[1]) : `<${list[0]}>${list[1].map((l) => `<li><p>${l}</p></li>`).join('')}</${list[0]}>`);
       list = null;
     }
   };
@@ -111,14 +111,15 @@ export function wiki(src) {
       flush();
       close();
       out.push(`<h${Math.min(4, m[1])}>${inline(m[2])}</h${Math.min(4, m[1])}>`);
-    } else if ((m = /^\s*([*#-]+)\s+(.*)$/.exec(line))) {
+    } else if ((m = /^\s*([*#-]+)\s+(.*)$/.exec(line) || /^\s*()(\[[ xX]?\]\s+\S.*)$/.exec(line))) {
       flush();
-      const k = m[1][0] === '#' ? 'ol' : 'ul';
+      const box = /^\[([ xX]?)\]\s+(\S.*)$/.exec(m[2]),
+        k = box ? 'box' : m[1][0] === '#' ? 'ol' : 'ul';
       if (list?.[0] !== k) {
         close();
         list = [k, []];
       }
-      list[1].push(inline(m[2]));
+      list[1].push(box ? [box[1].toLowerCase() === 'x', inline(box[2])] : inline(m[2]));
     } else if (/^bq\.\s/.test(line)) {
       flush();
       close();
@@ -304,14 +305,16 @@ export function importCsv(ctx, { text, map, projectId, project: fresh, people = 
         const v = first(r, c, f);
         if (v && !who(v)) unknown.add(v);
       }
-      const pts = Number(first(r, c, 'points'));
+      const pts = Number(first(r, c, 'points')),
+        description = wiki(first(r, c, 'description'));
       const id = insert('items', {
         project_id: pid,
         num,
         key: `${p.key}-${num}`,
         type_id: t.id,
         summary: title,
-        description: wiki(first(r, c, 'description')),
+        description,
+        ...counted(description),
         status_id: s.id,
         priority: pr,
         assignee_id: who(first(r, c, 'assignee')),

@@ -49,7 +49,13 @@ export const norm = (s) =>
     .replace(/\s+/g, ' ')
     .trim();
 export const plain = (html) =>
-  sanitize(String(html ?? '').replace(/<(\/p|br|\/li|\/h\d|\/tr)[^>]*>/gi, '\n'), { allowedTags: [], allowedAttributes: {} })
+  sanitize(
+    String(html ?? '')
+      .replace(/<li\b[^>]*data-checked="(true|false)"[^>]*>/gi, (m, on) => `${m}[${on === 'true' ? 'x' : ' '}] `)
+      .replace(/<\/p>(?:\s*<\/div>)?\s*<\/li>/gi, '\n')
+      .replace(/<(\/p|br|\/li|\/h\d|\/tr)[^>]*>/gi, '\n'),
+    { allowedTags: [], allowedAttributes: {} },
+  )
     .replace(/&nbsp;/g, ' ')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -124,17 +130,71 @@ export const cleanHtml = (html) => {
   });
   return out === '<p></p>' ? '' : out;
 };
-export const textHtml = (s) =>
-  String(s ?? '')
+const BOX = /^\s*(?:[-*•]\s*)?\[([ xX]?)\]\s+(\S.*)$/;
+/** A list of boxes as the editor writes it, from [ticked, text as HTML]. */
+export const boxList = (list) =>
+  `<ul data-type="taskList">${list
+    .map(
+      ([on, x]) =>
+        `<li data-checked="${on}" data-type="taskItem"><label><input type="checkbox"${on ? ' checked="checked"' : ''}><span></span></label><div><p>${x}</p></div></li>`,
+    )
+    .join('')}</ul>`;
+/** Plain text as HTML. Lines that start with [ ] or [x] become boxes to tick. */
+export const textHtml = (s) => {
+  const out = [];
+  for (const p of String(s ?? '')
     .trim()
     .split(/\n{2,}/)
-    .filter(Boolean)
-    .map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`)
-    .join('');
+    .filter(Boolean)) {
+    let last = null; // what the lines before this one were: true for boxes
+    for (const l of p.split('\n')) {
+      const m = BOX.exec(l);
+      if (last !== !!m) out.push(m ? [] : '');
+      if (m) out.at(-1).push([m[1].toLowerCase() === 'x', esc(m[2].trim())]);
+      else out[out.length - 1] += `${last === false ? '<br>' : ''}${esc(l)}`;
+      last = !!m;
+    }
+  }
+  return out.map((x) => (typeof x === 'string' ? `<p>${x}</p>` : boxList(x))).join('');
+};
 export const mentions = (html) =>
   [...String(html).matchAll(/data-type="mention"[^>]*data-id="(\d+)"|data-id="(\d+)"[^>]*data-type="mention"/g)].map((m) =>
     Number(m[1] || m[2]),
   );
+
+// ---- boxes to tick in a text
+const EACH = /<li\b[^>]*\bdata-checked="(true|false)"[^>]*>([\s\S]*?)(?=<li\b|<\/li>)/g;
+/** The boxes of a text in their order: what each says, and whether it is ticked. */
+export const boxes = (html) =>
+  [...String(html ?? '').matchAll(EACH)].map((m) => ({ on: m[1] === 'true', text: line(plain(m[2].split(/<[uo]l\b/)[0]), 500) }));
+/** What an item keeps about its boxes, so that cards and searches need not read the text. */
+export const counted = (html) => {
+  const l = boxes(html);
+  return { boxes: l.length, ticked: l.filter((b) => b.on).length };
+};
+/** The text with every box set by `is(number, box)`. */
+export const setBoxes = (html, is) => {
+  const l = boxes(html);
+  let n = -1;
+  return String(html ?? '').replace(EACH, (m) => {
+    const on = !!is(++n, l[n]);
+    return m
+      .replace(/data-checked="(true|false)"/, `data-checked="${on}"`)
+      .replace(/<input\b[^>]*>/, on ? '<input type="checkbox" checked="checked" />' : '<input type="checkbox" />');
+  });
+};
+/** Ticks boxes by their place and words. The words win when the text has moved since the page was read. */
+export function tick(html, ticks) {
+  const l = boxes(html),
+    want = new Map();
+  for (const x of ticks) {
+    const same = l.map((b, n) => n).filter((n) => !want.has(n) && (x.text === undefined || l[n].text === line(x.text, 500)));
+    const n = x.n === undefined ? same[0] : same.sort((a, b) => Math.abs(a - x.n) - Math.abs(b - x.n))[0];
+    if (n === undefined || (x.text === undefined && n !== x.n)) throw bad('no_box', { text: x.text });
+    want.set(n, x.on !== false);
+  }
+  return setBoxes(html, (n, b) => want.get(n) ?? b.on);
+}
 
 /** One line of text as it is kept: no line breaks, and none of the marks the page puts around names. */
 export const line = (v, max) =>
@@ -206,6 +266,9 @@ export function dayOf(iso, zone = tz()) {
   return f.format(new Date(iso));
 }
 export const today = () => dayOf(Date.now());
+/** A moment as 2026-12-25 17:08, where the company is. */
+export const clockOf = (iso) =>
+  new Intl.DateTimeFormat('sv-SE', { timeZone: tz(), dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso));
 export const isWorkday = (d) => !weekend().includes(dow(d));
 /** The moment a calendar day starts, as a UTC ISO string. */
 export function startOf(d, zone = tz()) {

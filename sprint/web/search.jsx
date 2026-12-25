@@ -7,6 +7,7 @@ import {
   attempt,
   cx,
   go,
+  guest,
   loadParents,
   num,
   projects,
@@ -52,6 +53,7 @@ import { BulkBar, clearSel } from './bulk.jsx';
 import { FilterBar, useFilter } from './filter.jsx';
 import { QuickAdd } from './create.jsx';
 import { ColumnPick, FIRST, Table, colName, sorted } from './table.jsx';
+import { liveLink } from './live.jsx';
 import { ItemPage } from './item.jsx';
 import { starred, toggleStar } from './shell.jsx';
 import { errText } from './errors.js';
@@ -228,6 +230,7 @@ const OPS = {
   yes: ['= yes', '= no'],
   priority: ['=', '!=', 'in', '>', '<'],
   tests: ['=', '!=', 'in', 'is EMPTY', 'is not EMPTY'],
+  checklist: ['=', '!=', 'in', 'is EMPTY', 'is not EMPTY'],
 };
 const SETOPS = ['=', '!=', 'in', 'not in', 'is EMPTY', 'is not EMPTY', 'was', 'changed'];
 const NICE = {
@@ -301,6 +304,7 @@ function hints(q, at) {
       approval: () => nm(['pending', 'approved', 'declined']),
       pr: () => nm(['open', 'draft', 'merged', 'closed']),
       tests: () => nm(['none', 'waiting', 'failing', 'passing']),
+      checklist: () => nm(['none', 'open', 'done']),
       item: () =>
         [...S.items.values()]
           .filter((i) => ty(i.typeId)?.level > 0)
@@ -547,6 +551,12 @@ export function Search() {
                 location.href = `/api/export.csv?cols=${cols.join(',')}&jql=${encodeURIComponent(jql)}`;
               },
             },
+            S.settings.live &&
+              !guest() && {
+                icon: 'file-spreadsheet',
+                label: t('Live link for Google Sheets and Excel'),
+                onClick: () => liveLink({ name: f?.name || t('Items'), jql, filterId: f && !dirty ? f.id : null, cols }),
+              },
             { icon: 'chart-column', label: t('Chart these results'), onClick: () => go(`/dashboards?chart=${encodeURIComponent(jql)}`) },
           ]}
         />

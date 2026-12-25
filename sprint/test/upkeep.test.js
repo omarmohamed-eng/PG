@@ -7,6 +7,7 @@ import path from 'node:path';
 import { db, get, open, val } from '../server/db.js';
 import { seeItem } from '../server/access.js';
 import { changeProject, copyProject, createProject, meta } from '../server/projects.js';
+import { textHtml } from '../server/util.js';
 import { add, as, fresh, items, one, project } from './helpers.js';
 
 test('the pages of a project keep the order they were put in, also in a copy', () => {
@@ -58,6 +59,28 @@ test('boards from before the tests show them on their cards, unless they show ev
     open(file);
     assert.deepEqual(show(), [['epic', 'pr', 'tests'], []], `${time} start`);
   }
+  db.close();
+  fs.rmSync(dir, { recursive: true });
+});
+test('boxes written before they were counted are counted once, and show on the cards', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sprint-old-')),
+    file = path.join(dir, 'a.db');
+  open(file);
+  db.exec("INSERT INTO users (email,name,role,created_at) VALUES ('a@example.com','A','owner','2026-01-01')");
+  const owner = get('SELECT * FROM users'),
+    projectId = createProject(as(owner), { name: 'Old one', key: 'OLD' }),
+    make = (description) => items.create(as(owner), { projectId, summary: 'x', description }),
+    ids = [make('<p>No boxes</p>'), make(textHtml('[x] One\n[ ] Two'))];
+  db.exec(`UPDATE boards SET config=json_set(config,'$.show',json('["epic"]'))`);
+  db.exec('ALTER TABLE items DROP COLUMN boxes');
+  db.exec('ALTER TABLE items DROP COLUMN ticked');
+  db.close();
+  open(file);
+  assert.deepEqual(
+    ids.map((id) => items.byIds(owner, [id])[0].boxes),
+    [null, { n: 2, done: 1 }],
+  );
+  assert.deepEqual(meta(owner, projectId).boards[0].show, ['epic', 'boxes']);
   db.close();
   fs.rmSync(dir, { recursive: true });
 });

@@ -38,6 +38,7 @@ export const TRIGGERS = [
   'item.commented',
   'item.linked',
   'item.worked',
+  'boxes.done',
   'approval.done',
   'form.answered',
   'sprint.created',
@@ -106,6 +107,7 @@ function itemScope(id) {
     release: list("SELECT v.name FROM item_versions x JOIN versions v ON v.id=x.version_id WHERE x.kind='fix' AND x.item_id=?"),
     parent: { key: p?.key ?? '', summary: p?.summary ?? '', toString: () => p?.key ?? '' },
     project: { key: pr.key, name: pr.name, toString: () => pr.name },
+    checklist: `${i.ticked}/${i.boxes}`,
     children: String(val('SELECT count(*) FROM items WHERE parent_id=? AND archived_at IS NULL', i.id)),
     openChildren: String(
       val(
@@ -586,7 +588,9 @@ const inList = (list, v) => !list?.length || list.some((x) => norm(x) === norm(v
 function fits(t, e) {
   if (t.kind !== e.type) return false;
   if (t.kind === 'item.moved') return inList(t.from, e.from) && inList(t.to, e.to) && (!t.toCat || t.toCat === e.toCat);
-  if (t.kind === 'item.updated') return !t.fields?.length || e.changes.some((c) => inList(t.fields, c.field));
+  if (t.kind === 'item.updated')
+    // The history calls the estimate "time".
+    return !t.fields?.length || e.changes.some((c) => inList(t.fields, c.field === 'time' ? 'estimate' : c.field));
   if (t.kind === 'approval.done' || t.kind === 'build.done' || t.kind === 'deploy.done')
     return (!t.state || t.state === e.state) && inList(t.env ? [].concat(t.env) : [], e.env ?? '');
   if (t.kind === 'form.answered') return !t.formId || Number(t.formId) === e.formId;
@@ -932,6 +936,17 @@ export const LIBRARY = [
       steps: [
         { t: 'cond', jql: 'type = Bug' },
         { t: 'act', kind: 'edit', set: { priority: 2, addLabels: ['came-back'] } },
+      ],
+    },
+  },
+  {
+    group: 'Flow',
+    name: 'Check list finished: send the item to review',
+    doc: {
+      trigger: { kind: 'boxes.done' },
+      steps: [
+        { t: 'cond', jql: 'status = "In progress"' },
+        { t: 'act', kind: 'move', to: 'In review' },
       ],
     },
   },
