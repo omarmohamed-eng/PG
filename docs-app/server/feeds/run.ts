@@ -107,7 +107,7 @@ async function work(j: Job) {
     f.map = feedBy(f.id)!.map
     const did = await fill(f, h, { first: !f.last, force: j.force, stopped })
     if (!did) return
-    run('UPDATE feeds SET last=?,next=?,whole=?,mark=?,err=NULL,detail=NULL,fails=0,log=? WHERE id=?', t0, t0 + f.every * MIN, h.all ? t0 : f.whole, h.mark ?? f.mark, log(did), f.id)
+    run('UPDATE feeds SET last=?,next=?,whole=?,mark=?,err=NULL,detail=NULL,fails=0,log=? WHERE id=?', t0, t0 + f.every * MIN, h.all ? t0 : f.whole, h.mark ?? f.mark, log({ ...did, ...(h.miss ? { miss: h.miss } : {}) }), f.id)
     const now = dbs.get(f.db)!
     now.settings.sync = { kind: f.kind, every: f.every, at: t0, ...(open(f, h) ? { link: open(f, h) } : {}), ...(f.conf.keep ? { keep: true } : {}) }
     saveDb(now)
@@ -305,7 +305,7 @@ async function fill(f: Feed, h: Haul, o: { first: boolean; force: boolean; stopp
   }
 
   /* Rows that have left the source. An empty answer is taken for trouble there, never for an order to clear the table. */
-  if (h.all && !h.cut && rows.length) {
+  if (h.all && !h.cut && (rows.length || h.sure)) {
     const lost = [...had.values()].filter((e) => !e.gone && !met.has(e.key) && (h.from == null || e.at == null || e.at >= h.from))
     for (let k = 0; k < lost.length; k += 50) {
       tx(() => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { boot, invited, nap, Person, refused } from './kit.ts'
-import { issue, jiraIssue, KEYS, outside, world } from './outside.ts'
+import { issue, jiraIssue, KEYS, outside, task, world } from './outside.ts'
 
 const PORT = 4401, OUT = 4402, NOTION = 4403, away = `http://127.0.0.1:${OUT}`
 Object.assign(process.env, { TZ_NAME: 'Asia/Riyadh', GITHUB_API_URL: away + '/gh', SPRINT_URL: away + '/sprint', SPRINT_PUBLIC_URL: 'https://sprint.example', TASKS_URL: away + '/tasks', TASKS_PUBLIC_URL: 'https://tasks.example', NOTION_URL: `http://127.0.0.1:${NOTION}/v1`, NOTION_GAP: '1', FEED_TICK: '100' })
@@ -336,10 +336,53 @@ test('a Notion database, DigiTell Sprint and DigiTell Tasks', async () => {
   world.sprint = 'Key,Type,Summary,Status,Priority,Assignee,Reporter,Points,Sprint,Release,Component,Labels,Parent,Start,Due,Estimate,Spent,Resolution,Team,Project,Created,Updated,Resolved\r\nCLN-1,Bug,Crash on open,In progress,High,Dana,Omar,3,Sprint 2,1.0,API,ios crash,,2027-01-01,2027-01-05,120,30,,Core,Clinic,2026-12-24T08:00:00.000Z,2026-12-25T08:00:00.000Z,\r\nCLN-2,Story,Booking,Done,,,,,,,,,,,,,,Done,,Clinic,2026-12-24T08:00:00.000Z,2026-12-25T08:00:00.000Z,2026-12-25T08:00:00.000Z\r\n'
   const s = await make('sprint', { query: 'project = CLN ORDER BY key' }, { token: KEYS.sprint })
   assert.equal(cell(s.id, 'Crash on open', 'النقاط'), 3); assert.deepEqual(cell(s.id, 'Crash on open', 'العلامات'), ['ios', 'crash']); assert.equal(row(s.id, 'Booking').props[prop(s.id, 'اللينك').id], 'https://sprint.example/#/i/CLN-2'); assert.equal((await me.call('feed.look', { ws: me.ws, kind: 'sprint', conf: { query: 'nonsense = 1' }, key: { token: KEYS.sprint } })).detail, 'No field called nonsense')
-  world.tasks = [{ id: 7, title: 'Send report', assignee: 'Dana', client: 'Raha', due_on: '2027-01-04', completed: false }, { id: 8, title: 'Call Nas', assignee: 'Omar', client: 'Nas', due_on: '2027-01-05', completed: true }]
+})
+const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString()
+test('DigiTell Tasks fills a table with the open tasks, and with the ones finished lately when asked', async () => {
+  world.tasks = [
+    task(7, 'Send report', { assignee: 'Dana', also_on_it: ['Omar', 'Sara Ali'], status: 'In Progress', start_on: '2027-01-02', due_on: '2027-01-04', importance: 'Important', estimated: '2 H', total_time: '1.5 H', projects: ['Data Tasks', 'Raha'], comments: 3, files: 1 }),
+    task(8, 'Draw banner', { assignee: 'Sara Ali', projects: ['Design Tasks'], parent_id: 7 }),
+    task(9, 'Call Nas', { assignee: 'Omar', status: 'Done', completed_at: daysAgo(3), projects: ['Data Tasks', 'Nas'] }),
+    task(10, 'Old visit', { assignee: 'Omar', status: 'Done', completed_at: daysAgo(20), projects: ['Data Tasks'] }),
+  ]
   assert.equal((await me.call('feed.look', { ws: me.ws, kind: 'tasks', conf: {}, key: {} })).err, 'feed_auth')
-  const t = await make('tasks', {}, { token: KEYS.tasks })
-  assert.deepEqual(rows(t.id).map((r) => r.title), ['Send report', 'Call Nas']); assert.equal(cell(t.id, 'Call Nas', 'العميل'), 'Nas'); assert.equal(row(t.id, 'Send report').props[prop(t.id, 'اللينك').id], 'https://tasks.example/#/t/7'); assert.equal(cell(t.id, 'Call Nas', 'خلصت'), true)
+  const t = await make('tasks', {}, { token: KEYS.tasks }), id = t.id
+  assert.deepEqual(rows(id).map((r) => r.title).sort(), ['Draw banner', 'Send report'])
+  assert.deepEqual(['الحالة', 'المسؤول', 'معاه', 'العميل', 'الفريق', 'الأهمية', 'الوقت المتوقع بالساعات', 'الوقت الفعلي بالساعات', 'التعليقات', 'الملفات'].map((n) => cell(id, 'Send report', n) ?? null), ['In Progress', 'Dana', ['Omar', 'Sara Ali'], 'Raha', 'Data Tasks', 'Important', 2, 1.5, 3, 1])
+  // Nothing in it is finished, so it has no column that says so.
+  assert.equal(dbs.get(id)!.props.some((x) => x.name === 'خلصت'), false)
+  assert.deepEqual([cell(id, 'Send report', 'الميعاد'), cell(id, 'Send report', 'البداية')], [{ s: '2027-01-04' }, { s: '2027-01-02' }])
+  assert.equal(row(id, 'Send report').props[prop(id, 'اللينك').id], 'https://tasks.example/#/t/7'); assert.equal(cell(id, 'Draw banner', 'تابعة لـ'), 'Send report')
+  // Its statuses come in their own order, each on its side of the board, also the ones no task has now.
+  assert.deepEqual(prop(id, 'الحالة').opts!.map((o) => [o.name, o.group, o.color]), [['Not Started', 'todo', 'gray'], ['In Progress', 'doing', 'blue'], ['Pending', 'todo', 'orange'], ['Done', 'done', 'green']])
+
+  // Finished at the source: it leaves a table of open tasks.
+  Object.assign(world.tasks[1], { completed_at: daysAgo(0), status: 'Done' }); await again(id)
+  assert.deepEqual(rows(id).filter((r) => !r.trashed).map((r) => r.title), ['Send report'])
+
+  const l = await make('tasks', { days: 7 }, { token: KEYS.tasks })
+  assert.deepEqual(rows(l.id).map((r) => r.title).sort(), ['Call Nas', 'Draw banner', 'Send report']); assert.equal(cell(l.id, 'Call Nas', 'خلصت'), true); assert.equal(cell(l.id, 'Call Nas', 'خلصت يوم').s.slice(0, 10), daysAgo(3).slice(0, 10)); assert.equal(cell(l.id, 'Call Nas', 'العميل'), 'Nas')
+  assert.deepEqual(rows((await make('tasks', { days: 30, project: 'Data Tasks' }, { token: KEYS.tasks })).id).map((r) => r.title).sort(), ['Call Nas', 'Old visit', 'Send report'])
+  const mine = await make('tasks', { person: 'me' }, { token: KEYS.tasks }); assert.deepEqual(rows(mine.id).map((r) => r.title), ['Send report'])
+  const pick = await me.call('feed.pick', { ws: me.ws, kind: 'tasks', key: { token: KEYS.tasks } })
+  assert.deepEqual(pick.list.map((x: any) => x.id), ['project:Data Tasks', 'project:Design Tasks', 'project:Raha', 'person:Dana', 'person:Omar', 'person:Sara Ali'])
+})
+test('a list of tasks longer than one answer is read in parts, and says so when some stay out of reach', async () => {
+  // 100 at most come at once, so 330 open ones and 150 finished ones have to be asked for piece by piece.
+  const who = ['Dana', 'Omar', 'Sara Ali'], many = Array.from({ length: 330 }, (_, i) => task(1000 + i, 'Open ' + i, { assignee: i % 11 ? who[i % 3] : null, status: ['Not Started', 'In Progress', 'Pending'][i % 7 % 3], projects: [i % 2 ? 'Data Tasks' : 'Design Tasks'] }))
+  world.tasks = [...many, ...Array.from({ length: 150 }, (_, i) => task(2000 + i, 'Finished ' + i, { assignee: who[i % 3], status: 'Done', completed_at: daysAgo(i % 25), projects: ['Data Tasks'] }))]
+  world.asked = []
+  const t = await make('tasks', { days: 30 }, { token: KEYS.tasks })
+  assert.equal(t.look.n, 100); assert.equal(t.look.total, 480)
+  assert.equal(rows(t.id).length, 480); assert.equal(t.f.log[0].miss, undefined)
+  assert.ok(world.asked.length < 80, `${world.asked.length} calls`)
+  assert.ok(world.asked.filter((q) => q.path.includes('/search_tasks')).every((q) => +new URL(q.path, away).searchParams.get('limit')! <= 100))
+  // Tasks nothing tells apart cannot be reached past the first hundred. Those that came stay, and nothing is taken for gone.
+  world.tasks = [...many, ...Array.from({ length: 130 }, (_, i) => task(3000 + i, 'Same ' + i, { assignee: 'Dana', projects: ['Data Tasks'] }))]
+  await again(t.id)
+  const f = await me.call('feed.get', { db: t.id }), left = rows(t.id).filter((r) => !r.trashed), some = (w: string) => left.filter((r) => r.title.startsWith(w)).length
+  assert.ok(f.log[0].miss >= 30 && f.log[0].miss < 100, JSON.stringify(f.log[0])); assert.equal(f.err, null)
+  assert.deepEqual([some('Finished'), some('Open'), some('Same')], [150, 330, 100])
 })
 test('a line of a page becomes a task in DigiTell Tasks, or points to one that is there', async () => {
   await refused(() => dana.call('tasks.new', { title: 'Call the printer' }), 'tasks_no_key')
@@ -348,11 +391,11 @@ test('a line of a page becomes a task in DigiTell Tasks, or points to one that i
   await dana.call('tasks.key', { key: KEYS.tasks })
   const prefs = (await dana.start()).me.prefs; assert.equal(prefs.tasks, true); assert.equal(JSON.stringify(prefs).includes(KEYS.tasks), false)
   const page = (await dana.call('page.create', { ws: dana.ws, title: 'Launch' })).id
-  world.tasks = [{ id: 7, title: 'Send report', assignee: 'Dana', due_on: '2027-01-04' }, { id: 8, title: 'Call Nas', assignee: { name: 'Omar' }, due_on: null, completed: true }]; world.asked = []
+  world.tasks = [task(7, 'Send report', { assignee: 'Dana', due_on: '2027-01-04', projects: ['Data Tasks', 'Raha'] }), task(8, 'Call Nas', { assignee: 'Omar', completed_at: '2026-12-20T09:00:00.000Z', projects: ['Data Tasks', 'Nas'] })]; world.asked = []
   const t = await dana.call('tasks.new', { title: ' Call the printer ', assignee: 'Dana R.', due_on: '2026-12-30', page })
   assert.deepEqual([t.title, t.url, t.who, t.due], ['Call the printer', 'https://tasks.example/#/t/' + t.id, 'Dana R.', '2026-12-30'])
   assert.deepEqual(world.asked.at(-1)!.body, { title: 'Call the printer', assignee: 'Dana R.', due_on: '2026-12-30', description: `${app.base}/p/${page}` })
-  assert.deepEqual((await dana.call('tasks.find', { q: 'call' })).map((x: any) => [x.id, x.title, x.who, x.due, x.done, x.url]), [['8', 'Call Nas', 'Omar', '', true, 'https://tasks.example/#/t/8'], [String(t.id), 'Call the printer', 'Dana R.', '2026-12-30', false, t.url]])
+  assert.deepEqual((await dana.call('tasks.find', { q: 'call' })).map((x: any) => [x.id, x.title, x.who, x.due, x.done, x.where, x.url]), [['8', 'Call Nas', 'Omar', '', true, 'Data Tasks, Nas', 'https://tasks.example/#/t/8'], [String(t.id), 'Call the printer', 'Dana R.', '2026-12-30', false, '', t.url]])
   await refused(() => dana.call('tasks.new', { title: 'Paint', assignee: 'Nobody' }), 'tasks_refused')
   await refused(() => dana.call('tasks.new', { title: 'Paint', due_on: 'soon' }), 'bad_value')
   // A page the person cannot open is not named in the task.

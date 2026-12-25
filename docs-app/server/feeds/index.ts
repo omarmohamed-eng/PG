@@ -29,7 +29,7 @@ const show = (x: Field, raw: Raw, a: Ask) => { const d = x.type === 'date' ? whe
 async function look(a: Ask, kind: FeedKind): Promise<{ h: Haul; out: FeedLook }> {
   const h = await SOURCES[kind].read({ ...a, peek: true })
   const cols = h.fields.map((x): FeedCol => { const l = h.rows.slice(0, 200).map((r) => show(x, r.v[x.key], a)).filter(Boolean); return { key: x.key, name: x.name[a.ar ? 0 : 1], type: x.off ? 'skip' : x.type, can: [...new Set([natural(x), ...(x.can || [])])], sample: [...new Set(l)].slice(0, 3), ...(x.low ? { low: true } : {}), ...(x.fmt ? { fmt: x.fmt } : {}), ...(x.order ? { order: x.order } : {}) } })
-  return { h, out: { title: h.title, n: h.rows.length, ...(h.more ? { more: true } : {}), ...(h.cut ? { cut: true } : {}), cols, top: h.rows.slice(0, 6).map((r) => h.fields.map((x) => show(x, r.v[x.key], a))), ...(h.ids ? { ids: h.ids, id: h.id ?? '' } : {}), ...(h.tabs && h.tabs.length > 1 ? { tabs: h.tabs, tab: h.tab } : {}) } }
+  return { h, out: { title: h.title, n: h.rows.length, ...(h.more ? { more: true } : {}), ...(h.cut ? { cut: true } : {}), ...(h.total == null ? {} : { total: h.total }), cols, top: h.rows.slice(0, 6).map((r) => h.fields.map((x) => show(x, r.v[x.key], a))), ...(h.ids ? { ids: h.ids, id: h.id ?? '' } : {}), ...(h.tabs && h.tabs.length > 1 ? { tabs: h.tabs, tab: h.tab } : {}) } }
 }
 
 /* ---------- the table a source starts with ---------- */
@@ -41,7 +41,7 @@ function viewsFor(kind: FeedKind, props: Prop[], low: string[]): { type: ViewTyp
   if (kind === 'sheet' || kind === 'json') return [table()]
   const state = at('state', 'status') || props.find((p) => p.type === 'status')?.id, due = at('due', 'due_on') || (kind === 'notion' ? props.find((p) => p.type === 'date')?.id : undefined)
   return [
-    table(kind === 'github' && at('upd') ? { sorts: [{ p: at('upd')!, d: 'desc' }] } : {}),
+    table(kind === 'github' && at('upd') ? { sorts: [{ p: at('upd')!, d: 'desc' }] } : kind === 'tasks' && due ? { sorts: [...(at('done') ? [{ p: at('done')!, d: 'asc' as const }] : []), { p: due, d: 'asc' }] } : {}),
     ...(state ? [{ type: 'board' as const, cfg: { group: { p: state }, shown: kind === 'notion' ? props.filter((p) => p.id !== state && ['select', 'multi', 'date', 'person'].includes(p.type)).slice(0, 4).map((p) => p.id) : some('kind', 'type', 'who', 'assignee', 'assignees', 'prio', 'priority', 'importance', 'due', 'due_on', 'labels') } }] : []),
     ...(due ? [{ type: 'calendar' as const, cfg: { dateProp: due, shown: some('who', 'assignee') } }] : []),
   ]
@@ -58,8 +58,8 @@ const owner = (c: Ctx, f: Feed) => { if (f.by !== c.uid) throw new Deny('feed_no
 const host = (u?: string) => { try { return new URL(/^https?:/i.test(u || '') ? u! : 'https://' + u).hostname.replace(/^www\./, '') } catch { return '' } }
 /** What a person sees of the settings. Addresses that open the source for whoever holds them stay with the person who gave them. */
 function confOut(f: Feed, own: boolean) {
-  const { url, tab, id, header, back, ahead, repos, what, site, email, projects, query, days, grow, keep } = f.conf
-  return { grow: grow !== false, keep: !!keep, ...(url ? { host: host(url) } : {}), ...(own ? { url, tab, id, header, back, ahead, repos, what, site, email, projects, query, days, base: f.conf.base } : { repos, projects, site }) }
+  const { url, tab, id, header, back, ahead, repos, what, site, email, projects, project, person, query, days, grow, keep } = f.conf
+  return { grow: grow !== false, keep: !!keep, ...(url ? { host: host(url) } : {}), ...(own ? { url, tab, id, header, back, ahead, repos, what, site, email, projects, project, person, query, days, base: f.conf.base } : { repos, projects, project, site }) }
 }
 const feedOut = (c: Ctx, f: Feed) => {
   const own = f.by === c.uid, ar = wsLang(f.ws) !== 'en', d = dbs.get(f.db)!, n = get('SELECT count(*) n FROM feed_rows WHERE feed=? AND gone IS NULL', f.id)!.n

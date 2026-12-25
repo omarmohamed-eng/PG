@@ -10,7 +10,7 @@ import { cx, Face, pop, Seg, Spin, touch, type Anchor } from './ui.tsx'
 import './css/tasks.css'
 
 export interface TaskLink { title: string; url: string }
-interface Found extends TaskLink { id: string; who: string; due: string; client: string; done: boolean }
+interface Found extends TaskLink { id: string; who: string; due: string; where: string; done: boolean }
 
 /** `page` is where the line lives: a new task carries its link. */
 export const taskPop = (a: Anchor, text: string, done: (t: TaskLink) => void, page?: string) =>
@@ -79,6 +79,6 @@ function Old({ done }: { done: (t: TaskLink) => void }) {
     <div className="msearch"><Search size={15} /><input autoFocus={!touch} dir="auto" value={q} placeholder={L('ابحث باسم المهمة', 'Search by the task’s name')} onChange={(e) => setQ(e.target.value)} onKeyDown={keys} />{busy && <Spin size={15} />}</div>
     <div className="tk-l">{!l ? <div className="mempty"><Spin /></div> : !l.length ? <div className="mempty">{err || L('مفيش مهام بالاسم ده', 'No tasks with that name')}</div>
       : l.map((t, n) => <button type="button" key={t.id} className={cx('mi tall', n === at && 'at')} onPointerMove={() => n !== at && setAt(n)} onClick={() => done(t)}>
-        <span className="mic">{t.done ? <CircleCheckBig className="okc" /> : <Circle />}</span><span className="mtx"><span className="hug" dir="auto">{t.title}</span><small>{[t.who, t.client, t.due && fmtDate({ s: t.due }, env().now, lang)].filter(Boolean).map((x, i) => <span key={i}>{i > 0 && ' · '}<bdi>{x}</bdi></span>)}</small></span></button>)}</div>
+        <span className="mic">{t.done ? <CircleCheckBig className="okc" /> : <Circle />}</span><span className="mtx"><span className="hug" dir="auto">{t.title}</span><small>{[t.who, t.where, t.due && fmtDate({ s: t.due }, env().now, lang)].filter(Boolean).map((x, i) => <span key={i}>{i > 0 && ' · '}<bdi>{x}</bdi></span>)}</small></span></button>)}</div>
   </>
 }

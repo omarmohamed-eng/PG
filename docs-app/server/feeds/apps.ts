@@ -7,7 +7,7 @@ import { statusGroup } from '../../shared/guess.ts'
 import { users } from '../store.ts'
 import { Api, nid } from '../import/notion.ts'
 import { ask, askJson, FeedErr, human, nearColor, nextLink, plain, wallOf, webUrl, type Ask, type Choice, type Field, type Haul, type Raw, type Rec, type Source } from './kit.ts'
-import { fromList, listIn } from './table.ts'
+import { listIn } from './table.ts'
 
 const MAN: PropType[] = ['multi', 'person', 'text'], ONE: PropType[] = ['select', 'person', 'text'], PICK: PropType[] = ['select', 'multi', 'text']
 const token = (k: FeedKey) => (k?.token ? { token: String(k.token).trim().slice(0, 4000) } : {})
@@ -255,22 +255,99 @@ export const sprint: Source = {
     }
   },
 }
-const TNAMES: Record<string, [string, string]> = { title: ['المهمة', 'Task'], name: ['المهمة', 'Task'], assignee: ['المسؤول', 'Assignee'], assignees: ['المسؤولين', 'Assignees'], project: ['المشروع', 'Project'], projects: ['المشاريع', 'Projects'], section: ['القسم', 'Section'], status: ['الحالة', 'Status'], client: ['العميل', 'Client'], importance: ['الأهمية', 'Importance'], due_on: ['الميعاد', 'Due'], start_on: ['البداية', 'Start'], estimated: ['الوقت المتوقع', 'Estimated'], description: ['الوصف', 'Description'], created_at: ['اتعملت', 'Created'], completed: ['خلصت', 'Done'], completed_at: ['خلصت يوم', 'Done on'], url: ['اللينك', 'Link'], id: ['الرقم', 'Number'], team: ['الفريق', 'Team'], tags: ['العلامات', 'Labels'] }
-/** A few tasks are not enough to see that these repeat, so it is said here. */
-const TKINDS: Record<string, PropType> = { status: 'status', assignee: 'select', project: 'select', section: 'select', client: 'select', team: 'select', importance: 'select' }
+/* DigiTell Tasks. Its search gives a hundred tasks at most, says how many there are in all, and has no second page. */
+const PART = 100
+/** One reading asks no more often than this. */
+const MOST = 300
+type Q = Record<string, string>
+const called = (x: any): string => String((typeof x === 'string' ? x : x?.name) ?? '').trim()
+const listed = (j: any): string[] => [...new Set((listIn(j) || []).map(called).filter(Boolean))]
+const dayNo = (s: string) => Math.floor(Date.parse(s) / DAY), dayAt = (n: number) => new Date(n * DAY).toISOString().slice(0, 10)
+/** "2 H", "1 H 30 M" and "1:30" as hours. What cannot be read stays as it was written. */
+export function hours(v: any): Raw {
+  if (v == null || v === '' || typeof v === 'number') return v ?? null
+  const t = String(v).trim(), c = /^(\d+):(\d\d)$/.exec(t)
+  if (c) return Math.round((+c[1] + +c[2] / 60) * 100) / 100
+  let n = 0
+  const rest = t.replace(/(\d+(?:\.\d+)?)\s*(h|hrs?|hours?|m|mins?|minutes?)\b\.?/gi, (_, x, u) => { n += /^h/i.test(u) ? +x : +x / 60; return '' })
+  return rest.trim() ? t : Math.round(n * 100) / 100
+}
+/** Everything the search finds. A list longer than one answer is asked for in parts that are short enough: finished tasks by the days they were finished in, others by where they stand, then by project, then by person. */
+async function inParts(q: Q, ways: [string, string[]][], one: (q: Q) => Promise<{ l: any[]; total: number }>, o: { got: Map<string, any>; full: () => boolean }): Promise<{ ids: Set<string>; total: number }> {
+  const r = await one(q), ids = new Set<string>()
+  for (const t of r.l) { ids.add(String(t.id)); o.got.set(String(t.id), t) }
+  const more = async (next: Q, w: typeof ways) => { for (const id of (await inParts(next, w, one, o)).ids) ids.add(id) }, done = () => ids.size >= r.total || o.full()
+  if (done()) return { ids, total: r.total }
+  const from = dayNo(q.completed_from), to = dayNo(q.completed_to)
+  if (from < to) { const mid = (from + to) >> 1; await more({ ...q, completed_to: dayAt(mid) }, ways); if (!done()) await more({ ...q, completed_from: dayAt(mid + 1) }, ways) }
+  else for (const [i, [k, values]] of ways.entries()) for (const v of values) { if (done()) return { ids, total: r.total }; await more({ ...q, [k]: v }, ways.slice(i + 1)) }
+  return { ids, total: r.total }
+}
+const toTasks = (a: Ask) => {
+  const key = a.key.token || users.get(a.uid)?.prefs?.tasksKey
+  if (!have('tasks')) throw new FeedErr('feed_off')
+  if (!key) throw new FeedErr('feed_auth')
+  return async (tool: string, q: Q = {}) => (await askJson(`${at('TASKS')}/api/v1/${tool}?${new URLSearchParams(q)}`, { inside: true, headers: { authorization: 'Bearer ' + key } })).j
+}
+const HUES: Record<StatusGroup, Color[]> = { todo: ['gray', 'orange', 'brown'], doing: ['blue', 'yellow', 'pink'], done: ['green', 'purple'] }
+/** Statuses that come as words only, each on its side of the board and in the colours of that side. */
+function inHues(l: string[]): Choice[] { const n = { todo: 0, doing: 0, done: 0 }; return l.map((name) => { const group = statusGroup(name), h = HUES[group]; return { name, group, color: h[n[group]++ % h.length] } }) }
+/** How many days back finished tasks are brought. Zero is none of them. */
+export const DONE_DAYS = [0, 7, 30, 90]
 export const tasks: Source = {
-  clean: (c, k) => ({ conf: { query: String(c.query || '').trim().slice(0, 500) }, key: token(k) }),
+  clean: (c, k) => { const w = (v: any) => String(v || '').trim().slice(0, 300); return { conf: { query: w(c.query), days: DONE_DAYS.includes(+c.days!) ? +c.days! : 0, ...(w(c.project) ? { project: w(c.project) } : {}), ...(w(c.person) ? { person: w(c.person) } : {}) }, key: token(k) } },
+  pick: async (a) => {
+    const go = toTasks(a), [boards, staff] = await Promise.all([go('list_projects', { include_archived: 'false' }), go('list_people')])
+    const board = (x: any) => x?.type !== 'client'
+    return [...(listIn(boards) || []).filter(called).sort((x, y) => +board(y) - +board(x)).map((x) => ({ id: 'project:' + called(x), name: called(x), hint: board(x) ? (a.ar ? 'فريق' : 'Team') : a.ar ? 'عميل' : 'Client' })), ...(listIn(staff) || []).filter(called).map((x) => ({ id: 'person:' + called(x), name: called(x), ...(x.team ? { hint: String(x.team) } : {}) }))]
+  },
   read: async (a): Promise<Haul> => {
-    if (!have('tasks')) throw new FeedErr('feed_off')
-    const key = a.key.token || users.get(a.uid)?.prefs?.tasksKey
-    if (!key) throw new FeedErr('feed_auth')
-    const { j } = await askJson(`${at('TASKS')}/api/v1/search_tasks?${new URLSearchParams({ query: a.conf.query || '', limit: a.peek ? '50' : '1000' })}`, { inside: true, headers: { authorization: 'Bearer ' + key } })
-    const l = listIn(j)
-    if (!l) throw new FeedErr('feed_format')
-    if (!l.length) throw new FeedErr('feed_empty')
-    const h = fromList({ ...a, conf: { id: l.every((x) => x?.id != null) ? 'id' : '' } }, l.map((x) => ({ ...x, url: x.url || `${at('TASKS', true)}/#/t/${x.id}` })), 'DigiTell Tasks', { link: at('TASKS', true) || undefined })
-    for (const f of h.fields) { if (TNAMES[f.key]) f.name = TNAMES[f.key]; if (TKINDS[f.key] && f.type === 'text') f.type = TKINDS[f.key]; if (f.key === 'id') f.low = true }
-    // The search gives a limited number, so a task that is not in the answer may still be there.
-    return { ...h, all: l.length < 1000, ordered: false }
+    const go = toTasks(a), { query = '', project, person, days = 0 } = a.conf, got = new Map<string, any>()
+    let calls = 0
+    const [me, boards] = await Promise.all([go('who_am_i'), go('list_projects', { include_archived: 'true' })])
+    const one = async (q: Q) => {
+      if (a.stopped?.()) throw new FeedErr('stopped')
+      calls++
+      const j = await go('search_tasks', { ...q, limit: String(PART) }), l = Array.isArray(j?.tasks) ? j.tasks.filter((x: any) => x?.id != null) : null
+      if (!l) throw new FeedErr('feed_format')
+      a.step?.(got.size)
+      return { l, total: Math.max(l.length, +j.total || 0) }
+    }
+    const statuses = (Array.isArray(me?.statuses) ? me.statuses : []).map(called).filter(Boolean) as string[], today = /^\d{4}-\d\d-\d\d$/.test(me?.today) ? dayNo(me.today) : Math.floor(Date.now() / DAY)
+    const base: Q = { ...(query ? { query } : {}), ...(project ? { project } : {}), ...(person ? { assignee: person } : {}) }
+    const asks: Q[] = [{ ...base, completed: 'false' }, ...(days ? [{ ...base, completed: 'true', completed_from: dayAt(today - days), completed_to: dayAt(today + 1) }] : [])]
+    let total = 0
+    if (a.peek) for (const q of asks) { const r = await one(q); total += r.total; for (const t of r.l) if (got.size < PART) got.set(String(t.id), t) }
+    else {
+      // Who works there is only worth asking when the list does not fit in one answer.
+      let staff: string[] | null = null
+      for (const q of asks) {
+        const r = await one(q)
+        total += r.total
+        if (r.l.length >= r.total) { for (const t of r.l) got.set(String(t.id), t); continue }
+        const ways: [string, string[]][] = [['status', statuses], ...(project ? [] : [['project', listed(boards)] as [string, string[]]]), ...(person ? [] : [['assignee', (staff ??= listed(await go('list_people')))] as [string, string[]]])]
+        await inParts(q, ways, one, { got, full: () => calls >= MOST || got.size >= MAX_ROWS })
+      }
+    }
+    const kind = new Map((listIn(boards) || []).map((x) => [called(x), x?.type])), list = (v: any): string[] => (Array.isArray(v) ? v.map(called).filter(Boolean) : called(v) ? [called(v)] : [])
+    const rows = [...got.values()].sort((x, y) => +!!x.completed_at - +!!y.completed_at || (+y.id || 0) - (+x.id || 0)).map((t): Rec => {
+      const at0 = list(t.projects), up = t.parent_id == null ? null : got.get(String(t.parent_id))
+      return {
+        key: String(t.id),
+        v: {
+          title: t.title, status: t.status, assignee: called(t.assignee), also_on_it: list(t.also_on_it), client: at0.filter((n) => kind.get(n) !== 'team board'), board: at0.filter((n) => kind.get(n) === 'team board'), due_on: t.due_on, start_on: t.start_on, importance: t.importance, done: !!t.completed_at, completed_at: t.completed_at,
+          estimated: hours(t.estimated), total_time: hours(t.total_time), approved_time: hours(t.approved_time), start_time: t.start_time, end_time: t.end_time, comments: t.comments, files: t.files, parent: up ? up.title : t.parent_id == null ? null : '#' + t.parent_id, url: t.url || `${at('TASKS', true)}/#/t/${t.id}`, id: t.id,
+        },
+      }
+    })
+    const f = (key: string, ar: string, en: string, type: PropType, more: Partial<Field> = {}): Field => ({ key, name: [ar, en], type, ...more }), many = (k: string) => (rows.some((r) => (r.v[k] as string[]).length > 1) ? 'multi' : 'select')
+    const miss = a.peek ? 0 : Math.max(0, total - got.size)
+    return {
+      title: project || (person && person !== 'me' ? person : '') || 'DigiTell Tasks', link: at('TASKS', true) || undefined, rows, total, all: !miss, sure: true, more: total > rows.length, cut: total > MAX_ROWS, ...(miss ? { miss } : {}),
+      fields: [f('title', 'المهمة', 'Task', 'title'), f('status', 'الحالة', 'Status', 'status', { can: ['status', 'select'], opts: inHues(statuses) }), f('assignee', 'المسؤول', 'Assignee', 'select', { can: ONE }), f('due_on', 'الميعاد', 'Due', 'date'), f('client', 'العميل', 'Client', many('client'), { can: PICK }), f('board', 'الفريق', 'Team', many('board'), { can: PICK }), f('importance', 'الأهمية', 'Importance', 'select', { can: PICK }),
+        f('done', 'خلصت', 'Done', 'checkbox', { off: !days }), f('url', 'اللينك', 'Link', 'url'), f('also_on_it', 'معاه', 'Also on it', 'multi', { can: MAN, low: true }), f('start_on', 'البداية', 'Start', 'date', { low: true }), f('completed_at', 'خلصت يوم', 'Done on', 'date', { low: true, off: !days }), f('estimated', 'الوقت المتوقع بالساعات', 'Estimated hours', 'number', { can: ['number', 'text'], low: true }),
+        f('total_time', 'الوقت الفعلي بالساعات', 'Hours spent', 'number', { can: ['number', 'text'], low: true }), f('approved_time', 'الوقت المعتمد بالساعات', 'Approved hours', 'number', { can: ['number', 'text'], off: true }), f('start_time', 'من الساعة', 'From', 'text', { off: true }), f('end_time', 'لحد الساعة', 'To', 'text', { off: true }), f('parent', 'تابعة لـ', 'Parent', 'text', { low: true }),
+        f('comments', 'التعليقات', 'Comments', 'number', { low: true }), f('files', 'الملفات', 'Files', 'number', { low: true }), f('id', 'الرقم', 'Number', 'number', { can: ['number', 'text'], low: true })],
+    }
   },
 }

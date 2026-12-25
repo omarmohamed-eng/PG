@@ -51,6 +51,19 @@ function Names({ value, set, place, pick, off, label, auto }: { auto?: boolean; 
     <input autoFocus={auto} className="ltr" value={t} placeholder={value.length ? '' : place} aria-label={label} spellCheck={false} onChange={(e) => (/[\s,،]$/.test(e.target.value) ? add(e.target.value) : setT(e.target.value))} onBlur={() => t.trim() && add(t)} onKeyDown={(e) => { if (e.key === 'Enter' && t.trim()) { e.preventDefault(); add(t) } if (e.key === 'Backspace' && !t && value.length) put(value.slice(0, -1)) }} /></div>
     <button type="button" className="btn line" disabled={off || busy} onClick={(e) => open(e.currentTarget)}>{busy ? <Spin size={15} /> : <ListPlus size={15} />}{L('اختار', 'Choose')}</button></div>
 }
+/** One thing out of what the key can see, or all of it. */
+function One({ value, set, all, more = [], of, pick, off }: { value: string; set: (v: string) => void; all: string; more?: [string, string][]; of: string; pick: () => Promise<{ id: string; name: string; hint?: string }[] | null>; off?: boolean }) {
+  const [busy, setBusy] = useState(false)
+  const open = async (el: Element) => {
+    setBusy(true)
+    const l = await pick()
+    setBusy(false)
+    if (!l || !el.isConnected) return
+    const item = (v: string, text: string, hint?: string): Item => ({ id: v, text, hint, on: value === v, f: () => set(v) })
+    menu(el, [item('', all), ...more.map(([v, t]) => item(v, t)), { sep: true }, ...l.filter((x) => x.id.startsWith(of + ':')).map((x) => item(x.name, x.name, x.hint))], { w: 300, search: true })
+  }
+  return <button type="button" className="btn line fd-one" disabled={off || busy} onClick={(e) => open(e.currentTarget)}><span className="sp ell">{!value ? all : more.find(([v]) => v === value)?.[1] || <bdi>{value}</bdi>}</span>{busy ? <Spin size={15} /> : <ChevronDown size={15} />}</button>
+}
 const Days = ({ now, set, list, text }: { now: number; set: (n: number) => void; list: readonly number[]; text: (n: number) => string }) => <select className="sel" value={now} onChange={(e) => set(+e.target.value)}>{(list.includes(now) ? list : [...list, now]).map((n) => <option key={n} value={n}>{text(n)}</option>)}</select>
 const span = (n: number) => (n === 0 ? L('كله', 'Everything') : n === 7 ? L('أسبوع', 'A week') : n === 30 ? L('شهر', 'A month') : n === 90 ? L('3 شهور', '3 months') : n === 180 ? L('6 شهور', '6 months') : n === 365 ? L('سنة', 'A year') : n === 730 ? L('سنتين', '2 years') : count(n, ['يوم', 'يومين', 'أيام', 'يوم'], ['day', 'days']))
 const History = ({ conf, put }: { conf: FeedConf; put: (c: FeedConf) => void }) => <Fld t={L('يجيب المهام اللي اتغيرت في آخر', 'Bring what changed in the last')}><Days now={conf.days ?? 90} set={(days) => put({ days })} list={HISTORY} text={span} /></Fld>
@@ -135,7 +148,9 @@ function Form(o: FormO): ReactNode {
       {info.tasksKey && !own && !key.token ? <p className="note-b"><CircleCheck size={17} className="okc" /><span>{L('هنستخدم مفتاح DigiTell Tasks اللي حاطه في إعداداتك. ', 'Your DigiTell Tasks key from settings will be used. ')}<button type="button" className="lnk" onClick={() => setOwn(true)}>{L('استخدم مفتاح تاني', 'Use another key')}</button></span></p> : <>
         {fresh && <Steps list={ar ? [<>افتح {info.urls.tasks ? <Out to={info.urls.tasks}>DigiTell Tasks</Out> : 'DigiTell Tasks'}، ومن صفحتك الشخصية ادخل على <K>وصول للبرامج التانية</K> واعمل مفتاح.</>, <>الصق المفتاح هنا:</>] : [<>Open {info.urls.tasks ? <Out to={info.urls.tasks}>DigiTell Tasks</Out> : 'DigiTell Tasks'}. From your profile go to <K>Access for other programs</K> and make a key.</>, <>Paste the key here:</>]} />}
         <KeyIn value={key.token || ''} set={tok} place="tk_…" auto={fresh} saved={saved} /></>}
-      <Fld t={L('كلمة في المهام (اختياري)', 'Words in the task (optional)')} hint={L('سيبها فاضية عشان تجيب كل اللي بتشوفه، لحد 1,000 مهمة.', 'Leave it empty for everything you can see, up to 1,000 tasks.')}><input className="inp" dir="auto" placeholder={L('مثلا: حملة رمضان', 'For example: Ramadan campaign')} value={conf.query || ''} onChange={(e) => put({ query: e.target.value })} /></Fld><Safely /></>
+      <Fld t={L('يجيب إيه', 'What to bring')}><Days now={conf.days ?? 0} set={(days) => put({ days })} list={[0, 7, 30, 90]} text={(n) => (n ? L(`المفتوحة، واللي خلصت في آخر ${span(n)}`, `Open tasks, and those finished in the last ${n === 7 ? 'week' : n === 30 ? 'month' : '3 months'}`) : L('المهام المفتوحة بس', 'Open tasks only'))} /></Fld>
+      <div className="fd-two"><Fld t={L('الفريق أو العميل', 'Team or client')}><One of="project" value={conf.project || ''} set={(project) => put({ project })} all={L('الكل', 'All')} pick={pick} off={!key.token?.trim() && !saved && !info.tasksKey} /></Fld><Fld t={L('المسؤول', 'Assignee')}><One of="person" value={conf.person || ''} set={(person) => put({ person })} all={L('أي حد', 'Anyone')} more={[['me', L('أنا', 'Me')]]} pick={pick} off={!key.token?.trim() && !saved && !info.tasksKey} /></Fld></div>
+      <Fld t={L('كلمة في المهام (اختياري)', 'Words in the task (optional)')}><input className="inp" dir="auto" placeholder={L('مثلا: حملة رمضان', 'For example: Ramadan campaign')} value={conf.query || ''} onChange={(e) => put({ query: e.target.value })} /></Fld><Safely /></>
     case 'json': return <>
       <Fld t={L('العنوان', 'Address')} hint={L('لازم يرجّع قايمة JSON أو ملف CSV.', 'It must answer with a JSON list or a CSV file.')}>{url('https://api.example.com/orders', fresh)}</Fld>
       <div className="fd-two"><Fld t={L('المفتاح (لو محتاج)', 'Key (if it needs one)')}><KeyIn value={key.token || ''} set={tok} place={L('المفتاح', 'Key')} saved={saved} /></Fld><Fld t={L('اسم الـheader', 'Header name')}><input className="inp ltr" dir="ltr" spellCheck={false} placeholder="Authorization" value={conf.header || ''} onChange={(e) => put({ header: e.target.value })} /></Fld></div>
@@ -208,7 +223,7 @@ function Check1({ kind, d, seen: s0, o, busy, err, look, back, close }: { kind: 
   }
   const names = new Map(cols.map((c) => [c.key, c.name])), left = cols.filter((c) => c.type !== 'skip').length
   return <><div className={cx('wb fd-wide', busy && 'dimmed')}>
-    <Sheet open t={{ key: 'x', title: seen.title, rows: seen.n, cols, top: seen.top }} tag={seen.more ? L(`أول ${rowsText(seen.n)}`, `First ${rowsText(seen.n)}`) : rowsText(seen.n)} icon={<FeedTile k={kind} s />} cols={cols} set={(c) => setCols(c as FeedCol[])} can={(i) => cols[i].can} name={name} setName={setName} />
+    <Sheet open t={{ key: 'x', title: seen.title, rows: seen.n, cols, top: seen.top }} tag={seen.more ? (seen.total ? L(`أول ${seen.n.toLocaleString('en')} من ${rowsText(seen.total)}`, `First ${seen.n.toLocaleString('en')} of ${rowsText(seen.total)}`) : L(`أول ${rowsText(seen.n)}`, `First ${rowsText(seen.n)}`)) : rowsText(seen.n)} icon={<FeedTile k={kind} s />} cols={cols} set={(c) => setCols(c as FeedCol[])} can={(i) => cols[i].can} name={name} setName={setName} />
     {seen.cut && <p className="note-b"><TriangleAlert size={16} /><span>{L('المصدر فيه أكتر من 10,000 صف. هنجيب أول 10,000 بس.', 'The source has more than 10,000 rows. The first 10,000 will come.')}</span></p>}
     <Oops e={err} />
     <div className="ex-sets">
@@ -228,7 +243,7 @@ const Leaving = ({ keep, set }: { keep: boolean; set: (k: boolean) => void }) =>
 interface Feed { id: string; db: string; kind: FeedKind; every: number; by: string | null; mine: boolean; at: number | null; next: number | null; err: string | null; detail: string | null; fails: number; log: FeedRun[]; conf: FeedConf & { host?: string }; key: boolean; n: number; busy?: number; cols: { key: string; prop?: string; name: string; type: PropType; can: PropType[]; on: boolean; title: boolean; as?: string }[] }
 export function syncWin(db: string) { modal((close) => <Manage db={db} close={close} />, { cls: 'mid tall fd' }) }
 /** What a reading did, in a few words. */
-const did = (r: FeedRun): string => r.err ? errText(r.err) : [r.add && L(`زاد ${rowsText(r.add)}`, `${r.add} new`), r.set && L(`اتعدّل ${rowsText(r.set)}`, `${r.set} changed`), r.back && L(`رجع ${rowsText(r.back)}`, `${r.back} returned`), r.gone && L(`اتشال ${rowsText(r.gone)}`, `${r.gone} left`)].filter(Boolean).join(L('، ', ', ')) || L('مفيش جديد', 'Nothing new')
+const did = (r: FeedRun): string => r.err ? errText(r.err) : [r.add && L(`زاد ${rowsText(r.add)}`, `${r.add} new`), r.set && L(`اتعدّل ${rowsText(r.set)}`, `${r.set} changed`), r.back && L(`رجع ${rowsText(r.back)}`, `${r.back} returned`), r.gone && L(`اتشال ${rowsText(r.gone)}`, `${r.gone} left`), r.miss && L(`فاضل ${rowsText(r.miss)} في المصدر`, `${r.miss} still at the source`)].filter(Boolean).join(L('، ', ', ')) || L('مفيش جديد', 'Nothing new')
 function Manage({ db, close }: { db: string; close: () => void }) {
   useT('db:' + db); useT('minute')
   const info = useInfo()
@@ -246,7 +261,7 @@ function Manage({ db, close }: { db: string; close: () => void }) {
   if (!f || !info) return <>{head(L('المزامنة', 'Sync'))}<div className="wb"><Loading /></div></>
   if (edit) return <Change f={f} info={info} head={head(f.mine ? L('المصدر', 'Source') : L('اربطه بمفتاحك', 'Connect with your key'), feedName(f.kind), () => setEdit(false))} done={(r) => { setF(r); setEdit(false); toast(L('اتحفظ، والجدول بيتقرا من جديد', 'Saved. The table is being read again')) }} back={() => setEdit(false)} />
   const busy = f.busy !== undefined, link = live?.link, keyed = f.kind !== 'sheet', runs = f.log.slice(0, all ? 30 : 5)
-  const where = f.conf.repos?.join(', ') || f.conf.projects?.join(', ') || f.conf.host || f.conf.site?.replace(/^https?:\/\//, '')
+  const where = f.conf.repos?.join(', ') || f.conf.projects?.join(', ') || [f.conf.project, f.conf.person === 'me' ? L('مهامك', 'Your tasks') : f.conf.person].filter(Boolean).join(', ') || f.conf.host || f.conf.site?.replace(/^https?:\/\//, '')
   const stop = async () => {
     if (!(await ask({ title: L('توقف المزامنة؟', 'Stop syncing?'), text: L('الجدول هيفضل بكل صفوفه، وأعمدته كلها هتتفتح للتعديل. بس مش هيتحدّث من المصدر تاني.', 'The table keeps all its rows, and every column opens for editing. It will no longer follow the source.'), yes: L('وقّفها', 'Stop'), danger: true }))) return
     if (await tryIt(call('feed.stop', { db }))) { close(); toast(L('الجدول بقى جدول عادي', 'It is an ordinary table now')); bump('feeds') }
@@ -256,6 +271,7 @@ function Manage({ db, close }: { db: string; close: () => void }) {
       <p>{busy ? (f.busy ? L(`بيتحدّث دلوقتي، قرا ${rowsText(f.busy)}`, `Updating now, ${rowsText(f.busy)} so far`) : L('بيتحدّث دلوقتي', 'Updating now')) : f.err ? errText(f.err) : L(`${rowsText(f.n)}، اتحدّثت ${ago(f.at || Date.now())}`, `${rowsText(f.n)}, updated ${ago(f.at || Date.now())}`)}</p>
       {!busy && f.err && <small dir="auto">{f.detail && <>{f.detail} </>}{f.next ? L(`هنجرب تاني لوحدنا ${soon(f.next)}.`, `It will be tried again ${soon(f.next)}.`) : L('وقفنا المحاولات. دوس حدّثه دلوقتي بعد ما تصلّح المشكلة.', 'We stopped trying. Press Update now once it is fixed.')}</small>}</div>
       <div className="fd-acts"><button className="btn sm" disabled={busy} onClick={async () => { setF({ ...f, busy: 0 }); await feedNow(db); load() }}>{busy ? <Spin size={14} /> : <RefreshCw size={14} />}{L('حدّثه دلوقتي', 'Update now')}</button>{link && <a className="btn sm ghost" href={link} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} />{L('افتح المصدر', 'Open the source')}</a>}</div></section>
+    {!busy && !f.err && !!f.log[0]?.miss && <p className="note-b"><TriangleAlert size={16} /><span>{L(`${feedName(f.kind)} بيدّي 100 مهمة بس في المرة، ومقدرناش نوصل لكل المهام. الناقص ${rowsText(f.log[0].miss)}. ${f.mine ? 'دوس "غيّره" واختار فريق أو مسؤول، والقايمة هتكمل.' : 'اللي ربط الجدول يقدر يختار فريق أو مسؤول، والقايمة هتكمل.'}`, `${feedName(f.kind)} gives only 100 tasks at a time, and some could not be reached: ${rowsText(f.log[0].miss)} are missing. ${f.mine ? 'Press Change and pick a team or a person to get a complete list.' : 'The person who connected it can pick a team or a person to get a complete list.'}`)}</span></p>}
     <div className="ex-sets">
       <div><span><b>{L('يتحدّث', 'Updates')}</b></span><select className="sel" value={f.every} onChange={(e) => set({ every: +e.target.value })}>{EVERY.map((n) => <option key={n} value={n}>{everyText(n)}</option>)}</select></div>
       <Leaving keep={!!f.conf.keep} set={(keep) => set({ keep })} />
@@ -264,7 +280,7 @@ function Manage({ db, close }: { db: string; close: () => void }) {
     </div>
     <h6>{L('الأعمدة اللي بتيجي من المصدر', 'Columns that come from the source')}</h6>
     <div className="fd-cols">{f.cols.map((c) => <label key={c.key} className={cx(!c.on && 'off')}><TypeIcon t={c.type} s={15} /><span className="sp ell"><bdi>{c.as || c.name}</bdi>{c.as && <small className="dim"> · <bdi>{c.name}</bdi></small>}</span>{c.title ? <small className="dim">{L('اسم الصف', 'Row name')}</small> : f.mine ? <Sw on={c.on} off={wait} set={async (on) => { if (!on && !(await ask({ title: L(`تشيل "${c.as || c.name}"؟`, `Remove "${c.as || c.name}"?`), text: L('العمود هيتشال من الجدول. لو رجّعته، قيمه بتيجي من المصدر من جديد.', 'The column leaves the table. If you turn it on again, its values come back from the source.'), yes: L('شيله', 'Remove') }))) return; set({ cols: { [c.key]: on } }) }} /> : null}</label>)}</div>
-    {!!f.log.length && <><h6>{L('آخر التحديثات', 'Latest updates')}</h6><div className="fd-log">{runs.map((r) => <div key={r.at}>{r.err ? <CircleAlert size={15} className="bad" /> : <CircleCheck size={15} className="okc" />}<span className="sp">{did(r)}{r.hand && <small className="dim"> · {L('يدوي', 'by hand')}</small>}</span><small className="dim" data-tip={when(r.at)}>{ago(r.at)}</small></div>)}{f.log.length > 5 && <button className="lnk" onClick={() => setAll(!all)}>{all ? L('اعرض أقل', 'Show fewer') : L('اعرض الباقي', 'Show the rest')}</button>}</div></>}
+    {!!f.log.length && <><h6>{L('آخر التحديثات', 'Latest updates')}</h6><div className="fd-log">{runs.map((r) => <div key={r.at}>{r.err || r.miss ? <CircleAlert size={15} className="bad" /> : <CircleCheck size={15} className="okc" />}<span className="sp">{did(r)}{r.hand && <small className="dim"> · {L('يدوي', 'by hand')}</small>}</span><small className="dim" data-tip={when(r.at)}>{ago(r.at)}</small></div>)}{f.log.length > 5 && <button className="lnk" onClick={() => setAll(!all)}>{all ? L('اعرض أقل', 'Show fewer') : L('اعرض الباقي', 'Show the rest')}</button>}</div></>}
     <div className="fd-stop"><span className="sp"><b>{L('مش محتاج المزامنة؟', 'Done with syncing?')}</b><small>{L('الجدول يفضل زي ما هو ويتفتح كله للتعديل.', 'The table stays as it is and opens for editing.')}</small></span><button className="btn sm red" onClick={stop}><Unplug size={14} />{L('وقّف المزامنة', 'Stop syncing')}</button></div>
   </div></>
 }
@@ -272,7 +288,7 @@ function Manage({ db, close }: { db: string; close: () => void }) {
 function soon(t: number): string { const m = Math.max(1, Math.round((t - Date.now()) / 60000)); return m < 60 ? L(`كمان ${count(m, ['دقيقة', 'دقيقتين', 'دقايق', 'دقيقة'], ['minute', 'minutes'])}`, `in ${m} min`) : m < 1440 ? L(`كمان ${count(Math.round(m / 60), ['ساعة', 'ساعتين', 'ساعات', 'ساعة'], ['hour', 'hours'])}`, `in ${Math.round(m / 60)} h`) : L('بكرة', 'tomorrow') }
 /** Another key, another address or another choice for a table that already has its rows. */
 function Change({ f, info, head, done, back }: { f: Feed; info: Info; head: ReactNode; done: (f: Feed) => void; back: () => void }) {
-  const [d, setD] = useState<Draft>(() => { const { url, tab, id, header, back, ahead, repos, what, site, email, projects, query, days, base } = f.conf; return { conf: Object.fromEntries(Object.entries({ url, tab, id, header, back, ahead, repos, what, site, email, projects, query, days, base }).filter(([, v]) => v !== undefined)), key: {} } })
+  const [d, setD] = useState<Draft>(() => { const { url, tab, id, header, back, ahead, repos, what, site, email, projects, project, person, query, days, base } = f.conf; return { conf: Object.fromEntries(Object.entries({ url, tab, id, header, back, ahead, repos, what, site, email, projects, project, person, query, days, base }).filter(([, v]) => v !== undefined)), key: {} } })
   const [err, setErr] = useState<Trouble | null>(f.err && f.mine ? { err: f.err, detail: f.detail || undefined } : null), [busy, setBusy] = useState(false)
   const typed = !!d.key.token?.trim() || !!d.key.urls?.some((u) => u.trim()), saved = f.mine && f.key
   const save = async () => {

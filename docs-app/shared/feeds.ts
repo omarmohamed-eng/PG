@@ -30,6 +30,9 @@ export interface FeedConf {
   site?: string
   email?: string
   projects?: string[]
+  /** One project and one person in DigiTell Tasks, by name. */
+  project?: string
+  person?: string
   /** The source's own way of asking, such as JQL. */
   query?: string
   days?: number
@@ -45,6 +48,6 @@ export interface FeedKey { token?: string; urls?: string[] }
 
 /** One column found at the source, and how it will be kept here. */
 export interface FeedCol { key: string; name: string; type: PropType | 'skip'; can: PropType[]; sample: string[]; low?: boolean; fmt?: string; order?: 'dmy' | 'mdy' }
-export interface FeedLook { title: string; n: number; /** There is more at the source than this look brought. */ more?: boolean; /** There is more than a table takes. */ cut?: boolean; cols: FeedCol[]; top: string[][]; ids?: string[]; id?: string; tabs?: string[]; tab?: string }
+export interface FeedLook { title: string; n: number; /** There is more at the source than this look brought. */ more?: boolean; /** There is more than a table takes. */ cut?: boolean; /** How many the source says it has. */ total?: number; cols: FeedCol[]; top: string[][]; ids?: string[]; id?: string; tabs?: string[]; tab?: string }
 /** One finished or failed reading, for the list in the settings window. */
-export interface FeedRun { at: number; ms: number; add?: number; set?: number; gone?: number; back?: number; err?: string; hand?: boolean }
+export interface FeedRun { at: number; ms: number; add?: number; set?: number; gone?: number; back?: number; err?: string; hand?: boolean; /** Rows the source has and would not give. */ miss?: number }

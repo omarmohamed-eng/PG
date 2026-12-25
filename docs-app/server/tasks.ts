@@ -21,11 +21,11 @@ export const tasksOn = () => !!BASE()
 export const makeTask = (uid: string, t: { title: string; description?: string; due_on?: string; assignee?: string }) => call(uid, 'create_task', { body: t })
 
 const word = (v: any): string => (typeof v === 'string' ? v : Array.isArray(v) ? v.map(word).filter(Boolean).join(', ') : v && typeof v === 'object' ? word(v.name ?? v.title ?? v.email) : '')
-/** A task as our lists and links need it, whichever of the usual names its fields have. */
+/** A task as our lists and links need it. Its projects are the team it sits with and the client it is for, and a finished one says when it was finished. */
 const taskOut = (r: any) => {
   const t = r?.task ?? r
   if (t?.id == null) throw new Deny('tasks_failed', 502)
-  return { id: String(t.id), title: word(t.title ?? t.name), who: word(t.assignee ?? t.assignees), due: word(t.due_on ?? t.due).slice(0, 10), client: word(t.client), done: !!(t.completed ?? t.done), url: `${SHOWN()}/#/t/${encodeURIComponent(t.id)}` }
+  return { id: String(t.id), title: word(t.title), who: word(t.assignee), due: word(t.due_on).slice(0, 10), where: word(t.projects), done: !!t.completed_at, url: `${SHOWN()}/#/t/${encodeURIComponent(t.id)}` }
 }
 def({
   'tasks.key': async (c, a) => {

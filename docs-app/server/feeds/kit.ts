@@ -38,6 +38,12 @@ export interface Haul {
   link?: string
   /** There was more than we keep. */
   cut?: boolean
+  /** How many there are at the source, when it says so. */
+  total?: number
+  /** Rows the source has and would not give. */
+  miss?: number
+  /** An empty list is an answer here, and not trouble at the source. */
+  sure?: boolean
   /** Rows have no key of their own and are matched by what they say. */
   loose?: boolean
   /** The order at the source means something. */

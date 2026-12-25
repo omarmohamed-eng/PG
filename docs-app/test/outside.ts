@@ -7,6 +7,8 @@ export interface Say { code?: number; type?: string; body?: string; head?: Recor
 export const world = {
   files: {} as Record<string, Say | string>,
   issues: [] as any[], jira: [] as any[], tasks: [] as any[], sprint: '' as string, list: [] as any[],
+  boards: [{ id: 1, name: 'Data Tasks', type: 'team board', archived: false }, { id: 2, name: 'Design Tasks', type: 'team board', archived: false }, { id: 3, name: 'Raha', type: 'client', archived: false }, { id: 4, name: 'Nas', type: 'client', archived: true }],
+  staff: [{ id: 1, name: 'Dana', team: 'Data' }, { id: 2, name: 'Omar', team: 'Data' }, { id: 3, name: 'Sara Ali', team: 'Design' }],
   asked: [] as { path: string; auth?: string; body?: any }[],
   down: '' as string,
 }
@@ -17,6 +19,10 @@ export const jiraIssue = (n: number, summary: string, more: any = {}) => ({
   id: String(10000 + n), key: `APP-${n}`, self: 'x', fields: {
     summary, status: { name: 'To Do', statusCategory: { key: 'new', colorName: 'blue-gray' } }, issuetype: { name: 'Task' }, priority: { name: 'Medium' }, assignee: null, reporter: { displayName: 'Dana R.', emailAddress: 'dana@example.com' }, labels: [], created: '2026-12-01T10:00:00.000+0300', updated: '2026-12-10T10:00:00.000+0300', duedate: null, resolutiondate: null, project: { key: 'APP', name: 'Mobile app' }, components: [], fixVersions: [], customfield_10020: null, customfield_10016: null, customfield_10050: null, ...more,
   },
+})
+/** A task the way DigiTell Tasks lists it: people and projects by name, and finished means it has a time it was finished at. */
+export const task = (id: number, title: string, more: any = {}) => ({
+  id, title, url: `https://tasks.example/#/t/${id}`, assignee: null, also_on_it: [], status: 'Not Started', completed_at: null, start_on: null, due_on: null, importance: null, estimated: null, start_time: null, end_time: null, total_time: null, approved_time: null, projects: [], parent_id: null, comments: 0, files: 0, ...more,
 })
 const FIELDS = [
   { id: 'summary', name: 'Summary', custom: false, schema: { type: 'string', system: 'summary' } }, { id: 'customfield_10020', name: 'Sprint', custom: true, schema: { type: 'array', items: 'json', custom: 'com.pyxis.greenhopper.jira:gh-sprint', customId: 10020 } },
@@ -71,14 +77,26 @@ export function outside(port: number): Promise<http.Server> {
     }
     if (p.startsWith('/tasks/api/v1/')) {
       if (auth !== 'Bearer ' + KEYS.tasks) return say(401, { error: 'token' })
-      const words = (u.searchParams.get('query') || '').toLowerCase(), l = world.tasks.filter((x) => x.title.toLowerCase().includes(words))
-      if (p.endsWith('/search_tasks')) return say(200, { tasks: l, total: l.length })
+      const t = u.searchParams
+      if (p.endsWith('/search_tasks')) {
+        const words = (t.get('query') || '').toLowerCase().split(/\s+/).filter(Boolean), size = t.has('limit') ? Number(t.get('limit')) : 30
+        // It gives a hundred at most, says how many there are in all, and has no second page.
+        if (!(size >= 1 && size <= 100)) return say(400, { error: 'limit must be from 1 to 100' })
+        const when = (k: string, f: (v: string) => boolean) => !t.get(k) || f(t.get(k)!), day = (x: any) => (x.completed_at || '').slice(0, 10)
+        const l = world.tasks.filter((x) => words.every((w) => `${x.title} ${x.description || ''}`.toLowerCase().includes(w)) && when('project', (v) => x.projects.includes(v)) && when('assignee', (v) => [x.assignee, ...x.also_on_it].includes(v === 'me' ? 'Omar' : v)) && when('status', (v) => x.status === v)
+          && when('completed', (v) => (v === 'true') === !!x.completed_at) && when('completed_from', (v) => day(x) >= v) && when('completed_to', (v) => !!day(x) && day(x) <= v) && when('due_from', (v) => (x.due_on || '') >= v) && when('due_to', (v) => !!x.due_on && x.due_on <= v))
+        l.sort((x, y) => (y.completed_at || '').localeCompare(x.completed_at || '') || y.id - x.id)
+        return say(200, { total: l.length, tasks: l.slice(0, size).map(({ description: _d, ...x }) => x) })
+      }
+      if (p.endsWith('/list_projects')) return say(200, world.boards.filter((x) => !x.archived || t.get('include_archived') === 'true'))
+      if (p.endsWith('/list_people')) return say(200, world.staff)
+      if (p.endsWith('/who_am_i')) return say(200, { name: 'Omar', team: 'Data', admin: true, today: '2026-12-25', statuses: ['Not Started', 'In Progress', 'Pending', 'Done'], importance: ['Important', 'Normal'] })
       if (p.endsWith('/get_task')) { const t = world.tasks.find((x) => String(x.id) === u.searchParams.get('id')); return t ? say(200, t) : say(404, { error: 'not_found' }) }
       if (p.endsWith('/create_task') && q.method === 'POST') {
         if (!body?.title) return say(400, { error: 'title is required' })
         if (/nobody/i.test(body.assignee || '')) return say(400, { error: 'No person called ' + body.assignee })
-        const t = { id: 900 + world.tasks.length, title: body.title, assignee: body.assignee || null, due_on: body.due_on || null, description: body.description || '', completed: false }
-        world.tasks.push(t); return say(200, t)
+        const made = task(900 + world.tasks.length, body.title, { assignee: body.assignee || null, due_on: body.due_on || null, description: body.description || '' })
+        world.tasks.push(made); return say(200, made)
       }
     }
     if (p === '/list') {
