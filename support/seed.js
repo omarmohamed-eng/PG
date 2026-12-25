@@ -4,7 +4,7 @@ const MIN = 60e3, HR = 60 * MIN, DAY = 24 * HR;
 function reset(db, { E, q, tx, newCompany }, setShift) {
   const real = Date.now();
   const at = (ts) => setShift(ts - Date.now());
-  for (const t of ['audit', 'web_visitors', 'articles', 'rule_runs', 'rules', 'macros', 'orders', 'messages', 'tickets', 'identities', 'customers', 'channels', 'sessions', 'members', 'users', 'groups', 'companies']) db.exec(`DELETE FROM ${t}`);
+  for (const t of ['hook_jobs', 'hooks', 'alerts', 'breaks', 'reviews', 'scheduled', 'approvals', 'tasks', 'views', 'searches', 'bot_hits', 'audit', 'web_visitors', 'articles', 'rule_runs', 'rules', 'macros', 'orders', 'messages', 'tickets', 'incidents', 'statuses', 'types', 'fields', 'files', 'identities', 'customers', 'channels', 'sessions', 'members', 'users', 'groups', 'companies']) db.exec(`DELETE FROM ${t}`);
   let r = 7; const rnd = (n) => { r = (r * 1103515245 + 12345) % 2147483648; return Math.floor((r / 2147483648) * n); };
   tx(() => {
     at(real - 31 * DAY);
@@ -33,6 +33,20 @@ function reset(db, { E, q, tx, newCompany }, setShift) {
     rule('الشحن لفريق الشحن', 'created', [{ field: 'text', op: 'has', value: ['شحنة', 'توصيل', 'المندوب'] }], [{ do: 'group_id', value: gShip }, { do: 'tag', value: 'شحن' }]);
     rule('الفواتير لفريق الفواتير', 'created', [{ field: 'text', op: 'has', value: ['فاتورة'] }], [{ do: 'group_id', value: gBill }, { do: 'tag', value: 'فاتورة' }]);
     rule('العميل ما ردش من 3 أيام', 'waiting', [{ field: 'status', op: 'is', value: 'pending' }], [{ do: 'status', value: 'solved' }], 4320);
+    // تخصيص المتجر: خانات وأنواع وحالات وقوايم وبوت
+    const field = (name, kind = 'text', options = [], target = 'ticket', required = 0) => Number(q('INSERT INTO fields (company_id, target, name, kind, options, required, position) VALUES (1,?,?,?,?,?,?)').run(target, name, kind, JSON.stringify(options), required, rnd(9)).lastInsertRowid);
+    const fRef = field('رقم الطلب'), fWhy = field('سبب الاستبدال', 'select', ['وصل تالف', 'لون غلط', 'غيّر رأيه'], 'ticket', 1), fShip = field('شركة الشحن', 'select', ['سريع', 'وصلني', 'دربك']), fCity = field('المدينة', 'select', ['الرياض', 'جدة', 'الدمام', 'مكة'], 'customer'), fBirth = field('طريقة التواصل المفضلة', 'select', ['واتساب', 'مكالمة', 'إيميل'], 'customer');
+    const type = (name, color, words, fields, group = null, sla = null) => { const n = Number(q('INSERT INTO types (company_id, name, color, fields, group_id, sla) VALUES (1,?,?,?,?,?)').run(name, color, JSON.stringify(fields), group, sla && JSON.stringify(sla)).lastInsertRowid); if (words) rule(`نوع: ${name}`, 'created', [{ field: 'text', op: 'has', value: words }], [{ do: 'type_id', value: n }]); return n; };
+    const tEx = type('استبدال واسترجاع', '#a02d1f', ['جنب واحد', 'استبدال', 'فلوسي', 'المبلغ', 'رجّعت'], [fRef, fWhy]), tShip = type('شحن', '#2b4f9c', ['شحنة', 'توصيل'], [fRef, fShip]), tBill = type('فواتير', '#7a4b12', ['فاتورة', 'كود الخصم'], [fRef]), tSale = type('قبل الشراء', '#1c6b41', ['متوفر', 'عرض سعر', 'الضمان'], []);
+    const status = (name, base, color) => Number(q('INSERT INTO statuses (company_id, name, base, color) VALUES (1,?,?,?)').run(name, base, color).lastInsertRowid), stWh = status('عند المخزن', 'open', '#5b3f8c'); status('عند شركة الشحن', 'pending', '#2b4f9c');
+    const view = (name, filters, u = null) => q('INSERT INTO views (company_id, user_id, name, filters) VALUES (1,?,?,?)').run(u, name, JSON.stringify(filters)); view('عملاء مهمين', { vip: true, status: ['new', 'open', 'pending'] }); view('شحن مفتوح', { type_id: tShip, status: ['new', 'open'] }); view('استبدالات سارة', { type_id: tEx, assignee: 'me' }, sara);
+    rule('تقييم ضعيف يوصل لهند', 'rated', [{ field: 'rating_low', op: 'is', value: true }], [{ do: 'notify', value: hind }]);
+    macro('ابعت رابط المتابعة', 'تقدر تتابع طلبك أول بأول من هنا يا {الاسم}: {المتابعة}');
+    const human = (label, type_id = null, text = '') => ({ label, do: 'human', text, type_id, items: [] }), ans = (label, text) => ({ label, do: 'answer', text, type_id: null, items: [] });
+    const bot = { on: true, greeting: 'أهلاً بيك في نغمة. تحب نساعدك في إيه؟', items: [{ label: 'فين طلبي؟', do: 'order', text: '', type_id: null, items: [] }, { label: 'استبدال واسترجاع', do: 'menu', text: 'تمام، اختار اللي يناسبك', type_id: null, items: [ans('شروط الاستبدال', 'الاستبدال خلال 14 يوم من الاستلام، ومجاني لو العيب من المصنع.'), ans('فلوسي ترجع إمتى؟', 'من 3 لـ 7 أيام عمل بعد ما المنتج يوصل المخزن.'), human('أبدأ استبدال', tEx, 'ابعتلنا رقم الطلب والمشكلة، وحد من الفريق هيكمل معاك.')] }, ans('مواعيد التوصيل', 'الرياض يوم واحد، وباقي المدن من يومين لـ 4 أيام.'), human('أكلم موظف')] };
+    q('UPDATE companies SET settings = json_patch(settings, ?) WHERE id = 1').run(JSON.stringify({ bot, brand: { name: 'نغمة', color: '#0b5c7a', rail: '#0a3b50', logo: '', cover: '' }, banner: { on: true, text: 'التوصيل لجدة بيتأخر يوم زيادة الأسبوع ده.', tone: 'warn' }, chat: { side: 'left', shape: 'pill', label: 'محتاج مساعدة؟', title: 'خدمة عملاء نغمة', greeting: '', offline: '', phone: 'optional', email: 'hidden', files: true } }));
+    const em = Number(q("INSERT INTO channels (company_id, kind, name, public_key, address) VALUES (1,'email','متجر نغمة',?,'care@naghma.example')").run(U.token(12)).lastInsertRowid);
+    const mailIn = (name, address, subject, body) => E.incoming(1, { customerId: E.customer(1, { kind: 'email', value: address, name }), source: 'email', channelId: em, subject, body, fresh: true, replyTo: address });
     const U_ = (i) => q('SELECT * FROM users WHERE id = ?').get(i);
     const cust = (name, phone) => (phone ? E.customer(1, { kind: 'whatsapp', value: phone, name }) : E.customer(1, { name }));
     const inc = (c, body, o = {}) => E.incoming(1, { customerId: c, source: o.web ? 'web' : 'whatsapp', channelId: o.web ? web : wa, body, media: o.media });
@@ -40,13 +54,16 @@ function reset(db, { E, q, tx, newCompany }, setShift) {
     const names = ['عبدالله الغامدي', 'أمل الحارثي', 'تركي الشهراني', 'جواهر العمري', 'فهد البقمي', 'رنا الصاعدي', 'مشعل الرشيدي', 'أسماء الجهني', 'وليد باوزير', 'غادة المالكي', 'سعود الخالدي', 'مها العسيري', 'راكان السهلي', 'لطيفة النعيمي'];
     const asks = [['الشحنة متأخرة عن ميعادها', karim], ['محتاج فاتورة ضريبية', mona], ['السماعة وصلت جنب واحد شغال', sara], ['ينفع أغيّر عنوان التوصيل؟', youssef], ['الضمان بيغطي إيه؟', youssef], ['فلوسي ترجع إمتى؟', sara], ['كود الخصم مش شغال', mona], ['اللون الأبيض متوفر؟', youssef]];
     for (let d = 30; d >= 1; d--) for (let k = 0; k < 5 + rnd(5) + (d < 8 ? 2 : 0); k++) {
-      const start = real - d * DAY - 8 * HR + rnd(9 * 60) * MIN, [ask, who] = asks[rnd(asks.length)], i = rnd(names.length);
+      const start = Math.floor((real + 3 * HR) / DAY) * DAY - 3 * HR - d * DAY + (9 + rnd(6) + rnd(6)) * HR + rnd(60) * MIN, [ask, who] = asks[rnd(asks.length)], i = rnd(names.length);
       at(start); const t = inc(cust(names[i], `9665${String(10000000 + i * 7654321).slice(0, 8)}`), ask, { web: rnd(4) === 0 });
       E.assign(t, who, hind); at(start + (rnd(9) ? 2 + rnd(38) : 130 + rnd(60)) * MIN);
       let x = E.ticket(t.id); if (x.status === 'pending' || x.status === 'closed') continue;
-      E.reply(x, { body: 'أهلاً بيك، بتابعها لك حالاً', user: U_(who) }); at(start + (60 + rnd(400)) * MIN); E.setStatus(x = E.ticket(t.id), 'solved', who);
-      if (rnd(3)) { const n = [5, 5, 5, 4, 4, 5, 3, 5, 4, 2][rnd(10)]; E.patch(x, { rating: n, rating_note: n === 5 ? ['رد سريع وواضح', 'شكراً على الاهتمام', null][rnd(3)] : n < 4 ? 'استنيت كتير لحد ما اتحلت' : null, rated_at: start + 9 * HR }); }
+      E.reply(x, { body: 'أهلاً بيك، بتابعها لك حالاً', user: U_(who) }); at(Math.min(real - 3 * HR, start + (60 + rnd(400)) * MIN)); x = E.ticket(t.id); if (x.type_id === tEx) E.patch(x, { fields: JSON.stringify({ [fRef]: String(4000 + rnd(400)), [fWhy]: ['وصل تالف', 'لون غلط', 'غيّر رأيه'][rnd(3)] }) }); E.setStatus(x, 'solved', who);
+      if (rnd(3)) { const n = [5, 5, 5, 4, 4, 5, 3, 5, 4, 2][rnd(10)]; E.patch(x, { rating: n, rating_why: n < 4 ? JSON.stringify([['التأخير في الرد', 'المشكلة ما اتحلتش', 'أسلوب التعامل'][rnd(3)]]) : null, rating_note: n === 5 ? ['رد سريع وواضح', 'شكراً على الاهتمام', null][rnd(3)] : n < 4 ? 'استنيت كتير لحد ما اتحلت' : null, rated_at: start + 9 * HR }); }
+      if (rnd(6) === 0) q('INSERT OR IGNORE INTO reviews (ticket_id, company_id, agent_id, by_user, scores, score, note, at) VALUES (?,1,?,?,?,?,?,?)').run(...((s) => [t.id, who, hind, JSON.stringify([['فهم المشكلة', s[0]], ['سرعة الرد', s[1]], ['الأسلوب', s[2]], ['الحل كان كامل', s[3]]]), (s[0] + s[1] + s[2] + s[3] * 2) * 4, s[1] < 4 ? 'الرد اتأخر شوية' : '', start + 10 * HR])([4 + rnd(2), 3 + rnd(3), 4 + rnd(2), 4 + rnd(2)]));
     }
+    for (let d = 20; d >= 1; d--) { for (const u of [sara, karim, youssef]) q('INSERT INTO breaks (company_id, user_id, name, start, stop) VALUES (1,?,?,?,?)').run(u, ['بريك', 'غدا', 'صلاة'][rnd(3)], real - d * DAY, real - d * DAY + (12 + rnd(30)) * MIN); const day = require('./lib/hours').local(real - d * DAY, 'Asia/Riyadh').day; for (const [l, n, k] of [['فين طلبي؟', 14, 9], ['استبدال واسترجاع > شروط الاستبدال', 7, 5], ['مواعيد التوصيل', 6, 4], ['أكلم موظف', 8, 0]]) { const s = 2 + rnd(n); q('INSERT INTO bot_hits (company_id, day, label, shown, helped) VALUES (1,?,?,?,?)').run(day, l, s, Math.min(s, k ? rnd(k) : 0)); } }
+    for (const [term, n] of [['تقسيط', 23], ['توصيل دبي', 14], ['تغليف هدايا', 9]]) q('INSERT INTO searches (company_id, term, n, found, at) VALUES (1,?,?,0,?)').run(U.norm(term), n, real - DAY);
     q("UPDATE tickets SET reply_late = 0 WHERE first_reply_min < 60");
     // شهد: القصة الكاملة
     const shahd = cust('شهد العتيبي', '966552108834');
@@ -70,7 +87,18 @@ function reset(db, { E, q, tx, newCompany }, setShift) {
     t = setAt(26, () => inc(cust('خالد منصور', '966559990011'), 'مش عارف أغيّر عنوان التوصيل من الموقع')); E.assign(t, sara, hind);
     t = setAt(14, () => inc(cust('لمى الشهري', '966540001122'), 'كود الخصم WINTER مش شغال معايا'));
     t = setAt(9, () => inc(cust('شركة أفق', null), 'عايزين عرض سعر لـ 40 سماعة للموظفين', { web: true })); E.assign(t, mona, hind);
+    t = setAt(38, () => mailIn('أروى الزهيب', 'arwa@example.com', 'استفسار عن الضمان لسماعة استوديو', 'السلام عليكم،\nاشتريت سماعة استوديو من شهرين والصوت بيقطع. هل الضمان يغطي ده؟\n\nأروى')); E.assign(t, sara, hind);
     t = setAt(6, () => E.create(1, { customerId: cust('بدر المطيري', '966531113355'), source: 'manual', subject: 'شكوى من سلوك المندوب', body: 'المندوب رفض يستنى العميل يفتح الكرتونة', priority: 'urgent', by: hind }));
+    // شغل الفريق: مهام وموافقات وعطل عام وتأجيل وجدولة
+    at(real - 20 * MIN); const one = (subject) => q('SELECT * FROM tickets WHERE subject LIKE ? ORDER BY id DESC LIMIT 1').get(`%${subject}%`), vip = (n, labels) => q('UPDATE customers SET vip = 1, labels = ? WHERE name = ?').run(JSON.stringify(labels), n);
+    vip('شهد العتيبي', ['عميل دائم']); vip('شركة أفق', ['شركات']); q("UPDATE customers SET labels = '[\"عميل دائم\"]' WHERE name IN ('أمل الحارثي', 'تركي الشهراني')").run();
+    q('UPDATE customers SET fields = json_set(fields, ?, ?, ?, ?) WHERE id = ?').run(`$."f${fCity}"`, 'الرياض', `$."f${fBirth}"`, 'واتساب', shahd);
+    const kS = one('جنب واحد بس شغال'); E.patch(kS, { fields: JSON.stringify({ [fRef]: '4402' }) }); E.task(kS, { title: 'اتأكد من المخزن إن فيه قطعة بديلة', userId: sara, due: real + 3 * HR, by: hind }); E.task(kS, { title: 'راجع الدفعة رقم 118', userId: karim, due: real + 26 * HR, by: sara });
+    const appr = (k, kind, amount, reason, by) => q('INSERT INTO approvals (company_id, ticket_id, kind, amount, reason, by_user, at) VALUES (1,?,?,?,?,?,?)').run(k.id, kind, amount, reason, by, real - 18 * MIN), kH = one('رجّعت الطلب 4390'); appr(kS, 'كوبون تعويض', '80 ر.س', 'دي تاني مشكلة ليها في شهرين', sara); E.event(kS, 'ask:كوبون تعويض', sara); E.notify(1, hind, 'approval', kS.id, 'كوبون تعويض 80 ر.س', sara); appr(kH, 'استرجاع مبلغ', '349 ر.س', 'البنك رجّع الحوالة ومحتاجين نحولها تاني', sara);
+    const inc1 = Number(q('INSERT INTO incidents (company_id, title, note, public, by_user, at) VALUES (1,?,?,1,?,?)').run('الشحن لجدة واقف', 'شركة الشحن بتحل المشكلة، والشحنات هتتحرك بكرة.', hind, real - 3 * HR).lastInsertRowid), kJ = one('واقفة من يومين في جدة'); E.patch(kJ, { incident_id: inc1, status_id: stWh });
+    const kZ = one('أغيّر عنوان التوصيل من الموقع'); E.patch(kZ, { snooze_until: real + 4 * HR, snooze_by: sara });
+    q("INSERT INTO scheduled (company_id, ticket_id, user_id, body, status, send_at, at) VALUES (1,?,?,?,'pending',?,?)").run(one('الضمان لسماعة استوديو').id, sara, 'صباح الخير يا أروى، الضمان بيغطي المشكلة دي. ابعتيلنا رقم الطلب ونرتب الصيانة.', real + 5 * HR, real - 10 * MIN);
+    q('DELETE FROM alerts WHERE at < ?').run(real - 6 * HR); void tBill; void tSale;
     q('UPDATE companies SET settings = json_set(settings, \'$.auto_assign\', json(\'false\'), \'$.rate_on\', json(\'true\')) WHERE id = 1').run();
     void adminId; void gSup;
   });

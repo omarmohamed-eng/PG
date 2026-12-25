@@ -15,7 +15,7 @@ function content(m) {
   return { body: U.text(body, 6000), media };
 }
 
-module.exports = function whatsapp({ q, tx, clock, E, live, secret, fetch: http = globalThis.fetch }) {
+module.exports = function whatsapp({ q, tx, clock, E, live, secret, mail, fetch: http = globalThis.fetch }) {
   const keys = (ch) => JSON.parse(U.unseal(ch.secret, secret));
   function receive(ch, payload) {
     for (const entry of payload.entry || []) for (const { value: v, field } of entry.changes || []) {
@@ -38,11 +38,20 @@ module.exports = function whatsapp({ q, tx, clock, E, live, secret, fetch: http 
   }
   async function deliver(m) {
     const ch = q('SELECT c.* FROM tickets t JOIN channels c ON c.id = t.channel_id WHERE t.id = ?').get(m.ticket_id);
-    const to = q("SELECT i.value FROM tickets t JOIN identities i ON i.customer_id = t.customer_id AND i.kind = 'whatsapp' WHERE t.id = ?").get(m.ticket_id)?.value;
     const done = (delivery, set = {}) => { q('UPDATE messages SET delivery = ?, error = ?, external_id = COALESCE(?, external_id), next_try = ? WHERE id = ?').run(delivery, set.error ?? null, set.ext ?? null, set.next ?? null, m.id); live(m.company_id, { ticket: m.ticket_id }); };
+    if (m.kind === 'out' && ch?.kind === 'email') return ch.active ? mail().deliver(ch, m, done) : done('failed', { error: 'القناة دي موقوفة' });
+    const to = q("SELECT i.value FROM tickets t JOIN identities i ON i.customer_id = t.customer_id AND i.kind = 'whatsapp' WHERE t.id = ?").get(m.ticket_id)?.value;
     if (!to || !ch?.active) return done('failed', { error: 'القناة موقوفة أو العميل من غير رقم' });
     const tpl = m.template && JSON.parse(m.template);
-    const body = { messaging_product: 'whatsapp', to, ...(tpl ? { type: 'template', template: { name: tpl.name, language: { code: tpl.language }, ...(tpl.params.length ? { components: [{ type: 'body', parameters: tpl.params.map((x) => ({ type: 'text', text: x })) }] } : {}) } } : { type: 'text', text: { body: m.body } }) };
+    const info = m.media && JSON.parse(m.media), file = info?.fid && q('SELECT name, mime, data FROM files WHERE id = ? AND company_id = ?').get(info.fid, m.company_id);
+    let up; // الملف بيترفع الأول، ولو الرفع فشل يبقى الرسالة ما اتبعتتش أكيد
+    if (file) try {
+      const form = new FormData(); form.append('messaging_product', 'whatsapp'); form.append('type', file.mime); form.append('file', new Blob([file.data], { type: file.mime }), file.name);
+      const r = await http(`${API}/${ch.address}/media`, { method: 'POST', headers: { Authorization: `Bearer ${keys(ch).token}` }, body: form, signal: AbortSignal.timeout(60e3) }), d = await r.json().catch(() => ({}));
+      if (!d.id) return done('failed', { error: U.text(d.error?.message || 'واتساب رفض الملف', 200) }); up = d.id;
+    } catch { return done('failed', { error: 'الملف ما اترفعش، جرّب تاني' }); }
+    const cap = m.body && m.body !== file?.name ? { caption: m.body.slice(0, 1024) } : {};
+    const body = { messaging_product: 'whatsapp', to, ...(tpl ? { type: 'template', template: { name: tpl.name, language: { code: tpl.language }, ...(tpl.params.length ? { components: [{ type: 'body', parameters: tpl.params.map((x) => ({ type: 'text', text: x })) }] } : {}) } } : file ? { type: info.type, [info.type]: { id: up, ...(info.type === 'audio' ? {} : cap), ...(info.type === 'document' ? { filename: file.name } : {}) } } : { type: 'text', text: { body: m.body } }) };
     let res;
     try {
       const { token } = keys(ch);

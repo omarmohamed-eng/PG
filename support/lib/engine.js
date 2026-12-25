@@ -7,17 +7,40 @@ const DEFAULTS = {
   hours: { tz: 'Asia/Riyadh', always: false, week: { 0: [['09:00', '18:00']], 1: [['09:00', '18:00']], 2: [['09:00', '18:00']], 3: [['09:00', '18:00']], 4: [['09:00', '18:00']], 5: [], 6: [] }, holidays: [] },
   sla: { urgent: { first: 15, next: 15, resolve: 240 }, high: { first: 60, next: 60, resolve: 480 }, normal: { first: 120, next: 120, resolve: 1440 }, low: { first: 480, next: 480, resolve: 2880 } }, // بالدقايق
   reopen_days: 3, close_days: 7, agents_see: 'all', auto_assign: true, rate_text: 'شكراً لتواصلك معنا. قيّم خدمتنا من هنا:', rate_on: true,
+  assign_mode: 'load', rate_question: '', rate_why: ['التأخير في الرد', 'المشكلة ما اتحلتش', 'أسلوب التعامل'],
+  brand: { name: '', color: '#0b5c7a', rail: '#0a3b50', logo: '', cover: '' }, nav: [], status_names: {},
+  chat: { side: 'left', shape: 'round', label: '', title: '', greeting: '', offline: '', phone: 'optional', email: 'hidden', files: true },
+  bot: { on: false, greeting: '', items: [] }, banner: { on: false, text: '', tone: 'info' },
+  breaks: ['بريك', 'غدا', 'صلاة', 'تدريب'], approvals: ['استرجاع مبلغ', 'كوبون تعويض', 'استبدال استثنائي'],
+  scorecard: [{ name: 'فهم المشكلة', weight: 1 }, { name: 'سرعة الرد', weight: 1 }, { name: 'الأسلوب', weight: 1 }, { name: 'الحل كان كامل', weight: 2 }],
+  goals: { first_reply: 30, on_time: 90, rating: 4.5 }, perms: {},
+};
+// كل صلاحية بتتفتح وتتقفل لكل دور، ومسؤول النظام معاه كل حاجة
+const PERMS = {
+  phones: ['agent', 'manager', 'light'], customers_edit: ['agent', 'manager'], bulk: ['agent', 'manager'], merge: ['agent', 'manager'], macros: ['manager'], rules: ['manager'], reports: ['manager'],
+  publish: ['manager'], incidents: ['manager'], approve: ['manager'], quality: ['manager'], export: ['manager'], share_views: ['manager'],
 };
 const ORDER = ['placed', 'shipped', 'delivered', 'exchange', 'refunded', 'cancelled'];
 const LIVE = ['new', 'open', 'pending'];
-const EVENTS = ['created', 'customer_replied', 'agent_replied', 'solved', 'waiting'];
-const FIELDS = ['source', 'priority', 'status', 'group_id', 'assignee_id', 'text', 'tag', 'in_hours'];
+const EVENTS = ['created', 'customer_replied', 'agent_replied', 'solved', 'waiting', 'rated'];
+const FIELDS = ['source', 'priority', 'status', 'group_id', 'assignee_id', 'text', 'tag', 'in_hours', 'type_id', 'vip', 'label', 'rating_low'];
 const OPS = ['is', 'not', 'has', 'has_not'];
-const ACTIONS = ['status', 'priority', 'group_id', 'assignee_id', 'auto_assign', 'tag', 'untag', 'reply', 'note'];
+const ACTIONS = ['status', 'priority', 'group_id', 'assignee_id', 'auto_assign', 'tag', 'untag', 'reply', 'note', 'type_id', 'task', 'notify'];
 
-module.exports = function engine({ q, tx, clock, live = () => {}, publicUrl = '' }) {
+module.exports = function engine({ q, tx, clock, live = () => {}, publicUrl = '', hook = () => {} }) {
   const id = (r) => Number(r.lastInsertRowid);
-  const company = (cid) => { const c = q('SELECT * FROM companies WHERE id = ?').get(cid); c.cfg = { ...DEFAULTS, ...JSON.parse(c.settings) }; return c; };
+  const company = (cid) => { const c = q('SELECT * FROM companies WHERE id = ?').get(cid); const s = JSON.parse(c.settings); c.cfg = { ...DEFAULTS, ...s };
+    for (const k of ['brand', 'chat', 'bot', 'banner', 'goals']) c.cfg[k] = { ...DEFAULTS[k], ...s[k] };
+    return c; };
+  const allowed = (u, perm) => u.role === 'admin' || (company(u.company_id).cfg.perms[u.role] ?? Object.keys(PERMS).filter((k) => PERMS[k].includes(u.role))).includes(perm);
+  // جرس التنبيهات: اللي عمل الحاجة ما بيتنبهش بيها
+  function notify(cid, userId, kind, ticketId, body = '', by = null) {
+    if (!userId || userId === by) return;
+    q('INSERT INTO alerts (company_id, user_id, kind, ticket_id, body, at) VALUES (?,?,?,?,?,?)').run(cid, userId, kind, ticketId, U.text(body, 200), clock());
+    live(cid, { alert: userId });
+  }
+  // مواعيد النوع لو ليه مواعيد خاصة، وإلا مواعيد الأهمية
+  function sla(c, t) { const own = t.type_id && q('SELECT sla FROM types WHERE id = ? AND company_id = ?').get(t.type_id, t.company_id)?.sla; return own ? JSON.parse(own) : c.cfg.sla[t.priority]; }
   const ticket = (tid) => q('SELECT * FROM tickets WHERE id = ?').get(tid);
   const event = (t, body, userId = null) => q("INSERT INTO messages (company_id, ticket_id, kind, user_id, auto, body, at) VALUES (?,?,'event',?,?,?,?)").run(t.company_id, t.id, userId, userId ? 0 : 1, body, clock());
   function patch(t, set) {
@@ -45,38 +68,66 @@ module.exports = function engine({ q, tx, clock, live = () => {}, publicUrl = ''
   const inWait = (t) => ['new', 'open'].includes(t.status);
   function startReplyClock(c, t, from = clock()) { // من أول رسالة مستنية رد، ومش بيتجدد كل ما العميل يكتب
     if (t.waiting_since) return {};
-    const s = c.cfg.sla[t.priority];
+    const s = sla(c, t);
     return { waiting_since: from, reply_due: H.add(from, t.first_reply_at ? s.next : s.first, c.cfg.hours) };
   }
   // المهلة بتقف لما نستنى العميل، وتكمل من مكانها
   const pauseResolve = (c, t) => (t.resolve_due == null ? {} : { resolve_left: t.resolve_due > clock() ? H.between(clock(), t.resolve_due, c.cfg.hours) : 0, resolve_due: null });
-  const resumeResolve = (c, t) => (t.resolve_due != null ? {} : { resolve_due: H.add(clock(), t.resolve_left ?? c.cfg.sla[t.priority].resolve, c.cfg.hours), resolve_left: null });
+  const resumeResolve = (c, t) => (t.resolve_due != null ? {} : { resolve_due: H.add(clock(), t.resolve_left ?? sla(c, t).resolve, c.cfg.hours), resolve_left: null });
 
-  function setPriority(t, priority, by) {
-    if (t.priority === priority) return;
-    const c = company(t.company_id), s = c.cfg.sla[priority], set = { priority };
+  function retime(t, set) { // الأهمية أو النوع اتغير، فالمواعيد بتتحسب من تاني
+    const c = company(t.company_id), old = sla(c, t), s = sla(c, { ...t, ...set });
     if (t.waiting_since) set.reply_due = H.add(t.waiting_since, t.first_reply_at ? s.next : s.first, c.cfg.hours);
     // الوقت اللي اتحسب فعلاً بيفضل محسوب، والفرق بين المهلتين هو اللي بيتغير
     if (LIVE.includes(t.status)) {
       const left = t.resolve_due == null ? t.resolve_left ?? 0 : t.resolve_due > clock() ? H.between(clock(), t.resolve_due, c.cfg.hours) : -H.between(t.resolve_due, clock(), c.cfg.hours);
-      const now = left + s.resolve - c.cfg.sla[t.priority].resolve;
+      const now = left + s.resolve - old.resolve;
       if (t.resolve_due == null) set.resolve_left = Math.max(0, now); else set.resolve_due = now > 0 ? H.add(clock(), now, c.cfg.hours) : clock();
     }
-    patch(t, set); event(t, `priority:${priority}`, by);
+    return set;
   }
-  function setStatus(t, status, by, { quiet } = {}) {
-    if (t.status === status) return;
+  function setPriority(t, priority, by) { if (t.priority === priority) return; patch(t, retime(t, { priority })); event(t, `priority:${priority}`, by); }
+  function setType(t, typeId, by) {
+    if (t.type_id === typeId) return;
+    const y = typeId && q('SELECT * FROM types WHERE id = ? AND company_id = ?').get(typeId, t.company_id);
+    if (typeId && !y) throw bad('النوع مش موجود');
+    patch(t, retime(t, { type_id: typeId })); event(t, `type:${y?.name || ''}`, by);
+    if (y?.group_id && !t.group_id) setGroup(t, y.group_id, by);
+  }
+  // الخانات المطلوبة لنوع التذكرة، ولو من غير نوع يبقى الخانات اللي مش مربوطة بأي نوع
+  function fieldsOf(t) {
+    const all = q("SELECT * FROM fields WHERE company_id = ? AND target = 'ticket' ORDER BY position, id").all(t.company_id), types = q('SELECT id, fields FROM types WHERE company_id = ?').all(t.company_id), used = new Set(types.flatMap((y) => JSON.parse(y.fields))), mine = JSON.parse(types.find((y) => y.id === t.type_id)?.fields || '[]');
+    return all.filter((f) => mine.includes(f.id) || !used.has(f.id));
+  }
+  function checkFields(cid, target, input, old = {}) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw bad('البيانات غير صحيحة');
+    const out = { ...old };
+    for (const [k, raw] of Object.entries(input)) {
+      const f = q('SELECT * FROM fields WHERE id = ? AND company_id = ? AND target = ?').get(Number(k) || 0, cid, target); if (!f) throw bad('الخانة مش موجودة');
+      let v = f.kind === 'check' ? !!raw : U.text(raw, 500);
+      if (v === '' || v === false) { delete out[f.id]; continue; }
+      if (f.kind === 'number') { v = Number(U.digits(v)); if (!Number.isFinite(v)) throw bad(`"${f.name}" لازم يكون رقم`); }
+      if (f.kind === 'date' && !(/^\d{4}-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(v)))) throw bad(`"${f.name}" لازم يكون تاريخ`);
+      if (f.kind === 'select' && !JSON.parse(f.options).includes(v)) throw bad(`اختار من قايمة "${f.name}"`);
+      out[f.id] = v;
+    }
+    return out;
+  }
+  function setStatus(t, status, by, { quiet, statusId = null } = {}) {
+    if (statusId) { const x = q('SELECT * FROM statuses WHERE id = ? AND company_id = ?').get(statusId, t.company_id); if (!x) throw bad('الحالة مش موجودة'); status = x.base; }
+    if (t.status === status) { if ((t.status_id ?? null) !== statusId && !t.merged_into && t.status !== 'closed') { patch(t, { status_id: statusId }); event(t, statusId ? `state:${q('SELECT name FROM statuses WHERE id = ?').get(statusId).name}` : `status:${status}`, by); } return; }
     if (t.merged_into) throw bad('التذكرة دي اتدمجت في تذكرة تانية');
     if (t.status === 'closed') throw bad('التذكرة اتقفلت، افتح تذكرة جديدة');
-    const c = company(t.company_id), set = { status, status_at: clock() }, was = t.status;
+    if (status === 'solved' && by) { const has = JSON.parse(t.fields), miss = fieldsOf(t).filter((f) => f.required && has[f.id] === undefined); if (miss.length) throw bad(`كمّل قبل الحل: ${miss.map((f) => f.name).join('، ')}`); }
+    const c = company(t.company_id), set = { status, status_id: statusId, status_at: clock(), snooze_until: null, snooze_by: null }, was = t.status;
     if (status === 'open' || status === 'new') Object.assign(set, resumeResolve(c, t));
     else Object.assign(set, pauseResolve(c, t), { waiting_since: null, reply_due: null });
     if (status === 'solved') { set.solved_at = clock(); set.rate_token = t.rate_token || U.token(16); }
     if (was === 'solved' && LIVE.includes(status)) { set.solved_at = null; set.reopened = t.reopened + 1; }
-    patch(t, set); event(t, `status:${status}`, by);
+    patch(t, set); event(t, statusId ? `state:${q('SELECT name FROM statuses WHERE id = ?').get(statusId).name}` : `status:${status}`, by);
     if (status === 'solved' && !quiet) {
       if (c.cfg.rate_on && !t.rating && publicUrl && canSend(t)) send(t, { body: `${c.cfg.rate_text}\n${publicUrl}/rate/${t.rate_token}`, auto: true });
-      fire('solved', t);
+      fire('solved', t); hook(t.company_id, 'ticket.solved', t);
     }
   }
 
@@ -88,7 +139,7 @@ module.exports = function engine({ q, tx, clock, live = () => {}, publicUrl = ''
       if (!u || u.role === 'light') throw bad('اختار موظف بيرد على العملاء');
     }
     patch(t, { assignee_id: userId }); event(t, `assignee:${userId ?? ''}`, by);
-    if (userId) q('UPDATE users SET last_assigned = ? WHERE id = ?').run(clock(), userId);
+    if (userId) { q('UPDATE users SET last_assigned = ? WHERE id = ?').run(clock(), userId); notify(t.company_id, userId, 'assigned', t.id, t.subject, by); }
   }
   function setGroup(t, groupId, by) {
     if (t.group_id === groupId) return;
@@ -103,7 +154,8 @@ module.exports = function engine({ q, tx, clock, live = () => {}, publicUrl = ''
       WHERE u.company_id = ? AND u.active = 1 AND u.available = 1 AND u.role IN ('agent','manager') AND (? IS NULL OR EXISTS (SELECT 1 FROM members m WHERE m.user_id = u.id AND m.group_id = ?))`).all(t.company_id, t.group_id, t.group_id);
     const skillsUsed = new Set(staff.flatMap((u) => JSON.parse(u.skills))), needs = tags.filter((x) => skillsUsed.has(x));
     const free = staff.filter((u) => u.load < u.capacity && needs.every((n) => JSON.parse(u.skills).includes(n)));
-    free.sort((a, b) => a.load / a.capacity - b.load / b.capacity || a.last_assigned - b.last_assigned || a.id - b.id);
+    const turn = company(t.company_id).cfg.assign_mode === 'turn'; // بالدور: اللي بقاله أكتر من غير تذكرة
+    free.sort((a, b) => (turn ? a.last_assigned - b.last_assigned || a.id - b.id : 0) || a.load / a.capacity - b.load / b.capacity || a.last_assigned - b.last_assigned || a.id - b.id);
     if (free[0]) assign(t, free[0].id, null);
     return !!free[0];
   }
@@ -111,62 +163,84 @@ module.exports = function engine({ q, tx, clock, live = () => {}, publicUrl = ''
   // ---------- الرسايل ----------
   const windowOpen = (t) => t.source !== 'whatsapp' || (t.last_in_at && clock() < t.last_in_at + WINDOW);
   const canSend = (t) => !!t.channel_id && windowOpen(t) && !!q('SELECT 1 FROM channels WHERE id = ? AND active = 1').get(t.channel_id);
-  function send(t, { body, userId = null, auto = false, template = null }) {
-    const m = id(q("INSERT INTO messages (company_id, ticket_id, kind, user_id, auto, body, template, delivery, next_try, at) VALUES (?,?,'out',?,?,?,?,?,?,?)")
-      .run(t.company_id, t.id, userId, auto ? 1 : 0, body, template && JSON.stringify(template), t.source === 'whatsapp' ? 'queued' : t.source === 'web' ? 'sent' : null, clock(), clock()));
+  function send(t, { body, userId = null, auto = false, template = null, media = null }) {
+    const m = id(q("INSERT INTO messages (company_id, ticket_id, kind, user_id, auto, body, template, media, delivery, next_try, at) VALUES (?,?,'out',?,?,?,?,?,?,?,?)")
+      .run(t.company_id, t.id, userId, auto ? 1 : 0, body, template && JSON.stringify(template), media && JSON.stringify(media), ['whatsapp', 'email'].includes(t.source) ? 'queued' : t.source === 'web' ? 'sent' : null, clock(), clock()));
     live(t.company_id, { ticket: t.id });
     return m;
   }
-  function reply(t, { body, user, template, status }) {
+  function reply(t, { body, user, template, status, statusId, media }) {
     if (t.merged_into) throw bad('التذكرة دي اتدمجت في تذكرة تانية');
     if (t.status === 'closed') throw bad('التذكرة اتقفلت، افتح تذكرة جديدة');
     if (!t.channel_id) throw bad('التذكرة دي مش مربوطة بقناة ترد عليها، سجّل اللي حصل كملاحظة');
     if (!q('SELECT 1 FROM channels WHERE id = ? AND active = 1').get(t.channel_id)) throw bad('القناة دي موقوفة');
     if (t.source !== 'whatsapp' && template) throw bad('القوالب لواتساب بس');
     if (!template && !windowOpen(t)) throw new HttpError(409, 'عدّى 24 ساعة على آخر رسالة من العميل، واتساب بيسمح بقالب معتمد بس');
-    const c = company(t.company_id), m = send(t, { body, userId: user.id, template });
+    const c = company(t.company_id), m = send(t, { body, userId: user.id, template, media });
     const set = { waiting_since: null, reply_due: null };
     if (!t.first_reply_at) { set.first_reply_at = clock(); set.first_reply_min = H.between(t.created_at, clock(), c.cfg.hours); }
     if (t.reply_due && clock() > t.reply_due) set.reply_late = 1;
     patch(t, set);
     if (!t.assignee_id && user.role !== 'light') assign(t, user.id, user.id);
-    if (status) setStatus(t, status, user.id); else if (t.status === 'new' || t.status === 'solved') setStatus(t, 'open', user.id);
+    if (statusId) setStatus(t, null, user.id, { statusId }); else if (status) setStatus(t, status, user.id); else if (t.status === 'new' || t.status === 'solved') setStatus(t, 'open', user.id);
     fire('agent_replied', t, body);
     return m;
   }
   function note(t, body, userId = null) {
     const m = id(q("INSERT INTO messages (company_id, ticket_id, kind, user_id, auto, body, at) VALUES (?,?,'note',?,?,?,?)").run(t.company_id, t.id, userId, userId ? 0 : 1, body, clock()));
-    patch(t, {}); return m;
+    patch(t, {});
+    // @الاسم في الملاحظة بينبه صاحبه
+    if (body.includes('@')) { const people = q('SELECT id, name FROM users WHERE company_id = ? AND active = 1').all(t.company_id), first = (n) => n.split(' ')[0];
+      for (const u of people) if (body.includes(`@${u.name}`) || (body.includes(`@${first(u.name)}`) && people.filter((x) => first(x.name) === first(u.name)).length === 1)) notify(t.company_id, u.id, 'mention', t.id, body, userId); }
+    return m;
   }
-  function create(cid, { customerId, source, channelId = null, subject, body, priority = 'normal', groupId = null, assigneeId = null, tags = [], by = null, externalId = null, media = null, at = clock() }) {
+  function task(t, { title, userId = null, due = null, by = null }) {
+    if (userId && !q('SELECT 1 FROM users WHERE id = ? AND company_id = ? AND active = 1').get(userId, t.company_id)) throw bad('الموظف مش موجود');
+    const k = id(q('INSERT INTO tasks (company_id, ticket_id, title, user_id, due_at, by_user, at) VALUES (?,?,?,?,?,?,?)').run(t.company_id, t.id, U.need(title, 'اكتب المهمة', 200), userId, due, by, clock()));
+    notify(t.company_id, userId, 'task', t.id, title, by); live(t.company_id, { ticket: t.id }); return k;
+  }
+  function create(cid, { customerId, source, channelId = null, subject, body, priority = 'normal', groupId = null, assigneeId = null, tags = [], by = null, externalId = null, media = null, typeId = null, fields = {}, replyTo = null, at = clock() }) {
     const c = company(cid), number = c.next_number, now = clock();
     q('UPDATE companies SET next_number = next_number + 1 WHERE id = ?').run(cid);
-    const t = ticket(id(q('INSERT INTO tickets (company_id, number, subject, customer_id, source, channel_id, priority, tags, last_in_at, status_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
-      .run(cid, number, U.text(subject || U.text(body, 400).replace(/^(السلام عليكم( ورحمة الله( وبركاته)?)?|مرحبا|أهلا[ًا]?|اهلا|هاي|هلا)[،,.!\s]+/, ''), 120) || 'محادثة جديدة', customerId, source, channelId, priority, JSON.stringify(tags), at, now, now, now)));
+    const t = ticket(id(q('INSERT INTO tickets (company_id, number, subject, customer_id, source, channel_id, priority, tags, last_in_at, status_at, created_at, updated_at, fields, reply_to) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(cid, number, U.text(subject || U.text(body, 400).replace(/^(السلام عليكم( ورحمة الله( وبركاته)?)?|مرحبا|أهلا[ًا]?|اهلا|هاي|هلا)[،,.!\s]+/, ''), 120) || 'محادثة جديدة', customerId, source, channelId, priority, JSON.stringify(tags), at, now, now, now, JSON.stringify(fields), replyTo)));
     q("INSERT INTO messages (company_id, ticket_id, kind, user_id, body, media, external_id, at) VALUES (?,?,'in',?,?,?,?,?)").run(cid, t.id, by, body, media && JSON.stringify(media), externalId, at);
     patch(t, { ...(channelId ? startReplyClock(c, t, now) : {}), ...resumeResolve(c, t) }); // المكالمة ما ليهاش رد مكتوب، ليها ميعاد حل بس
     if (groupId) setGroup(t, groupId, by);
+    if (typeId) setType(t, typeId, by);
     if (assigneeId) assign(t, assigneeId, by);
-    fire('created', t, body);
+    fire('created', t, body); hook(cid, 'ticket.created', t);
     if (!t.assignee_id && c.cfg.auto_assign && LIVE.includes(t.status)) autoAssign(t);
     return t;
   }
   // رسالة من العميل: تكمل تذكرته المفتوحة على نفس القناة، أو ترجّع المحلولة قريب، أو تفتح جديدة
-  function incoming(cid, { customerId, source, channelId, body, externalId = null, media = null, at = clock() }) {
+  function incoming(cid, { customerId, source, channelId, body, externalId = null, media = null, subject, threadId, fresh, typeId, groupId, fields, replyTo = null, at = clock() }) {
     return tx(() => {
+      if (q('SELECT blocked FROM customers WHERE id = ?').get(customerId)?.blocked) return null;
       if (externalId && q('SELECT 1 FROM messages WHERE company_id = ? AND external_id = ?').get(cid, externalId)) return null;
       const c = company(cid);
-      const t = q(`SELECT * FROM tickets WHERE company_id = ? AND customer_id = ? AND source = ? AND channel_id = ? AND merged_into IS NULL
+      // الإيميل: كل موضوع تذكرة، والرد على موضوع قديم يكمل تذكرته
+      const t = (threadId || !fresh) && q(`SELECT * FROM tickets WHERE company_id = ? AND customer_id = ? AND source = ? AND channel_id = ? AND merged_into IS NULL ${threadId ? `AND id = ${Number(threadId)}` : ''}
         AND (status IN ('new','open','pending') OR (status = 'solved' AND solved_at > ?)) ORDER BY id DESC LIMIT 1`).get(cid, customerId, source, channelId, clock() - c.cfg.reopen_days * DAY);
-      if (!t) return create(cid, { customerId, source, channelId, body, externalId, media, at });
+      if (!t) return create(cid, { customerId, source, channelId, subject, body, externalId, media, typeId, groupId, fields, replyTo, at });
       q("INSERT INTO messages (company_id, ticket_id, kind, body, media, external_id, at) VALUES (?,?,'in',?,?,?,?)").run(cid, t.id, body, media && JSON.stringify(media), externalId, at);
       if (!inWait(t)) setStatus(t, 'open', null);
-      patch(t, { last_in_at: Math.max(at, t.last_in_at || 0), ...startReplyClock(c, t) });
+      if (t.snooze_until) wake(t);
+      for (const s of q("SELECT * FROM scheduled WHERE ticket_id = ? AND state = 'waiting'").all(t.id)) { q("UPDATE scheduled SET state = 'cancelled' WHERE id = ?").run(s.id); notify(cid, s.user_id, 'unscheduled', t.id, s.body); } // العميل كتب حاجة جديدة، فالرد المتجدول ممكن يبقى غلط
+      patch(t, { last_in_at: Math.max(at, t.last_in_at || 0), ...startReplyClock(c, t), ...(replyTo ? { reply_to: replyTo } : {}) });
       if (t.assignee_id && !q('SELECT 1 FROM users WHERE id = ? AND active = 1').get(t.assignee_id)) assign(t, null, null);
-      fire('customer_replied', t, body);
+      if (t.assignee_id) notify(cid, t.assignee_id, 'reply', t.id, body);
+      fire('customer_replied', t, body); hook(cid, 'ticket.customer_replied', t);
       if (!t.assignee_id && c.cfg.auto_assign && inWait(t)) autoAssign(t);
       return t;
     });
+  }
+  function wake(t) { const who = t.snooze_by; patch(t, { snooze_until: null, snooze_by: null }); event(t, 'awake'); notify(t.company_id, who, 'awake', t.id, t.subject); }
+  function mergeCustomers(from, into) { // نفس الشخص كلمنا من واتساب ومن الموقع
+    if (from.id === into.id) throw bad('اختار عميل تاني');
+    for (const table of ['tickets', 'orders', 'identities', 'web_visitors']) q(`UPDATE ${table} SET customer_id = ? WHERE customer_id = ?`).run(into.id, from.id);
+    q('UPDATE customers SET fields = ?, labels = ?, note = ?, vip = ?, created_at = ? WHERE id = ?').run(JSON.stringify({ ...JSON.parse(from.fields), ...JSON.parse(into.fields) }), JSON.stringify([...new Set([...JSON.parse(into.labels), ...JSON.parse(from.labels)])]), [into.note, from.note].filter(Boolean).join('\n').slice(0, 1000), into.vip || from.vip, Math.min(into.created_at, from.created_at), into.id);
+    q('DELETE FROM customers WHERE id = ?').run(from.id); reindex(into.id);
   }
   function merge(from, into, by) {
     if (from.id === into.id) throw bad('اختار تذكرة تانية');
@@ -175,12 +249,14 @@ module.exports = function engine({ q, tx, clock, live = () => {}, publicUrl = ''
     if (from.merged_into || into.merged_into || from.status === 'closed' || into.status === 'closed') throw bad('واحدة من التذكرتين مقفولة');
     const c = company(into.company_id);
     q("UPDATE messages SET ticket_id = ? WHERE ticket_id = ? AND kind != 'event'").run(into.id, from.id);
+    q('UPDATE tasks SET ticket_id = ? WHERE ticket_id = ?').run(into.id, from.id); q('UPDATE approvals SET ticket_id = ? WHERE ticket_id = ?').run(into.id, from.id); q('UPDATE files SET ticket_id = ? WHERE ticket_id = ?').run(into.id, from.id); q('UPDATE scheduled SET ticket_id = ? WHERE ticket_id = ?').run(into.id, from.id);
+    patch(into, { fields: JSON.stringify({ ...JSON.parse(from.fields), ...JSON.parse(into.fields) }) });
     const tags = [...new Set([...JSON.parse(into.tags), ...JSON.parse(from.tags)])];
     const waiting = from.waiting_since || into.waiting_since;
     if (waiting && !inWait(into)) setStatus(into, 'open', by);
     patch(into, { tags: JSON.stringify(tags), last_in_at: Math.max(from.last_in_at || 0, into.last_in_at || 0) || null });
     if (waiting) {
-      const start = Math.min(from.waiting_since || Infinity, into.waiting_since || Infinity), s = c.cfg.sla[into.priority];
+      const start = Math.min(from.waiting_since || Infinity, into.waiting_since || Infinity), s = sla(c, into);
       patch(into, { waiting_since: start, reply_due: H.add(start, into.first_reply_at ? s.next : s.first, c.cfg.hours) });
     }
     setStatus(from, 'closed', by, { quiet: true });
@@ -194,6 +270,9 @@ module.exports = function engine({ q, tx, clock, live = () => {}, publicUrl = ''
       if (field === 'text') hit = [].concat(value).some((v) => U.norm(`${t.subject} ${body || ''}`).includes(U.norm(v)));
       else if (field === 'tag') hit = JSON.parse(t.tags).some((x) => [].concat(value).includes(x));
       else if (field === 'in_hours') hit = H.isOpen(clock(), company(t.company_id).cfg.hours) === (value === true);
+      else if (field === 'vip') hit = !!q('SELECT vip FROM customers WHERE id = ?').get(t.customer_id).vip === (value === true);
+      else if (field === 'label') hit = JSON.parse(q('SELECT labels FROM customers WHERE id = ?').get(t.customer_id).labels).some((x) => [].concat(value).includes(x));
+      else if (field === 'rating_low') hit = (t.rating != null && t.rating <= 3) === (value === true);
       else hit = [].concat(value).some((v) => (v ?? null) === (t[field] ?? null));
       return op === 'is' || op === 'has' ? hit : !hit;
     });
@@ -208,6 +287,9 @@ module.exports = function engine({ q, tx, clock, live = () => {}, publicUrl = ''
     else if (name === 'tag') { if (!tags.includes(value)) patch(t, { tags: JSON.stringify([...tags, value]) }); }
     else if (name === 'untag') patch(t, { tags: JSON.stringify(tags.filter((x) => x !== value)) });
     else if (name === 'note') note(t, value, by);
+    else if (name === 'type_id') setType(t, value, by);
+    else if (name === 'task') task(t, { title: value, userId: t.assignee_id, by });
+    else if (name === 'notify') notify(t.company_id, value, 'rule', t.id, t.subject);
     else if (name === 'reply') {
       // رد آلي واحد في الساعة للتذكرة، عشان ما نتبادلش رسايل مع رد آلي عند العميل
       const recent = q("SELECT 1 FROM messages WHERE ticket_id = ? AND kind = 'out' AND auto = 1 AND at > ?").get(t.id, clock() - 36e5);
@@ -237,7 +319,9 @@ module.exports = function engine({ q, tx, clock, live = () => {}, publicUrl = ''
       else if (name === 'priority') U.oneOf(value, Object.keys(DEFAULTS.sla));
       else if (name === 'group_id') { if (!q('SELECT 1 FROM groups WHERE id = ? AND company_id = ?').get(Number(value) || 0, cid)) throw bad('الفريق مش موجود'); value = Number(value); }
       else if (name === 'assignee_id') { if (!q("SELECT 1 FROM users WHERE id = ? AND company_id = ? AND active = 1 AND role != 'light'").get(Number(value) || 0, cid)) throw bad('الموظف مش موجود'); value = Number(value); }
-      else value = U.need(value, 'اكتب النص', name === 'reply' || name === 'note' ? 3000 : 40);
+      else if (name === 'type_id') { if (!q('SELECT 1 FROM types WHERE id = ? AND company_id = ?').get(Number(value) || 0, cid)) throw bad('النوع مش موجود'); value = Number(value); }
+      else if (name === 'notify') { if (!q('SELECT 1 FROM users WHERE id = ? AND company_id = ? AND active = 1').get(Number(value) || 0, cid)) throw bad('الموظف مش موجود'); value = Number(value); }
+      else value = U.need(value, 'اكتب النص', name === 'reply' || name === 'note' ? 3000 : name === 'task' ? 200 : 40);
       return { do: name, value };
     });
   }
@@ -258,9 +342,16 @@ module.exports = function engine({ q, tx, clock, live = () => {}, publicUrl = ''
       const now = clock();
       for (const t of q("SELECT * FROM tickets WHERE status IN ('new','open') AND ((reply_late = 0 AND reply_due < ?) OR (resolve_late = 0 AND resolve_due < ?))").all(now, now)) {
         const set = {};
-        if (!t.reply_late && t.reply_due && t.reply_due < now) { set.reply_late = 1; event(t, 'late:reply'); }
+        if (!t.reply_late && t.reply_due && t.reply_due < now) { set.reply_late = 1; event(t, 'late:reply'); notify(t.company_id, t.assignee_id, 'late', t.id, t.subject); }
         if (!t.resolve_late && t.resolve_due && t.resolve_due < now) { set.resolve_late = 1; event(t, 'late:resolve'); }
         patch(t, set);
+      }
+      for (const t of q('SELECT * FROM tickets WHERE snooze_until <= ?').all(now)) wake(t);
+      for (const k of q('SELECT * FROM tasks WHERE done_at IS NULL AND warned = 0 AND due_at <= ?').all(now)) { q('UPDATE tasks SET warned = 1 WHERE id = ?').run(k.id); notify(k.company_id, k.user_id, 'task_due', k.ticket_id, k.title); }
+      for (const s of q("SELECT * FROM scheduled WHERE state = 'waiting' AND send_at <= ?").all(now)) {
+        const u = q('SELECT * FROM users WHERE id = ? AND active = 1').get(s.user_id);
+        try { if (!u) throw bad('الموظف مش موجود'); reply(ticket(s.ticket_id), { body: s.body, user: u, status: s.status }); q("UPDATE scheduled SET state = 'sent' WHERE id = ?").run(s.id); }
+        catch (x) { if (!(x instanceof HttpError)) throw x; q("UPDATE scheduled SET state = 'failed' WHERE id = ?").run(s.id); notify(s.company_id, s.user_id, 'schedule_failed', s.ticket_id, x.message); }
       }
       // "فضلت على حالها كذا": مرة واحدة لكل قاعدة في كل حالة
       depth++;
@@ -308,6 +399,6 @@ module.exports = function engine({ q, tx, clock, live = () => {}, publicUrl = ''
     q("UPDATE orders SET status = 'exchange' WHERE id = ?").run(o.id);
     note(t, `بدأ استبدال الطلب ${o.ref}: ${o.title}`, by); act(t, { do: 'tag', value: 'استبدال' }, by);
   }
-  return { order, exchange, company, ticket, customer, reindex, incoming, create, reply, note, merge, setStatus, setPriority, setGroup, assign, autoAssign, act, checkActions, checkRule, tick, suggest, canSend, windowOpen, patch, event };
+  return { allowed, notify, setType, fieldsOf, checkFields, task, wake, mergeCustomers, fire, send, order, exchange, company, ticket, customer, reindex, incoming, create, reply, note, merge, setStatus, setPriority, setGroup, assign, autoAssign, act, checkActions, checkRule, tick, suggest, canSend, windowOpen, patch, event };
 };
-module.exports.DEFAULTS = DEFAULTS;
+module.exports.DEFAULTS = DEFAULTS; module.exports.PERMS = PERMS;
