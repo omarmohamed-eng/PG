@@ -9,7 +9,7 @@ import { addRefs, bump, knowPeople, loadDb, local, nameOf, on, oops, putPage, S,
 import { ask, cx, drag, Face, Faces, Grow, Ib, keys, Loading, menu, onPhone, PIcon, pop, popOpen, Safe, Seg, Sw, touch, useSize, winOpen, type Item, MenuOf } from './ui.tsx'
 import { closeDoc, openDoc, presence, unwatch, watch } from './live.ts'
 import { go, leaving, openPage, pagePath, setQuery, useRoute } from './route.ts'
-import { copyLink, dup, fresh, mayEdit, mayFull, movePop, setPage, setTitle, spaceIcon, star, trash } from './actions.tsx'
+import { copyLink, dup, fresh, mayEdit, mayFull, movePop, setPage, setTitle, spaceIcon, star, trash, pageDir } from './actions.tsx'
 import { CoverPick, coverStyle, pickIcon, randomCover } from './pickers.tsx'
 import { look } from './look.ts'
 import { EMBED, SITE, texts as texts0 } from './sitecfg.ts'
@@ -22,7 +22,7 @@ import { CommentsPanel, loadThreads, Marks, openThread, PageTalk, threadsOf } fr
 import { Body } from './editor/body.tsx'
 import { headings, jump, useEd } from './editor/blocks.tsx'
 import { caretIn, fromJ, isText, kidsOf, lineOf, newBlk, toTitle } from './editor/pm.ts'
-import { dirOf, type Ed } from './editor/ed.ts'
+import type { Ed } from './editor/ed.ts'
 import { marquee } from './editor/handle.tsx'
 import { mdBlocks, texts } from './editor/clip.ts'
 import { DbFull } from './db/index.tsx'
@@ -66,15 +66,17 @@ export function PageScreen({ id }: { id: string }) {
     const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.shiftKey && keyOf(e) === 'u' && p?.parent) { e.preventDefault(); go(pagePath(p.parent)) } }
     addEventListener('keydown', k); return () => removeEventListener('keydown', k)
   }, [p?.parent])
-  return <div className="pv"><View id={id} thread={r.thread} hash={r.hash} view={r.view} />{r.peek && r.peek !== id && <Peek key={r.peek} id={r.peek} mode={r.mode === 'center' ? 'center' : 'side'} />}</div>
+  return <div className="pv"><View id={id} thread={r.thread} hash={r.hash} view={r.view} beside={!!r.peek && r.peek !== id && r.mode !== 'center'} />{r.peek && r.peek !== id && <Peek key={r.peek} id={r.peek} mode={r.mode === 'center' ? 'center' : 'side'} />}</div>
 }
 
 const spots = new Map<string, number>()
-function View({ id, peek, thread, hash, view, bar }: { id: string; peek?: boolean; thread?: string; hash?: string; view?: string; bar?: ReactNode }) {
+function View({ id, peek, beside, thread, hash, view, bar }: { id: string; peek?: boolean; /** Another page is open next to it. */ beside?: boolean; thread?: string; hash?: string; view?: string; bar?: ReactNode }) {
   const { o, p, err, load } = usePage(id, peek)
   useT('look')
-  const [ed, setEd] = useState<Ed | null>(null), [panel, setP] = useState<Panel>(() => (peek || touch ? '' : local<Panel>('panel', ''))), [talk, setTalk] = useState(false)
-  const sc = useRef<HTMLDivElement>(null)
+  const [ed, setEd] = useState<Ed | null>(null), [panel, setP] = useState<Panel>(() => (peek || touch || EMBED || SITE ? '' : local<Panel>('panel', ''))), [talk, setTalk] = useState(false)
+  const sc = useRef<HTMLDivElement>(null), put = useRef<Panel>('')
+  // The side panel makes room for a page opened next to this one, and comes back after it.
+  useLayoutEffect(() => { if (!beside) return; setP((x) => { put.current = x; return '' }); return () => setP((x) => x || put.current) }, [beside])
   const setPanel = (x: Panel) => { setP(x); if (!peek) setLocal('panel', x || null) }
   useEffect(() => { if (peek) return; const f = () => setPanel('ai'); addEventListener('ai-open', f); return () => removeEventListener('ai-open', f) }, [])
   const db = p && o?.db ? p.parent! : null
@@ -103,7 +105,7 @@ function View({ id, peek, thread, hash, view, bar }: { id: string; peek?: boolea
   const may = mayEdit(p) && !lock && !bin, head = may && (p.kind !== 'db' || atLeast(p.level, 'edit'))
   const talkOk = atLeast(p.level, 'comment') && !!S.me?.id && !bin
   const isDb = p.kind === 'db'
-  const dir = p.opt.dir === 'rtl' || p.opt.dir === 'ltr' ? p.opt.dir : p.rtl ? 'rtl' : dirOf(p.title) || (rtl() ? 'rtl' : 'ltr')
+  const dir = pageDir(p.title, p)
   const tail = () => {
     if (!ed || !may) return
     const l = ed.state.doc.lastChild!
@@ -322,7 +324,7 @@ function Chips({ p, o }: { p: PageMeta; o: Open }) {
   if (p.empty && !back && !p.verify) return null
   const by = p.eb || p.cb
   return <div className="p-chips">
-    {p.opt.backlinks !== 'open' && !!back && <button className="chip" onClick={(e) => pop(e.currentTarget, (close) => <Backlinks id={p.id} close={close} />, { w: 340 })}><CornerUpRight size={14} />{count(back, ['صفحة بتشاور هنا', 'صفحتين بيشاوروا هنا', 'صفحات بتشاور هنا', 'صفحة بتشاور هنا'], ['backlink', 'backlinks'])}</button>}
+    {p.opt.backlinks !== 'open' && !!back && <button className="chip" onClick={(e) => pop(e.currentTarget, (close) => <Backlinks id={p.id} close={close} />, { w: 340 })}><CornerUpRight size={14} /><bdi>{count(back, ['صفحة بتشاور هنا', 'صفحتين بيشاوروا هنا', 'صفحات بتشاور هنا', 'صفحة بتشاور هنا'], ['backlink', 'backlinks'])}</bdi></button>}
     {by && S.people.has(by) && <span className="chip in-dt"><Face id={by} s={18} tip={false} /><span className="ell" dir="auto">{nameOf(by)}</span></span>}
     <span className="chip in-dt" title={when(p.et)}><Clock size={14} />{L('اتعدلت ', 'Edited ') + ago(p.et)}</span>
     {p.opt.backlinks === 'open' && !!back && <div className="p-back"><Backlinks id={p.id} close={() => {}} /></div>}

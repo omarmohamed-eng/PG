@@ -3,12 +3,16 @@ import { ArrowUpRight, Copy, CornerUpRight, Link2, Lock, PencilLine, Star, StarO
 import type { ReactNode } from 'react'
 import type { PageMeta } from '../../shared/types.ts'
 import { atLeast } from '../../shared/types.ts'
+import { dirOf } from '../../shared/schema.ts'
 import { call, copyText } from './api.ts'
-import { L } from './i18n.ts'
+import { L, rtl } from './i18n.ts'
 import { bump, did, isGuest, putPage, refOf, S, toast, tryIt, typed, UNTITLED, type SpaceOut } from './store.ts'
 import { go, openPage, pagePath, parse } from './route.ts'
 import { pop, PIcon, type Anchor, type Item } from './ui.tsx'
 import { PagePick, pickIcon } from './pickers.tsx'
+
+/** Which way a page runs: as its owner set it, or by its columns or its title, or like the menus. */
+export const pageDir = (title: string, p?: PageMeta | null) => (p?.opt.dir === 'rtl' || p?.opt.dir === 'ltr' ? p.opt.dir : p?.rtl ? 'rtl' : dirOf(title) || (rtl() ? 'rtl' : 'ltr'))
 
 export type Where = { parent?: string; space?: string; ws?: string; before?: string; after?: string; top?: boolean }
 export const urlOf = (id: string, o: { view?: string; block?: string } = {}) => location.origin + pagePath(id, o)

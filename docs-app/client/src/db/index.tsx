@@ -48,18 +48,18 @@ function Source({ ed, id }: { ed: Ed; id: string; open: boolean }) {
   }
   const fresh = async () => { setBusy(true); const p = await tryIt(call('page.create', { parent: ed.id, kind: 'db', view: 'table', inline: true, block: false })); if (p) { putPage(p); freshDb.id = p.id; put({ db: p.id, link: false }) } setBusy(false) }
   if (!ed.o.edit) return null
-  return <div className="dbsrc"><b>{L('اعرض بيانات من أي جدول؟', 'Which database should this show?')}</b>{busy ? <Loading /> : <PagePick kind="db" close={() => {}} pick={use} place={L('ابحث عن جدول', 'Search databases')} extra={() => [{ text: L('جدول جديد فاضي', 'New empty database'), icon: <Plus size={17} />, f: fresh }]} />}</div>
+  return <div className="dbsrc"><b><bdi>{L('اعرض بيانات من أي جدول؟', 'Which database should this show?')}</bdi></b>{busy ? <Loading /> : <PagePick kind="db" close={() => {}} pick={use} place={L('ابحث عن جدول', 'Search databases')} extra={() => [{ text: L('جدول جديد فاضي', 'New empty database'), icon: <Plus size={17} />, f: fresh }]} />}</div>
 }
 
 interface BoxO { db: string; owner: string; page: string; view?: string; full?: boolean; mayPage?: boolean; ed?: Ed; block?: string; link?: boolean }
 function DbBox(o: BoxO) {
   const { d, views, err, n } = useDb(o.db, o.owner)
   const tabs = (views || []).filter((v) => !v.dash)
-  if (err && !d) return <div className="broken row"><SearchX size={17} />{['not_found'].includes(err.code) ? L('الجدول ده اتمسح أو اتنقل.', 'This database was deleted or moved.') : ['no_access', 'sign_in'].includes(err.code) ? L('ماعندكش صلاحية للجدول ده.', 'You do not have access to this database.') : err.message}</div>
+  if (err && !d) return <div className="broken row"><SearchX size={17} /><bdi>{['not_found'].includes(err.code) ? L('الجدول ده اتمسح أو اتنقل.', 'This database was deleted or moved.') : ['no_access', 'sign_in'].includes(err.code) ? L('ماعندكش صلاحية للجدول ده.', 'You do not have access to this database.') : err.message}</bdi></div>
   if (!d || !views) return <div className="db-wait" />
   // A linked view copied from elsewhere has no views of its own yet: it shows the database's.
   if (!tabs.length && o.owner !== o.db) return <DbBox {...o} owner={o.db} mayPage={false} />
-  if (!tabs.length) return <div className="broken">{L('مفيش عروض للجدول ده.', 'This database has no views.')}</div>
+  if (!tabs.length) return <div className="broken"><bdi>{L('مفيش عروض للجدول ده.', 'This database has no views.')}</bdi></div>
   return <DbShown o={o} d={d} tabs={tabs} n={n} />
 }
 function DbShown({ o, d, tabs, n }: { o: BoxO; d: DbState; tabs: View[]; n: number }) {
@@ -79,7 +79,7 @@ function DbShown({ o, d, tabs, n }: { o: BoxO; d: DbState; tabs: View[]; n: numb
     {!full && x.cfg.showTitle !== false && <Title o={o} d={d} x={x} />}
     <Bar x={x} views={tabs} pick={pick} q={q} setQ={setQ} />
     <Safe key={v.id + v.type}><Suspense fallback={<div className="db-wait" />}><V x={x} /></Suspense></Safe>
-    {none && <div className="nores"><span>{L('مفيش صفحات بالفلتر أو البحث ده.', 'No pages match this filter or search.')}</span>{(q || x.cfg.quick?.length || x.cfg.filter?.items?.length) && <button className="btn sm line" onClick={() => { setQ(''); x.set({ quick: undefined, filter: undefined }) }}>{L('شيل الفلتر', 'Clear')}</button>}</div>}
+    {none && <div className="nores"><span><bdi>{L('مفيش صفحات بالفلتر أو البحث ده.', 'No pages match this filter or search.')}</bdi></span>{(q || x.cfg.quick?.length || x.cfg.filter?.items?.length) && <button className="btn sm line" onClick={() => { setQ(''); x.set({ quick: undefined, filter: undefined }) }}>{L('شيل الفلتر', 'Clear')}</button>}</div>}
   </div>
 }
 /** The name above a database that sits inside a page. */

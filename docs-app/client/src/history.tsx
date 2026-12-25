@@ -11,7 +11,7 @@ import { coverStyle } from './pickers.tsx'
 import { auditText, viaName } from './settings.tsx'
 import { levelName } from './spaces.tsx'
 import { Body } from './editor/body.tsx'
-import { newPage } from './actions.tsx'
+import { newPage, pageDir } from './actions.tsx'
 
 const dayOf = (t: number) => { const d = new Date(t), n = new Date(); return d.toDateString() === n.toDateString() ? L('النهارده', 'Today') : new Date(+n - 864e5).toDateString() === d.toDateString() ? L('امبارح', 'Yesterday') : d.toLocaleDateString(L('ar-EG-u-nu-latn', 'en-GB'), { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== n.getFullYear() ? { year: 'numeric' } : {}) }) }
 const clock = (t: number) => new Date(t).toLocaleTimeString(L('ar-EG-u-nu-latn', 'en-GB'), { hour: 'numeric', minute: '2-digit' })
@@ -40,8 +40,8 @@ function Versions({ id, close }: { id: string; close: () => void }) {
   }
   let day = ''
   return <div className="hist-in">
-    <section className="hist-p scroller">{cur ? <div className={cx('pg', 'still', 'f-' + (p?.opt.font || 'sans'))}>{cur.cover && <div className="cover" style={coverStyle(cur.cover)} />}<div className="p-head"><div className="p-t">{cur.icon && <span className="p-icon"><PIcon icon={cur.icon} s={34} /></span>}<div className="sp"><h1 className="p-title" dir="auto">{cur.title || UNTITLED()}</h1></div></div></div>
-      <Body key={at + (lit ? 'd' : '') + (old ? 1 : 0)} id={id} edit={false} json={lit ? d!.doc : cur.doc} tint={lit ? { ins: d!.ins, del: d!.del } : undefined} /></div> : l && !l.length ? <div className="empty"><History size={30} /><h3>{L('لسه مفيش نسخ قديمة', 'No earlier versions yet')}</h3><p>{L('كل شوية تعديلات بتتحفظ نسخة لوحدها، وهتلاقيها هنا.', 'A version is kept on its own as the page changes.')}</p></div> : <Loading />}</section>
+    <section className="hist-p scroller">{cur ? <div className={cx('pg', 'still', 'f-' + (p?.opt.font || 'sans'))} dir={pageDir(cur.title, p)}>{cur.cover && <div className="cover" style={coverStyle(cur.cover)} />}<div className="p-head"><div className="p-t">{cur.icon && <span className="p-icon"><PIcon icon={cur.icon} s={34} /></span>}<div className="sp"><h1 className="p-title" dir="auto">{cur.title || UNTITLED()}</h1></div></div></div>
+      <Body key={at + (lit ? 'd' : '') + (old ? 1 : 0)} id={id} edit={false} dir={pageDir(cur.title, p)} json={lit ? d!.doc : cur.doc} tint={lit ? { ins: d!.ins, del: d!.del } : undefined} /></div> : l && !l.length ? <div className="empty"><History size={30} /><h3>{L('لسه مفيش نسخ قديمة', 'No earlier versions yet')}</h3><p>{L('كل شوية تعديلات بتتحفظ نسخة لوحدها، وهتلاقيها هنا.', 'A version is kept on its own as the page changes.')}</p></div> : <Loading />}</section>
     <aside className="hist-s">
       <header className="row"><b className="sp">{L('النسخ القديمة', 'Version history')}</b><Ib tip={L('إغلاق', 'Close')} onClick={close}><X size={18} /></Ib></header>
       <label className="set-row hist-w"><span>{L('وضّح اللي اتغير', 'Highlight changes')}</span><Sw on={show} set={setShow} /></label>

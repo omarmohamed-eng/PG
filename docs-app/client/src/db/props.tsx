@@ -85,7 +85,7 @@ export function RowProps(o: RowOf) {
       </div>
     })}
     <div className="rp-f">
-      {!!hidden.length && <button onClick={() => { setLocal('props+', all ? null : true); bump('rowprops') }}>{all ? <ChevronUp size={15} /> : <ChevronDown size={15} />}{all ? L('اخفي الخانات المخفية', 'Hide hidden properties') : L(`كمان ${count(hidden.length, ['خانة واحدة', 'خانتين', 'خانات', 'خانة'], ['', ''])}`, `${hidden.length} more ${hidden.length > 1 ? 'properties' : 'property'}`)}</button>}
+      {!!hidden.length && <button onClick={() => { setLocal('props+', all ? null : true); bump('rowprops') }}>{all ? <ChevronUp size={15} /> : <ChevronDown size={15} />}<bdi>{all ? L('اخفي الخانات المخفية', 'Hide hidden properties') : L(`كمان ${count(hidden.length, ['خانة واحدة', 'خانتين', 'خانات', 'خانة'], ['', ''])}`, `${hidden.length} more ${hidden.length > 1 ? 'properties' : 'property'}`)}</bdi></button>}
       {mayDb && may && <button onClick={(e) => newProp(e.currentTarget, { db, v: undefined as any, props: data.props }, { anchor: (q) => box.current?.querySelector(`[data-k="${q}"] .rp-k`) || null })}><Plus size={15} />{L('ضيف خانة', 'Add a property')}</button>}
       {look.v !== 'classic' && <button onClick={() => setOpen(false)} data-id={id}><ChevronUp size={15} />{L('لم الخانات', 'Show less')}</button>}
     </div>

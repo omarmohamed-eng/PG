@@ -84,7 +84,7 @@ export function Composer({ send, place, auto, value, files: f0, cancel, page, sm
 /* ---------- reading ---------- */
 const URLS = /(https?:\/\/[^\s<>"')\]]+)/g
 export function BodyV({ b }: { b: Part[] }) {
-  return <p className="cm-t" dir="auto">{b.map((x, i) => typeof x === 'string' ? x.split(URLS).map((s, k) => (k % 2 ? <a key={i + '-' + k} className="lnk" href={s} target="_blank" rel="noopener noreferrer">{s}</a> : s)) : 'u' in x ? <button key={i} className={cx('ment', x.u === S.me?.id && 'me')} onClick={(e) => pop(e.currentTarget, () => <PersonCard id={x.u} />, { w: 260 })}>@{person(x.u)?.name || x.n}</button> : 'p' in x ? <PageM key={i} id={x.p} text={x.n} /> : <span key={i} className="dment">{fmtDate({ s: x.d }, env().now, lang)}</span>)}</p>
+  return <p className="cm-t hug" dir="auto">{b.map((x, i) => typeof x === 'string' ? x.split(URLS).map((s, k) => (k % 2 ? <a key={i + '-' + k} className="lnk" href={s} target="_blank" rel="noopener noreferrer">{s}</a> : s)) : 'u' in x ? <button key={i} className={cx('ment', x.u === S.me?.id && 'me')} onClick={(e) => pop(e.currentTarget, () => <PersonCard id={x.u} />, { w: 260 })}>@{person(x.u)?.name || x.n}</button> : 'p' in x ? <PageM key={i} id={x.p} text={x.n} /> : <span key={i} className="dment">{fmtDate({ s: x.d }, env().now, lang)}</span>)}</p>
 }
 const QUICK = ['👍', '❤️', '😂', '🎉', '👀', '✅']
 function One({ m, t, first, may }: { m: Cmt; t: Thread; first: boolean; may: boolean }) {
@@ -114,7 +114,7 @@ export function ThreadBox({ t, may, page, reply = true, quote = true, onJump, on
   const done = () => tryIt(call('thread.done', { id: t.id, on: !t.done }).then((x) => { put(x); if (x.done) { onDone?.(); toast(L('المناقشة اتقفلت', 'Marked as resolved'), { act: { label: L('افتحها تاني', 'Reopen'), f: () => tryIt(call('thread.done', { id: t.id, on: false }).then(put)) } }) } }))
   return <div className={cx('thr', t.done && 'done')}>
     {(quote && t.quote) || onJump || S.me?.id ? <div className="thr-q">{quote && t.quote ? <button className="ell2" dir="auto" onClick={onJump}>{t.quote}</button> : <span className="sp">{t.done ? <small className="dim"><Check size={13} /> {L('اتقفلت بواسطة ', 'Resolved by ') + nameOf(t.dby)}</small> : null}</span>}{S.me?.id && <Ib className="s ok" tip={t.done ? L('افتحها تاني', 'Reopen') : L('خلصت', 'Resolve')} onClick={done}>{t.done ? <RotateCcw size={15} /> : <Check size={16} />}</Ib>}</div> : null}
-    {l.map((m, i) => <div key={m.id}>{!all && i === 1 && <button className="thr-more" onClick={() => setAll(true)}>{L(`${t.comments.length - 3} ردود كمان`, `${t.comments.length - 3} more replies`)}</button>}<One m={m} t={t} first={m === t.comments[0]} may={may} /></div>)}
+    {l.map((m, i) => <div key={m.id}>{!all && i === 1 && <button className="thr-more" onClick={() => setAll(true)}><bdi>{L(`${t.comments.length - 3} ردود كمان`, `${t.comments.length - 3} more replies`)}</bdi></button>}<One m={m} t={t} first={m === t.comments[0]} may={may} /></div>)}
     {reply && S.me?.id && (write || !touch ? <div className="thr-r"><Face id={S.me.id} s={26} tip={false} /><Composer page={page} small place={L('اكتب رد', 'Reply')} auto={write} send={async (body, files) => { put(await call('comment.add', { thread: t.id, body, files })) }} /></div> : <button className="thr-more" onClick={() => setWrite(true)}><CornerDownLeft size={14} />{L('رد', 'Reply')}</button>)}
   </div>
 }

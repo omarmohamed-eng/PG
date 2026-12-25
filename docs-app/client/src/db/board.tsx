@@ -22,7 +22,7 @@ export function Board({ x }: { x: Vw }) {
   const root = useRef<HTMLDivElement>(null), now = useNow(x)
   const [more, setMore] = useState<Record<string, number>>({}), [draft, setDraft] = useState<string | null>(null)
   const g = x.cfg.group, p = x.props.find((q) => q.id === g?.p)
-  if (!g || !p) return <div className="empty"><p>{L('اختار عمود تتقسم عليه اللوحة من إعدادات العرض، التجميع.', 'Choose a property to group by in the view settings.')}</p></div>
+  if (!g || !p) return <div className="empty"><p><bdi>{L('اختار عمود تتقسم عليه اللوحة من إعدادات العرض، التجميع.', 'Choose a property to group by in the view settings.')}</bdi></p></div>
   const all = groupsOf(x, g, x.rows), cols = seenGroups(all, g), hid = all.filter((q) => g.hidden?.includes(q.key))
   const sub = x.cfg.sub?.p && x.props.some((q) => q.id === x.cfg.sub!.p) ? x.cfg.sub : undefined
   const lanes: (Group | null)[] = sub ? seenGroups(groupsOf(x, sub, x.rows), sub) : [null]
@@ -33,7 +33,7 @@ export function Board({ x }: { x: Vw }) {
   const calc = x.cfg.groupCalc
   const head = (c: Group) => <div className={cx('bh', 'c-' + groupColor(c))} data-col={c.key} key={c.key}>
     <div className="bh-n" onPointerDown={(e) => x.mayView && moveCol(e, c.key)}><GroupName g={c} tag={document.documentElement.dataset.look === 'classic'} /></div>
-    <button className="bh-c num" data-tip={calc ? aggName(calc.fn) : L('عدد الصفحات', 'Number of pages')} onClick={(e) => x.mayView && groupCalc(e.currentTarget, x)}>{calc && calc.fn !== 'count_all' ? aggregate(c.rows, x.props.find((q) => q.id === calc.p), calc.fn, x.env).text || '0' : c.rows.length}</button><span className="sp" />
+    <button className="bh-c num" data-tip={calc ? aggName(calc.fn) : L('عدد الصفحات', 'Number of pages')} onClick={(e) => x.mayView && groupCalc(e.currentTarget, x)}><bdi>{calc && calc.fn !== 'count_all' ? aggregate(c.rows, x.props.find((q) => q.id === calc.p), calc.fn, x.env).text || '0' : c.rows.length}</bdi></button><span className="sp" />
     <Ib className="s bh-m" tip={L('خيارات المجموعة', 'Group options')} onClick={(e: any) => groupMenu(e.currentTarget, x, 'group', c)}><MoreHorizontal size={16} /></Ib>
     {x.mayAdd && canMoveIn(x, g) && <Ib className="s" tip={L('صفحة جديدة هنا', 'New page here')} onClick={() => add(c.key, undefined, true, c.rows[0]?.id)}><Plus size={17} /></Ib>}</div>
   const closed = new Set(sub?.closed || [])
@@ -46,7 +46,7 @@ export function Board({ x }: { x: Vw }) {
         return <div key={c.key} className={cx('bcol', 'c-' + groupColor(c))} data-g={c.key} data-s={lane?.key}>
           {!sub && head(c)}
           <div className="bcards">{l.slice(0, n).map((r) => <Card key={r.id} x={now} r={r} props={x.shown} tint={rowTint(x, r)} look={look} onDown={start} />)}
-            {l.length > n && <button className="addl" onClick={() => setMore({ ...more, [k]: n + step })}><ChevronDown size={16} />{L(`كمان ${l.length - n}`, `${l.length - n} more`)}</button>}
+            {l.length > n && <button className="addl" onClick={() => setMore({ ...more, [k]: n + step })}><ChevronDown size={16} /><bdi>{L(`كمان ${l.length - n}`, `${l.length - n} more`)}</bdi></button>}
             {x.mayAdd && canMoveIn(x, g) && <AddLine on={() => add(c.key, lane?.key, false)} />}</div></div>
       })}
         {!sub && (!!hid.length || (x.mayDb && ['select', 'multi', 'status'].includes(p.type))) && <div className="b-end">

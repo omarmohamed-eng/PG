@@ -102,8 +102,8 @@ export const hasRules = (x: Pick<Vw, 'cfg'>) => !!(x.cfg.quick?.length || x.cfg.
 export function FilterBar({ x }: { x: Vw }) {
   const { cfg } = x, n = rules(cfg.filter), s = cfg.sorts || [], one = s.length === 1 ? x.props.find((p) => p.id === s[0].p) : null
   return <div className="fbar2">
-    {!!s.length && <button className="fch on" onClick={(e) => sortPop(e.currentTarget, x)}>{one ? <>{s[0].d === 'asc' ? <ArrowUp size={14} /> : <ArrowDown size={14} />}<span className="ell">{one.name}</span></> : <><ArrowUpDown size={14} />{count(s.length, ['ترتيب', 'ترتيبين', 'ترتيبات', 'ترتيب'], ['sort', 'sorts'])}</>}<ChevronDown size={13} /></button>}
-    {!!n && <button className="fch on" onClick={(e) => advPop(e.currentTarget, x)}><ListFilter size={14} />{count(n, ['قاعدة واحدة', 'قاعدتين', 'قواعد', 'قاعدة'], ['rule', 'rules'])}<ChevronDown size={13} /></button>}
+    {!!s.length && <button className="fch on" onClick={(e) => sortPop(e.currentTarget, x)}>{one ? <>{s[0].d === 'asc' ? <ArrowUp size={14} /> : <ArrowDown size={14} />}<span className="ell">{one.name}</span></> : <><ArrowUpDown size={14} /><bdi>{count(s.length, ['ترتيب', 'ترتيبين', 'ترتيبات', 'ترتيب'], ['sort', 'sorts'])}</bdi></>}<ChevronDown size={13} /></button>}
+    {!!n && <button className="fch on" onClick={(e) => advPop(e.currentTarget, x)}><ListFilter size={14} /><bdi>{count(n, ['قاعدة واحدة', 'قاعدتين', 'قواعد', 'قاعدة'], ['rule', 'rules'])}</bdi><ChevronDown size={13} /></button>}
     {(cfg.quick || []).map((f, i) => { const p = x.props.find((q) => q.id === f.p); if (!p) return null; const t = leafText(x, f); return <button key={i} className={cx('fch', t && 'on')} onClick={(e) => leafPop(e.currentTarget, x, i)}><PropIcon p={p} s={14} /><span className="ell">{p.name}{t && <>: <b>{t}</b></>}</span><ChevronDown size={13} /></button> })}
     <button className="fch add" onClick={(e) => filterMenu(e.currentTarget, x)}><Plus size={14} />{L('فلتر', 'Filter')}</button>
     <span className="sp" />

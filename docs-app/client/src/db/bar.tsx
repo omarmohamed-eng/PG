@@ -6,7 +6,7 @@ import { call } from '../api.ts'
 import { S, tryIt, UNTITLED } from '../store.ts'
 import { L } from '../i18n.ts'
 import { copyLink } from '../actions.tsx'
-import { askText, cx, drag, Ib, menu, MenuOf, PIcon, touch, usePhone, type Anchor, type Item } from '../ui.tsx'
+import { askText, cx, drag, Ib, menu, MenuOf, PIcon, touch, usePhone, useSize, type Anchor, type Item } from '../ui.tsx'
 import { openPage } from '../route.ts'
 import { dropView, putView, setDb, unsaved, type Vw } from './core.tsx'
 import { FilterBar, filterMenu, hasRules, sortMenu } from './filter.tsx'
@@ -16,9 +16,9 @@ import { SyncMark } from '../feedkinds.tsx'
 /** A view's settings open beside their own button, so the start of the view stays in sight. */
 const setsAt = (v: View, el: Anchor): Anchor => { const near = el instanceof Element ? el.closest('.dbar') : null, b = (near || document).querySelector<HTMLElement>('[data-vset]'); return b?.offsetParent && (near || b.dataset.vset === v.id) ? b : el }
 /** The views as tabs. The ones that do not fit go into a list at the end. */
-export function Tabs({ x, views, pick }: { x: Vw; views: View[]; pick: (id: string) => void }) {
+export function Tabs({ x, views, pick, tight }: { x: Vw; views: View[]; pick: (id: string) => void; tight?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
-  const [hid, setHid] = useState(0), small = usePhone()
+  const [hid, setHid] = useState(0), phone = usePhone(), small = phone || !!tight
   useLayoutEffect(() => {
     const e = box.current
     if (!e) return
@@ -49,10 +49,10 @@ export function Tabs({ x, views, pick }: { x: Vw; views: View[]; pick: (id: stri
     drag(e, (_x, _y, ev) => { clear(); to = ''; const q = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.vt') as HTMLElement | null; if (!q || !root.contains(q) || q.dataset.v === v.id) return; const b = q.getBoundingClientRect(); after = ev.clientX > b.left + b.width / 2 !== rt; to = q.dataset.v!; q.classList.add(after ? 'da1' : 'db1') }, (ok) => { clear(); if (ok && to) { const l = views.filter((q) => q.id !== v.id); l.splice(l.findIndex((q) => q.id === to) + (after ? 1 : 0), 0, v); S.views.set(x.owner, l); putView(v); tryIt(call('view.set', { id: v.id, ...(after ? { after: to } : { before: to }) })) } }, 6)
   }
   const add = (el: Anchor) => newView(el, { owner: x.owner, db: x.db, page: x.page, done: (v) => { pick(v.id); setTimeout(() => { const t = document.querySelector(`.vt[data-v="${v.id}"]`); if (t && !['form', 'dashboard'].includes(v.type)) viewPop(setsAt(v, t), { ...x, v }) }, 120) } })
-  // A phone has room for one tab, so the open view is a button that lists the others.
+  // A phone or a narrow column has room for one tab, so the open view is a button that lists the others.
   if (small) return <div className="vtabs"><button className="vt on" onClick={(e) => { const el = e.currentTarget; menu(el, [...views.map((v): Item => ({ id: v.id, text: viewName(v), icon: <ViewIcon v={v} />, on: v.id === x.v.id, f: () => pick(v.id) })), ...(x.mayView ? [{ sep: true } as Item, { text: L('ضيف عرض', 'Add a view'), icon: <Plus />, f: () => add(el) } as Item, { text: L('العرض المفتوح', 'This view'), icon: <MoreHorizontal />, sub: () => <MenuOf items={items(x.v, el)} />, subW: 220 } as Item] : [])], { w: 250, search: views.length > 10 }) }}><ViewIcon v={x.v} /><span className="ell" dir="auto">{viewName(x.v)}</span>{views.length > 1 && <ChevronDown size={14} />}</button></div>
   return <div className="vtabs"><div className="vtabs-in" ref={box}>{views.map((v) => <button key={v.id} data-v={v.id} className={cx('vt', v.id === x.v.id && 'on')} aria-current={v.id === x.v.id} onPointerDown={(e) => move(e, v)} onClick={(e) => (v.id === x.v.id && !touch && x.mayView ? menu(e.currentTarget, items(v, e.currentTarget), { w: 220 }) : pick(v.id))} onContextMenu={(e) => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, items(v, e.currentTarget), { w: 220 }) }}><ViewIcon v={v} s={17} /><span className="ell" dir="auto">{viewName(v)}</span></button>)}</div>
-    {!!hid && <button className="btn sm ghost vmore" onClick={(e) => menu(e.currentTarget, views.map((v): Item => ({ id: v.id, text: viewName(v), icon: <ViewIcon v={v} />, on: v.id === x.v.id, f: () => pick(v.id) })), { w: 230, search: views.length > 8 })}>{L(`كمان ${hid}`, `${hid} more`)}<ChevronDown size={14} /></button>}
+    {!!hid && <button className="btn sm ghost vmore" onClick={(e) => menu(e.currentTarget, views.map((v): Item => ({ id: v.id, text: viewName(v), icon: <ViewIcon v={v} />, on: v.id === x.v.id, f: () => pick(v.id) })), { w: 230, search: views.length > 8 })}><bdi>{L(`كمان ${hid}`, `${hid} more`)}</bdi><ChevronDown size={14} /></button>}
     {x.mayView && <Ib className="vadd" tip={L('ضيف عرض', 'Add a view')} onClick={(e: any) => add(e.currentTarget)}><Plus size={16} /></Ib>}</div>
 }
 
@@ -79,14 +79,14 @@ export function tplMenu(a: Anchor, x: Vw, start: (tpl: string | null) => void) {
 /** One line: views on one side, tools on the other, and the chips under it when they are open. */
 export function Bar({ x, views, pick, q, setQ, bare }: { x: Vw; views: View[]; pick: (id: string) => void; q: string; setQ: (q: string) => void; bare?: boolean }) {
   const [find, setFind] = useState(false), [open, setOpen] = useState<Record<string, boolean>>({})
-  const { cfg, v } = x, rules = hasRules(x), plain = v.type === 'form'
+  const { cfg, v } = x, rules = hasRules(x), plain = v.type === 'form', [bar, w] = useSize<HTMLDivElement>(), tight = w > 0 && w < 500
   // Saved rules stay folded behind their lit button; filters put on the bar on purpose, and changes not saved yet, show.
   const chips = open[v.id] ?? !!cfg.quick?.length, setChips = (on: boolean) => setOpen((o) => ({ ...o, [v.id]: on }))
   pickView.f = (o, id) => { if (o === x.owner) pick(id) }
-  return <><div className="dbar"><Tabs x={x} views={views} pick={pick} /><span className="sp" />
+  return <><div className="dbar" ref={bar}><Tabs x={x} views={views} pick={pick} tight={tight} /><span className="sp" />
     <div className="dtools"><SyncMark x={x} />{!plain && <><Ib tip={L('فلتر', 'Filter')} className={cx(!!(cfg.filter?.items?.length || cfg.quick?.length) && 'lit')} onClick={(e: any) => (rules && !(cfg.filter?.items?.length || cfg.quick?.length) ? (setChips(true), filterMenu(e.currentTarget, x)) : rules ? setChips(!chips) : (setChips(true), filterMenu(e.currentTarget, x)))}><ListFilter size={18} /></Ib>
       {!['chart', 'dashboard'].includes(v.type) && <Ib tip={L('ترتيب', 'Sort')} className={cx(!!cfg.sorts?.length && 'lit')} onClick={(e: any) => { setChips(true); sortMenu(e.currentTarget, x) }}><ArrowUpDown size={17} /></Ib>}</>}
-      {x.mayDb && <Ib tip={L('الأتمتة', 'Automations')} className="hide-s" onClick={() => import('./auto.tsx').then((m) => m.autoWin(x.db))}><Zap size={17} /></Ib>}
+      {x.mayDb && !tight && <Ib tip={L('الأتمتة', 'Automations')} className="hide-s" onClick={() => import('./auto.tsx').then((m) => m.autoWin(x.db))}><Zap size={17} /></Ib>}
       {!plain && (find || q ? <span className="dfind"><Search size={15} /><input autoFocus dir="auto" value={q} placeholder={L('ابحث هنا', 'Search here')} onChange={(e) => setQ(e.target.value)} onBlur={() => !q && setFind(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setQ(''); setFind(false) } }} /><button className="ib s" aria-label={L('امسح البحث', 'Clear search')} onClick={() => { setQ(''); setFind(false) }}><X size={14} /></button></span> : <Ib tip={L('ابحث في الجدول', 'Search')} onClick={() => setFind(true)}><Search size={17} /></Ib>)}
       <Ib tip={L('إعدادات العرض', 'View settings')} data-vset={v.id} onClick={(e: any) => viewPop(e.currentTarget, x)}><SlidersHorizontal size={17} /></Ib>
       <NewButton x={x} /></div></div>

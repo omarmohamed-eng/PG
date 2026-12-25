@@ -67,10 +67,13 @@ function PopBox({ e }: { e: PopE }) {
   useLayoutEffect(() => {
     const el = ref.current!
     const v = { getBoundingClientRect: () => rectOf(e.anchor), ...(e.anchor instanceof Element ? { contextElement: e.anchor } : {}) }
+    // It lines up with the side its button starts from, also on a page that runs the other way than the menus.
+    const up = e.anchor instanceof Element ? e.anchor.parentElement : null, turned = !!up && getComputedStyle(up).direction !== getComputedStyle(el).direction
+    const side = e.o.side || 'bottom-start', place = (turned && /^(top|bottom)-/.test(side) ? side.replace(/start|end/, (x) => (x === 'start' ? 'end' : 'start')) : side) as Placement
     const put = () => {
       if (e.anchor instanceof Element && !e.anchor.isConnected) { if (!el.style.left) { el.style.left = innerWidth / 2 - el.offsetWidth / 2 + 'px'; el.style.top = '80px'; el.style.opacity = '' } return }
       computePosition(v, el, {
-        placement: e.o.side || 'bottom-start', strategy: 'fixed',
+        placement: place, strategy: 'fixed',
         middleware: [offset(e.o.over ? ({ rects }) => -rects.reference.height : e.o.gap ?? 6), ...(e.o.over ? [] : [flip({ padding: 8, fallbackAxisSideDirection: 'end' })]), shift({ padding: 8, crossAxis: !!e.o.over }), size({ padding: 8, apply({ availableHeight, rects }) { el.style.maxHeight = Math.max(140, availableHeight) + 'px'; if (e.o.match) { el.style.minWidth = rects.reference.width + 'px'; if (e.o.over) el.style.minHeight = rects.reference.height + 'px' } } })],
       }).then((p) => { el.style.left = Math.round(p.x) + 'px'; el.style.top = Math.round(p.y) + 'px'; el.style.opacity = '' })
     }

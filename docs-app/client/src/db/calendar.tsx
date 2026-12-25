@@ -55,7 +55,7 @@ export function Calendar({ x }: { x: Vw }) {
   const week = (l: number[], ev: Ev[], lim: number, nums: boolean) => <Week key={l[0]} x={now} p={p} days={l} evs={ev} lim={lim} nums={nums} month={mode === 'month' ? m0 : null} today={today} may={may} look={look} grab={grab} add={add} more={more} />
   const allDay = (v: Ev) => !v.time || v.a !== v.b
   return <div className={cx('cal', 'm-' + mode, small && 'small')} ref={box}>
-    <div className="cal-h"><h3 aria-live="polite">{title}</h3><NoDate x={x} p={p} rows={none} /><span className="sp" />
+    <div className="cal-h"><h3 aria-live="polite"><bdi>{title}</bdi></h3><NoDate x={x} p={p} rows={none} /><span className="sp" />
       <Seg value={mode} set={(m) => x.set({ calMode: m })} list={[['month', L('شهر', 'Month')], ['week', L('أسبوع', 'Week')], ['day', L('يوم', 'Day')]]} />
       <span className="cal-n"><Ib tip={L('اللي قبله', 'Previous')} onClick={() => go(-1)}><ChevronRight size={18} className="flip" /></Ib><button className="btn sm ghost" onClick={() => { setAt(today); setPick(today) }}>{L('النهارده', 'Today')}</button><Ib tip={L('اللي بعده', 'Next')} onClick={() => go(1)}><ChevronRight size={18} className="flip2" /></Ib></span></div>
     {w > 0 && (mode === 'month' ? small
@@ -85,9 +85,9 @@ function Week({ x, p, days, evs, lim, nums, month, today, may, look, grab, add, 
   }
   const cols = { gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }
   return <div className={cx('wk', nums && 'nums')}>
-    <div className="wk-bg" style={cols}>{days.map((d) => <div key={d} data-day={d} className={cx('cday', weekend(d) && 'off', month != null && startOfMonth(d) !== month && 'out', d === today && 'now')} onDoubleClick={() => v.mayAdd && add(wallDay(d))}>{nums && <span className="cday-n num">{dnum(d) === 1 ? fmtDate({ s: wallDay(d) }, d, lang) : dnum(d)}</span>}{nums && p.date?.hijri && <small className="cday-h">{hijri(d, lang).split(' ').slice(0, dnum(d) === 1 || +hijri(d, 'en').match(/\d+/)![0] === 1 ? 2 : 1).join(' ')}</small>}{v.may && !touch && <button className="ib s" aria-label={L('صفحة جديدة في اليوم ده', 'New page on this day')} onClick={() => add(wallDay(d))}><Plus size={15} /></button>}</div>)}</div>
+    <div className="wk-bg" style={cols}>{days.map((d) => <div key={d} data-day={d} className={cx('cday', weekend(d) && 'off', month != null && startOfMonth(d) !== month && 'out', d === today && 'now')} onDoubleClick={() => v.mayAdd && add(wallDay(d))}>{nums && <span className="cday-n num"><bdi>{dnum(d) === 1 ? fmtDate({ s: wallDay(d) }, d, lang) : dnum(d)}</bdi></span>}{nums && p.date?.hijri && <small className="cday-h">{hijri(d, lang).split(' ').slice(0, dnum(d) === 1 || +hijri(d, 'en').match(/\d+/)![0] === 1 ? 2 : 1).join(' ')}</small>}{v.may && !touch && <button className="ib s" aria-label={L('صفحة جديدة في اليوم ده', 'New page on this day')} onClick={() => add(wallDay(d))}><Plus size={15} /></button>}</div>)}</div>
     <div className="wk-ev" style={cols}>{nums && <i style={{ gridRow: 1, gridColumn: 1, height: p.date?.hijri ? 42 : 30 }} />}{bars.map((q) => <CalEv key={q.e.r.id} x={x} v={q.e} r={q.e.r} col={`${q.i + 1} / span ${q.n}`} row={q.lane + 2} from={q.e.a >= days[q.i]} to={q.e.b <= days[q.i + q.n - 1]} may={may} tint={toneOf(v, q.e.r)} look={look} grab={grab} p={p} />)}
-      {left.map((n, i) => (n ? <button key={i} className="cal-more" style={{ gridColumn: i + 1, gridRow: lim + 2 }} onClick={(e) => more(e.currentTarget, days[i])}>{L(`كمان ${n}`, `${n} more`)}</button> : null))}</div></div>
+      {left.map((n, i) => (n ? <button key={i} className="cal-more" style={{ gridColumn: i + 1, gridRow: lim + 2 }} onClick={(e) => more(e.currentTarget, days[i])}><bdi>{L(`كمان ${n}`, `${n} more`)}</bdi></button> : null))}</div></div>
 }
 interface EvP { x: { current: Vw }; p: Prop; v: Ev; r: Row; col?: string; row?: number; from?: boolean; to?: boolean; may?: boolean; tint?: Color; look: string; grab?: Grab }
 const CalEv = memo(function CalEv({ x, p, v, r, col, row, from = true, to = true, may, tint, grab }: EvP) {
@@ -102,7 +102,7 @@ const CalEv = memo(function CalEv({ x, p, v, r, col, row, from = true, to = true
 function DayList({ x, d, evs, p, look, add }: { x: { current: Vw }; d: number; evs: Ev[]; p: Prop; look: string; add?: () => void }) {
   useT('db:' + x.current.db)
   const l = evs.filter((v) => v.a <= d && v.b >= d).sort((m, n) => +m.time - +n.time || m.s - n.s)
-  return <div className="cal-l">{l.map((v) => <CalEv key={v.r.id} x={x} p={p} v={v} r={v.r} tint={toneOf(x.current, v.r)} look={look} />)}{!l.length && <p className="dim">{L('مفيش حاجة في اليوم ده.', 'Nothing on this day.')}</p>}{add && <button className="addl" onClick={add}><Plus size={16} />{L('صفحة جديدة', 'New page')}</button>}</div>
+  return <div className="cal-l">{l.map((v) => <CalEv key={v.r.id} x={x} p={p} v={v} r={v.r} tint={toneOf(x.current, v.r)} look={look} />)}{!l.length && <p className="dim"><bdi>{L('مفيش حاجة في اليوم ده.', 'Nothing on this day.')}</bdi></p>}{add && <button className="addl" onClick={add}><Plus size={16} />{L('صفحة جديدة', 'New page')}</button>}</div>
 }
 
 /* ---------- days by the hour ---------- */

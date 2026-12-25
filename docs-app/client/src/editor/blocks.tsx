@@ -263,10 +263,10 @@ function Synced({ ed, node, id }: BP) {
   // A block inside itself would never end.
   let up: Ed | null | undefined = ed, loop = false
   while (up) { if (up.id === sid) loop = true; up = up.o.nested }
-  if (!sid || loop) return <div className="broken">{L('البلوك المتزامن ده ماينفعش يتعرض هنا.', 'This synced block cannot be shown here.')}</div>
+  if (!sid || loop) return <div className="broken"><bdi>{L('البلوك المتزامن ده ماينفعش يتعرض هنا.', 'This synced block cannot be shown here.')}</bdi></div>
   const unsync = async () => { const j = await tryIt(call('page.body', { id: sid })); if (!j) return; ed.edit((tr) => { const f = find(tr.doc, id); if (!f) return false; tr.replaceWith(f.pos, f.pos + f.node.nodeSize, fromJ(j.content || []).map(freshNode)); return true }) }
   const copy = async () => { const { copySynced } = await import('./menus.tsx'); copySynced(sid) }
-  return <div className="syncb" data-live><div className="sync-t"><button className="btn sm" onClick={copy}><Copy size={14} />{L('انسخ وزامن', 'Copy and sync')}</button><button className="btn sm" onClick={(e) => { const el = e.currentTarget; call('page.places', { id: sid }).then((l) => { setN(l); menu(el, l.length ? l.map((p: any) => ({ text: p.title || UNTITLED(), icon: <PIcon icon={p.icon} kind={p.kind} />, f: () => openPage(p.id) })) : [{ text: L('هنا بس', 'Only here'), off: true }], { w: 260 }) }).catch(oops) }}>{n ? L(`في ${n.length} مكان`, `${n.length} places`) : L('موجود فين؟', 'Where else?')}</button>{ed.o.edit && <Ib tip={L('فك المزامنة', 'Unsync')} onClick={unsync}><Unlink size={14} /></Ib>}</div>
+  return <div className="syncb" data-live><div className="sync-t"><button className="btn sm" onClick={copy}><Copy size={14} />{L('انسخ وزامن', 'Copy and sync')}</button><button className="btn sm" onClick={(e) => { const el = e.currentTarget; call('page.places', { id: sid }).then((l) => { setN(l); menu(el, l.length ? l.map((p: any) => ({ text: p.title || UNTITLED(), icon: <PIcon icon={p.icon} kind={p.kind} />, f: () => openPage(p.id) })) : [{ text: L('هنا بس', 'Only here'), off: true }], { w: 260 }) }).catch(oops) }}><bdi>{n ? L(`في ${n.length} مكان`, `${n.length} places`) : L('موجود فين؟', 'Where else?')}</bdi></button>{ed.o.edit && <Ib tip={L('فك المزامنة', 'Unsync')} onClick={unsync}><Unlink size={14} /></Ib>}</div>
     {B ? <B id={sid} edit={ed.o.edit} comment={false} nested={ed} dir={ed.o.dir} /> : <Spin />}</div>
 }
 

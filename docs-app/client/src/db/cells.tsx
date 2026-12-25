@@ -26,9 +26,9 @@ export function Txt({ s }: { s: string }) {
 const host = (u: string) => { try { const x = new URL(safeLink(u)); return (x.hostname.replace(/^www\./, '') + (x.pathname === '/' ? '' : x.pathname) + x.search).slice(0, 300) } catch { return u } }
 export const Num = ({ n, num }: { n: number; num?: Prop['num'] }) => {
   const t = showNumber(n, num?.fmt, num?.dec, lang)
-  if (!num?.show || num.show === 'number') return <span className="num">{t}</span>
+  if (!num?.show || num.show === 'number') return <bdi className="num">{t}</bdi>
   const k = Math.max(0, Math.min(1, n / (num.max || (num.fmt === 'percent' ? 1 : 100)))), c = 'c-' + (num.color || 'green')
-  return <span className={cx('nb', c)}>{!num.hideNum && <span className="num">{t}</span>}{num.show === 'ring' ? <svg viewBox="0 0 20 20" width="18" height="18"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--soft2)" strokeWidth="3.6" /><circle cx="10" cy="10" r="8" fill="none" stroke="var(--td)" strokeWidth="3.6" strokeDasharray={`${k * 50.27} 60`} transform="rotate(-90 10 10)" strokeLinecap={k > 0.02 ? 'round' : 'butt'} /></svg> : <i><b style={{ width: k * 100 + '%' }} /></i>}</span>
+  return <span className={cx('nb', c)}>{!num.hideNum && <bdi className="num">{t}</bdi>}{num.show === 'ring' ? <svg viewBox="0 0 20 20" width="18" height="18"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--soft2)" strokeWidth="3.6" /><circle cx="10" cy="10" r="8" fill="none" stroke="var(--td)" strokeWidth="3.6" strokeDasharray={`${k * 50.27} 60`} transform="rotate(-90 10 10)" strokeLinecap={k > 0.02 ? 'round' : 'butt'} /></svg> : <i><b style={{ width: k * 100 + '%' }} /></i>}</span>
 }
 export const Box = ({ on, set, off, s }: { on: boolean; set?: (v: boolean) => void; off?: boolean; s?: number }) => <button type="button" className={cx('cbx', on && 'on')} role="checkbox" aria-checked={on} disabled={off || !set} style={s ? { width: s, height: s } : undefined} onClick={(e) => { e.stopPropagation(); set?.(!on) }}>{on && <Check size={12} strokeWidth={3.2} />}</button>
 export const PersonTag = ({ id, name }: { id: string; name?: string }) => <span className="vp"><Face id={id} s={20} tip={false} /><span className="ell" dir="auto">{name || nameOf(id)}</span></span>
@@ -49,7 +49,7 @@ export function Fv({ v, p }: { v: any; p?: Partial<Prop> }): ReactNode {
   if (typeof v === 'string') { const o = p?.opts?.find((q) => q.name === v); return o ? <Tag c={o.color} dot={p?.type === 'status'}>{o.name}</Tag> : <Txt s={v} /> }
   if (Array.isArray(v)) { const plain = v.every((x) => typeof x === 'string' && !p?.opts?.some((o) => o.name === x)); return plain ? <Txt s={v.join(', ')} /> : <span className="vs">{v.slice(0, 60).map((x, i) => <span key={i}><Fv v={x} p={p} />{typeof x === 'number' && i < v.length - 1 && ','}</span>)}</span> }
   switch (v.k) {
-    case 'date': { const f = v.t ? wallTime : wallDay; return <>{fmtDate({ s: f(v.s), ...(v.e != null ? { e: f(v.e) } : {}) }, e.now, lang, p?.date)}</> }
+    case 'date': { const f = v.t ? wallTime : wallDay; return <bdi>{fmtDate({ s: f(v.s), ...(v.e != null ? { e: f(v.e) } : {}) }, e.now, lang, p?.date)}</bdi> }
     case 'person': return <PersonTag id={v.id} name={v.name} />
     case 'page': return <PageTag id={v.id} />
     case 'rich': return <span>{v.parts.map((x: any, i: number) => { const cls = cx(x.b && 'fb', x.i && 'fi', x.u && 'fu', x.s && 'fs', x.col && 'fg-' + x.col, x.bg && 'bg-' + x.bg + ' fbg'); const t = x.c ? <code>{x.x}</code> : x.x; return x.href ? <a key={i} className={cx('vl', cls)} href={x.href} target="_blank" rel="noopener" onClick={(ev) => ev.stopPropagation()}>{t}</a> : <span key={i} className={cls}>{t}</span> })}</span>
@@ -72,8 +72,8 @@ export const Val = memo(function Val({ p, r, db, may, link = true, near }: { p: 
     case 'select': { const o = optOf(p, v); return o ? <Tag c={o.color}>{o.name}</Tag> : null }
     case 'status': { const o = optOf(p, v); return o ? <Tag c={o.color} dot>{o.name}</Tag> : null }
     case 'multi': return <span className="vs">{(v as string[]).map((q) => { const o = optOf(p, q); return o && <Tag key={q} c={o.color}>{o.name}</Tag> })}</span>
-    case 'date': return <span className="vd">{fmtDate(v, e.now, lang, near ? { ...p.date, near } : p.date)}{v.rem && <Bell size={12} />}</span>
-    case 'created_time': case 'edited_time': return <span className="vd">{fmtDate({ s: wallTime(toWall(v.ts, e.tz)) }, e.now, lang, p.date)}</span>
+    case 'date': return <span className="vd"><bdi>{fmtDate(v, e.now, lang, near ? { ...p.date, near } : p.date)}</bdi>{v.rem && <Bell size={12} />}</span>
+    case 'created_time': case 'edited_time': return <span className="vd"><bdi>{fmtDate({ s: wallTime(toWall(v.ts, e.tz)) }, e.now, lang, p.date)}</bdi></span>
     case 'person': case 'created_by': case 'edited_by': return <span className="vs">{(v as string[]).map((q) => <PersonTag key={q} id={q} />)}</span>
     case 'files': return <span className="vs">{(v as FileVal[]).map((f, i) => <FileTag key={i} f={f} />)}</span>
     case 'relation': return <span className="vs">{(v as string[]).map((q) => <PageTag key={q} id={q} link={link} />)}</span>

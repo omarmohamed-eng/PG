@@ -2,7 +2,7 @@
 .app { display: flex; height: calc(100dvh - var(--kb, 0px)); overflow: hidden }
 .side { width: var(--side); flex: none; display: flex; flex-direction: column; padding: 12px 12px 10px; gap: 2px; min-height: 0; margin-inline-start: 0; transition: margin .18s ease }
 .app.noside .side { margin-inline-start: calc(-1 * var(--side)); visibility: hidden }
-[dir=rtl] .flip { transform: none } [dir=ltr] .flip { transform: scaleX(-1) } .flip2:dir(rtl) { transform: scaleX(-1) }
+.flip:dir(ltr) { transform: scaleX(-1) } .flip2:dir(rtl) { transform: scaleX(-1) }
 .s-top { display: flex; align-items: center; gap: 2px; padding: 2px 4px 10px } .brand { display: flex; align-items: center; gap: 9px; border-radius: 9px; padding: 3px 6px; min-width: 0 } .brand:hover { background: var(--hover) } .brand b { font: 700 14px var(--head) } .logo { display: inline-flex } .logo img { height: 27px; width: auto } html[data-mode=dark] .logo { background: #f3efea; border-radius: 7px; padding: 3px 5px } html[data-mode=dark] .logo img { height: 23px }
 .s-search { display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 12px; border-radius: 11px; background: var(--act); color: var(--dim); box-shadow: var(--sh1); margin-bottom: 8px; flex: none; font-size: 14px } .s-search:hover { color: var(--ink2) } html[data-look=classic] .s-search { background: none; box-shadow: none; height: 30px; border-radius: 6px; padding: 0 9px; color: var(--ink2) } html[data-look=classic] .s-search:hover { background: var(--hover) }
 .s-dot { width: 8px; height: 8px; border-radius: 4px; background: var(--line2); flex: none; margin-inline-end: 3px; animation: s-beat 1.4s ease-in-out infinite } .s-dot.is-ask { background: var(--acc) } @keyframes s-beat { 50% { opacity: .3 } }
