@@ -1,6 +1,6 @@
 // A project: its title, its tabs, and the page under them.
 import { useEffect } from 'preact/hooks';
-import { S, api, attempt, cx, go, project, t, toast, uniq, use, useTitle, view } from './lib.js';
+import { S, api, attempt, cx, go, plural, project, t, toast, uniq, use, useTitle, user, view } from './lib.js';
 import { Btn, Dialog, Empty, Faces, Ib, Icon, Menu, Note, Switch, copy, show } from './ui.jsx';
 import { Square } from './bits.jsx';
 import { TABS } from './panels.jsx';
@@ -18,6 +18,7 @@ const Summary = lazy(() => import('./summary.jsx'), 'Summary'),
   Releases = lazy(() => import('./releases.jsx'), 'Releases'),
   Development = lazy(() => import('./dev.jsx'), 'Development'),
   Settings = lazy(() => import('./settings.jsx'), 'Settings'),
+  Estimate = lazy(() => import('./estimate.jsx'), 'Estimate'),
   Rules = lazy(() => import('./rules.jsx'), 'Rules');
 const PAGES = {
   summary: Summary,
@@ -32,6 +33,7 @@ const PAGES = {
   dev: Development,
   settings: Settings,
   rules: Rules,
+  estimate: Estimate,
 };
 const FILL = ['board', 'timeline', 'calendar'];
 const visited = new Set();
@@ -40,7 +42,7 @@ export function Project({ k, tab }) {
     look = use(() => view().look),
     star = use(() => S.me.stars.some((s) => s.kind === 'project' && s.id === p?.id));
   const at = PAGES[tab] ? tab : p?.tabs.includes('board') && p.kind === 'scrum' ? 'board' : p?.tabs[0];
-  useTitle(p && `${p.name} · ${t(TABS[at]?.[0] || (at === 'rules' ? 'Automation' : 'Settings'))}`);
+  useTitle(p && `${p.name} · ${t(TABS[at]?.[0] || { rules: 'Automation', estimate: 'Estimate together' }[at] || 'Settings')}`);
   useEffect(() => {
     if (p && !visited.has(p.id)) {
       visited.add(p.id);
@@ -171,6 +173,23 @@ export function Project({ k, tab }) {
       )}
       {p.sandboxOf && (
         <Note icon="flask-conical">{t('This is a sandbox: a copy to try things on. Nothing here changes the real project.')}</Note>
+      )}
+      {p.estimating && at !== 'estimate' && (
+        <Note
+          icon="square-stack"
+          end={
+            <a class="btn hot sm" href={`#/p/${p.key}/estimate`}>
+              {p.can.edit ? t('Join') : t('Watch it')}
+            </a>
+          }
+        >
+          {p.estimating.leadId === S.me.id
+            ? t('You are estimating {n} with the team', { n: plural(p.estimating.n, 'item', 'items') })
+            : t('{name} is estimating {n} with the team', {
+                name: user(p.estimating.leadId)?.name || t('Someone'),
+                n: plural(p.estimating.n, 'item', 'items'),
+              })}
+        </Note>
       )}
       <Body p={p} />
     </div>

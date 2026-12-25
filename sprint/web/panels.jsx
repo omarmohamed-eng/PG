@@ -75,6 +75,9 @@ function commands() {
           { icon: 'users', label: t('Teams'), run: () => go('/teams') },
         ]),
     ...(p ? p.tabs.map((x) => ({ icon: TABS[x][1], label: `${p.name}: ${t(TABS[x][0])}`, run: () => go(`/p/${p.key}/${x}`) })) : []),
+    ...(p?.can.edit
+      ? [{ icon: 'square-stack', label: `${p.name}: ${t('Estimate together')}`, run: () => go(`/p/${p.key}/estimate`) }]
+      : []),
     ...(p?.can.manage ? [{ icon: 'settings-2', label: `${p.name}: ${t('Settings')}`, run: () => go(`/p/${p.key}/settings`) }] : []),
     ...(p?.can.automate ? [{ icon: 'zap', label: `${p.name}: ${t('Automation')}`, run: () => go(`/p/${p.key}/rules`) }] : []),
     {

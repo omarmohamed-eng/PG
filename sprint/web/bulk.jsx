@@ -1,5 +1,5 @@
 // Choosing several items, and the bar that changes them all at once.
-import { S, api, bump, putItems, t, uniq, use } from './lib.js';
+import { S, api, bump, go, putItems, t, ty, uniq, use } from './lib.js';
 import { Btn, DatePick, Drop, Ib, Menu, PickList, confirm } from './ui.jsx';
 import { bulk, epicOpts, labelOpts, priOpts, releaseOpts, sprintOpts, userOpts } from './bits.jsx';
 
@@ -130,6 +130,12 @@ export function BulkBar() {
             sub: (c) => <PickList options={releaseOpts(one)} close={c} onChange={(v) => patch({ releases: [v] })} />,
           },
           { icon: 'eye', label: t('Watch'), onClick: () => run({ watch: true }) },
+          one?.can.edit &&
+            list.some((i) => ty(i.typeId)?.level === 0) && {
+              icon: 'square-stack',
+              label: t('Estimate together'),
+              onClick: () => go(`/p/${one.key}/estimate?items=${all.join(',')}`),
+            },
           '-',
           { icon: 'flag', label: t('Flag as stuck'), onClick: () => patch({ flagged: true }) },
           { icon: 'flag-off', label: t('Remove flag'), onClick: () => patch({ flagged: false }) },

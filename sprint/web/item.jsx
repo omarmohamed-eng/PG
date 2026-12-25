@@ -1217,6 +1217,7 @@ const VIA = {
   form: T('from a form'),
   api: T('through the API'),
   plan: T('from a plan'),
+  estimate: T('estimating together'),
 };
 const short = (x) => (String(x).length < 22 ? 'nw' : undefined);
 export function Change({ h }) {

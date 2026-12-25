@@ -137,6 +137,7 @@ export const Points = ({ n }) =>
 /** Points or hours, as the project counts them. */
 export const unitOf = (p) => (p?.estimate === 'time' ? 'time' : p?.estimate === 'count' ? 'count' : 'points');
 export const sizeOf = (i, u) => (u === 'time' ? i.estimate || 0 : u === 'count' ? 1 : i.points || 0);
+export const noSize = (i, u) => (u === 'time' ? i.estimate : i.points) == null;
 export const fmtSizeOf = (n, u) => (u === 'time' ? fmtMin(n) : num(n));
 export const unitName = (u, n) => (u === 'time' ? t('hours') : u === 'count' ? noun(n, 'item', 'items') : noun(n, 'point', 'points'));
 export const Key = ({ i, link = true }) =>

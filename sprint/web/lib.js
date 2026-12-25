@@ -576,6 +576,9 @@ export function live() {
     } else if (d.kind === 'meta') {
       clearTimeout(metaTimer);
       metaTimer = setTimeout(() => reboot().catch(() => {}), 250);
+    } else if (d.kind === 'estimate') {
+      for (const f of tables) f(d.projectId);
+      if (d.by) invite(d);
     } else refreshMe();
   };
   es.onerror = () => {
@@ -589,10 +592,21 @@ export function live() {
         .then(() => {
           const p = project(S.route.parts[1]);
           if (S.route.parts[0] === 'p' && p) loadItems(p.id);
+          for (const f of tables) f(p?.id, true);
         })
         .catch(() => {});
     }
   };
+}
+export const tables = new Set(); // open pages where people estimate together
+/** Someone began to estimate in a project of mine. */
+function invite({ projectId, by }) {
+  const p = S.projects.get(projectId);
+  if (!p || (S.route.parts[0] === 'p' && S.route.parts[1] === p.key)) return; // the project's own pages have a line for it
+  toast(t('{name} is estimating with the team in {project}', { name: S.users.get(by)?.name, project: p.name }), {
+    act: [t('Join'), () => go(`/p/${p.key}/estimate`)],
+    ms: 20000,
+  });
 }
 export const watchers = new Set(); // open pages that want to know when any of these items change
 async function pull() {

@@ -31,6 +31,7 @@ import { Bars, Stat } from './charts.jsx';
 import { create } from './create.jsx';
 import { errText } from './errors.js';
 import { addDays } from '../shared/dates.js';
+import { firstName } from '../shared/names.js';
 
 const OPEN = 'statusCategory != Done AND archived = no',
   find = (jql) => `/search?jql=${encodeURIComponent(jql)}`,
@@ -126,7 +127,7 @@ function All({ at }) {
                     <Faces ids={[x.leadId, ...x.members.filter((m) => m !== x.leadId)].filter(Boolean)} max={7} />
                     <span class="mut">
                       {x.leadId
-                        ? t('{name} leads', { name: user(x.leadId)?.name.split(' ')[0] })
+                        ? t('{name} leads', { name: firstName(user(x.leadId)?.name) })
                         : plural(x.members.length, 'person', 'people')}
                     </span>
                   </div>

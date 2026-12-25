@@ -16,6 +16,7 @@ import {
   epicOf,
   epicOpts,
   fmtSizeOf,
+  noSize,
   placeItem,
   rankBetween,
   save,
@@ -237,6 +238,11 @@ export function Backlog({ p }) {
         <Btn icon="zap" on={side} onClick={() => setSide(!side)}>
           {t('Epics')}
         </Btn>
+        {p.can.edit && (
+          <Btn icon="square-stack" onClick={() => go(`/p/${p.key}/estimate`)}>
+            {t('Estimate together')}
+          </Btn>
+        )}
         <Menu
           align="end"
           button={(b) => <Btn icon="ellipsis" label={t('More actions')} {...b} />}
@@ -302,6 +308,17 @@ export function Backlog({ p }) {
                         button={(b) => <Ib n="ellipsis" label={t('More actions')} {...b} />}
                         items={[
                           { icon: 'pencil', label: t('Edit sprint'), onClick: () => editSprint(p, s) },
+                          l.some((i) => noSize(i, u)) && {
+                            icon: 'square-stack',
+                            label: t('Estimate together'),
+                            onClick: () =>
+                              go(
+                                `/p/${p.key}/estimate?items=${l
+                                  .filter((i) => noSize(i, u))
+                                  .map((i) => i.id)
+                                  .join(',')}`,
+                              ),
+                          },
                           on && { icon: 'chart-spline', label: t('Burndown'), onClick: () => go(`/p/${p.key}/reports/burndown`) },
                           !on && { icon: 'trash-2', label: t('Delete sprint'), bad: true, onClick: () => removeSprint(p, s) },
                         ]}

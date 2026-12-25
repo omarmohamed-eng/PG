@@ -6,6 +6,7 @@ import { Logo } from './shell.jsx';
 import { Zig } from './zig.jsx';
 import { errText } from './errors.js';
 import { addDays } from '../shared/dates.js';
+import { firstName } from '../shared/names.js';
 
 function Frame({ children, wide }) {
   const d = new Date().toISOString().slice(0, 10);
@@ -207,7 +208,7 @@ export function Join({ token }) {
   if (!d) return <Frame />;
   return (
     <Frame>
-      <h1>{t('Welcome, {name}', { name: (d.name || '').split(' ')[0] })}</h1>
+      <h1>{t('Welcome, {name}', { name: firstName(d.name) })}</h1>
       <p class="mut">{t('Choose a password and you are in.')}</p>
       <form
         onSubmit={(e) => {

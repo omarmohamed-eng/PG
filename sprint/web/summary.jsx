@@ -31,6 +31,7 @@ import { Zig } from './zig.jsx';
 import { Bars, Stat, stepColors } from './charts.jsx';
 import { completeSprint, startSprint } from './board.jsx';
 import { addDays, daysBetween } from '../shared/dates.js';
+import { firstName } from '../shared/names.js';
 
 const RISK = { ok: ['done', 'circle-check'], watch: ['warn', 'eye'], late: ['bad', 'triangle-alert'] };
 export function Summary({ p }) {
@@ -319,7 +320,7 @@ function Needs({ p, d }) {
               text={t('{key} is not started: {name}', { key: move.item.key, name: move.item.summary })}
               act={
                 <Btn small onClick={() => save(move.item, { assigneeId: move.to })}>
-                  {t('Give it to {name}', { name: user(move.to).name.split(' ')[0] })}
+                  {t('Give it to {name}', { name: firstName(user(move.to).name) })}
                 </Btn>
               }
             />

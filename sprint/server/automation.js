@@ -27,6 +27,7 @@ import {
   token,
   uniq,
 } from './util.js';
+import { firstName } from '../shared/names.js';
 
 export const TRIGGERS = [
   'item.created',
@@ -60,7 +61,7 @@ const base = () => (process.env.PUBLIC_URL || '').replace(/\/$/, '');
 // ---- values that rules can use: {{item.key}}, {{today+3}}, {{change.to}}
 const person = (id) => {
   const u = id ? get('SELECT id, name FROM users WHERE id=?', id) : null;
-  return u ? { name: u.name, first: u.name.split(' ')[0], toString: () => u.name } : { name: '', first: '', toString: () => '' };
+  return u ? { name: u.name, first: firstName(u.name), toString: () => u.name } : { name: '', first: '', toString: () => '' };
 };
 function itemScope(id) {
   const i = get('SELECT * FROM items WHERE id=?', id);

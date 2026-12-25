@@ -103,6 +103,11 @@ export function meta(u, id) {
     levels: rows('security_levels', 'id').map((l) => ({ id: l.id, name: l.name, members: J(l.members, {}) })),
     members: all('SELECT user_id userId, role FROM project_members WHERE project_id=?', p.id),
     forms: rows('forms', 'id').map((f) => ({ id: f.id, name: f.name, open: !!f.open })),
+    estimating:
+      get(
+        'SELECT id, lead_id AS leadId, json_array_length(items) AS n FROM estimations WHERE project_id=? AND ended_at IS NULL ORDER BY id DESC LIMIT 1',
+        p.id,
+      ) ?? null,
     manual: all(
       "SELECT id, name FROM automations WHERE enabled=1 AND (project_id=? OR project_id IS NULL) AND json_extract(doc,'$.trigger.kind')='manual'",
       p.id,

@@ -39,10 +39,13 @@ export const metaChanged = (projectId = null) =>
   afterCommit(() => {
     for (const c of clients) send(c, { kind: 'meta', projectId });
   });
-export const poke = (userId, d = { kind: 'inbox' }) =>
+/** Something for these people, on every page they have open. */
+export const tell = (userIds, d) =>
   afterCommit(() => {
-    for (const c of clients) if (c.userId === userId) send(c, d);
+    const to = new Set(userIds);
+    for (const c of clients) if (to.has(c.userId)) send(c, d);
   });
+export const poke = (userId, d = { kind: 'inbox' }) => tell([userId], d);
 export const online = () => [...new Set([...clients].map((c) => c.userId))];
 export const closeAll = () => {
   for (const c of clients) c.res.end();

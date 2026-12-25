@@ -78,3 +78,10 @@ export function nameHit(name, q) {
 }
 /** The one person that q means best, or nothing. */
 export const whoIs = (people, q) => people.find((u) => nameHit(u.name, q) === 2) || people.find((u) => nameHit(u.name, q) === 1);
+/** What people call someone: the first name, and both words of names like عبد الرحمن or Abu Bakr. */
+export function firstName(name) {
+  const [a = '', b] = String(name ?? '')
+    .trim()
+    .split(/\s+/);
+  return b && /^(عبد|أبو|ابو|أم|ام|abd|abdel|abdul|abu|abo|umm?)$/i.test(a) ? `${a} ${b}` : a;
+}

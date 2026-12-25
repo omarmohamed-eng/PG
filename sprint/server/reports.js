@@ -725,28 +725,31 @@ export function standup(u, projectId) {
     of(r.who).minutes = r.n;
   return { since: day, people };
 }
-/** What a new item might be a copy of: titles that share most of their words. */
-export function alike(u, projectId, title) {
-  const words = uniq(
+const wordsOf = (title) =>
+  uniq(
     items
       .norm(title)
       .split(/[^\p{L}\p{N}]+/u)
       .filter((x) => x.length > 2),
   );
+/** How much two titles say the same, from 0 to 1. */
+export function overlap(a, b) {
+  const x = wordsOf(a),
+    y = wordsOf(b);
+  if (!x.length || !y.length) return 0;
+  const same = x.filter((w) => y.some((z) => z === w || (w.length > 4 && (z.startsWith(w) || (w.startsWith(z) && z.length > 4))))).length;
+  return same / Math.max(x.length, y.length);
+}
+/** What a new item might be a copy of: titles that share most of their words. */
+export function alike(u, projectId, title) {
+  const words = wordsOf(title);
   if (words.length < 2) return [];
-  const rows = all(
-    `SELECT i.id, i.key, i.summary, i.type_id typeId, i.status_id statusId, norm(i.summary) n FROM items i WHERE i.project_id=? AND i.archived_at IS NULL AND ${visibleSql(u)} AND (${words.map(() => 'norm(i.summary) LIKE ?').join(' OR ')}) LIMIT 400`,
+  return all(
+    `SELECT i.id, i.key, i.summary, i.type_id typeId, i.status_id statusId FROM items i WHERE i.project_id=? AND i.archived_at IS NULL AND ${visibleSql(u)} AND (${words.map(() => 'norm(i.summary) LIKE ?').join(' OR ')}) LIMIT 400`,
     projectId,
     ...words.map((w) => `%${w}%`),
-  );
-  return rows
-    .map((r) => {
-      const t = uniq(r.n.split(/[^\p{L}\p{N}]+/u).filter((x) => x.length > 2)),
-        same = words.filter((w) =>
-          t.some((x) => x === w || (w.length > 4 && (x.startsWith(w) || (w.startsWith(x) && x.length > 4)))),
-        ).length;
-      return { ...r, n: undefined, score: same / Math.max(words.length, t.length) };
-    })
+  )
+    .map((r) => ({ ...r, score: overlap(title, r.summary) }))
     .filter((r) => r.score >= 0.5)
     .sort((a, b) => b.score - a.score)
     .slice(0, 4);

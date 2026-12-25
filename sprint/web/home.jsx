@@ -5,6 +5,7 @@ import { Bones, Btn, Empty, Icon, Note, Oops } from './ui.jsx';
 import { Due, Line, Square, lateItem } from './bits.jsx';
 import { create } from './create.jsx';
 import { addDays } from '../shared/dates.js';
+import { firstName } from '../shared/names.js';
 
 /** Nothing is here yet: the ways to begin. */
 function Start() {
@@ -71,7 +72,7 @@ export function Home() {
         <Oops e={err} again={load} />
       </div>
     );
-  const first = S.me.name.split(' ')[0],
+  const first = firstName(S.me.name),
     hour = new Date().getHours(),
     hello = hour < 12 ? t('Good morning, {name}', { name: first }) : t('Good evening, {name}', { name: first });
   const mine = (d?.assigned || []).filter((i) => !isDone(S.items.get(i.id) || i));

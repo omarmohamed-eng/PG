@@ -130,6 +130,9 @@ export function errText(e, t) {
     pick_same_level: () => t('Choose a type of the same level to move them to.'),
     no_next_sprint: () => t('There is no next sprint yet.'),
     no_active_sprint: () => t('No sprint is running.'),
+    nothing_to_estimate: () => t('Choose at least one open item. Epics, subtasks and finished items are not estimated here.'),
+    not_leading: () => t('Only the person who leads this can do that.'),
+    no_cards: () => t('Nobody has chosen a card yet.'),
   };
   // A code with no words of its own only comes from a page that is out of date or a hand-made request.
   return (

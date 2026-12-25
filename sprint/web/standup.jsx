@@ -23,6 +23,7 @@ import {
 import { Avatar, Btn, Dialog, Ib, Icon, Menu, Oops, PickList, copy, layered, show, userOpt } from './ui.jsx';
 import { TypeIcon, lateItem } from './bits.jsx';
 import { daysBetween } from '../shared/dates.js';
+import { firstName } from '../shared/names.js';
 
 const box = (p) => `sprint.standup.${p.id}`;
 /** A stand-up that was running when the page was loaded again, if it is from today. */
@@ -102,7 +103,7 @@ function Clock({ round, max, onPause, children }) {
     </div>
   );
 }
-const Mini = ({ i, children }) => (
+export const Mini = ({ i, children }) => (
   <button type="button" class="ichip" data-tip={i.summary} onClick={() => openItem(i.key)}>
     <TypeIcon id={i.typeId} />
     <b>{i.key}</b>
@@ -231,7 +232,7 @@ export function StandUp({ p, cards, round, set }) {
         <div class="suends">
           <Ib n="chevron-left" label={t('Back to the one before')} disabled={before < 0} onClick={() => turn(before)} />
           <Btn kind="hot" end={left < 0 ? undefined : 'chevron-right'} onClick={next}>
-            {left < 0 ? t('Finish@do') : t('Next: {name}', { name: called(order[left]).split(' ')[0] })}
+            {left < 0 ? t('Finish@do') : t('Next: {name}', { name: order[left] ? firstName(called(order[left])) : called(0) })}
           </Btn>
           <Menu
             align="end"

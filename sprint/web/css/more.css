@@ -1814,3 +1814,518 @@ a.tag_:hover {
     max-width: 100%;
   }
 }
+
+/* ---- estimating together ---- */
+.est {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 18px;
+  align-items: start;
+  margin: 16px 0 30px;
+}
+.estmain {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.esttop {
+  scroll-margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+}
+.esttop > .i {
+  color: var(--acc-ink);
+}
+.esttop h2 {
+  font-size: 17px;
+}
+.estitem,
+.esttable,
+.estside,
+.estbegin {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r3);
+  padding: 16px 18px;
+}
+[data-look='digitell'] :is(.estitem, .esttable, .estside, .estbegin) {
+  border-color: transparent;
+  box-shadow: var(--sh1);
+}
+.estitem > header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 28px;
+}
+.estitem h2 {
+  font-size: 20px;
+  line-height: 1.4;
+  margin: 4px 0 8px;
+}
+.estabout.part {
+  max-height: 132px;
+  overflow: hidden;
+}
+.estabout.more {
+  mask-image: linear-gradient(#000 70%, transparent);
+}
+.estitem > .link {
+  margin-top: 6px;
+}
+.estnear {
+  margin-top: 14px;
+}
+.estnear h4 {
+  color: var(--mut);
+  font-weight: 500;
+}
+.esttable {
+  display: grid;
+  gap: 16px;
+}
+.estcards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  justify-content: center;
+  padding: 6px 0 0;
+}
+.estcards li {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 8px;
+  width: 84px;
+}
+.estcards .left {
+  opacity: 0.55;
+}
+.estcards .who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.estcards .who b {
+  font-weight: 500;
+  font-size: 13.5px;
+}
+.estcards small {
+  color: var(--mut);
+  font-size: 12.5px;
+  margin-top: -5px;
+}
+.ecard {
+  width: 58px;
+  height: 78px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  font-size: 23px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line2);
+}
+.ecard .long {
+  font-size: 16px;
+}
+.ecard.none {
+  border: 1.5px dashed var(--line2);
+  background: transparent;
+}
+.ecard.down {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: var(--on);
+  box-shadow:
+    inset 0 0 0 4px var(--acc),
+    inset 0 0 0 5px color-mix(in srgb, var(--on) 45%, transparent);
+  animation: estput 0.22s ease-out;
+}
+.ecard.open {
+  box-shadow: var(--sh1);
+  animation: estturn 0.34s ease-out both;
+  animation-delay: calc(var(--n, 0) * 55ms);
+}
+.ecard.low {
+  border: 2px solid var(--c1);
+}
+.ecard.high {
+  border: 2px solid var(--c2);
+}
+@keyframes estput {
+  from {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+}
+@keyframes estturn {
+  from {
+    transform: perspective(500px) rotateY(88deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ecard.down,
+  .ecard.open {
+    animation: none;
+  }
+}
+.estsay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.estsay p {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 260px;
+}
+.estsay p b {
+  font-size: 16px;
+  font-weight: 600;
+}
+.estsay p span {
+  color: var(--ink2);
+}
+.estagree {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.estsizes {
+  display: flex;
+  gap: 5px;
+  margin-inline-end: 4px;
+}
+.estsizes button {
+  min-width: 38px;
+  height: 36px;
+  padding: 0 9px;
+  border-radius: var(--r);
+  background: var(--soft);
+  font-weight: 600;
+  text-align: center;
+}
+.estsizes .other {
+  font-weight: 500;
+  color: var(--ink2);
+}
+.estsizes button:hover {
+  background: var(--acc-bg);
+  color: var(--acc-ink);
+}
+.estsizes .on {
+  background: var(--acc);
+  color: var(--on);
+}
+.estsizes .on:hover {
+  background: var(--acc-h);
+  color: var(--on);
+}
+.estwatch {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+}
+.esttable .estwatch {
+  margin-top: -4px;
+}
+.esthand {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 0;
+  background: var(--bg);
+}
+.shown .esthand {
+  position: static;
+}
+.estgone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.esthand > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.esthand .ecard {
+  width: 54px;
+  height: 70px;
+  font-size: 20px;
+  transition:
+    transform 0.14s,
+    box-shadow 0.14s;
+}
+.esthand .ecard:not(:disabled):hover {
+  transform: translateY(-4px);
+  box-shadow: var(--sh2);
+}
+.esthand .ecard.on {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: var(--on);
+  transform: translateY(-6px);
+}
+.esthand .ecard:disabled {
+  opacity: 0.45;
+}
+.esthand .ecard.on:disabled {
+  opacity: 0.8;
+}
+.estside {
+  padding: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  position: sticky;
+  top: 12px;
+}
+.estside > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.estside h3 {
+  font-size: 15px;
+}
+.estside ol {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  margin: 0 -6px;
+  padding: 0;
+  list-style: none;
+  max-height: calc(100vh - 380px);
+  min-height: 120px;
+  overflow: auto;
+}
+.estside li button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: var(--r);
+  text-align: start;
+}
+.estside li button > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.4;
+}
+.estside li button:hover {
+  background: var(--hover);
+}
+.estside li .now {
+  background: var(--acc-bg);
+  color: var(--acc-ink);
+  font-weight: 500;
+}
+.estside li .had > span {
+  color: var(--mut);
+}
+.estside footer {
+  display: flex;
+  gap: 8px;
+}
+.estbegin {
+  max-width: 860px;
+  margin: 18px 0 30px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.estbegin > header {
+  display: flex;
+  gap: 14px;
+}
+.estbegin > header > .i {
+  color: var(--acc-ink);
+  margin-top: 2px;
+  flex: none;
+}
+.estbegin h2 {
+  font-size: 19px;
+  margin-bottom: 4px;
+}
+.estbegin > footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  position: sticky;
+  bottom: 0;
+  margin: 0 -18px -16px;
+  padding: 12px 18px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--r3) var(--r3);
+}
+.estpick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.estpick section {
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  overflow: hidden;
+}
+.esthead,
+.estrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  text-align: start;
+  cursor: pointer;
+}
+.esthead {
+  background: var(--sub);
+}
+.estrow + .estrow,
+.esthead + .estrow {
+  border-top: 1px solid var(--line);
+}
+.estrow:hover {
+  background: var(--hover);
+}
+.estrow .cut {
+  flex: 1;
+}
+.estrow .key {
+  color: var(--mut);
+  font-size: 13px;
+  min-width: 62px;
+}
+.estpick section > .link {
+  margin: 8px 12px;
+}
+.project > .note .btn {
+  margin: -3px 0;
+}
+@media (min-width: 761px) and (max-height: 840px) {
+  .estitem,
+  .esttable {
+    padding: 12px 16px;
+  }
+  .estabout.part {
+    max-height: 88px;
+  }
+  .esttable {
+    gap: 12px;
+  }
+  .estcards .ecard {
+    width: 50px;
+    height: 64px;
+    font-size: 20px;
+  }
+  .esthand {
+    padding: 9px 0;
+  }
+  .esthand .ecard {
+    height: 58px;
+  }
+}
+@media (max-width: 1080px) {
+  .est {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .estside {
+    position: static;
+  }
+  .estside ol {
+    max-height: none;
+  }
+}
+@media (max-width: 760px) {
+  .est {
+    margin-top: 10px;
+    gap: 12px;
+  }
+  .estmain {
+    gap: 10px;
+  }
+  .estitem,
+  .esttable,
+  .estbegin {
+    padding: 13px 14px;
+  }
+  .estitem h2 {
+    font-size: 18px;
+  }
+  .estitem > .link {
+    padding: 5px 0;
+  }
+  .estabout.part {
+    max-height: 96px;
+  }
+  .estcards {
+    gap: 12px 8px;
+  }
+  .estcards li {
+    width: 72px;
+  }
+  .estcards .ecard {
+    width: 50px;
+    height: 66px;
+    font-size: 20px;
+  }
+  .estagree {
+    width: 100%;
+  }
+  .estagree > .btn {
+    flex: 1;
+  }
+  .estsizes {
+    width: 100%;
+    margin: 0;
+  }
+  .estsizes button {
+    flex: 1;
+    height: 42px;
+  }
+  .esthand > div {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 6px;
+    width: 100%;
+  }
+  .esthand .ecard {
+    width: auto;
+    height: 50px;
+    font-size: 18px;
+    border-radius: 8px;
+  }
+  .esthand .ecard .long {
+    font-size: 15px;
+  }
+  .estbegin > footer {
+    margin: 0 -14px -13px;
+    padding: 12px 14px;
+  }
+}

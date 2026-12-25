@@ -1,6 +1,6 @@
 # DigiTell Sprint
 
-Project management for software teams: boards, sprints, backlog, workflows with approvals, releases, timeline, plans across projects, automation, reports, dashboards, client forms, and links with GitHub, DigiTell Tasks, Claude and ChatGPT. Arabic and English, light and dark, computer and phone.
+Project management for software teams: boards, sprints, backlog, the daily stand-up, estimating together, workflows with approvals, releases, timeline, plans across projects, automation, reports, dashboards, client forms, and links with GitHub, DigiTell Tasks, Claude and ChatGPT. Arabic and English, light and dark, computer and phone.
 
 One Node 22 process with one SQLite file. No outside service is needed.
 

@@ -17,6 +17,7 @@ import * as I from './items.js';
 import { importCsv, preview } from './importer.js';
 import { FIELDS, FUNCS, compile } from './jql.js';
 import { rpc } from './mcp.js';
+import * as Est from './estimate.js';
 import * as Plans from './plans.js';
 import * as P from './projects.js';
 import * as R from './reports.js';
@@ -597,6 +598,10 @@ export function makeApp() {
   G('/reports/time', (c, q) => R.timesheet(c.user, q.query));
   G('/activity', (c, q) => R.activity(c.user, q.query));
   G('/projects/:id/standup', (c, q) => R.standup(c.user, pid(q)));
+  G('/projects/:id/estimate', (c, q) => Est.open(c.user, pid(q)));
+  S('/projects/:id/estimate', (c, q) => Est.start(c, pid(q), q.body));
+  X('/projects/:id/estimate', (c, q) => Est.end(c, pid(q)));
+  for (const [name, f] of Object.entries(Est.steps)) S(`/projects/:id/estimate/${name}`, (c, q) => f(c, pid(q), q.body));
   G('/projects/:id/alike', (c, q) => {
     need(c.user, pid(q), 'view');
     return { items: R.alike(c.user, pid(q), q.query.title), points: R.guessPoints(c.user, pid(q), q.query.title) };
@@ -796,6 +801,7 @@ export async function start({
     setInterval(() => Rules.tick(), 30000),
     setInterval(() => {
       A.tidy();
+      Est.tidy();
       D.dailyBackup();
     }, 36e5),
   ];
