@@ -1,5 +1,6 @@
 // بداية جاهزة لكل نشاط: أنواع وخانات وردود وقواعد ومقالات وبوت. بتضيف بس، وما بتمسحش اللي عندك.
 // field: [الاسم، النوع، الاختيارات]، type: [الاسم، اللون، كلمات القاعدة، أسماء الخانات]
+const Countries = require('./countries');
 const P = {
   store: { name: 'متجر إلكتروني', icon: 'shopping-bag', labels: ['عميل دائم', 'جملة'],
     fields: [['رقم الطلب', 'text'], ['سبب الاستبدال', 'select', ['وصل تالف', 'مقاس أو لون غلط', 'غيّر رأيه']], ['شركة الشحن', 'text']],
@@ -50,8 +51,8 @@ const P = {
     articles: [['الحساب', 'نسيت كلمة السر', 'اكتب هنا الخطوات.'], ['الاشتراك', 'أغيّر الباقة إزاي؟', 'اكتب هنا الخطوات.']],
     bot: [['حاجة مش شغالة', 'human', 'مشكلة في البرنامج'], ['مش عارف أدخل', 'human', 'دخول وحساب'], ['عندي اقتراح', 'human', 'اقتراح ميزة']] },
 };
-function apply(key, cid, { q, clock, cfg }) {
-  const p = P[key], ids = {}, types = {}, n = { fields: 0, types: 0, macros: 0, rules: 0, articles: 0 }, J = JSON.stringify, id = (r) => Number(r.lastInsertRowid);
+function apply(key, cid, { q, clock, cfg, country }) {
+  const p = Countries.deep(P[key], (s) => Countries.speak(country, s)), ids = {}, types = {}, n = { fields: 0, types: 0, macros: 0, rules: 0, articles: 0 }, J = JSON.stringify, id = (r) => Number(r.lastInsertRowid);
   p.fields.forEach(([name, kind, o], i) => {
     const old = q("SELECT id, kind FROM fields WHERE company_id = ? AND target = 'ticket' AND name = ?").get(cid, name);
     if (!old) n.fields++; ids[name] = old?.id ?? id(q("INSERT INTO fields (company_id, target, name, kind, options, position) VALUES (?,'ticket',?,?,?,?)").run(cid, name, kind, J(o || []), i));
@@ -65,7 +66,7 @@ function apply(key, cid, { q, clock, cfg }) {
   for (const [name, body] of p.macros) if (!q('SELECT 1 FROM macros WHERE company_id = ? AND name = ?').get(cid, name)) { q('INSERT INTO macros (company_id, name, body) VALUES (?,?,?)').run(cid, name, body); n.macros++; }
   for (const [section, title, body] of p.articles) if (!q('SELECT 1 FROM articles WHERE company_id = ? AND title = ?').get(cid, title)) { q("INSERT INTO articles (company_id, section, title, body, status, updated_at) VALUES (?,?,?,?,'draft',?)").run(cid, section, title, body, clock()); n.articles++; }
   // البوت بيتجهز مقفول، وصاحب الشركة يراجعه ويشغّله
-  const bot = cfg.bot.items.length ? cfg.bot : { on: false, greeting: '', items: [...p.bot.map(([label, act, type, text]) => ({ label, do: act, text: text || '', type_id: type ? types[type] : null, items: [] })), { label: 'أكلم موظف', do: 'human', text: '', type_id: null, items: [] }] };
+  const bot = cfg.bot.items.length ? cfg.bot : { on: false, greeting: '', items: [...p.bot.map(([label, act, type, text]) => ({ label, do: act, text: text || '', type_id: type ? types[type] : null, items: [] })), { label: Countries.speak(country, 'أكلم موظف'), do: 'human', text: '', type_id: null, items: [] }] };
   return { n, bot };
 }
 module.exports = { list: Object.entries(P).map(([key, p]) => ({ key, name: p.name, icon: p.icon, types: p.types.map((x) => x[0]), fields: p.fields.map((x) => x[0]) })), apply, has: (k) => Object.hasOwn(P, k) };

@@ -1,7 +1,8 @@
 import ICONS from './icons.js';
 import EN from './en.js';
+import SA from './sa.js';
 export const S = { me: null, lang: localStorage.lang === 'en' ? 'en' : 'ar' };
-export const t = (s, v) => { let x = S.lang === 'en' ? EN[s] ?? s : s; if (v) for (const k in v) x = x.replace(`{${k}}`, v[k]); return x; };
+export const t = (s, v) => { let x = S.lang === 'en' ? EN[s] ?? s : S.sa ? SA[s] ?? s : s; if (v) for (const k in v) x = x.replace(`{${k}}`, v[k]); return x; };
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const show = (v) => (v == null || v === false ? '' : v instanceof Raw ? v.s : Array.isArray(v) ? v.map(show).join('') : esc(v));
@@ -40,9 +41,14 @@ export const uname = (id) => S.me.users.find((u) => u.id === id)?.name; export c
 const rgb = (x) => [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16)), lum = (c) => c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
 export function safe(hex, dark) { let c = rgb(/^#[0-9a-f]{6}$/i.test(hex || '') ? hex : '#0b5c7a'); const bg = dark ? [23, 38, 46] : [255, 255, 255], to = dark ? 255 : 0; for (let i = 0; i < 40 && ratio(c, bg) < (dark ? 5.6 : 5); i++) c = c.map((v) => v + (to - v) * 0.07); return `#${c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`; }
-export function look(b = {}, p = {}) { const e = document.documentElement, dark = p.theme === 'dark' || (p.theme === 'auto' && matchMedia('(prefers-color-scheme:dark)').matches); e.dataset.theme = dark ? 'dark' : 'light'; e.dataset.density = p.density || 'easy'; e.dataset.size = p.size || 'm'; e.style.setProperty('--brand', safe(b.color, dark)); e.style.setProperty('--rail', safe(b.rail || '#0a3b50')); if (b.cover !== undefined) e.style.setProperty('--cover', `url(${b.cover || '/demo/store.jpg'})`); }
+export function look(b = {}, p = {}) { S.sa = b.country === 'SA'; const e = document.documentElement, dark = p.theme === 'dark' || (p.theme === 'auto' && matchMedia('(prefers-color-scheme:dark)').matches); e.dataset.theme = dark ? 'dark' : 'light'; e.dataset.density = p.density || 'easy'; e.dataset.size = p.size || 'm'; e.style.setProperty('--brand', safe(b.color, dark)); e.style.setProperty('--rail', safe(b.rail || '#0a3b50')); if (b.cover !== undefined) e.style.setProperty('--cover', `url(${b.cover || '/demo/store.jpg'})`); }
 export const perm = (p) => S.me.perms.includes(p); export const field = (id) => S.me.fields.find((f) => f.id === +id); export const typeOf = (id) => S.me.types.find((y) => y.id === id);
 export const stName = (k) => (k.status_id && S.me.statuses.find((s) => s.id === k.status_id)?.name) || S.me?.cfg.status_names[k.status] || t(ST[k.status][0]);
+// مفتاح البلد جنب رقم الموبايل، وبلد الشركة هي المختارة
+export const COUNTRY = { SA: ['السعودية', '+966', '05xxxxxxxx'], EG: ['مصر', '+20', '01xxxxxxxxx'] };
+export const telBox = (own, label, attr = '') => h`<div class="tel" dir="ltr"><select name="phone_country" aria-label="${t('بلد الموبايل')}">${opts(Object.entries(COUNTRY).map(([k, v]) => [k, v[1]]), own)}</select><input name="phone" type="tel" inputmode="tel" aria-label="${label}" ${new Raw(attr)} placeholder="${COUNTRY[own][2]}"></div>`;
+document.addEventListener('change', (e) => { if (e.target.name === 'phone_country') e.target.nextElementSibling.placeholder = COUNTRY[e.target.value][2]; });
+export const money = (s) => (S.lang === 'en' ? String(s || '').replace('ر.س', 'SAR').replace('ج.م', 'EGP') : s);
 export const contact = (x) => (x ? h`<bdi dir="ltr">${x.kind === 'whatsapp' && !x.hidden ? '+' : ''}${x.value}</bdi>` : '-');
 export const typ = (id) => { const y = typeOf(id); return y ? h`<span class="pill ty" style="--c:${y.color}">${y.name}</span>` : ''; };
 export const stamp = (x) => `${dayName(x)} ${clockT(x)}`; export const localDt = (x) => { const d = new Date(x - new Date(x).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 16); };

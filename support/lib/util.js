@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const Countries = require('./countries');
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const bad = (m) => new HttpError(400, m);
@@ -7,11 +8,15 @@ const need = (s, msg, max) => { const v = text(s, max); if (!v) throw bad(msg); 
 const digits = (s) => String(s ?? '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 const oneOf = (v, list, msg = 'اختيار غير صحيح') => { if (!list.includes(v)) throw bad(msg); return v; };
 // الرقم الدولي من غير + ولا أصفار، عشان نفس العميل ما يتكررش
-function phone(s, dial = '966') {
-  let p = digits(s).replace(/[^\d+]/g, '');
+// بلد الشركة هو الأصل، بس الموبايل المصري أو السعودي الواضح بياخد مفتاحه هو. 05 في مصر ممكن تبقى رقم أرضي، فبتفضل مصرية.
+function phone(s, country = 'SA') {
+  let p = digits(s).replace(/[^\d+]/g, ''); const eg = country === 'EG';
   if (p.startsWith('+')) p = p.slice(1);
   else if (p.startsWith('00')) p = p.slice(2);
-  else if (p.startsWith('0')) p = dial + p.slice(1);
+  else if (/^01[0125]\d{8}$/.test(p)) p = `20${p.slice(1)}`;
+  else if (p.startsWith('0')) p = Countries.of(country).dial + p.slice(1);
+  else if (eg ? /^1[0125]\d{8}$/.test(p) : /^5\d{8}$/.test(p)) p = Countries.of(country).dial + p;
+  p = p.replace(/^(966|20)0/, '$1');
   return p.length >= 8 && p.length <= 15 ? p : '';
 }
 const email = (s) => { const e = text(s, 200).toLowerCase(); return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(e) ? e : ''; };

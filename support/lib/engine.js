@@ -1,5 +1,6 @@
 const H = require('./hours');
 const U = require('./util');
+const Countries = require('./countries');
 const { bad, HttpError } = U;
 
 const DAY = 864e5, WINDOW = DAY; // واتساب: الرد الحر مسموح خلال 24 ساعة من آخر رسالة للعميل
@@ -385,12 +386,12 @@ module.exports = function engine({ q, tx, clock, live = () => {}, publicUrl = ''
   }
   // طلبات المتجر بتوصل من نظام الشركة، والربط بالرقم الدولي
   function order(cid, b) {
-    const p = U.phone(b.phone, company(cid).country === 'EG' ? '20' : '966');
+    const p = U.phone(b.phone, company(cid).country);
     if (!p) throw bad('رقم العميل غير صحيح');
     const cust = customer(cid, { kind: 'whatsapp', value: p, name: b.name }), img = U.text(b.image, 500);
     if (img && !/^https:\/\/|^\/demo\/[\w-]+\.jpg$/.test(img)) throw bad('رابط الصورة لازم يبدأ بـ https');
     q('INSERT INTO orders (company_id, customer_id, ref, title, amount, status, image, at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (company_id, ref) DO UPDATE SET customer_id = excluded.customer_id, title = excluded.title, amount = excluded.amount, status = excluded.status, image = excluded.image, at = excluded.at')
-      .run(cid, cust, U.need(b.ref, 'رقم الطلب مطلوب', 40), U.need(b.title, 'اسم المنتج مطلوب', 120), U.text(b.amount, 30), U.oneOf(b.status || 'placed', ORDER, 'حالة الطلب غير صحيحة'), img, Number(b.at) || clock());
+      .run(cid, cust, U.need(b.ref, 'رقم الطلب مطلوب', 40), U.need(b.title, 'اسم المنتج مطلوب', 120), Countries.money(b.amount, company(cid).country), U.oneOf(b.status || 'placed', ORDER, 'حالة الطلب غير صحيحة'), img, Number(b.at) || clock());
     live(cid, { customer: cust });
   }
   function exchange(t, o, by) {

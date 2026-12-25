@@ -1,6 +1,7 @@
 const express = require('express');
 const U = require('./util');
 const H = require('./hours');
+const Countries = require('./countries');
 const packs = require('./packs');
 const net = require('./net');
 const { PERMS, DEFAULTS } = require('./engine');
@@ -157,8 +158,8 @@ function mount(app, { q, tx, once, clock, E, F, live, demo, secret, publicUrl, a
 
   // الموافقات: الموظف يطلب والمدير يقرر، ومحدش يوافق لنفسه
   app.post('/api/tickets/:n/approvals', replier, (req, res) => {
-    const t = getTicket(req), b = req.body, c = E.company(t.company_id), kind = oneOf(b.kind, c.cfg.approvals, 'اختار نوع الموافقة'), reason = need(b.reason, 'اكتب السبب', 500);
-    tx(() => { q('INSERT INTO approvals (company_id, ticket_id, kind, amount, reason, by_user, at) VALUES (?,?,?,?,?,?,?)').run(c.id, t.id, kind, text(b.amount, 30), reason, req.user.id, clock()); E.event(t, `ask:${kind}`, req.user.id); for (const u of q("SELECT * FROM users WHERE company_id = ? AND active = 1 AND role != 'light'").all(c.id)) if (E.allowed(u, 'approve')) E.notify(c.id, u.id, 'approval', t.id, `${kind}${b.amount ? ` ${text(b.amount, 30)}` : ''}`, req.user.id); }); live(c.id, { ticket: t.id }); ok(res);
+    const t = getTicket(req), b = req.body, c = E.company(t.company_id), kind = oneOf(b.kind, c.cfg.approvals, 'اختار نوع الموافقة'), reason = need(b.reason, 'اكتب السبب', 500), amount = Countries.money(b.amount, c.country);
+    tx(() => { q('INSERT INTO approvals (company_id, ticket_id, kind, amount, reason, by_user, at) VALUES (?,?,?,?,?,?,?)').run(c.id, t.id, kind, amount, reason, req.user.id, clock()); E.event(t, `ask:${kind}`, req.user.id); for (const u of q("SELECT * FROM users WHERE company_id = ? AND active = 1 AND role != 'light'").all(c.id)) if (E.allowed(u, 'approve')) E.notify(c.id, u.id, 'approval', t.id, `${kind}${amount ? ` ${amount}` : ''}`, req.user.id); }); live(c.id, { ticket: t.id }); ok(res);
   });
   app.post('/api/approvals/:id', perm('approve'), (req, res) => {
     const a = own(req, 'approvals', req.params.id, 'الطلب'), t = E.ticket(a.ticket_id); getTicket(req, t.number);
@@ -209,7 +210,7 @@ function mount(app, { q, tx, once, clock, E, F, live, demo, secret, publicUrl, a
     if (at.name < 0) throw bad('الملف محتاج عمود اسمه "الاسم"'); if (rows.length > 5000) throw bad('5,000 عميل بالكتير في المرة');
     const out = { new: 0, old: 0, bad: [] }, seen = new Set(), g = (r, k) => (at[k] < 0 ? '' : text(r[at[k]], k === 'note' ? 1000 : 200));
     tx(() => rows.forEach((r, i) => {
-      const name = g(r, 'name'), rawP = g(r, 'phone'), rawE = g(r, 'email'), phone = rawP && U.phone(rawP, c.country === 'EG' ? '20' : '966'), mail = rawE && U.email(rawE);
+      const name = g(r, 'name'), rawP = g(r, 'phone'), rawE = g(r, 'email'), phone = rawP && U.phone(rawP, c.country), mail = rawE && U.email(rawE);
       if (!name || (rawP && !phone) || (rawE && !mail) || (!phone && !mail)) { if (out.bad.length < 20) out.bad.push(i + 2); else out.bad.more = 1; return; }
       const find = (k, v) => v && q('SELECT customer_id i FROM identities WHERE company_id = ? AND kind = ? AND value = ?').get(c.id, k, v)?.i, had = find('whatsapp', phone) || find('email', mail) || seen.has(phone) || (mail && seen.has(mail)); out[had ? 'old' : 'new']++; [phone, mail].filter(Boolean).forEach((x) => seen.add(x));
       if (!req.body.go) return;
@@ -222,7 +223,7 @@ function mount(app, { q, tx, once, clock, E, F, live, demo, secret, publicUrl, a
 
   // ---------- البداية الجاهزة ----------
   app.get('/api/packs', admin, (_req, res) => res.json(packs.list));
-  app.post('/api/packs/:key', admin, (req, res) => { if (!packs.has(req.params.key)) throw new HttpError(404, 'غير موجود'); const c = E.company(cidOf(req)); const n = tx(() => { const r = packs.apply(req.params.key, c.id, { q, clock, cfg: c.cfg }); q("UPDATE companies SET settings = json_set(settings, '$.bot', json(?)) WHERE id = ?").run(JSON.stringify(r.bot), c.id); return r.n; }); audit(req, 'pack', req.params.key); live(c.id, { users: 1 }); res.json(n); });
+  app.post('/api/packs/:key', admin, (req, res) => { if (!packs.has(req.params.key)) throw new HttpError(404, 'غير موجود'); const c = E.company(cidOf(req)); const n = tx(() => { const r = packs.apply(req.params.key, c.id, { q, clock, cfg: c.cfg, country: c.country }); q("UPDATE companies SET settings = json_set(settings, '$.bot', json(?)) WHERE id = ?").run(JSON.stringify(r.bot), c.id); return r.n; }); audit(req, 'pack', req.params.key); live(c.id, { users: 1 }); res.json(n); });
 
   // ---------- الربط ببرامج تانية ----------
   const HOOKS = ['ticket.created', 'ticket.customer_replied', 'ticket.solved', 'ticket.rated'];
@@ -235,7 +236,7 @@ function mount(app, { q, tx, once, clock, E, F, live, demo, secret, publicUrl, a
   const pub = (t) => ({ number: t.number, subject: t.subject, status: t.status, priority: t.priority, source: t.source, type: t.type_id ? q('SELECT name FROM types WHERE id = ?').get(t.type_id)?.name : null, tags: J(t.tags), rating: t.rating, created_at: t.created_at, updated_at: t.updated_at, solved_at: t.solved_at });
   app.get('/api/v1/tickets', v1, (req, res) => res.json(q('SELECT * FROM tickets WHERE company_id = ? AND merged_into IS NULL AND updated_at >= ? ORDER BY updated_at LIMIT 100').all(req.cid, Number(req.query.since) || 0).map(pub)));
   app.get('/api/v1/tickets/:n', v1, (req, res) => { const t = q('SELECT * FROM tickets WHERE company_id = ? AND number = ?').get(req.cid, Number(req.params.n) || 0); if (!t) throw new HttpError(404, 'التذكرة مش موجودة'); res.json(pub(t)); });
-  app.post('/api/v1/tickets', v1, (req, res) => { const b = req.body, c = E.company(req.cid), p = b.phone && U.phone(b.phone, c.country === 'EG' ? '20' : '966'), m = U.email(b.email); if (!p && !m) throw bad('رقم أو إيميل العميل مطلوب'); const y = b.type && q('SELECT id FROM types WHERE company_id = ? AND name = ?').get(c.id, text(b.type, 40)); if (b.type && !y) throw bad('النوع مش موجود'); const t = tx(() => E.create(c.id, { customerId: E.customer(c.id, p ? { kind: 'whatsapp', value: p, name: b.name } : { kind: 'email', value: m, name: b.name }), source: 'manual', subject: need(b.subject, 'العنوان مطلوب', 120), body: need(b.body || b.subject, 'اكتب التفاصيل', 4000), priority: oneOf(b.priority || 'normal', FILTER.priority), typeId: y?.id })); res.json(pub(E.ticket(t.id))); });
+  app.post('/api/v1/tickets', v1, (req, res) => { const b = req.body, c = E.company(req.cid), p = b.phone && U.phone(b.phone, c.country), m = U.email(b.email); if (!p && !m) throw bad('رقم أو إيميل العميل مطلوب'); const y = b.type && q('SELECT id FROM types WHERE company_id = ? AND name = ?').get(c.id, text(b.type, 40)); if (b.type && !y) throw bad('النوع مش موجود'); const t = tx(() => E.create(c.id, { customerId: E.customer(c.id, p ? { kind: 'whatsapp', value: p, name: b.name } : { kind: 'email', value: m, name: b.name }), source: 'manual', subject: need(b.subject, 'العنوان مطلوب', 120), body: need(b.body || b.subject, 'اكتب التفاصيل', 4000), priority: oneOf(b.priority || 'normal', FILTER.priority), typeId: y?.id })); res.json(pub(E.ticket(t.id))); });
 
   // ---------- صفحات العميل ----------
   app.get('/api/track/:t', (req, res) => {
@@ -243,7 +244,7 @@ function mount(app, { q, tx, once, clock, E, F, live, demo, secret, publicUrl, a
     res.json({ number: k.number, subject: k.subject, status: k.status, state: k.status_id ? q('SELECT name FROM statuses WHERE id = ?').get(k.status_id)?.name : null, created_at: k.created_at, updated_at: k.updated_at, solved_at: k.solved_at, resolve_due: ['new', 'open'].includes(k.status) && k.resolve_due > clock() ? k.resolve_due : null, agent: k.assignee_id ? q('SELECT name FROM users WHERE id = ?').get(k.assignee_id).name.split(' ')[0] : null,
       incident: k.incident_id ? q('SELECT title, note, solved_at FROM incidents WHERE id = ? AND public = 1').get(k.incident_id) || null : null, last: q("SELECT body, at FROM messages WHERE ticket_id = ? AND kind = 'out' AND auto = 0 ORDER BY id DESC LIMIT 1").get(k.id) || null, look: look(c) });
   });
-  const look = (c) => ({ name: c.cfg.brand.name || c.name, color: c.cfg.brand.color, rail: c.cfg.brand.rail, logo: c.cfg.brand.logo && `/f/${c.cfg.brand.logo}`, cover: c.cfg.brand.cover && `/f/${c.cfg.brand.cover}`, slug: c.slug });
+  const look = (c) => ({ name: c.cfg.brand.name || c.name, color: c.cfg.brand.color, rail: c.cfg.brand.rail, logo: c.cfg.brand.logo && `/f/${c.cfg.brand.logo}`, cover: c.cfg.brand.cover && `/f/${c.cfg.brand.cover}`, slug: c.slug, country: c.country });
   app.post('/api/help/:slug/search', (req, res) => { // اللي الناس بتدور عليه ومش بتلاقيه
     const c = bySlug(req.params.slug); throttle(`hs:${req.ip}`, 40); const term = U.norm(text(req.body.q, 60)); if (term.length < 3 || /\d{6,}|@/.test(term)) return ok(res);
     if (q('SELECT COUNT(*) n FROM searches WHERE company_id = ?').get(c.id).n < 2000) q('INSERT INTO searches (company_id, term, n, found, at) VALUES (?,?,1,?,?) ON CONFLICT (company_id, term) DO UPDATE SET n = n + 1, found = excluded.found, at = excluded.at').run(c.id, term, req.body.found ? 1 : 0, clock()); ok(res);

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const { open } = require('./db');
 const U = require('./lib/util');
 const H = require('./lib/hours');
+const Countries = require('./lib/countries');
 const makeEngine = require('./lib/engine');
 const makeWhatsapp = require('./lib/whatsapp');
 const makeMail = require('./lib/mail');
@@ -99,9 +100,11 @@ function createApp(db = open(), opts = {}) {
   }
   const own = (req, table, rowId) => { const r = q(`SELECT * FROM ${table} WHERE id = ? AND company_id = ?`).get(Number(rowId) || 0, req.user.company_id); if (!r) throw new HttpError(404, 'مش موجود'); return r; };
 
-  app.get('/api/public', (_req, res) => res.json({ demo, people: demo ? q("SELECT id, name, role FROM users WHERE company_id = 1 AND active = 1 ORDER BY CASE role WHEN 'agent' THEN 0 WHEN 'manager' THEN 1 WHEN 'admin' THEN 2 ELSE 3 END, id").all().filter((u, i, a) => a.findIndex((x) => x.role === u.role) === i) : [], help: demo ? q('SELECT slug FROM companies WHERE id = 1').get()?.slug : null }));
+  // نسخة التجربة فيها متجر سعودي ومتجر مصري، وواحد من كل دور
+  const shop = (c) => ({ country: c.country, help: c.slug, people: q("SELECT id, name, role FROM users WHERE company_id = ? AND active = 1 ORDER BY CASE role WHEN 'agent' THEN 0 WHEN 'manager' THEN 1 WHEN 'admin' THEN 2 ELSE 3 END, id").all(c.id).filter((u, i, a) => a.findIndex((x) => x.role === u.role) === i) });
+  app.get('/api/public', (_req, res) => res.json({ demo, shops: demo ? q('SELECT id, slug, country FROM companies ORDER BY id').all().map(shop) : [] }));
   app.post('/api/demo-login', (req, res) => {
-    const u = demo && q('SELECT id FROM users WHERE id = ? AND company_id = 1 AND active = 1').get(Number(req.body.id) || 0);
+    const u = demo && q('SELECT id FROM users WHERE id = ? AND active = 1').get(Number(req.body.id) || 0);
     if (!u) throw new HttpError(404, 'غير موجود');
     startSession(res, u.id); res.json({ ok: true });
   });
@@ -118,7 +121,7 @@ function createApp(db = open(), opts = {}) {
   function newCompany(b) {
     const mail = U.email(b.email); if (!mail) throw bad('الإيميل غير صحيح');
     if (q('SELECT 1 FROM users WHERE email = ?').get(mail)) throw new HttpError(409, 'الإيميل ده متسجل قبل كده');
-    const country = b.country === 'EG' ? 'EG' : 'SA', hours = { ...makeEngine.DEFAULTS.hours, tz: country === 'EG' ? 'Africa/Cairo' : 'Asia/Riyadh' };
+    const country = oneOf(b.country || 'SA', Countries.list, 'البلد لازم مصر أو السعودية'), hours = { ...makeEngine.DEFAULTS.hours, tz: Countries.of(country).tz };
     return tx(() => {
       const cid = id(q('INSERT INTO companies (name, slug, country, settings, created_at) VALUES (?,?,?,?,?)').run(need(b.company, 'اكتب اسم الشركة', 80), U.token(5), country, JSON.stringify({ hours }), clock()));
       q("INSERT INTO channels (company_id, kind, name, public_key) VALUES (?,'web','شات الموقع',?)").run(cid, U.token(12));
@@ -135,7 +138,7 @@ function createApp(db = open(), opts = {}) {
   app.get('/api/me', staff, (req, res) => {
     const c = E.company(req.user.company_id), u = req.user;
     const { nav, status_names, breaks, approvals, scorecard, goals, brand } = c.cfg;
-    res.json({ id: u.id, name: u.name, role: u.role, available: !!u.available, away: u.away, prefs: J(u.prefs), perms: Object.keys(makeEngine.PERMS).filter((p) => E.allowed(u, p)), demo, company: { name: c.name, slug: c.slug, country: c.country, tz: c.cfg.hours.tz }, now: clock(),
+    res.json({ id: u.id, name: u.name, role: u.role, available: !!u.available, away: u.away, prefs: J(u.prefs), perms: Object.keys(makeEngine.PERMS).filter((p) => E.allowed(u, p)), demo, company: { name: c.name, slug: c.slug, country: c.country, currency: Countries.of(c.country).currency, tz: c.cfg.hours.tz }, now: clock(),
       cfg: { nav, status_names, breaks, approvals, scorecard, goals, brand }, unread: q('SELECT COUNT(*) n FROM alerts WHERE user_id = ? AND read = 0').get(u.id).n, views: X.viewsOf(u),
       types: q('SELECT id, name, color, fields, sla, group_id FROM types WHERE company_id = ? ORDER BY id').all(c.id).map((y) => ({ ...y, fields: J(y.fields), sla: y.sla && J(y.sla) })), fields: q('SELECT id, target, name, kind, options, required, position FROM fields WHERE company_id = ? ORDER BY position, id').all(c.id).map((f) => ({ ...f, options: J(f.options) })),
       statuses: q('SELECT id, name, base, color FROM statuses WHERE company_id = ? ORDER BY id').all(c.id), incidents: q('SELECT id, title, note, public FROM incidents WHERE company_id = ? AND solved_at IS NULL ORDER BY id DESC LIMIT 30').all(c.id),
@@ -291,7 +294,7 @@ function createApp(db = open(), opts = {}) {
     const b = req.body, cid = req.user.company_id, country = E.company(cid).country;
     const t = tx(() => {
       let customerId = b.customer_id && own(req, 'customers', b.customer_id, 'العميل').id;
-      if (!customerId) { const p = b.phone && U.phone(b.phone, country === 'EG' ? '20' : '966'); if (b.phone && !p) throw bad('رقم الموبايل غير صحيح'); customerId = E.customer(cid, { ...(p ? { kind: 'whatsapp', value: p } : {}), name: need(b.name, 'اكتب اسم العميل', 80) }); }
+      if (!customerId) { const p = b.phone && U.phone(b.phone, Countries.has(b.phone_country) ? b.phone_country : country); if (b.phone && !p) throw bad('رقم الموبايل غير صحيح'); customerId = E.customer(cid, { ...(p ? { kind: 'whatsapp', value: p } : {}), name: need(b.name, 'اكتب اسم العميل', 80) }); }
       return E.create(cid, { customerId, source: oneOf(b.source || 'phone', ['phone', 'manual']), subject: need(b.subject, 'اكتب المشكلة في سطر', 120), body: need(b.body || b.subject, 'اكتب التفاصيل', 4000), priority: oneOf(b.priority || 'normal', PRIORITY), assigneeId: b.assignee_id ? Number(b.assignee_id) : null, groupId: b.group_id ? Number(b.group_id) : null, typeId: b.type_id ? Number(b.type_id) : null, fields: b.fields ? E.checkFields(cid, 'ticket', b.fields) : {}, by: req.user.id });
     });
     res.json({ number: t.number });
@@ -364,7 +367,7 @@ function createApp(db = open(), opts = {}) {
   // ---------- الإعدادات ----------
   app.get('/api/settings', boss, (req, res) => {
     const cid = req.user.company_id, c = E.company(cid), l = H.local(clock(), c.cfg.hours.tz), monthStart = clock() - (Number(l.day.slice(8)) - 1) * 864e5 - (l.asUtc % 864e5);
-    res.json({ name: c.name, slug: c.slug, cfg: c.cfg, can_link: !!secret && secret.length >= 16, perms: Object.fromEntries(['agent', 'manager', 'light'].map((r) => [r, c.cfg.perms[r] ?? Object.keys(makeEngine.PERMS).filter((k) => makeEngine.PERMS[k].includes(r))])), all_perms: Object.keys(makeEngine.PERMS), hooks: req.user.role === 'admin' ? q('SELECT id, url, events, active, last, last_at FROM hooks WHERE company_id = ?').all(cid).map((x) => ({ ...x, events: J(x.events) })) : [], public_url: publicUrl,
+    res.json({ name: c.name, slug: c.slug, country: c.country, fixed_holidays: Countries.holidays(c.country, l.day), cfg: c.cfg, can_link: !!secret && secret.length >= 16, perms: Object.fromEntries(['agent', 'manager', 'light'].map((r) => [r, c.cfg.perms[r] ?? Object.keys(makeEngine.PERMS).filter((k) => makeEngine.PERMS[k].includes(r))])), all_perms: Object.keys(makeEngine.PERMS), hooks: req.user.role === 'admin' ? q('SELECT id, url, events, active, last, last_at FROM hooks WHERE company_id = ?').all(cid).map((x) => ({ ...x, events: J(x.events) })) : [], public_url: publicUrl,
       users: q('SELECT id, name, email, role, available, capacity, skills, active FROM users WHERE company_id = ? ORDER BY active DESC, id').all(cid).map((u) => ({ ...u, skills: J(u.skills), groups: q('SELECT group_id g FROM members WHERE user_id = ?').all(u.id).map((x) => x.g) })),
       groups: q('SELECT id, name FROM groups WHERE company_id = ? ORDER BY name').all(cid),
       // العدد من عندنا، والحساب النهائي بتاع ميتا
@@ -374,13 +377,15 @@ function createApp(db = open(), opts = {}) {
   app.put('/api/settings', admin, (req, res) => {
     const c = E.company(req.user.company_id), b = req.body, cfg = { ...J(c.settings) };
     if (b.hours) { const h = { tz: String(b.hours.tz || ''), always: !!b.hours.always, week: b.hours.week || {}, holidays: b.hours.holidays || [] }; if (!H.valid(h)) throw bad('ساعات العمل غير صحيحة'); cfg.hours = h; }
+    const country = b.country === undefined ? c.country : oneOf(b.country, Countries.list, 'البلد لازم مصر أو السعودية');
+    if (country !== c.country && (cfg.hours || c.cfg.hours).tz === Countries.of(c.country).tz) cfg.hours = { ...(cfg.hours || c.cfg.hours), tz: Countries.of(country).tz };
     if (b.sla) cfg.sla = Object.fromEntries(PRIORITY.map((p) => [p, Object.fromEntries(['first', 'next', 'resolve'].map((k) => { const n = Number(b.sla[p]?.[k]); if (!(Number.isInteger(n) && n >= 1 && n <= 43200)) throw bad('مواعيد الرد بالدقايق من 1 لـ 43200'); return [k, n]; }))]));
     for (const [k, max] of [['reopen_days', 30], ['close_days', 90]]) if (b[k] !== undefined) { const n = Number(b[k]); if (!(Number.isInteger(n) && n >= 0 && n <= max)) throw bad('عدد الأيام غير صحيح'); cfg[k] = n; }
     if (b.agents_see) cfg.agents_see = oneOf(b.agents_see, ['all', 'group']);
     for (const k of ['auto_assign', 'rate_on']) if (b[k] !== undefined) cfg[k] = !!b[k];
     if (b.rate_text !== undefined) cfg.rate_text = need(b.rate_text, 'اكتب رسالة التقييم', 300);
     More.settings(b, cfg, c.id, q);
-    q('UPDATE companies SET name = ?, settings = ? WHERE id = ?').run(need(b.name ?? c.name, 'اكتب اسم الشركة', 80), JSON.stringify(cfg), c.id);
+    q('UPDATE companies SET name = ?, country = ?, settings = ? WHERE id = ?').run(need(b.name ?? c.name, 'اكتب اسم الشركة', 80), country, JSON.stringify(cfg), c.id);
     audit(req, 'settings', Object.keys(b).join(', ')); live(c.id, { users: 1 }); res.json({ ok: true });
   });
   function saveUser(req, u) {
@@ -469,7 +474,7 @@ function createApp(db = open(), opts = {}) {
     if (!v) {
       throttle(`new:${req.ip}`, 10, 36e5); token = U.token();
       // الرقم اللي الزائر يكتبه معلومة بس، وما بيربطوش بملف عميل موجود
-      const c = E.company(ch.company_id), claimed = U.phone(req.body.phone, c.country === 'EG' ? '20' : '966'), mail = U.email(req.body.email);
+      const c = E.company(ch.company_id), claimed = U.phone(req.body.phone, Countries.has(req.body.phone_country) ? req.body.phone_country : c.country), mail = U.email(req.body.email);
       if (c.cfg.chat.phone === 'required' && !claimed) throw bad('اكتب رقم موبايلك'); if (c.cfg.chat.email === 'required' && !mail) throw bad('اكتب إيميلك');
       tx(() => { const cust = E.customer(ch.company_id, { kind: 'web', value: U.sha(token), name: text(req.body.name, 60) || 'زائر الموقع', fields: { ...(claimed ? { 'رقم كتبه العميل': claimed } : {}), ...(mail ? { 'إيميل كتبه العميل': mail } : {}) } }); q('INSERT INTO web_visitors (token_hash, company_id, channel_id, customer_id, created_at) VALUES (?,?,?,?,?)').run(U.sha(token), ch.company_id, ch.id, cust, clock()); });
       v = q('SELECT * FROM web_visitors WHERE token_hash = ?').get(U.sha(token));

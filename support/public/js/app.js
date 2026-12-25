@@ -1,4 +1,4 @@
-import { S, t, h, $, put, ic, av, api, toast, sync, boss, can, busy, ROLE, dialog, look, perm, opts, chk, stamp, contact } from './core.js';
+import { S, t, h, $, put, ic, av, api, toast, sync, boss, can, busy, ROLE, dialog, look, perm, opts, chk, stamp, contact, COUNTRY } from './core.js';
 import * as inbox from './inbox.js';
 import * as desk from './desk.js';
 import * as manage from './manage.js';
@@ -13,7 +13,7 @@ const allowed = (k) => Object.hasOwn(PAGES, k) && (PAGES[k][3]?.() ?? true);
 export const navOf = () => { const n = S.me.cfg.nav, all = Object.keys(PAGES).filter((k) => k !== 'settings'); return [...n, ...all.filter((k) => !n.some((x) => x.k === k)).map((k) => ({ k, label: '', hidden: false }))].concat({ k: 'settings', label: '' }); };
 const nav = () => navOf().filter((x) => !x.hidden && allowed(x.k)).map((x) => [x.k, PAGES[x.k][0], x.label || t(PAGES[x.k][1])]);
 export const pageName = (k) => t(PAGES[k][1]);
-let cur;
+let cur, publicInfo;
 const brand = () => S.me?.cfg.brand.name || t('سامعك');
 function lang() { document.documentElement.lang = S.lang; document.documentElement.dir = S.lang === 'en' ? 'ltr' : 'rtl'; document.title = brand(); }
 export async function loadMe() { S.me = await api('me'); sync(S.me.now); look(S.me.cfg.brand, S.me.prefs); document.title = brand(); rail(); }
@@ -31,9 +31,10 @@ async function route() {
   $('.shell').classList.remove('chat');
   try { await PAGES[key][2].open(k === key ? rest[0] : undefined, same); } catch (e) { toast(e.message, 1); if (e.status === 404) location.hash = `#/${key}`; }
 }
-function login(info) {
+function login(info, land = info.shops[0]?.country) {
+  const shop = info.shops.find((x) => x.country === land);
   put('#app', h`<div class="login"><div class="fm"><div class="r sp"><span class="r" style="color:var(--ac)">${ic('ear', 32)}<b style="font-size:25px">${t('سامعك')}</b></span><button class="btn g sm" data-lang>${ic('languages', 17)}${S.lang === 'en' ? 'عربي' : 'English'}</button></div>
-    ${info.demo ? h`<div><h1>${t('ادخل جرّب بضغطة')}</h1><p class="mu">${t('بيانات متجر وهمي، ومفيش رسايل بتتبعت لحد حقيقي.')}</p></div>${info.people.map((p) => h`<button class="demo" data-demo="${p.id}">${av(p.name, 42)}<span class="f1"><b>${p.name}</b><br><span class="mu s">${t(ROLE[p.role])}</span></span>${ic('chevron-left', 20, 'flip')}</button>`)}<a class="demo" href="/help/${info.help}" target="_blank" style="color:inherit;text-decoration:none"><span class="av" style="width:42px;height:42px">${ic('headset', 20)}</span><span class="f1"><b>${t('عميل المتجر')}</b><br><span class="mu s">${t('صفحة المساعدة والشات')}</span></span>${ic('chevron-left', 20, 'flip')}</a>`
+    ${info.demo ? h`<div><h1>${t('ادخل جرّب بضغطة')}</h1><p class="mu">${t('بيانات متجر وهمي، ومفيش رسايل بتتبعت لحد حقيقي.')}</p></div><div class="seg" role="group" aria-label="${t('بلد المتجر')}">${info.shops.map((x) => h`<button type="button" class="${x === shop ? 'on' : ''}" data-shop="${x.country}">${t(x.country === 'EG' ? 'متجر في مصر' : 'متجر في السعودية')}</button>`)}</div>${shop.people.map((p) => h`<button class="demo" data-demo="${p.id}">${av(p.name, 42)}<span class="f1"><b>${p.name}</b><br><span class="mu s">${t(ROLE[p.role])}</span></span>${ic('chevron-left', 20, 'flip')}</button>`)}<a class="demo" href="/help/${shop.help}" target="_blank" style="color:inherit;text-decoration:none"><span class="av" style="width:42px;height:42px">${ic('headset', 20)}</span><span class="f1"><b>${t('عميل المتجر')}</b><br><span class="mu s">${t('صفحة المساعدة والشات')}</span></span>${ic('chevron-left', 20, 'flip')}</a>`
     : h`<h1>${t('تسجيل الدخول')}</h1><form id="lg" class="col"><label class="f"><span>${t('الإيميل')}</span><input name="email" type="email" autocomplete="username" required dir="ltr"></label><label class="f"><span>${t('كلمة السر')}</span><input name="password" type="password" autocomplete="current-password" required dir="ltr"></label><button class="btn">${t('ادخل')}</button></form>`}
     </div><div class="im"><h2>${t('كل عميل كلمك، في شاشة واحدة')}</h2><p>${t('واتساب والموقع والإيميل والمكالمات والشكاوى، ومعاهم ميعاد الرد.')}</p></div></div>`);
   $('#lg')?.addEventListener('submit', (e) => { e.preventDefault(); busy(e.submitter, async () => { await api('login', Object.fromEntries(new FormData(e.target))); start(); }); });
@@ -107,12 +108,13 @@ function stream() {
 }
 async function start() {
   lang();
-  try { S.me = await api('me'); } catch { S.me = null; look({}, {}); return login(await api('public')); }
+  try { S.me = await api('me'); } catch { S.me = null; look({}, {}); return login(publicInfo = await api('public')); }
   sync(S.me.now); look(S.me.cfg.brand, S.me.prefs); lang(); shell(); stream(); await route();
 }
 document.addEventListener('click', (e) => {
   const c = (s) => e.target.closest(s);
   if (c('[data-lang]')) { S.lang = localStorage.lang = S.lang === 'en' ? 'ar' : 'en'; document.querySelectorAll('dialog').forEach((d) => d.close()); start(); }
+  else if (c('[data-shop]')) login(publicInfo, c('[data-shop]').dataset.shop);
   else if (c('[data-demo]')) busy(c('[data-demo]'), async () => { await api('demo-login', { id: +c('[data-demo]').dataset.demo }); location.hash = ''; start(); });
   else if (c('[data-out]')) api('logout', {}).then(() => { location.hash = ''; location.reload(); });
   else if (c('[data-me]')) me(); else if (c('[data-bell]')) busy(c('[data-bell]'), bell); else if (c('[data-find]')) palette();
