@@ -11,7 +11,7 @@ import { count, L } from '../i18n.ts'
 import { ask, cx, drag, Ib, menu, PIcon, pop, touch } from '../ui.tsx'
 import { dropRows, dupRows, setVal, setVals, useNow, type Vw } from './core.tsx'
 import { Box, editCell, fromText, Val, type Dir } from './cells.tsx'
-import { AddLine, dragRows, dropInto, groupMenu, GroupName, groupsOf, propsFor, propTint, PropList, rowMenu, rowTint, seenGroups } from './groups.tsx'
+import { AddLine, dragRows, dropInto, GrpHead, groupsOf, propsFor, propTint, PropList, rowMenu, rowTint, seenGroups } from './groups.tsx'
 import { dragColumn } from './board.tsx'
 import { calcPop, newProp, propMenu } from './propmenu.tsx'
 import { viewPop } from './settings.tsx'
@@ -21,13 +21,13 @@ const W: Partial<Record<PropType, number>> = { title: 290, text: 220, number: 13
 export const widthOf = (x: Pick<Vw, 'cfg'>, p: Prop) => Math.max(56, Math.min(1200, x.cfg.widths?.[p.id] ?? W[p.type] ?? 160))
 const MIME = 'application/x-dtdocs-cells'
 
-interface Line { key: string; r: Row; depth: number; kids: number; open: boolean; up: string }
+export interface Line { key: string; r: Row; depth: number; kids: number; open: boolean; up: string }
 interface Block { g: Group | null; shut: boolean; lines: Line[]; roots: number; left: number }
 interface Meta { p: Prop; style: CSSProperties; cls: string }
 interface Sel { r1: string; c1: number; r2: string; c2: number }
 
 /** Works out the lines on screen: groups, rows, and the sub-items under rows that are open. */
-function layout(x: Vw, open: Set<string>, more: Record<string, number>): Block[] {
+export function layout(x: Vw, open: Set<string>, more: Record<string, number>): Block[] {
   const s = x.d.db.settings.sub, mode = s ? x.cfg.subItems || 'nested' : 'off', step = x.cfg.limit || 50
   let roots = x.rows
   const kids = new Map<string, Row[]>()
@@ -248,8 +248,10 @@ const RowLine = memo(function RowLine({ g, line, meta, may, nest, picked, tint, 
       {r.icon && <PIcon icon={r.icon} s={18} />}<span className="ttl-t" dir="auto">{r.title || <i className="dim">{UNTITLED()}</i>}</span>{nest && !line.open && line.kids > 0 && <small className="subn num">{line.kids}</small>}{!touch && <button className="openb" tabIndex={-1} onClick={(e) => g.x.open(r.id, e)}><PanelRight size={13} />{L('افتح', 'Open')}</button>}</span> : <Val p={m.p} r={r} db={g.x.db} may={may} />}</div>)}
     <div className="td end" /></div>
 })
-const openKey = (g: Grid) => 'sub:' + g.x.v.id
-function flip(g: Grid, id: string) { const s = new Set(local<string[]>(openKey(g), [])); if (s.has(id)) s.delete(id); else s.add(id); setLocal(openKey(g), [...s].slice(-800)); g.redraw() }
+/** The rows of a view whose sub-items are showing. Each person has their own. */
+export const openSubs = (v: string) => new Set(local<string[]>('sub:' + v, []))
+export function flipSub(v: string, id: string) { const s = openSubs(v); if (s.has(id)) s.delete(id); else s.add(id); setLocal('sub:' + v, [...s].slice(-800)) }
+const flip = (g: Grid, id: string) => { flipSub(g.x.v.id, id); g.redraw() }
 function startDrag(g: Grid, e: React.PointerEvent, line: Line) {
   const ids = g.picked.has(line.r.id) ? g.x.rows.filter((r) => g.picked.has(r.id)).map((r) => r.id) : [line.r.id], from = line.key.slice(0, line.key.lastIndexOf('/'))
   dragRows(e, g.x, ids, { root: g.body, sel: '.tr[data-r]', label: ids.length > 1 ? count(ids.length, ['صف', 'صفين', 'صفوف', 'صف'], ['row', 'rows']) : line.r.title || UNTITLED(), done: (s) => {
@@ -271,7 +273,7 @@ export function Table({ x }: { x: Vw }) {
   const cols = x.shown
   const meta = useMemo(() => cols.map((p, i): Meta => ({ p, style: { width: `var(--w${i})`, ...(i < fz ? { insetInlineStart: `var(--l${i})` } : {}) }, cls: cx('td', 't-' + p.type, i < fz && 'fz', i === fz - 1 && 'fzl', (typeof wrap === 'object' ? wrap[p.id] : wrap) && 'wrap') })), [x.d.db, JSON.stringify([cfg.order, cfg.hidden, cfg.shown, wrap]), fz])
   const nest = !!x.d.db.settings.sub && (cfg.subItems || 'nested') === 'nested'
-  const open = new Set(nest ? local<string[]>(openKey(t), []) : [])
+  const open = nest ? openSubs(x.v.id) : new Set<string>()
   const blocks = layout(x, open, more)
   t.cols = cols; t.lines = blocks.flatMap((b) => b.lines); t.at = new Map(t.lines.map((l, i) => [l.key, i]))
   for (const id of t.picked) if (!x.d.rows.has(id)) t.picked.delete(id)
@@ -308,7 +310,7 @@ export function Table({ x }: { x: Vw }) {
         <div className="td end">{x.mayDb && <Ib className="s" tip={L('عمود جديد', 'New property')} onClick={(e: any) => newProp(e.currentTarget, x, { done: () => setTimeout(() => { t.body.scrollLeft = (t.rt ? -1 : 1) * t.body.scrollWidth }, 60) })}><Plus size={16} /></Ib>}<Ib className="s" tip={L('الأعمدة الظاهرة', 'Show or hide columns')} onClick={(e: any) => viewPop(e.currentTarget, x, 'props')}><MoreHorizontal size={16} /></Ib></div></div></div></div>
     <div className="t-body" ref={(e) => { if (e) t.body = e }} onScroll={(e) => sync(e.currentTarget)} onPointerDown={t.down} onClick={t.click} onContextMenu={(e) => { const l = (e.target as Element).closest('.tr[data-r]') as HTMLElement | null; if (!l || (e.target as Element).closest('a')) return; e.preventDefault(); const id = l.dataset.r!; rowMenu({ x: e.clientX, y: e.clientY }, x, t.picked.has(id) ? [...t.picked] : [id], touch ? [{ text: L('اختار الصف', 'Select row'), f: () => { t.picked = new Set([...t.picked, id]); t.redraw() } }] : []) }}><div className="t-in">
       {blocks.map((b) => <section key={b.g?.key ?? '*'} className="t-grp" data-g={b.g?.key ?? '*'}>
-        {b.g && <div className="grp-h"><button className={cx('ib s tgl', !b.shut && 'open')} aria-expanded={!b.shut} aria-label={L('افتح أو اقفل', 'Open or close')} onClick={() => x.set({ group: { ...cfg.group!, closed: b.shut ? cfg.group!.closed!.filter((k) => k !== b.g!.key) : [...(cfg.group!.closed || []), b.g!.key] } })}><ChevronRight size={16} /></button><GroupName g={b.g} tag /><small className="dim num">{b.g.rows.length}</small><span className="grp-b"><Ib className="s" tip={L('خيارات المجموعة', 'Group options')} onClick={(e: any) => groupMenu(e.currentTarget, x, 'group', b.g!)}><MoreHorizontal size={15} /></Ib>{x.may && <Ib className="s" tip={L('صف جديد هنا', 'New row here')} onClick={() => add(b.g!.key)}><Plus size={15} /></Ib>}</span></div>}
+        {b.g && <GrpHead x={x} g={b.g} shut={b.shut} add={() => add(b.g!.key)} />}
         {!b.shut && <>{b.lines.map((l, i) => { const ct = cfg.colors?.some((c) => c.on === 'prop') ? JSON.stringify(Object.fromEntries(cols.map((p) => [p.id, propTint(x, l.r, p.id)]).filter((q) => q[1]))) : ''; const nx = b.lines[i + 1]; return [<RowLine key={l.key} g={t} line={l} r={l.r} open={l.open} kids={l.kids} meta={meta} may={x.may} nest={nest} picked={t.picked.has(l.r.id)} tint={rowTint(x, l.r)} cells={ct === '{}' ? '' : ct} />, ...(nest && x.may ? closers(l, nx, b.lines).map((q) => <button key={'n' + q.r.id} className="addl subadd" style={{ paddingInlineStart: (q.depth + 1) * 22 + 30 }} onClick={() => add(undefined, q.r.id)}><Plus size={14} />{L('مهمة فرعية جديدة', 'New sub-item')}</button>) : [])] })}
           {b.left > 0 && <More n={b.left} auto={!x.inline} on={() => load(b)} />}
           {x.may && <AddLine cls="t-add" on={() => add(b.g?.key)} />}
@@ -326,7 +328,7 @@ function closers(l: Line, next: Line | undefined, all: Line[]): Line[] {
   while (cur?.up && (!next || next.depth < cur.depth)) { const up: Line | undefined = all.find((q) => q.r.id === cur!.up && q.depth === cur!.depth - 1); if (!up) break; out.push(up); cur = up }
   return out
 }
-function More({ n, auto, on }: { n: number; auto: boolean; on: () => void }) {
+export function More({ n, auto, on }: { n: number; auto: boolean; on: () => void }) {
   const ref = useRef<HTMLButtonElement>(null), f = useNow(on)
   useEffect(() => { if (!auto) return; const o = new IntersectionObserver((e) => { if (e.some((q) => q.isIntersecting)) f.current() }, { rootMargin: '600px' }); o.observe(ref.current!); return () => o.disconnect() }, [auto, n])
   return <button ref={ref} className="addl" onClick={on}><ChevronDown size={16} />{L(`حمّل كمان (${n})`, `Load more (${n})`)}</button>

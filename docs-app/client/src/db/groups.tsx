@@ -1,9 +1,10 @@
 // Groups, cards and the menu of a row: the parts that the board, list, gallery, table and others share.
 import { memo, type CSSProperties, type ReactNode } from 'react'
-import { ArrowUpRight, Copy, CornerUpRight, EyeOff, Link2, Maximize2, MoreHorizontal, PanelRight, PanelTop, PencilLine, Plus, Settings2, SmilePlus, Star, StarOff, Trash2 } from 'lucide-react'
+import { ArrowUpRight, ChevronRight, Copy, CornerUpRight, EyeOff, Link2, Maximize2, MoreHorizontal, PanelRight, PanelTop, PencilLine, Plus, Settings2, SmilePlus, Star, StarOff, Trash2 } from 'lucide-react'
 import { COLORS, type Color, type GroupBy, type Prop, type Row } from '../../../shared/types.ts'
-import { groupRows, isBlank, leafOk, leafReady, valueForGroup, type Env, type Group } from '../../../shared/engine.ts'
+import { groupRows, isBlank, leafOk, leafReady, optOf, valueForGroup, type Env, type Group } from '../../../shared/engine.ts'
 import { S, UNTITLED } from '../store.ts'
+import { look } from '../look.ts'
 import { L } from '../i18n.ts'
 import { copyLink, movePop, star } from '../actions.tsx'
 import { ask, cx, drag, Face, Ib, Menu, menu, PIcon, Tag, touch, type Anchor, type Item } from '../ui.tsx'
@@ -57,8 +58,23 @@ export function groupMenu(a: Anchor, x: Vw, k: 'group' | 'sub', g: Group, more: 
   ], { w: 230 })
 }
 
+/** The line above a group. Pressing its arrow folds the group away. */
+export function GrpHead({ x, g, shut, add }: { x: Vw; g: Group; shut: boolean; add?: () => void }) {
+  const by = x.cfg.group!
+  return <div className="grp-h"><button className={cx('ib s tgl', !shut && 'open')} aria-expanded={!shut} aria-label={L('افتح أو اقفل', 'Open or close')} onClick={() => x.set({ group: { ...by, closed: shut ? (by.closed || []).filter((k) => k !== g.key) : [...(by.closed || []), g.key] } })}><ChevronRight size={16} /></button><GroupName g={g} tag /><small className="dim num">{g.rows.length}</small>
+    <span className="grp-b"><Ib className="s" tip={L('خيارات المجموعة', 'Group options')} onClick={(e: any) => groupMenu(e.currentTarget, x, 'group', g)}><MoreHorizontal size={15} /></Ib>{x.may && add && <Ib className="s" tip={L('صفحة جديدة هنا', 'New page here')} onClick={add}><Plus size={15} /></Ib>}</span></div>
+}
+
 /* ---------- colours by rule ---------- */
 export function rowTint(x: Pick<Vw, 'cfg' | 'props' | 'env'>, r: Row): Color | undefined { return x.cfg.colors?.find((c) => c.on === 'row' && leafReady(c.f) && leafOk(c.f, x.props, r, x.env))?.color }
+/** The colour a page carries on the calendar and the timeline: from the view's own rules, else from the column it is grouped by or its status. */
+export function toneOf(x: Pick<Vw, 'cfg' | 'props' | 'env'>, r: Row): Color | undefined {
+  const t = rowTint(x, r)
+  if (t || look.v === 'classic') return t
+  const has = (p?: Prop) => p && ['select', 'status'].includes(p.type), g = x.props.find((p) => p.id === x.cfg.group?.p)
+  const p = has(g) ? g : x.props.find((q) => q.type === 'status') || x.props.find((q) => q.type === 'select')
+  return p && optOf(p, r.props[p.id])?.color
+}
 export function propTint(x: { cfg: Vw['cfg']; props: Prop[]; env: Env }, r: Row, p: string): Color | undefined { return x.cfg.colors?.find((c) => c.on === 'prop' && c.f.p === p && leafReady(c.f) && leafOk(c.f, x.props, r, x.env))?.color }
 
 /* ---------- cards ---------- */

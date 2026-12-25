@@ -116,7 +116,6 @@ export function useRows(x: Omit<Vw, 'rows' | 'all'>, n: number, more?: (r: Row) 
   return y
 }
 export const useHeld = (v: string) => useEffect(() => () => { held.delete(v) }, [v])
-/** Always the newest view, for parts that should not redraw each time it changes. */
 /** What a settings window needs to keep itself current while it is open. */
 export type Src = { db: string; owner: string; page: string; inline: boolean; vid: string; mayPage?: boolean; add?: any }
 export const srcOf = (x: Vw): Src => ({ db: x.db, owner: x.owner, page: x.page, inline: x.inline, vid: x.v.id, mayPage: x.mayView })
@@ -130,6 +129,7 @@ export function useSrc(s: Src): Vw | null {
 }
 /** Keeps a small window in step with the view it was opened from. */
 export function Live({ x, children }: { x: Vw; children: (x: Vw) => ReactNode }) { const [src] = useState(() => srcOf(x)); const n = useSrc(src); return n ? <>{children(n)}</> : null }
+/** Always the newest view, for parts that should not redraw each time it changes. */
 export const useNow = <T,>(x: T) => { const r = useRef(x); r.current = x; return r }
 
 /* ---------- rows ---------- */
