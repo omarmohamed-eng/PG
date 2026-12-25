@@ -10,6 +10,7 @@ import { fold } from '../shared/engine.ts'
 import { withStems } from '../shared/seek.ts'
 import { parseWall, fromWall } from '../shared/dates.ts'
 import { B, N, cleanDoc, docText, emptyDoc, schema, walkDoc, type J } from '../shared/schema.ts'
+import { onlySuggests } from '../shared/suggest.ts'
 import { all, get, js, newId, run, tx } from './db.ts'
 import { can, levelFor } from './access.ts'
 import { wsTz } from './compute.ts'
@@ -17,7 +18,7 @@ import { chain, dbs, isRow, kids, kidsOf, pages, savePage, someone, unindex, use
 import { touch, type Conn } from './rt.ts'
 import { hears, notify } from './notify.ts'
 
-export interface Room { id: string; doc: Y.Doc; aw: Awareness; conns: Map<Conn, Set<number>>; by: string | null; fresh: boolean; timer: NodeJS.Timeout | null; since: number; pend: Uint8Array[]; ptimer: NodeJS.Timeout | null; idle: NodeJS.Timeout | null; logs: number }
+export interface Room { id: string; doc: Y.Doc; aw: Awareness; conns: Map<Conn, Set<number>>; by: string | null; fresh: boolean; timer: NodeJS.Timeout | null; since: number; pend: Uint8Array[]; ptimer: NodeJS.Timeout | null; idle: NodeJS.Timeout | null; logs: number; /** What people who may only suggest have sent and nobody has looked at yet. */ held: Map<Conn, { ups: Uint8Array[]; t: NodeJS.Timeout }>; /** A second copy of the page, for trying those on. */ twin: Y.Doc | null }
 const rooms = new Map<string, Room>()
 export const FRAG = 'body'
 export const MSG = { sync1: 0, sync2: 1, update: 2, aware: 3, denied: 4 }
@@ -35,11 +36,12 @@ export function openRoom(id: string): Room {
   const { doc, logs } = loadDoc(id)
   const aw = new Awareness(doc)
   aw.setLocalState(null)
-  r = { id, doc, aw, conns: new Map(), by: null, fresh: false, timer: null, since: 0, pend: [], ptimer: null, idle: null, logs }
+  r = { id, doc, aw, conns: new Map(), by: null, fresh: false, timer: null, since: 0, pend: [], ptimer: null, idle: null, logs, held: new Map(), twin: null }
   const room = r
   rooms.set(id, r)
   doc.on('update', (u: Uint8Array, origin: any) => {
     if (origin === 'load') return
+    if (room.twin) Y.applyUpdate(room.twin, u)
     room.pend.push(u)
     room.ptimer ||= setTimeout(() => flushLog(room), 250)
     const m = frame(id, MSG.update, u)
@@ -108,16 +110,18 @@ export function closeIfIdle(r: Room) {
     if (r.logs || r.pend.length) compact(r)
     r.aw.destroy()
     r.doc.destroy()
+    r.twin?.destroy()
     rooms.delete(r.id)
   }, 20000)
   r.idle.unref?.()
 }
 export function closeAll() { for (const r of rooms.values()) { if (r.timer) settle(r); if (r.logs || r.pend.length) compact(r) } }
 
-export const nodeOf = (r: Room): Node => {
-  const f = r.doc.getXmlFragment(FRAG)
+const nodeIn = (doc: Y.Doc): Node => {
+  const f = doc.getXmlFragment(FRAG)
   return f.length ? yXmlFragmentToProseMirrorRootNode(f, schema) : schema.nodeFromJSON(emptyDoc())
 }
+export const nodeOf = (r: Room): Node => nodeIn(r.doc)
 function use<T>(id: string, f: (r: Room) => T): T { const r = openRoom(id); try { return f(r) } finally { closeIfIdle(r) } }
 
 export function readDoc(id: string): J {
@@ -362,10 +366,39 @@ export function joinRoom(id: string, c: Conn) {
 export function leaveRoom(id: string, c: Conn) {
   const r = rooms.get(id)
   if (!r) return
+  weigh(r, c)
   const s = r.conns.get(c)
   r.conns.delete(c)
   if (s?.size) removeAwarenessStates(r.aw, [...s], null)
   closeIfIdle(r)
+}
+const refuse = (r: Room, c: Conn) => { if (c.sock.readyState === 1) c.sock.send(frame(r.id, MSG.denied, new Uint8Array())) }
+/** Whether somebody may write in a page now, or only suggest. */
+function hand(c: Conn, id: string): 'write' | 'suggest' | null {
+  const p = pages.get(id), l = levelFor(c.uid, id, { link: true })
+  return !p || p.trashed || p.opt.lock ? null : can(l, 'content') ? 'write' : c.uid && can(l, 'comment') ? 'suggest' : null
+}
+/** What somebody who may only suggest sends does not say what it changes, so it is tried on the second copy first. It counts when all it does there is suggest. */
+function fits(r: Room, u: Uint8Array, uid: string): boolean {
+  if (!r.twin) { r.twin = new Y.Doc(); Y.applyUpdate(r.twin, Y.encodeStateAsUpdate(r.doc)) }
+  const t = r.twin
+  try {
+    Y.applyUpdate(t, u)
+    // A piece that waits for another one, or something beside the page, could come into it later without being looked at.
+    if (!t.store.pendingStructs && !t.store.pendingDs && [...t.share.keys()].every((k) => r.doc.share.has(k)) && onlySuggests(nodeOf(r), nodeIn(t), uid)) return true
+  } catch { /* nothing that can be read as a page */ }
+  t.destroy()
+  r.twin = null
+  return false
+}
+/** Looks at what somebody who may only suggest has sent since the last time. */
+function weigh(r: Room, c: Conn) {
+  const h = r.held.get(c)
+  if (!h) return
+  clearTimeout(h.t)
+  r.held.delete(c)
+  const u = h.ups.length === 1 ? h.ups[0] : Y.mergeUpdates(h.ups), may = hand(c, r.id)
+  if (may === 'write' || (may && fits(r, u, c.uid!))) Y.applyUpdate(r.doc, u, c); else refuse(r, c)
 }
 export function onBinary(c: Conn, data: Uint8Array) {
   const n = data[0]
@@ -380,14 +413,12 @@ export function onBinary(c: Conn, data: Uint8Array) {
     const st = [...r.aw.getStates().keys()]
     if (st.length) c.sock.send(frame(id, MSG.aware, encodeAwarenessUpdate(r.aw, st)))
   } else if (kind === MSG.sync2 || kind === MSG.update) {
-    const p = pages.get(id)
-    const l = levelFor(c.uid, id, { link: true })
-    if (!p || p.trashed || !can(l, 'content') || p.opt.lock) {
-      // Nothing to say about an empty reply from a reader.
-      if (body.length > 2) c.sock.send(frame(id, MSG.denied, new Uint8Array()))
-      return
-    }
-    Y.applyUpdate(r.doc, body, c)
+    // The answer to our question names everything that was ever deleted from the page, also when there is nothing new in it.
+    if (body.length <= 2 || (kind === MSG.sync2 && Y.snapshotContainsUpdate(Y.snapshot(r.doc), body))) return
+    const may = hand(c, id)
+    if (may === 'write' && !r.held.has(c)) Y.applyUpdate(r.doc, body, c)
+    else if (!may) refuse(r, c)
+    else { const h = r.held.get(c); if (h) h.ups.push(body); else r.held.set(c, { ups: [body], t: setTimeout(() => weigh(r, c), 150) }) }
   } else if (kind === MSG.aware) applyAwarenessUpdate(r.aw, body, c)
 }
 export const roomPeople = (id: string): string[] => { const r = rooms.get(id); return r ? [...new Set([...r.conns.keys()].map((c) => c.uid).filter((x): x is string => !!x))] : [] }
