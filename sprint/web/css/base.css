@@ -238,6 +238,92 @@
   --badge: #d9632c;
 }
 
+/* The main colour a person picked for themselves. Every one keeps a reading contrast of 4.5 and more. */
+:root[data-accent='blue'][data-theme='light'] {
+  --acc: #2a66db;
+  --acc-h: #1853c6;
+  --acc-ink: #2259c6;
+  --acc-bg: #e7effe;
+}
+:root[data-accent='blue'][data-theme='dark'] {
+  --acc: #356cd7;
+  --acc-h: #3871e0;
+  --acc-ink: #9bbeff;
+  --acc-bg: #213355;
+}
+:root[data-accent='teal'][data-theme='light'] {
+  --acc: #047879;
+  --acc-h: #026565;
+  --acc-ink: #006c6c;
+  --acc-bg: #e0f3f3;
+}
+:root[data-accent='teal'][data-theme='dark'] {
+  --acc: #057d7d;
+  --acc-h: #028383;
+  --acc-ink: #8acccb;
+  --acc-bg: #163b3b;
+}
+:root[data-accent='green'][data-theme='light'] {
+  --acc: #057d38;
+  --acc-h: #00692d;
+  --acc-ink: #007031;
+  --acc-bg: #e4f3e6;
+}
+:root[data-accent='green'][data-theme='dark'] {
+  --acc: #258142;
+  --acc-h: #258645;
+  --acc-ink: #9bcca4;
+  --acc-bg: #213b27;
+}
+:root[data-accent='purple'][data-theme='light'] {
+  --acc: #864fcf;
+  --acc-h: #753cbb;
+  --acc-ink: #7742ba;
+  --acc-bg: #f1ebfe;
+}
+:root[data-accent='purple'][data-theme='dark'] {
+  --acc: #8757cb;
+  --acc-h: #8d5bd4;
+  --acc-ink: #c7aff5;
+  --acc-bg: #392c50;
+}
+:root[data-accent='pink'][data-theme='light'] {
+  --acc: #c13179;
+  --acc-h: #ac1767;
+  --acc-ink: #ae266b;
+  --acc-bg: #ffe7ef;
+}
+:root[data-accent='pink'][data-theme='dark'] {
+  --acc: #c13f7d;
+  --acc-h: #c94282;
+  --acc-ink: #f2a3c1;
+  --acc-bg: #4d2536;
+}
+:root[data-accent='orange'][data-theme='light'] {
+  --acc: #b94600;
+  --acc-h: #9e3b00;
+  --acc-ink: #a43e01;
+  --acc-bg: #feeae1;
+}
+:root[data-accent='orange'][data-theme='dark'] {
+  --acc: #be4f16;
+  --acc-h: #c55217;
+  --acc-ink: #f2aa8d;
+  --acc-bg: #4d291a;
+}
+:root[data-accent='grey'][data-theme='light'] {
+  --acc: #4b5563;
+  --acc-h: #374151;
+  --acc-ink: #414b5a;
+  --acc-bg: #eaedf2;
+}
+:root[data-accent='grey'][data-theme='dark'] {
+  --acc: #5c6675;
+  --acc-h: #667081;
+  --acc-ink: #c3cad6;
+  --acc-bg: #2f353f;
+}
+
 *,
 *::before,
 *::after {

@@ -1,6 +1,6 @@
 // Getting in: signing in, the first set-up, joining by a link, and the one-tap demo.
 import { useEffect, useState } from 'preact/hooks';
-import { L, api, attempt, cx, flipLang, go, t, useLang } from './lib.js';
+import { L, S, api, attempt, applyLook, bump, cx, flipLang, go, t, useLang } from './lib.js';
 import { Avatar, Btn, Icon, Input, Row } from './ui.jsx';
 import { Logo } from './shell.jsx';
 import { Zig } from './zig.jsx';
@@ -54,13 +54,27 @@ const useForm = (init) => {
     },
   };
 };
+/** Whose program this is, before anyone has signed in: its name, its logo, and the look and language it starts with. */
+function useHello() {
+  const [h, set] = useState(null);
+  useEffect(() => {
+    api.get('/hello').then(
+      async (x) => {
+        S.hello = x;
+        applyLook();
+        if (x.defaults?.lang && !L.picked && x.defaults.lang !== L.lang) await flipLang();
+        bump();
+        set(x);
+      },
+      () => set({ off: true }),
+    );
+  }, []);
+  return h;
+}
 export function Login({ onIn }) {
   useLang();
-  const [h, set] = useState(null),
+  const h = useHello(),
     f = useForm({ email: '', password: '' });
-  useEffect(() => {
-    api.get('/hello').then(set, () => set({ off: true }));
-  }, []);
   if (!h) return <Frame />;
   if (h.setup) return <Setup onIn={onIn} />;
   return (
@@ -170,6 +184,7 @@ export function Join({ token }) {
   const [d, set] = useState(null),
     [bad, setBad] = useState(null),
     f = useForm({ name: '', password: '' });
+  useHello();
   useEffect(() => {
     api.get(`/join/${token}`).then(
       (x) => {

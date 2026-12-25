@@ -89,6 +89,16 @@
   width: auto;
   margin-top: -4px;
 }
+.logo .own {
+  max-width: 150px;
+  object-fit: contain;
+  margin-top: 0;
+}
+[data-theme='dark'] .logo .own {
+  background: #fff;
+  border-radius: 5px;
+  padding: 2px 4px;
+}
 .logo b {
   font-weight: 600;
   font-size: 17px;
@@ -324,14 +334,14 @@
   position: relative;
   z-index: 19;
 }
-.across a {
+.across > :is(a, button) {
   display: flex;
   align-items: center;
   gap: 8px;
   color: inherit;
   white-space: nowrap;
 }
-.across a:hover {
+.across > :is(a, button):hover {
   color: var(--ink);
   text-decoration: none;
 }
@@ -666,6 +676,9 @@ button.pts:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.epic .cut {
+  display: block;
 }
 .epic i {
   width: 10px;
@@ -1541,5 +1554,31 @@ button.pts:hover {
     height: auto;
     overflow: visible;
     display: block;
+  }
+}
+
+/* ---- less room between lines, for people who want more on the screen ---- */
+@media (min-width: 761px) {
+  [data-dense='1'] .r {
+    height: 29px;
+  }
+  [data-dense='1'] .brow {
+    height: 34px;
+  }
+  [data-dense='1'] table.items td {
+    height: 33px;
+  }
+  [data-dense='1'] .line {
+    min-height: 32px;
+  }
+  [data-dense='1'] :is(.kids-list, .hgroup) .line,
+  [data-dense='1'] .wrow {
+    min-height: 35px;
+  }
+  [data-dense='1'] .f {
+    min-height: 33px;
+  }
+  [data-dense='1'] .gproj td {
+    height: 35px;
   }
 }

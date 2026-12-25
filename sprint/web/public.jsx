@@ -6,11 +6,12 @@ import { Questions, missing, pack, placeErr, toFirst } from './ask.jsx';
 import { errText } from './errors.js';
 import { daysBetween } from '../shared/dates.js';
 
-function Frame({ company, color, children, wide }) {
+function Frame({ company, logo, color, children, wide }) {
   return (
     <div class="pubpage" style={{ '--c': square(color ?? 1) }}>
       <div class={cx('pubin', wide && 'wide')}>
         <header>
+          {logo && <img src={logo} alt="" />}
           <b>{company || ''}</b>
           <span class="sp" />
           <button type="button" class="link lang" onClick={flipLang}>
@@ -82,7 +83,7 @@ export function PublicForm({ token }) {
   };
   if (sent)
     return (
-      <Frame company={f.company} color={f.color}>
+      <Frame company={f.company} logo={f.logo} color={f.color}>
         <div class="sheet_ center">
           <Icon n="circle-check" s={44} w={1.5} c="okink" />
           <h2>{t('Sent')}</h2>
@@ -104,7 +105,7 @@ export function PublicForm({ token }) {
       </Frame>
     );
   return (
-    <Frame company={f.company} color={f.color}>
+    <Frame company={f.company} logo={f.logo} color={f.color}>
       <form
         class="sheet_"
         dir={dirOf(`${f.name} ${f.intro}`)}
@@ -195,7 +196,7 @@ export function ClientPage({ token }) {
           : t('In {n}', { n: plural(n, 'day', 'days') });
   };
   return (
-    <Frame company={d.company} color={d.color} wide>
+    <Frame company={d.company} logo={d.logo} color={d.color} wide>
       <section class="sheet_ clienthead">
         <div>
           <h1 dir="auto">{d.name}</h1>

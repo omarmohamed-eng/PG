@@ -1,6 +1,7 @@
 // The first page of a project: will the sprint make it, what waits for a person, and who carries how much.
 import { useMemo, useRef } from 'preact/hooks';
 import {
+  appName,
   S,
   ago,
   cat,
@@ -618,7 +619,7 @@ export function Recent({ p, userId, limit = 30, n = 9, title }) {
                     </>
                   ) : (
                     <>
-                      <b>{user(h.userId)?.name || t('Sprint')}</b> <Change h={h} />{' '}
+                      <b>{user(h.userId)?.name || appName()}</b> <Change h={h} />{' '}
                       <a
                         href={`#/i/${h.key}`}
                         onClick={(x) => {

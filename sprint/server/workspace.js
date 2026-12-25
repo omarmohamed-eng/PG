@@ -1,6 +1,7 @@
 // Shared pages: saved filters, dashboards, goals, teams, forms, notifications and each person's own settings.
-import { all, get, insert, J, run, setting, tx, update, val } from './db.js';
+import { all, get, insert, J, run, tx, update, val } from './db.js';
 import { isAdmin, need, project, seeItem, visibleSql } from './access.js';
+import { brand } from './admin.js';
 import { limit, userOut } from './auth.js';
 import { audit } from './audit.js';
 import { emit, metaChanged, poke } from './bus.js';
@@ -505,6 +506,11 @@ export function dropForm(ctx, pid, id) {
   run('DELETE FROM forms WHERE id=? AND project_id=?', Number(id), p.id);
   metaChanged(p.id);
 }
+/** Whose page it is, for people outside. */
+const sender = () => {
+  const { company, logo } = brand();
+  return { company, logo };
+};
 export function publicForm(tok) {
   const f = get('SELECT * FROM forms WHERE public_token=? AND open=1', String(tok));
   if (!f || project(f.project_id).archived_at) throw missing('form_closed');
@@ -513,7 +519,7 @@ export function publicForm(tok) {
     id: undefined,
     projectId: undefined,
     typeId: undefined,
-    company: setting('company', 'DigiTell'),
+    ...sender(),
     color: project(f.project_id).color,
   };
 }
@@ -615,7 +621,7 @@ export function clientPage(tok) {
     key: p.key,
     color: p.color,
     note: o.note || '',
-    company: setting('company', 'DigiTell'),
+    ...sender(),
     updated: val(`SELECT max(i.updated_at) FROM items i WHERE ${base}`),
     counts: { todo: count('todo'), prog: count('prog'), done: count('done') },
     epics: pick(

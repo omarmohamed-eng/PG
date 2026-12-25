@@ -177,7 +177,9 @@ export const Epic = ({ e }) =>
   e ? (
     <span class="epic" style={{ '--c': hue(e.color), '--bg': tint(e.color)[0], '--fg': tint(e.color)[1] }}>
       <i />
-      {e.summary}
+      <span class="cut" dir="auto">
+        {e.summary}
+      </span>
     </span>
   ) : null;
 export const PrMark = ({ pr }) => {

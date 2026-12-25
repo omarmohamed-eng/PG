@@ -1,6 +1,28 @@
 // A person's own settings: profile, look, notifications, sign-in, and keys for other programs.
 import { useState } from 'preact/hooks';
-import { L, S, T, ago, api, attempt, bump, cx, dots, fmtDay, req, setPref, t, toast, use, useGet, view } from './lib.js';
+import {
+  L,
+  S,
+  T,
+  ago,
+  api,
+  appName,
+  attempt,
+  bump,
+  cx,
+  dots,
+  fmtDay,
+  opens,
+  pref,
+  projects,
+  req,
+  setPref,
+  t,
+  toast,
+  use,
+  useGet,
+  view,
+} from './lib.js';
 import {
   Avatar,
   Bones,
@@ -12,6 +34,7 @@ import {
   Icon,
   Input,
   Note,
+  Pick,
   Row,
   Seg,
   Switch,
@@ -20,7 +43,8 @@ import {
   copy,
   show,
 } from './ui.jsx';
-import { Head } from './settings.jsx';
+import { Head, Sorted } from './settings.jsx';
+import { myMenu } from './shell.jsx';
 import { Sections } from './sections.jsx';
 import { setLang, setView } from './panels.jsx';
 import { errText } from './errors.js';
@@ -28,13 +52,14 @@ import { errText } from './errors.js';
 const TABS = [
   ['profile', T('Profile'), 'circle-user-round'],
   ['look', T('Look and language'), 'palette'],
+  ['menu', T('Menu and first page'), 'panel-left'],
   ['notifications', T('Notifications'), 'bell'],
   ['security', T('Sign-in'), 'key-round'],
   ['connect', T('Claude, ChatGPT and keys'), 'plug-zap'],
 ];
 export function Me({ tab }) {
   const at = TABS.some((x) => x[0] === tab) ? tab : 'profile',
-    Body = { profile: Profile, look: Look, notifications: Notices, security: Security, connect: Connect }[at];
+    Body = { profile: Profile, look: Look, menu: MyMenu, notifications: Notices, security: Security, connect: Connect }[at];
   return (
     <Sections base="/me" title={t('Your settings')} list={TABS} at={at}>
       <Body />
@@ -133,30 +158,76 @@ function Profile() {
   );
 }
 
-const Shot = ({ look }) => (
-  <svg viewBox="0 0 160 96" aria-hidden="true" class={`shot ${look}`}>
-    <rect width="160" height="96" rx="6" fill="var(--s0)" />
-    <rect width="160" height="13" fill="var(--s1)" />
-    <rect x="0" y="13" width="34" height="83" fill="var(--s2)" />
-    <rect x="6" y="4" width="16" height="5" rx="2" fill="var(--s3)" />
-    <rect x="62" y="3.5" width="42" height="6" rx="3" fill="var(--s4)" />
-    {[20, 27, 34, 41].map((y, i) => (
-      <rect key={y} x="5" y={y} width={i === 1 ? 24 : 18} height="3.5" rx="1.7" fill={i === 1 ? 'var(--s3)' : 'var(--s4)'} />
-    ))}
-    {[42, 80, 118].map((x, i) => (
-      <g key={x}>
-        <rect x={x} y="28" width="34" height="68" rx="4" fill="var(--s5)" />
-        {[33, 51, 69].slice(0, 3 - i).map((y) => (
-          <g key={y}>
-            <rect x={x + 3} y={y} width="28" height="15" rx="3" fill="var(--s6)" />
-            <rect x={x + 6} y={y + 4} width="17" height="2.6" rx="1.3" fill="var(--s4)" />
-            <rect x={x + 6} y={y + 9} width="5" height="3" rx="1" fill="var(--s3)" />
-          </g>
+/** A small drawing of each look: Classic has its menu at the side, DigiTell has it on top with the projects as tiles. */
+const Shot = ({ look }) => {
+  const soft = look === 'digitell',
+    x0 = soft ? 30 : 42,
+    y0 = soft ? 34 : 28,
+    w = soft ? 38 : 34;
+  return (
+    <svg viewBox="0 0 160 96" aria-hidden="true" class={`shot ${look}`}>
+      <rect width="160" height="96" fill="var(--s0)" />
+      <rect width="160" height={soft ? 20 : 13} fill="var(--s1)" />
+      {!soft && <rect x="0" y="13" width="34" height="83" fill="var(--s1)" />}
+      <rect x="6" y="4" width="16" height="5" rx="2" fill="var(--s3)" />
+      <rect x="62" y="3.5" width="42" height="6" rx="3" fill="var(--s4)" />
+      {soft
+        ? [8, 28, 48, 68, 88].map((x, i) => (
+            <rect key={x} x={x} y="13.5" width="14" height="2.6" rx="1.3" fill={i === 1 ? 'var(--s3)' : 'var(--s4)'} />
+          ))
+        : [20, 27, 34, 41].map((y, i) => (
+            <rect key={y} x="5" y={y} width={i === 1 ? 24 : 18} height="3.5" rx="1.7" fill={i === 1 ? 'var(--s3)' : 'var(--s4)'} />
+          ))}
+      {soft &&
+        ['#d9e7fc', '#fbe3d5', '#dcf1e4', '#eadffb'].map((c, i) => (
+          <rect key={c} x="7" y={26 + i * 16} width="12" height="12" rx="3.5" fill={c} />
         ))}
-      </g>
+      <rect x={x0} y={soft ? 25 : 18} width="30" height="5" rx="2" fill="var(--s7)" />
+      {[0, 1, 2].map((i) => {
+        const x = x0 + i * (w + 4);
+        return (
+          <g key={x}>
+            <rect x={x} y={y0} width={w} height={96 - y0} rx={soft ? 5 : 4} fill="var(--s5)" />
+            {[5, 23, 41].slice(0, 3 - i).map((y) => (
+              <g key={y}>
+                <rect x={x + 3} y={y0 + y} width={w - 6} height="15" rx={soft ? 4 : 3} fill="var(--s6)" />
+                <rect x={x + 6} y={y0 + y + 4} width="17" height="2.6" rx="1.3" fill="var(--s4)" />
+                <rect x={x + 6} y={y0 + y + 9} width="5" height="3" rx="1" fill="var(--s3)" />
+              </g>
+            ))}
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+export const ACCENTS = [
+  ['', T('As the look')],
+  ['blue', T('Blue')],
+  ['teal', T('Teal')],
+  ['green', T('Green')],
+  ['purple', T('Purple')],
+  ['pink', T('Pink')],
+  ['orange', T('Orange')],
+  ['grey', T('Grey')],
+];
+export const Accent = ({ value, onChange }) => (
+  <div class="accents" role="radiogroup" aria-label={t('Main colour')}>
+    {ACCENTS.map(([id, l]) => (
+      <button
+        key={id}
+        type="button"
+        role="radio"
+        aria-checked={(value || '') === id}
+        aria-label={t(l)}
+        data-tip={t(l)}
+        class={cx('accent', (value || '') === id && 'on')}
+        onClick={() => onChange(id)}
+      >
+        <i data-c={id || 'own'} />
+      </button>
     ))}
-    <rect x="42" y="18" width="30" height="5" rx="2" fill="var(--s7)" />
-  </svg>
+  </div>
 );
 function Look() {
   const v = use(() => view()),
@@ -203,6 +274,18 @@ function Look() {
           ['auto', t('Same as device'), 'monitor'],
         ].map(([id, label, icon]) => ({ id, label, icon }))}
       />
+      <h3 class="seth">{t('Main colour')}</h3>
+      <Accent value={v.accent} onChange={(accent) => setView({ accent })} />
+      <h3 class="seth">{t('Room between lines')}</h3>
+      <Seg
+        value={v.dense ? 'less' : 'usual'}
+        onChange={(x) => setView({ dense: x === 'less' })}
+        label={t('Room between lines')}
+        options={[
+          { id: 'usual', label: t('Comfortable'), icon: 'rows-2' },
+          { id: 'less', label: t('Compact'), icon: 'rows-3' },
+        ]}
+      />
       <h3 class="seth">{t('Language')}</h3>
       <Seg
         value={lang || L.lang}
@@ -213,6 +296,65 @@ function Look() {
           { id: 'ar', label: 'العربية' },
         ]}
       />
+    </>
+  );
+}
+
+/** Which pages stand in this person's menu, in which order, and what opens first. */
+function MyMenu() {
+  const { shown, more } = use(myMenu),
+    own = use(() => pref('menu')),
+    start = use(() => pref('start', '')),
+    save = (l) => setPref('menu', l),
+    ids = shown.map((x) => x[0]),
+    line = ([to, l, icon], on) => (
+      <>
+        <Icon n={icon} s={18} />
+        <span class={cx('rmain', !on && 'mut')}>{t(l)}</span>
+        <Switch on={on} aria={t(l)} onChange={() => save(on ? ids.filter((x) => x !== to) : [...ids, to])} />
+      </>
+    );
+  return (
+    <>
+      <Head title={t('Menu and first page')} about={t('Only you see this. The others keep their own.')} />
+      <div class="setform">
+        <Row label={t('What opens first')} help={t('When you open {app} without a link to a page.', { app: appName() })}>
+          <Pick
+            search
+            value={start}
+            onChange={(x) => setPref('start', x)}
+            options={[
+              { id: '', label: t('For you'), icon: 'circle-user-round' },
+              { id: 'last', label: t('The project I opened last'), icon: 'clock' },
+              ...projects().map((p) => ({ id: `/p/${p.key}`, label: p.name, icon: 'folder' })),
+              ...(opens('/dashboards')
+                ? S.dashboards.map((d) => ({ id: `/dashboards/${d.id}`, label: d.name, icon: 'layout-dashboard' }))
+                : []),
+            ]}
+          />
+        </Row>
+      </div>
+      <h3 class="seth">{t('In my menu')}</h3>
+      <Sorted rows={shown.map((x) => ({ id: x[0], x }))} onOrder={(l) => save(l.map((y) => y.id))}>
+        {(y) => line(y.x, true)}
+      </Sorted>
+      {more.length > 0 && (
+        <>
+          <h3 class="seth">{t('Under More')}</h3>
+          <div class="rlist">
+            {more.map((x) => (
+              <div class="rrow" key={x[0]}>
+                {line(x, false)}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {own && (
+        <Btn kind="quiet" icon="undo-2" class="mt" onClick={() => save(null)}>
+          {t('Back to the usual menu')}
+        </Btn>
+      )}
     </>
   );
 }
@@ -297,9 +439,11 @@ function Security() {
     <>
       <Head title={t('Sign-in')} />
       {S.settings.digitell && (
-        <Note>{t('You can always sign in with your DigiTell email and password. The password here is an extra one for Sprint only.')}</Note>
+        <Note>
+          {t('You can always sign in with your DigiTell email and password. The password here is an extra one, for this program only.')}
+        </Note>
       )}
-      <h3 class="seth">{has ? t('Change the password') : t('Set a password for Sprint')}</h3>
+      <h3 class="seth">{has ? t('Change the password') : t('Set a password for this program')}</h3>
       <form class="setform pw_" onSubmit={save}>
         {has && (
           <Row label={t('Current password')}>

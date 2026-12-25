@@ -15,6 +15,7 @@ import {
   num,
   plural,
   reboot,
+  req,
   setQ,
   t,
   toast,
@@ -53,6 +54,8 @@ import { Sections } from './sections.jsx';
 import { Columns, Figure, Stat } from './charts.jsx';
 import { errText } from './errors.js';
 import { roleName } from './teams.jsx';
+import { Accent } from './me.jsx';
+import { Logo } from './shell.jsx';
 
 const TABS = [
   ['overview', T('Overview'), 'gauge', T('The company')],
@@ -603,6 +606,54 @@ const DAYS = [
   [5, T('Friday')],
   [6, T('Saturday')],
 ];
+/** A logo no larger than it is ever shown, so pages stay quick. Any picture the browser can draw will do. */
+async function small(file) {
+  const i = new Image();
+  i.src = URL.createObjectURL(file);
+  await i.decode();
+  const w = i.naturalWidth || 600,
+    h = i.naturalHeight || 180,
+    k = Math.min(1, 600 / w, 180 / h),
+    c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * k));
+  c.height = Math.max(1, Math.round(h * k));
+  c.getContext('2d').drawImage(i, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(i.src);
+  return new Promise((ok) => c.toBlob(ok, 'image/png'));
+}
+function LogoField({ value, onChange }) {
+  const [busy, setBusy] = useState(false);
+  const pick = async () => {
+    const [f] = await chooseFiles('image/*', false);
+    if (!f) return;
+    setBusy(true);
+    await attempt(async () => {
+      let b;
+      try {
+        b = await small(f);
+      } catch {
+        toast(t('This picture could not be read. Try a JPG or PNG.'), { bad: true });
+        return;
+      }
+      const r = await req('POST', '/files?name=logo.png', b, { raw: true, type: 'image/png' });
+      onChange(r.id, URL.createObjectURL(b));
+    });
+    setBusy(false);
+  };
+  return (
+    <div class="logofield">
+      <div class="logoshow">{value ? <img src={value} alt="" /> : <Logo h={30} />}</div>
+      <Btn icon="image-up" busy={busy} onClick={pick}>
+        {value ? t('Change the logo') : t('Use our own logo')}
+      </Btn>
+      {value && (
+        <Btn kind="quiet" onClick={() => onChange(null, null)}>
+          {t('Remove')}
+        </Btn>
+      )}
+    </div>
+  );
+}
 function Company() {
   const [d, e, again] = useGet('/admin/settings'),
     [v, set] = useState(null),
@@ -616,10 +667,16 @@ function Company() {
   if (!d) return <Loading e={e} again={again} />;
   const x = { ...d, ...v },
     put = (k) => (y) => set((o) => ({ ...o, [k]: y })),
-    w = x.welcome || { title: '', body: '' };
+    w = x.welcome || { title: '', body: '' },
+    look = { look: 'classic', theme: 'light', accent: '', lang: '', ...x.defaults },
+    putLook = (k) => (y) => put('defaults')({ ...look, [k]: y });
   const save = () =>
     attempt(async () => {
-      await api.patch('/admin/settings', { ...v, ...(v.welcome ? { welcome: v.welcome.title || v.welcome.body ? v.welcome : null } : {}) });
+      await api.patch('/admin/settings', {
+        ...v,
+        logo: undefined,
+        ...(v.welcome ? { welcome: v.welcome.title || v.welcome.body ? v.welcome : null } : {}),
+      });
       set(null);
       again();
       await reboot();
@@ -628,8 +685,16 @@ function Company() {
     <>
       <Head title={t('Company')} />
       <div class="setform">
-        <Row label={t('Name of the company')} help={t('Clients see it on forms and progress pages.')}>
-          <Input value={x.company} onInput={put('company')} maxLength={80} dir="auto" />
+        <div class="two">
+          <Row label={t('Name of the company')} help={t('Clients see it on forms and progress pages.')}>
+            <Input value={x.company} onInput={put('company')} maxLength={80} dir="auto" />
+          </Row>
+          <Row label={t('Name of this program')} help={t('It stands beside the logo.')}>
+            <Input value={x.app} onInput={put('app')} maxLength={30} dir="auto" />
+          </Row>
+        </div>
+        <Row label={t('Logo')} help={t('A PNG without a background looks best. Clients see it on forms and progress pages too.')}>
+          <LogoField value={x.logo} onChange={(logoId, logo) => set((o) => ({ ...o, logoId, logo }))} />
         </Row>
         <Row label={t('Time zone')} help={t('Due dates, daily rules and reports follow it.')}>
           <Pick search value={x.tz} options={zones.map((z) => ({ id: z, label: z.replace(/_/g, ' ') }))} onChange={put('tz')} />
@@ -649,6 +714,48 @@ function Company() {
               options={DAYS.map(([id, l]) => ({ id, label: t(l) }))}
               onChange={(l) => put('weekend')(l.slice(0, 3))}
             />
+          </Row>
+        </div>
+        <h3 class="seth">{t('How it looks for someone new')}</h3>
+        <p class="mut mb">{t('Everyone can change it later for themselves, under Look and language.')}</p>
+        <div class="two">
+          <Row label={t('Look')}>
+            <Pick
+              value={look.look}
+              onChange={putLook('look')}
+              options={[
+                { id: 'classic', label: t('Classic') },
+                { id: 'digitell', label: 'DigiTell' },
+              ]}
+            />
+          </Row>
+          <Row label={t('Language')}>
+            <Pick
+              value={look.lang}
+              onChange={putLook('lang')}
+              options={[
+                { id: '', label: t('Same as device') },
+                { id: 'ar', label: 'العربية' },
+                { id: 'en', label: 'English' },
+              ]}
+            />
+          </Row>
+        </div>
+        <div class="two">
+          <Row label={t('Colours')}>
+            <Seg
+              value={look.theme}
+              onChange={putLook('theme')}
+              label={t('Colours')}
+              options={[
+                { id: 'light', label: t('Light') },
+                { id: 'dark', label: t('Dark') },
+                { id: 'auto', label: t('Same as device') },
+              ]}
+            />
+          </Row>
+          <Row label={t('Main colour')}>
+            <Accent value={look.accent} onChange={putLook('accent')} />
           </Row>
         </div>
         <h3 class="seth">{t('A message on the first page')}</h3>
@@ -1167,7 +1274,7 @@ function Security() {
   return (
     <>
       <Head title={t('Security')} />
-      <h3 class="seth">{t('Networks that may open Sprint')}</h3>
+      <h3 class="seth">{t('Networks that may open this program')}</h3>
       <p class="mut mb">
         {t('Leave it empty to allow every network. Write one address or range on each line, for example the fixed address of the office.')}
       </p>
@@ -1183,7 +1290,7 @@ function Security() {
             placeholder={'41.33.10.20\n10.0.0.0/24'}
             dir="ltr"
             class="mono"
-            aria-label={t('Networks that may open Sprint')}
+            aria-label={t('Networks that may open this program')}
           />
         </Row>
       </div>

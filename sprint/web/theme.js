@@ -11,5 +11,6 @@ const d = document.documentElement,
 d.dataset.look = s.look === 'digitell' ? 'digitell' : 'classic';
 d.dataset.theme = dark ? 'dark' : 'light';
 d.dataset.dense = s.dense ? '1' : '';
+d.dataset.accent = s.accent || '';
 d.lang = s.lang || (/^ar/i.test(navigator.language) ? 'ar' : 'en');
 d.dir = d.lang === 'ar' ? 'rtl' : 'ltr';

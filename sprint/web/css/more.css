@@ -835,7 +835,6 @@ a.tag_:hover {
 .shot.classic {
   --s0: #fff;
   --s1: #fff;
-  --s2: #fff;
   --s3: #1f5fd0;
   --s4: #c5cad6;
   --s5: #eef0f4;
@@ -843,14 +842,81 @@ a.tag_:hover {
   --s7: #1c2b41;
 }
 .shot.digitell {
-  --s0: #f7f3ef;
-  --s1: #24150f;
-  --s2: #24150f;
-  --s3: #e2571a;
-  --s4: #c9bdb4;
-  --s5: #efe8e2;
+  --s0: #f0f1f5;
+  --s1: #fff;
+  --s3: #c4501b;
+  --s4: #c8ccd5;
+  --s5: #e2e5eb;
   --s6: #fff;
-  --s7: #33241c;
+  --s7: #23262d;
+}
+.accents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.accent {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 2px solid transparent;
+}
+.accent:hover {
+  border-color: var(--line2);
+}
+.accent.on {
+  border-color: var(--ink2);
+}
+.accent i {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+.accent [data-c='own'] {
+  background: linear-gradient(135deg, #1f5fd1 50%, #c4501b 50%);
+}
+.accent [data-c='blue'] {
+  background: #2a66db;
+}
+.accent [data-c='teal'] {
+  background: #047879;
+}
+.accent [data-c='green'] {
+  background: #057d38;
+}
+.accent [data-c='purple'] {
+  background: #864fcf;
+}
+.accent [data-c='pink'] {
+  background: #c13179;
+}
+.accent [data-c='orange'] {
+  background: #b94600;
+}
+.accent [data-c='grey'] {
+  background: #4b5563;
+}
+.logofield {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.logoshow {
+  min-width: 150px;
+  height: 58px;
+  padding: 0 16px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+}
+.logoshow img {
+  max-height: 38px;
+  max-width: 200px;
 }
 .noticelist .rrow {
   padding: 11px 16px;

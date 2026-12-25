@@ -18,7 +18,7 @@ export const dirOf = (s) => {
   const m = /[a-z\u0590-\u08ff]/i.exec(String(s ?? ''));
   return m ? (/[a-z]/i.test(m[0]) ? 'ltr' : 'rtl') : undefined;
 };
-export const L = { lang: saved().lang || document.documentElement.lang || 'en' };
+export const L = { lang: saved().lang || document.documentElement.lang || 'en', picked: !!saved().lang };
 /** The Arabic texts are a file of their own, so only people who read Arabic load them. */
 export const loadTexts = async (lang = L.lang) => {
   if (lang === 'ar' && !AR.Save) {
@@ -166,6 +166,7 @@ export const S = {
   dashboards: [],
   plans: [],
   settings: {},
+  hello: null,
   jql: { fields: {}, funcs: [] },
   admin: false,
   demo: false,
@@ -264,7 +265,7 @@ function index() {
 export function applyBoot(b) {
   if (S.build && b.build && b.build !== S.build && !S.old) {
     S.old = true;
-    toast(t('There is a new version of Sprint.'), { act: [t('Load it'), () => location.reload()], ms: 6e5 });
+    toast(t('There is a new version.'), { act: [t('Load it'), () => location.reload()], ms: 6e5 });
   }
   S.build ||= b.build;
   Object.assign(S, {
@@ -454,8 +455,12 @@ export const openItem = (key) => setQ({ item: key }, false);
 export const itemUrl = (key) => `${location.origin}/#/i/${key}`;
 
 // ---- look
+/** Whose program this is. Known before signing in too. */
+export const brand = () => (S.settings.company ? S.settings : S.hello || {});
+export const appName = () => brand().app || 'Sprint';
+const usual = () => ({ look: 'classic', theme: 'light', accent: '', dense: false, ...brand().defaults });
 export function applyLook(p) {
-  const x = { look: 'classic', theme: 'light', ...(S.me ? S.me.prefs?.view : saved()), ...p },
+  const x = { ...usual(), ...(S.me ? S.me.prefs?.view : saved()), ...p },
     lang = S.me?.lang || L.lang;
   L.lang = lang;
   const d = document.documentElement;
@@ -463,11 +468,12 @@ export function applyLook(p) {
   d.dataset.look = x.look;
   d.dataset.theme = dark ? 'dark' : 'light';
   d.dataset.dense = x.dense ? '1' : '';
+  d.dataset.accent = x.accent || '';
   d.lang = lang;
   d.dir = lang === 'ar' ? 'rtl' : 'ltr';
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(d).getPropertyValue('--top').trim() || '#ffffff';
   try {
-    localStorage.setItem('sprint.look', JSON.stringify({ look: x.look, theme: x.theme, dense: x.dense, lang }));
+    localStorage.setItem('sprint.look', JSON.stringify({ look: x.look, theme: x.theme, dense: x.dense, accent: x.accent, lang }));
   } catch {
     /* private window */
   }
@@ -486,7 +492,7 @@ export async function flipLang() {
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyLook());
 export const isRtl = () => document.documentElement.dir === 'rtl';
-export const view = () => ({ look: 'classic', theme: 'light', ...(S.me?.prefs?.view || {}) });
+export const view = () => ({ ...usual(), ...S.me?.prefs?.view });
 /** Saves a personal choice, on every device. */
 export function setPref(k, v) {
   S.me = { ...S.me, prefs: { ...S.me.prefs, [k]: v } };
@@ -496,6 +502,21 @@ export function setPref(k, v) {
 }
 export const pref = (k, d) => S.me?.prefs?.[k] ?? d;
 export const usePref = (k, d) => [use(() => pref(k, d)), (v) => setPref(k, v)];
+/** The page this person wants when they open the program without a link. A choice that is gone means the usual one. */
+export function firstPage() {
+  const to = pref('start', ''),
+    [, kind, id] = to.split('/');
+  if (to === 'last') {
+    try {
+      const p = project(JSON.parse(localStorage.getItem('sprint.lastProjectKey')));
+      return p && !p.archivedAt ? `/p/${p.key}` : '/';
+    } catch {
+      return '/';
+    }
+  }
+  if (kind === 'p') return project(id) && !project(id).archivedAt ? to : '/';
+  return kind === 'dashboards' && S.dashboards.some((d) => d.id === Number(id)) ? to : '/';
+}
 /** Remembered in this browser only. */
 export function useLocal(k, d) {
   const [v, set] = useState(() => {
@@ -530,10 +551,12 @@ export function useMedia(q) {
   return v;
 }
 export const usePhone = () => useMedia('(max-width: 760px)');
-export const useTitle = (s) =>
+export const useTitle = (s) => {
+  const x = use(() => (s ? `${s} · ${appName()}` : `${brand().company || 'DigiTell'} ${appName()}`));
   useEffect(() => {
-    document.title = s ? `${s} · Sprint` : 'DigiTell Sprint';
-  }, [s]);
+    document.title = x;
+  }, [x]);
+};
 
 // ---- live updates
 let es,

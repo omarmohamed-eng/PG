@@ -294,7 +294,7 @@ export function Board({ p }) {
     sp = active.find((s) => s.id === pickSp) || active[0];
   const scrum = p.kind === 'scrum';
   const [laneP, setLane] = usePref(`lane.${board.id}`, board.swimlane || 'none'),
-    [dense, setDense] = usePref('denseCards', false),
+    [dense, setDense] = usePref('denseCards', !!view().dense),
     [shut, setShut] = useState([]),
     [dragging, setDrag] = useState(null),
     [add, setAdd] = useState(null),

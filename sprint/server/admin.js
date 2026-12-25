@@ -12,8 +12,25 @@ import { bad, csvCell, denied, missing, now, today } from './util.js';
 const must = (u) => {
   if (!isAdmin(u)) throw denied();
 };
+const LOOKS = {
+  look: ['classic', 'digitell'],
+  theme: ['light', 'dark', 'auto'],
+  accent: ['', 'blue', 'teal', 'green', 'purple', 'pink', 'orange', 'grey'],
+  lang: ['', 'ar', 'en'],
+};
+export const logoFile = () => get('SELECT * FROM files WHERE id=?', setting('logo', 0));
+/** What someone sees before signing in as well: whose program this is, and how it looks until they choose for themselves. */
+export const brand = () => {
+  const logo = logoFile();
+  return {
+    company: setting('company', 'DigiTell'),
+    app: setting('app', 'Sprint'),
+    logo: logo ? `/api/logo?v=${logo.id}` : null,
+    defaults: setting('defaults', {}),
+  };
+};
 export const publicSettings = () => ({
-  company: setting('company', 'DigiTell'),
+  ...brand(),
   tz: setting('tz', process.env.TZ_NAME || 'Africa/Cairo'),
   weekStart: setting('week_start', 0),
   weekend: setting('weekend', [5, 6]),
@@ -33,6 +50,21 @@ export const adminSettings = (u) => {
 export function saveSettings(ctx, b) {
   must(ctx.user);
   if (b.company !== undefined) setSetting('company', String(b.company).trim().slice(0, 80) || 'DigiTell');
+  if (b.app !== undefined) setSetting('app', String(b.app).trim().slice(0, 30) || 'Sprint');
+  if (b.logoId !== undefined) {
+    const f = b.logoId && get('SELECT * FROM files WHERE id=? AND user_id=? AND item_id IS NULL', Number(b.logoId), ctx.user.id);
+    if (b.logoId && (!f || !/^image\/(png|jpeg|webp)$/.test(f.mime) || f.size > 1024 * 1024)) throw bad('bad_logo');
+    setSetting('logo', f ? f.id : null);
+  }
+  if (b.defaults !== undefined)
+    setSetting(
+      'defaults',
+      Object.fromEntries(
+        Object.entries(LOOKS)
+          .filter(([k, l]) => l.includes(b.defaults?.[k]))
+          .map(([k]) => [k, b.defaults[k]]),
+      ),
+    );
   if (b.tz !== undefined) {
     try {
       new Intl.DateTimeFormat('en', { timeZone: b.tz });

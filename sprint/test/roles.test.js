@@ -278,6 +278,7 @@ for (const k of ['types', 'boards', 'fields', 'components', 'levels', 'sprints',
 }
 const BEFORE_SIGN_IN = [
   'GET /hello',
+  'GET /logo',
   'POST /login',
   'POST /setup',
   'GET /join/:t',

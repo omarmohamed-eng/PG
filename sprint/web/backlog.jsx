@@ -204,10 +204,12 @@ export function Backlog({ p }) {
       <h3>{name}</h3>
       <span class="mut">
         {more}
-        {plural(l.length, 'item', 'items')}
+        <span class={more && 'howmany'}>
+          {more && t(', ')}
+          {plural(l.length, 'item', 'items')}
+        </span>
       </span>
-      <span class="sp" />
-      {end}
+      <div class="ends">{end}</div>
     </header>
   );
   const foot = (k, sprintId) =>
@@ -274,7 +276,7 @@ export function Backlog({ p }) {
                     )}
                     {on && <span class="pill prog">{t('Running')}</span>}
                   </>,
-                  s.start ? `${fmtRange(s.start, s.end)}${t(', ')}` : '',
+                  s.start ? fmtRange(s.start, s.end) : '',
                   <>
                     <Load l={l} />
                     <Totals l={l} />

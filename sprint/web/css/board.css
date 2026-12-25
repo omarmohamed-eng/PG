@@ -618,6 +618,7 @@ body.dragging * {
   min-width: 0;
 }
 .spr {
+  container: spr / inline-size;
   background: var(--sub);
   border-radius: var(--r2);
   padding: 4px 8px 8px;
@@ -630,6 +631,13 @@ body.dragging * {
   min-height: 46px;
   padding: 4px 6px;
   flex-wrap: wrap;
+  container-type: inline-size;
+}
+.spr > header .ends {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-inline-start: auto;
 }
 .spr > header h3 {
   font-size: 14.5px;
@@ -639,6 +647,27 @@ body.dragging * {
 }
 .spr > header .mut {
   font-size: 13px;
+  flex: 1 1 0;
+  min-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the bar gives way first, then the number of items: the name, the dates and the buttons stay on one line */
+@container (max-width: 800px) {
+  .load .meter {
+    display: none;
+  }
+}
+@container (max-width: 610px) {
+  .howmany {
+    display: none;
+  }
+}
+@container (max-width: 380px) {
+  .load {
+    display: none;
+  }
 }
 .spr > header .goal {
   color: var(--ink2);
@@ -716,6 +745,19 @@ body.dragging * {
 .brow .pill {
   max-width: 130px;
 }
+/* less room beside the epics: the title matters more than the epic, and then more than the date */
+@media (min-width: 761px) {
+  @container spr (max-width: 700px) {
+    .brow .epic {
+      display: none;
+    }
+  }
+  @container spr (max-width: 540px) {
+    .brow .due {
+      display: none;
+    }
+  }
+}
 .brow.ghost {
   box-shadow: var(--sh3);
   border-radius: var(--r);
@@ -736,6 +778,7 @@ body.dragging * {
 .load {
   display: inline-flex;
   align-items: center;
+  white-space: nowrap;
   gap: 7px;
   font-size: 13px;
   font-weight: 500;

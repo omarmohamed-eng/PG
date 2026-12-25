@@ -1,6 +1,7 @@
 // One item: everything about it, everything that can be done to it. Opens over any page, or as a page of its own.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
+  appName,
   S,
   T,
   ago,
@@ -1279,7 +1280,7 @@ const History = ({ d }) => (
       <li key={h.id}>
         <Avatar id={h.userId} size={24} />
         <div>
-          <span>{user(h.userId)?.name || t('Sprint')}</span> <Change h={h} />{' '}
+          <span>{user(h.userId)?.name || appName()}</span> <Change h={h} />{' '}
           <small>
             {ago(h.at)}
             {VIA[h.via] ? `, ${t(VIA[h.via])}` : ''}

@@ -12,7 +12,7 @@ import './css/manage.css';
 import './css/settings.css';
 import './css/forms.css';
 import './css/more.css';
-import { L, S, applyBoot, api, live, loadTexts, t, use, useTitle } from './lib.js';
+import { L, S, applyBoot, api, firstPage, go, live, loadTexts, t, use, useTitle } from './lib.js';
 import { Asks, Bones, Empty, Oops, Tips, Toasts } from './ui.jsx';
 import { lazy } from './lazy.jsx';
 import { Shell } from './shell.jsx';
@@ -131,6 +131,7 @@ function App() {
       const b = await api.get('/boot');
       await loadTexts(b.me.lang || L.lang);
       applyBoot(b);
+      if (!location.hash) go(firstPage(), true);
       live();
       set('in');
     } catch (e) {

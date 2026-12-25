@@ -179,7 +179,7 @@ export function makeApp() {
     wrap(() => ({
       build: buildId,
       setup: A.needsSetup(),
-      company: D.publicSettings().company,
+      ...D.brand(),
       digitell: !!process.env.DIGITELL_LOGIN_URL,
       demo: demo()
         ? all(
@@ -188,6 +188,18 @@ export function makeApp() {
         : null,
     })),
   );
+  api.get('/logo', (req, res) => {
+    const f = D.logoFile();
+    if (!f) return res.status(404).end();
+    res.set({
+      'content-type': f.mime,
+      'cache-control': 'public, max-age=31536000, immutable',
+      'content-security-policy': "default-src 'none'; sandbox",
+    });
+    return res.sendFile(f.path, { root: path.join(dataDir, 'files'), dotfiles: 'deny', cacheControl: false }, (e) => {
+      if (e && !res.headersSent) res.status(404).end();
+    });
+  });
   const enter = (q, res, t) => {
     setCookie(q, res, t);
     return { ok: true };

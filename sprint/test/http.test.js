@@ -272,6 +272,33 @@ test('the client page shows progress and nothing private', async () => {
   await ok('POST', `/api/projects/${p}/share`, { on: false });
   assert.equal((await call('GET', `/api/public/share/${t}`, undefined, { as: null })).status, 404);
 });
+test('the company puts its own name, logo and first look on the program', async () => {
+  const up = async (name, type, body, as) =>
+    (await ok('POST', `/api/files?name=${name}`, body, { raw: true, headers: { 'content-type': type }, as })).id;
+  assert.equal((await call('GET', '/api/logo', undefined, { as: null })).status, 404);
+  const png = await up('logo.png', 'image/png', 'not really a picture'),
+    save = (b, as) => call('PATCH', '/api/admin/settings', b, { as });
+  assert.equal((await save({ logoId: await up('logo.svg', 'image/svg+xml', '<svg/>') })).body.error, 'bad_logo');
+  assert.equal((await save({ logoId: await up('big.png', 'image/png', 'x'.repeat(1024 * 1024 + 1)) })).body.error, 'bad_logo');
+  assert.equal((await save({ logoId: await up('hers.png', 'image/png', 'x', 'nour') })).body.error, 'bad_logo', 'only a file of your own');
+  assert.equal((await save({ app: 'Mine' }, 'nour')).status, 403);
+  assert.equal(
+    (await save({ app: '  Runway  ', logoId: png, defaults: { look: 'digitell', theme: 'neon', accent: 'teal', lang: 'ar', x: 1 } }))
+      .status,
+    200,
+  );
+  const h = await ok('GET', '/api/hello', undefined, { as: null });
+  assert.deepEqual([h.app, h.logo, h.defaults], ['Runway', `/api/logo?v=${png}`, { look: 'digitell', accent: 'teal', lang: 'ar' }]);
+  const r = await call('GET', h.logo, undefined, { as: null });
+  assert.equal(r.status, 200);
+  assert.equal(r.body, 'not really a picture');
+  assert.equal(r.headers.get('content-type'), 'image/png');
+  assert.match(r.headers.get('content-security-policy'), /sandbox/);
+  assert.equal((await ok('GET', '/api/boot')).settings.app, 'Runway');
+  assert.equal((await save({ app: '', logoId: null, defaults: {} })).status, 200);
+  const x = await ok('GET', '/api/hello', undefined, { as: null });
+  assert.deepEqual([x.app, x.logo, x.defaults], ['Sprint', null, {}]);
+});
 test('API keys work for programs and assistants, and stop when removed', async () => {
   const { token } = await ok('POST', '/api/me/keys', { name: 'Script' }, { as: 'nour' });
   const h = { authorization: `Bearer ${token}` };

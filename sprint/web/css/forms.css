@@ -288,6 +288,11 @@
   align-items: center;
   min-height: 36px;
 }
+.pubin > header img {
+  max-height: 34px;
+  max-width: 150px;
+  margin-inline-end: 10px;
+}
 .pubin > header b {
   font-size: 16px;
   font-weight: 600;

@@ -61,6 +61,19 @@
   --panel: #24150f;
   --line2: #5a463d;
 }
+/* a company with a colour of its own sees it here as well */
+:root[data-accent]:not([data-accent='']) .gateside {
+  --side: color-mix(in oklab, var(--acc) 26%, #0c0d12);
+  background: var(--side);
+}
+:root[data-accent]:not([data-accent='']) .gateside .zig {
+  --zig: color-mix(in oklab, var(--acc) 58%, #fff);
+  --panel: var(--side);
+  --line2: color-mix(in oklab, var(--acc) 45%, #2b2d35);
+}
+:root[data-accent]:not([data-accent='']) .gateside .zig text:not(.now) {
+  fill: color-mix(in oklab, var(--acc) 22%, #e3e4ea);
+}
 .gateside .zig text {
   fill: #cdbdb4;
 }

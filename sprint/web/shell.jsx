@@ -7,7 +7,9 @@ import {
   S,
   T,
   api,
+  appName,
   attempt,
+  brand,
   bump,
   cx,
   fmtMin,
@@ -17,6 +19,7 @@ import {
   num,
   openItem,
   opens,
+  pref,
   project,
   projects,
   setQ,
@@ -34,26 +37,51 @@ import { create } from './create.jsx';
 import { Notes, TABS, help, palette, setLang, setView } from './panels.jsx';
 import { pickItem } from './bulk.jsx';
 
-export const Logo = ({ h = 29 }) => (
-  <span class="logo" style={{ '--h': `${h}px` }}>
-    <img class="lt" src={logo} alt="DigiTell" height={h} />
-    <img class="dk" src={logoDark} alt="DigiTell" height={h} />
-    <b>Sprint</b>
-  </span>
-);
-const MAIN = [
-  ['/', T('For you'), 'circle-user-round'],
-  ['/reviews', T('Reviews'), 'git-pull-request'],
+export const Logo = ({ h = 29 }) => {
+  const own = brand().logo;
+  return (
+    <span class="logo" style={{ '--h': `${h}px` }}>
+      {own ? (
+        <img class="own" src={own} alt={brand().company} height={h} />
+      ) : (
+        <>
+          <img class="lt" src={logo} alt="DigiTell" height={h} />
+          <img class="dk" src={logoDark} alt="DigiTell" height={h} />
+        </>
+      )}
+      <b>{appName()}</b>
+    </span>
+  );
+};
+/** The pages of the company. Each person picks which of them stand in the menu, and in which order. The others are under More. */
+export const PAGES = [
   ['/plans', T('Plans'), 'chart-gantt'],
   ['/filters', T('Filters'), 'filter'],
   ['/dashboards', T('Dashboards'), 'layout-dashboard'],
   ['/goals', T('Goals'), 'goal'],
   ['/teams', T('Teams'), 'users'],
+  ['/reviews', T('Reviews'), 'git-pull-request'],
+  ['/time', T('Timesheet'), 'timer'],
+  ['/people', T('People'), 'circle-user-round'],
+  ['/rules', T('Rules for all projects'), 'zap'],
+];
+export const USUAL = ['/plans', '/filters', '/dashboards', '/goals', '/teams', '/reviews'];
+export const myMenu = () => {
+  const may = PAGES.filter(([to]) => opens(to)),
+    want = pref('menu') || (view().look === 'digitell' ? USUAL : USUAL.slice(0, 5)),
+    shown = want.map((to) => may.find((x) => x[0] === to)).filter(Boolean);
+  return { shown, more: may.filter((x) => !shown.includes(x)) };
+};
+const moreItems = (more) => [
+  ...more.map(([to, l, icon]) => ({ icon, label: t(l), onClick: () => go(to) })),
+  S.admin && { icon: 'building-2', label: t('Company settings'), onClick: () => go('/admin') },
+  '-',
+  { icon: 'list-checks', label: t('Change this menu'), onClick: () => go('/me/menu') },
 ];
 const isAt = (to, path) =>
-  to === '/'
-    ? path === '/'
-    : path === to || path.startsWith(`${to}/`) || (to === '/filters' && path === '/search') || (to === '/teams' && isAt('/people', path));
+  to === '/' ? path === '/' : path === to || path.startsWith(`${to}/`) || (to === '/filters' && path === '/search');
+/** Is this the menu line of the open page? A page that is not in the menu lights its nearest one. */
+const lit = (to, path, list) => isAt(to, path) || (to === '/teams' && isAt('/people', path) && !list.some((x) => x[0] === '/people'));
 const look = () => use(() => view().look);
 
 function Timer() {
@@ -332,7 +360,9 @@ function Side({ phone, close }) {
     list = use(() => order(projects())),
     cur = r.parts[0] === 'p' ? project(r.parts[1]) : r.q.item || r.parts[0] === 'i' ? project((r.parts[1] || '').split('-')[0]) : null,
     [shut, setShut] = useState({}),
-    tab = r.parts[2] || cur?.tabs[0];
+    tab = r.parts[2] || cur?.tabs[0],
+    { shown: pages, more } = use(myMenu),
+    first = pages[0]?.[0] === '/plans'; // plans stand on top, until someone moves them
   const shown = list.slice(0, 9);
   if (cur && !cur.archivedAt && !shown.some((p) => p.id === cur.id)) shown[8] = cur;
   const waiting = use(() => {
@@ -390,7 +420,7 @@ function Side({ phone, close }) {
             }))
           }
         />
-        {opens('/plans') && (
+        {first && (
           <Nav to="/plans" icon="chart-gantt" on={isAt('/plans', r.path)}>
             {t('Plans')}
           </Nav>
@@ -455,13 +485,11 @@ function Side({ phone, close }) {
         )}
         {!list.length && <p class="mut pad">{t('No projects yet.')}</p>}
         <div class="grp">{t('Company')}</div>
-        {MAIN.slice(3)
-          .filter(([to]) => opens(to))
-          .map(([to, l, ic]) => (
-            <Nav key={to} to={to} icon={ic} on={isAt(to, r.path)}>
-              {t(l)}
-            </Nav>
-          ))}
+        {pages.slice(first ? 1 : 0).map(([to, l, ic]) => (
+          <Nav key={to} to={to} icon={ic} on={lit(to, r.path, pages)}>
+            {t(l)}
+          </Nav>
+        ))}
         <Menu
           side="right"
           button={(p) => (
@@ -470,13 +498,7 @@ function Side({ phone, close }) {
               <span class="cut">{t('More')}</span>
             </button>
           )}
-          items={[
-            { icon: 'git-pull-request', label: t('Reviews'), onClick: () => go('/reviews') },
-            { icon: 'timer', label: t('Timesheet'), onClick: () => go('/time') },
-            { icon: 'circle-user-round', label: t('People'), onClick: () => go('/people') },
-            opens('/rules') && { icon: 'zap', label: t('Rules for all projects'), onClick: () => go('/rules') },
-            S.admin && { icon: 'building-2', label: t('Company settings'), onClick: () => go('/admin') },
-          ]}
+          items={moreItems(more)}
         />
       </nav>
     </aside>
@@ -513,15 +535,25 @@ function Rail() {
   );
 }
 const Across = () => {
-  const r = use(() => S.route);
+  const r = use(() => S.route),
+    { shown, more } = use(myMenu);
   return (
     <nav class="across" aria-label={t('Main')}>
-      {MAIN.filter(([to]) => opens(to)).map(([to, l, ic]) => (
-        <a key={to} href={`#${to}`} class={cx(isAt(to, r.path) && 'on')} aria-current={isAt(to, r.path) ? 'page' : undefined}>
+      {[['/', T('For you'), 'circle-user-round'], ...shown].map(([to, l, ic]) => (
+        <a key={to} href={`#${to}`} class={cx(lit(to, r.path, shown) && 'on')} aria-current={lit(to, r.path, shown) ? 'page' : undefined}>
           <Icon n={ic} s={17} />
           {t(l)}
         </a>
       ))}
+      <Menu
+        button={(p) => (
+          <button type="button" class={cx(more.some(([to]) => isAt(to, r.path) && !lit('/teams', r.path, shown)) && 'on')} {...p}>
+            <Icon n="ellipsis" s={17} />
+            {t('More')}
+          </button>
+        )}
+        items={moreItems(more)}
+      />
     </nav>
   );
 };
