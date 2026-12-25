@@ -12,6 +12,10 @@
   .stars { display: flex; justify-content: center; gap: 6px; direction: ltr; margin: 18px 0; }
   .stars button { background: none; border: 0; font-size: 44px; line-height: 1; color: var(--line); cursor: pointer; padding: 0 2px; transition: transform .1s; }
   .stars button.on { color: #f59e0b; } .stars button:active { transform: scale(.9); }
+  .sq { text-align: start; border-top: 1px solid var(--line-2); padding: 14px 0 4px; } .sq > b { display: block; font-size: 14px; margin-bottom: 8px; }
+  .nps { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; direction: ltr; } .nps button, .opts button { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 0; cursor: pointer; font: inherit; font-weight: 600; color: var(--ink-2); }
+  .nps button.on, .opts button.on { background: var(--brand); color: #fff; border-color: var(--brand); } .nps-l { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 4px; direction: ltr; }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px; } .opts button { padding: 6px 12px; } .sq .stars { justify-content: flex-start; margin: 0; } .sq .stars button { font-size: 30px; }
 </style>
 <script src="/js/en.js"></script>
 <script src="/js/i18n.js"></script>
@@ -37,13 +41,33 @@ let stars = 0;
   box.innerHTML = `<h2>كيف كانت زيارتك؟</h2><p class="muted" style="margin:4px 0 0">زيارتك مع ${esc(d.doctor_name)}</p>
     <div class="stars">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-n="${n}" aria-label="${n}">★</button>`).join('')}</div>
     <div class="field"><textarea id="c" rows="3" placeholder="ملاحظاتك تساعدنا على التحسين (اختياري)"></textarea></div>
+    <div id="survey"></div>
     <button class="btn primary" id="send" style="width:100%;justify-content:center" disabled>إرسال التقييم</button>`;
-  const btns = [...box.querySelectorAll('.stars button')];
+  const answers = {};
+  try {
+    const sv = await (await fetch('/api/public/survey/' + token)).json();
+    if (sv.questions && sv.questions.length) {
+      document.getElementById('survey').innerHTML = `<p class="small muted" style="margin:14px 0 0">أسئلة سريعة تساعدنا نتحسن (اختيارية)</p>` + sv.questions.map((q) => `<div class="sq" data-q="${q.id}"><b>${esc(q.text)}</b>${
+        q.type === 'nps' ? `<div class="nps">${[...Array(11)].map((_, i) => `<button type="button" data-v="${i}">${i}</button>`).join('')}</div><div class="nps-l"><span>مستبعد</span><span>أكيد هرشحكم</span></div>`
+        : q.type === 'stars' ? `<div class="stars">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-v="${n}" data-star>★</button>`).join('')}</div>`
+        : q.type === 'yesno' ? `<div class="opts"><button type="button" data-v="نعم">نعم</button><button type="button" data-v="لا">لا</button></div>`
+        : q.type === 'choice' ? `<div class="opts">${(q.options || []).map((o) => `<button type="button" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>`
+        : `<textarea rows="2" data-text></textarea>`}</div>`).join('');
+      document.getElementById('survey').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-v]'); if (!b) return;
+        const wrap = b.closest('.sq'); answers[wrap.dataset.q] = b.dataset.v;
+        wrap.querySelectorAll('[data-v]').forEach((x) => x.classList.toggle('on', b.hasAttribute('data-star') ? Number(x.dataset.v) <= Number(b.dataset.v) : x === b));
+      });
+    }
+  } catch { /* the survey is optional */ }
+  const btns = [...box.querySelectorAll('.stars button')].filter((b) => !b.closest('.sq'));
   btns.forEach((b) => b.addEventListener('click', () => { stars = Number(b.dataset.n); btns.forEach((x) => x.classList.toggle('on', Number(x.dataset.n) <= stars)); document.getElementById('send').disabled = false; }));
   document.getElementById('send').addEventListener('click', async () => {
     const res = await fetch('/api/public/rate/' + token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stars, comment: document.getElementById('c').value }) });
     const out = await res.json().catch(() => ({}));
     if (!res.ok) return done('تم استلام تقييمك مسبقاً');
+    document.querySelectorAll('#survey [data-text]').forEach((t) => { if (t.value.trim()) answers[t.closest('.sq').dataset.q] = t.value.trim(); });
+    if (Object.keys(answers).length) await fetch('/api/public/survey/' + token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers }) }).catch(() => {});
     if (out.complaint) {
       box.innerHTML = `<div style="font-size:46px">🤝</div><h2>نعتذر أن الزيارة لم تكن كما تتمنى</h2><p class="muted">وصلت ملاحظتك لمدير العيادة مباشرة، وسيتواصل معك قريباً.</p>`;
       return;

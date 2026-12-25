@@ -14,6 +14,12 @@
   .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; }
   .slot { border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 8px 0; text-align: center; cursor: pointer; font-weight: 600; }
   .slot.sel { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .doc-pick { display: grid; gap: 8px; } .doc-pick label { display: flex; gap: 12px; align-items: center; border: 1.5px solid var(--line); border-radius: 14px; padding: 10px 12px; cursor: pointer; background: var(--surface); }
+  .doc-pick label.on { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); } .doc-pick input { display: none; } .doc-pick img, .doc-pick .av { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; flex: none; }
+  .doc-pick .av { display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-ink); font-weight: 700; }
+  .about { margin-bottom: 14px; } .about p { margin: 6px 0 0; color: var(--ink-2); font-size: 14px; white-space: pre-wrap; }
+  .links { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; } .links a { border: 1px solid var(--line); border-radius: 99px; padding: 4px 12px; font-size: 13px; color: var(--ink-2); }
+  .faq details { border-bottom: 1px solid var(--line-2); padding: 10px 0; } .faq summary { cursor: pointer; font-weight: 600; } .faq p { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; }
 </style>
 <script src="/js/en.js"></script>
 <script src="/js/i18n.js"></script>
@@ -21,8 +27,10 @@
 <body>
 <div class="wrap">
   <div class="row between nowrap" style="margin-bottom:12px"><div class="brand" style="padding:0"><div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><span id="cname">حجز موعد</span></div><span id="lang"></span></div>
-  <div class="book-hero"><div><b>احجز موعدك في دقيقة</b><span>اختر الطبيب والوقت المناسب وسنؤكد لك الحجز.</span></div></div>
+  <div class="book-hero" id="hero"><div><b id="tagline">احجز موعدك في دقيقة</b><span>اختر الطبيب والوقت المناسب وسنؤكد لك الحجز.</span></div></div>
+  <div class="card about hidden" id="about"></div>
   <div class="card" id="box"><div class="empty">جاري التحميل...</div></div>
+  <div class="card faq hidden" id="faq" style="margin-top:14px"></div>
 </div>
 <div id="toast"></div>
 <script>
@@ -41,9 +49,19 @@ let time = '';
   let info;
   try { info = await get(''); } catch (e) { $('#box').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   $('#cname').textContent = info.clinic.name; document.title = 'حجز موعد | ' + info.clinic.name;
+  const look = info.look || {}; const bk = look.booking || {};
+  const THEMES = { teal: ['#0ea5a4', '#2563eb', '#0d9488'], ocean: ['#0284c7', '#4f46e5', '#0369a1'], royal: ['#7c3aed', '#c026d3', '#6d28d9'], rose: ['#e11d48', '#f97316', '#be123c'], amber: ['#d97706', '#a16207', '#b45309'], forest: ['#16a34a', '#0d9488', '#15803d'] };
+  const t = look.theme === 'custom' && /^#[0-9a-f]{6}$/i.test(look.brand || '') ? [look.brand, `color-mix(in srgb, ${look.brand} 55%, #1e3a8a)`, look.brand] : THEMES[look.theme] || null;
+  if (t) { const st = document.documentElement.style; st.setProperty('--grad', `linear-gradient(135deg, ${t[0]}, ${t[1]})`); st.setProperty('--brand', t[2]); st.setProperty('--brand-soft', `color-mix(in srgb, ${t[2]} 12%, #fff)`); st.setProperty('--brand-ink', `color-mix(in srgb, ${t[2]} 72%, #000)`); }
+  if (/^(clinic|consult|doctor-f)$/.test(bk.cover || '')) $('#hero').style.backgroundImage = `linear-gradient(90deg, rgba(11,31,58,.15), rgba(11,31,58,.85)), url(/img/${bk.cover}.jpg)`;
+  if (bk.tagline) $('#tagline').textContent = bk.tagline;
+  if (bk.about || bk.instagram || bk.maps) { $('#about').classList.remove('hidden'); $('#about').innerHTML = `<h2>عن العيادة</h2>${bk.about ? `<p>${esc(bk.about)}</p>` : ''}<div class="links">${info.clinic.address ? `<span class="small muted">📍 ${esc(info.clinic.address)}</span>` : ''}${bk.maps ? `<a id="mapsL" target="_blank" rel="noopener">الموقع على الخريطة</a>` : ''}${bk.instagram ? `<a target="_blank" rel="noopener" href="https://instagram.com/${encodeURIComponent(bk.instagram)}" dir="ltr">@${esc(bk.instagram)}</a>` : ''}</div>`; if (bk.maps && /^https:\/\//.test(bk.maps)) $('#mapsL').href = bk.maps; }
+  if (bk.faq && bk.faq.length) { $('#faq').classList.remove('hidden'); $('#faq').innerHTML = `<h2>أسئلة شائعة</h2>${bk.faq.map((x) => `<details><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`).join('')}`; }
+  const showPrices = bk.showPrices !== false;
+  const docCard = (d, i) => `<label class="${i === 0 ? 'on' : ''}"><input type="radio" name="doctor_id" value="${d.id}" ${i === 0 ? 'checked' : ''}>${/^\/img\/[\w-]+\.jpg$|^data:image\/jpeg;base64,/.test(d.photo || '') ? `<img src="${d.photo}" alt="">` : `<span class="av">${esc((d.name || '').replace(/^د\.\s*/, '').slice(0, 1))}</span>`}<div><b>${esc(d.name)}</b><div class="small muted">${esc(d.specialty || '')}</div>${d.bio ? `<div class="xs muted">${esc(d.bio)}</div>` : ''}</div></label>`;
   $('#box').innerHTML = `<h2>احجز موعدك</h2><form id="f">
-    <div class="field"><label>الطبيب</label><select name="doctor_id">${info.doctors.map((d) => `<option value="${d.id}">${esc(d.name)}${d.specialty ? ' - ' + esc(d.specialty) : ''}</option>`).join('')}</select></div>
-    <div class="field"><label>الخدمة</label><select name="service_id">${info.services.map((s) => `<option value="${s.id}">${esc(s.name)} (${s.price} ر.س)</option>`).join('')}</select></div>
+    <div class="field"><label>الطبيب</label><div class="doc-pick" id="docs">${info.doctors.map(docCard).join('')}</div></div>
+    <div class="field"><label>الخدمة</label><select name="service_id">${info.services.map((s) => `<option value="${s.id}">${esc(s.name)}${showPrices ? ` (${s.price} ر.س)` : ''}</option>`).join('')}</select></div>
     <div class="field"><label>التاريخ</label><input type="date" name="date" min="${today}" value="${today}" required></div>
     <div class="field"><label>الوقت المتاح</label><div class="slots" id="slots"></div></div>
     <div class="field"><label>الاسم الكامل</label><input name="name" required></div>
@@ -55,11 +73,20 @@ let time = '';
     time = '';
     try {
       const s = await get(`/slots?doctor_id=${f.doctor_id.value}&service_id=${f.service_id.value}&date=${f.date.value}`);
-      $('#slots').innerHTML = s.length ? s.map((t) => `<div class="slot num">${t}</div>`).join('') : '<span class="muted small">لا توجد أوقات متاحة في هذا اليوم</span>';
+      if (s.length) { $('#slots').innerHTML = s.map((t) => `<div class="slot num">${t}</div>`).join(''); return; }
+      $('#slots').innerHTML = '<span class="muted small" style="grid-column:1/-1">لا توجد أوقات متاحة في هذا اليوم</span>';
+      const asked = f.date.value; let d = new Date(asked + 'T12:00:00');
+      for (let i = 1; i <= 21; i++) {
+        d.setDate(d.getDate() + 1); const ds = d.toISOString().slice(0, 10);
+        const n = await get(`/slots?doctor_id=${f.doctor_id.value}&service_id=${f.service_id.value}&date=${ds}`);
+        if (f.date.value !== asked) return;
+        if (n.length) { $('#slots').innerHTML = `<span class="muted small" style="grid-column:1/-1">لا توجد أوقات متاحة في هذا اليوم</span><button type="button" class="btn soft" style="grid-column:1/-1" id="nextDay">أقرب يوم متاح: ${d.toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' })} (${n.length} وقت)</button>`; $('#nextDay').onclick = () => { f.date.value = ds; load(); }; return; }
+      }
     } catch (e) { toast(e.message); }
   };
   $('#slots').onclick = (e) => { if (!e.target.classList.contains('slot')) return; document.querySelectorAll('.slot').forEach((x) => x.classList.remove('sel')); e.target.classList.add('sel'); time = e.target.textContent; };
-  ['doctor_id', 'service_id', 'date'].forEach((n) => (f[n].onchange = load));
+  ['service_id', 'date'].forEach((n) => (f[n].onchange = load));
+  $('#docs').onchange = () => { document.querySelectorAll('#docs label').forEach((l) => l.classList.toggle('on', l.querySelector('input').checked)); load(); };
   load();
   f.onsubmit = async (e) => {
     e.preventDefault();
