@@ -11,7 +11,7 @@ import { col, optIn, pause, type Book, type Item } from './book.ts'
 
 export const treeOf = (html: string): HEl => ({ tag: '#doc', at: {}, kids: fromParse5(parse(html)) })
 interface Doc { path: string; dir: string; title: string; desc: string; icon: any; cover: any; opt: any; props: HEl | null; whole: Table | null; tables: Table[]; links: Set<string>; notion: boolean; time: number }
-interface Table { doc: Doc; n: number; id: string | null; db: string | null; own: boolean; title: string; icon: any; head: { name: string; type: PropType | null }[]; rows: { id: string | null; path: string | null; title: string; cells: (HEl | null)[] }[] }
+interface Table { doc: Doc; n: number; id: string | null; db: string | null; own: boolean; title: string; icon: any; head: { name: string; type: PropType | null }[]; rows: { id: string | null; path: string | null; title: string; icon: any; cells: (HEl | null)[] }[] }
 /** Our own exports say outright what others leave to be worked out: which icon, which cover, which database. */
 const drawn = (e: HEl | null | undefined): Icon => { const i = e && findEl(e, (x) => !!x.at['data-icon']); const m = i && /^([\w-]+)(?::(\w+))?$/.exec(i.at['data-icon']); return m ? { t: 'icon', v: m[1], ...(m[2] ? { c: m[2] as Color } : {}) } : null }
 
@@ -59,6 +59,7 @@ export async function readHtml(b: Book, f: Files, step: (n: number, of: number) 
         const path = seen[0].r.path
         const doc = path ? docs.get(path) : null
         const row = doc && !doc.whole ? b.items.get(keyOf(path!))! : b.add({ key: k, kind: 'page', up: null, title: seen[0].r.title })
+        row.icon ||= seen.find((x) => x.r.icon)?.r.icon || null
         row.up = this.item.key
         const by = new Map<string, { name: string; el: HEl; dir: string }>()
         for (const { t, r } of seen) t.head.forEach((h, i) => { const c = r.cells[i]; if (c && h.type !== 'title' && !by.has(fold(h.name))) by.set(fold(h.name), { name: h.name, el: c, dir: t.doc.dir }) })
@@ -233,7 +234,7 @@ export async function readHtml(b: Book, f: Files, step: (n: number, of: number) 
   function readTable(d: Doc, box: HEl, n: number): Table {
     const tb = box.tag === 'table' ? box : findEl(box, (e) => e.tag === 'table')!
     const h4 = box.tag === 'table' ? null : byClass(box, 'collection-title')
-    const ic = h4 && byClass(h4, 'icon'), im = ic && (ic.tag === 'img' ? ic : byTag(ic, 'img'))
+    const ic = h4 && byClass(h4, 'icon')
     const name = h4 ? clean(h4.kids.filter((k) => k !== ic).map(textOf).join('')) : ''
     const keep = (s: string) => { const p = f.find(d.dir, s); return p ? f.keep(p)?.url || null : null }
     const ths = findAll(byTag(tb, 'thead') || tb, (e) => e.tag === 'th')
@@ -241,12 +242,13 @@ export async function readHtml(b: Book, f: Files, step: (n: number, of: number) 
     const rows = findAll(byTag(tb, 'tbody') || tb, (e) => e.tag === 'tr').filter((r) => r.kids.some((k) => isEl(k) && k.tag === 'td')).map((r) => {
       const cells = r.kids.filter((k): k is HEl => isEl(k) && k.tag === 'td')
       const ti = Math.max(0, cells.findIndex((c) => has(c, 'cell-title')))
-      const a = cells[ti] && byTag(cells[ti], 'a')
-      return { id: r.at.id || null, path: (a && !/#/.test(a.at.href || '') && f.find(d.dir, a.at.href || '')) || (r.at.id && hexOf(r.at.id) && f.hex.get(hexOf(r.at.id)!)) || null, title: clean(cells[ti] ? textOf(cells[ti]) : '').replace(/\n/g, ' '), cells }
+      // The row's icon stands before its name, and is no part of it.
+      const tc = cells[ti], a = tc && byTag(tc, 'a'), ms = tc?.kids.find((k): k is HEl => isEl(k) && has(k, 'icon'))
+      return { id: r.at.id || null, path: (a && !/#/.test(a.at.href || '') && f.find(d.dir, a.at.href || '')) || (r.at.id && hexOf(r.at.id) && f.hex.get(hexOf(r.at.id)!)) || null, title: clean(ms ? textOf({ ...tc, kids: tc.kids.filter((k) => k !== ms) }) : tc ? textOf(tc) : '').replace(/\n/g, ' '), icon: ms ? picture(ms, keep) : null, cells }
     })
     // The title column can be told by its cells even when its drawing was changed.
     if (!head.some((h) => h.type === 'title')) { const i = rows[0] ? rows[0].cells.findIndex((c) => c && has(c, 'cell-title')) : 0; if (head[Math.max(0, i)]) head[Math.max(0, i)].type = 'title' }
-    return { doc: d, n, id: box.at.id || null, db: tb.at['data-db'] || null, own: box.at['data-own'] != null, title: name || bare(baseOf(d.path)), icon: drawn(ic) || (im?.at.src ? iconOf(im.at.src, keep) : ic && textOf(ic).trim() ? { t: 'emoji', v: textOf(ic).trim() } : null), head, rows }
+    return { doc: d, n, id: box.at.id || null, db: tb.at['data-db'] || null, own: box.at['data-own'] != null, title: name || bare(baseOf(d.path)), icon: ic ? picture(ic, keep) : null, head, rows }
   }
 
   /* ---------- turning the page itself into blocks, when it is written ---------- */
@@ -280,6 +282,8 @@ export async function readHtml(b: Book, f: Files, step: (n: number, of: number) 
     })
   }
 }
+/** What an icon beside a name shows: a drawing, a picture or an emoji. */
+const picture = (e: HEl, keep: (s: string) => string | null): any => { const im = e.tag === 'img' ? e : byTag(e, 'img'); return drawn(e) || (im?.at.src ? iconOf(im.at.src, keep) : textOf(e).trim() ? { t: 'emoji', v: textOf(e).trim() } : null) }
 const plain = (el: HEl) => clean(textOf(el)).replace(/^@(?=\S)/, '')
 /** The date itself, when the file gives it beside the words for it. */
 const exact = (el: HEl): DateVal | null => { const t = findEl(el, (e) => e.tag === 'time' && /^\d{4}-\d\d-\d\d/.test(e.at.datetime || '')); return t ? { s: t.at.datetime, ...(t.at['data-end'] ? { e: t.at['data-end'] } : {}) } : null }

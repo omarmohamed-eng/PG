@@ -7,6 +7,7 @@ import { saveFile } from './files.ts'
 import { sendMail } from './mail.ts'
 import { notify } from './notify.ts'
 import { audit, bad, checkPass, def, email, hashPass, limit, secret, sha, str, unlimit, type Ctx } from './rpc.ts'
+import { endSignIns } from './rt.ts'
 import { groups, roles, saveGroup, saveSpace, saveUser, saveWs, setRole, spaces, users, wss, type Role, type URec, type Ws } from './store.ts'
 
 const COOKIE = 'dtd'
@@ -174,6 +175,7 @@ export async function useLink(req: Request, res: Response) {
   if (!u) throw new Deny('bad_link', 404)
   run('DELETE FROM pass_links WHERE user=?', u.id)
   run('DELETE FROM sessions WHERE user=?', u.id)
+  endSignIns()
   u.pass = hash
   saveUser(u)
   startSession(u.id, req, res)
@@ -199,7 +201,7 @@ export function forgot(req: Request, _res: Response, origin: string) {
 
 export function logout(req: Request, res: Response) {
   const w = who(req.headers.cookie)
-  if (w) run('DELETE FROM sessions WHERE id=?', w.sid)
+  if (w) { run('DELETE FROM sessions WHERE id=?', w.sid); endSignIns() }
   res.clearCookie(COOKIE, { path: '/' })
   return { ok: true }
 }
@@ -267,8 +269,11 @@ def({
     if (u.pass && !(await checkPass(String(a.old || ''), u.pass))) throw new Deny('wrong_password')
     const p = str(a.password, 500, 'password')
     if (p.length < 8) bad('short_password')
+    const had = !!u.pass
     u.pass = await hashPass(p)
     saveUser(u)
+    // Whoever is in with the old password is out.
+    if (had && c.sid) { run('DELETE FROM sessions WHERE user=? AND id<>?', u.id, c.sid); endSignIns() }
     audit(c, null, 'password')
     return { ok: true }
   },
@@ -284,6 +289,7 @@ def({
     notify(u.id, { kind: 'link', ws: a.ws, by: c.uid })
     return { link: passLink(u.id, c.uid, c.origin) }
   },
-  'me.sessions': (c) => all('SELECT id,ct,seen,ua,ip FROM sessions WHERE user=? ORDER BY seen DESC', c.uid).map((s) => ({ ...s, id: s.id.slice(0, 16) })),
-  'me.signout': (c, a) => { run(a.id ? 'DELETE FROM sessions WHERE user=? AND substr(id,1,16)=?' : 'DELETE FROM sessions WHERE user=? AND substr(id,1,16)<>?', c.uid, a.id || a.keep || ''); return { ok: true } },
+  'me.sessions': (c) => all('SELECT id,ct,seen,ua,ip FROM sessions WHERE user=? ORDER BY id=? DESC, seen DESC', c.uid, c.sid || '').map((s) => ({ ...s, id: s.id.slice(0, 16), me: s.id === c.sid })),
+  // One device, or all of them but the one that asks.
+  'me.signout': (c, a) => { if (a.id) run('DELETE FROM sessions WHERE user=? AND substr(id,1,16)=?', c.uid, str(a.id, 16)); else run('DELETE FROM sessions WHERE user=? AND id<>?', c.uid, c.sid || ''); endSignIns(); return { ok: true } },
 })

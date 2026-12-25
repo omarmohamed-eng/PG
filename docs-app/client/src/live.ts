@@ -90,8 +90,8 @@ function take(m: any) {
     case 'views': S.views.set(m.owner, m.views); bump('views:' + m.owner); break
     case 'joined': docs.get(m.id)?.joined(); break
     case 'thread': news.thread(m); bump('threads:' + m.page); break
-    case 'notif': S.unread = m.unread; bump('inbox'); news.notif(m.n); break
-    case 'unread': S.unread = m.n; bump('inbox'); break
+    case 'notif': if (!m.n.ws || m.n.ws === S.ws?.id) { S.unread = m.unread; bump('inbox') } news.notif(m.n); if (S.me?.prefs.desk || S.me?.prefs.sound) import('./nudge.ts').then((x) => x.nudge(m.n)); break
+    case 'unread': if (m.ws === S.ws?.id) { S.unread = m.n; bump('inbox') } break
     case 'team': boot(S.ws?.id).catch(() => {}); break
     case 'ai': case 'aiw': case 'aif': takeAi(m); break
     case 'feed': { const s = S.dbs.get(m.db)?.db.settings.sync; if (s) { s.busy = m.n; bump('db:' + m.db) } break }
@@ -116,9 +116,11 @@ export function connect() {
     if (ever && S.me) { boot(S.ws?.id).catch(() => {}); for (const db of watching.keys()) { const o = [...S.views.keys()].find((k) => S.views.get(k)!.some((v) => v.db === db)) || db; loadDb(db, o, true).catch(() => {}) } bump('again'); aiAgain() }
     ever = true
   }
-  s.onclose = () => {
+  s.onclose = (e) => {
     if (sock !== s) return
     sock = null
+    // The sign-in ended, here or from another device.
+    if (e.code === 4401) { stopped = true; location.reload(); return }
     for (const d of docs.values()) removeAwarenessStates(d.aw, [...d.aw.getStates().keys()].filter((c) => c !== d.doc.clientID), d)
     if (stopped) return
     if (tries > 1 && S.online) { S.online = false; bump('online') }

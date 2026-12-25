@@ -9,7 +9,7 @@ import { chain, dbs, dropGroup, groups, inTrash, isRow, kids, pages, roles, save
 import { lite, peopleOf, safeWs, slot, spaceOut } from './pages.ts'
 import { cleanAi } from './ai/client.ts'
 import { arr, audit, bad, def, email, limit, obj, oneOf, optStr, secret, sha, str } from './rpc.ts'
-import { conns, send, toUser, toWs } from './rt.ts'
+import { conns, endSignIns, send, toUser, toWs } from './rt.ts'
 import { editDoc } from './docs.ts'
 import { noteOut, notify, unread } from './notify.ts'
 import { byEmail, join, newWs, wsOf } from './auth.ts'
@@ -107,7 +107,7 @@ def({
     if (a.all) run(a.arch ? 'UPDATE notifs SET arch=?,read=coalesce(read,arch,1) WHERE user=? AND ws=? AND arch IS NULL' : 'UPDATE notifs SET read=? WHERE user=? AND ws=? AND read IS NULL', now, c.uid, a.ws)
     else for (const id of arr(a.ids, 500)) { if ('read' in a) run('UPDATE notifs SET read=? WHERE id=? AND user=?', a.read ? now : null, id, c.uid); if ('arch' in a) run('UPDATE notifs SET arch=?,read=coalesce(read,?) WHERE id=? AND user=?', a.arch ? now : null, now, id, c.uid) }
     const n = unread(c.uid, a.ws)
-    toUser(c.uid, { t: 'unread', n })
+    toUser(c.uid, { t: 'unread', n, ws: a.ws })
     return { unread: n }
   },
 
@@ -147,7 +147,7 @@ def({
     if ((was === 'owner' || role === 'owner') && me !== 'owner') throw new Deny('need_owner')
     if (was === 'owner' && role !== 'owner' && [...roles.get(a.ws)!.values()].filter((r) => r === 'owner').length < 2) return bad('last_owner')
     setRole(a.ws, uid, role)
-    if (!role) { for (const s of spaces.values()) if (s.ws === a.ws && s.members.some((m) => m.k === 'user' && m.id === uid)) { s.members = s.members.filter((m) => !(m.k === 'user' && m.id === uid)); saveSpace(s) } for (const g of groups.values()) if (g.ws === a.ws && g.users.includes(uid)) { g.users = g.users.filter((x) => x !== uid); saveGroup(g) } run('DELETE FROM sessions WHERE user=? AND NOT EXISTS(SELECT 1 FROM members WHERE user=?)', uid, uid); run('DELETE FROM tokens WHERE user=? AND ws=?', uid, a.ws) }
+    if (!role) { for (const s of spaces.values()) if (s.ws === a.ws && s.members.some((m) => m.k === 'user' && m.id === uid)) { s.members = s.members.filter((m) => !(m.k === 'user' && m.id === uid)); saveSpace(s) } for (const g of groups.values()) if (g.ws === a.ws && g.users.includes(uid)) { g.users = g.users.filter((x) => x !== uid); saveGroup(g) } run('DELETE FROM sessions WHERE user=? AND NOT EXISTS(SELECT 1 FROM members WHERE user=?)', uid, uid); endSignIns(); run('DELETE FROM tokens WHERE user=? AND ws=?', uid, a.ws) }
     audit(c, a.ws, role ? 'member.role' : 'member.remove', null, { user: uid, role, was })
     toWs(a.ws, { t: 'team' }); toUser(uid, { t: 'team' })
     return { people: peopleOf(a.ws, c.uid) }

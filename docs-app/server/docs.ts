@@ -96,7 +96,8 @@ export function settle(r: Room) {
   try { index(r.id, nodeOf(r).toJSON(), by, fresh) } catch (e) { console.error('index', r.id, e) }
 }
 /** Reads the page now if someone wrote in it a moment ago, for questions about what it holds. */
-const upToDate = (id: string) => { const r = rooms.get(id); if (r?.timer) settle(r) }
+/** Waits for nothing: what was typed a moment ago is stored now. */
+export const upToDate = (id: string) => { const r = rooms.get(id); if (r?.timer) settle(r) }
 export function closeIfIdle(r: Room) {
   if (r.conns.size || r.idle) return
   r.idle = setTimeout(() => {
@@ -208,6 +209,7 @@ export function index(id: string, json: J, by: string | null, fresh: boolean) {
     if (n.type === 'mention' && at.k === 'date' && at.d?.rem) links.push({ dst: at.uid || '', kind: 'date', block: b?.attrs?.id || '', txt: b ? docText(b).slice(0, 200) : '', d: at.d })
   })
   const old = all('SELECT dst,kind,block FROM links WHERE src=?', id)
+  if (fresh && by) snapBefore(p, txt)
   tx(() => {
     run('INSERT INTO docs(id,json,txt,et) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json,txt=excluded.txt,et=excluded.et', id, JSON.stringify(json), txt, now)
     run('DELETE FROM links WHERE src=?', id)
@@ -306,19 +308,31 @@ function reminders(p: PRec, ds: { dst: string; txt: string; d?: any }[], by: str
 }
 
 /* ---------- earlier versions ---------- */
-export function snap(p: PRec, by: string | null, note: string | null = null, json: J = readDoc(p.id)) {
+export function snap(p: PRec, by: string | null, note: string | null = null, json: J = readDoc(p.id), at = Date.now()) {
   const data = gzipSync(JSON.stringify({ doc: json, title: p.title, icon: p.icon, cover: p.cover, props: p.props }))
-  run('INSERT INTO snaps(id,page,ct,by,title,data,note) VALUES(?,?,?,?,?,?,?)', newId(), p.id, Date.now(), by, p.title, data, note)
+  run('INSERT INTO snaps(id,page,ct,by,title,data,note) VALUES(?,?,?,?,?,?,?)', newId(), p.id, at, by, p.title, data, note)
+}
+/** Keeps a version of the page as it stands, unless the newest one already says the same. */
+export function keep(p: PRec, by: string | null, note: string | null = null) {
+  upToDate(p.id)
+  const last = get('SELECT ct FROM snaps WHERE page=? ORDER BY ct DESC LIMIT 1', p.id)
+  if (!last || last.ct < p.et) snap(p, by, note)
 }
 export const snapRead = (id: string) => { const s = get('SELECT * FROM snaps WHERE id=?', id); return s ? { ...s, data: JSON.parse(gunzipSync(s.data).toString()) } : null }
 const SNAP_EVERY = 10 * 60000
 const endSnap = new Map<string, NodeJS.Timeout>()
+/** What stood before is kept when nothing was kept yet, and when half the text is about to go. */
+function snapBefore(p: PRec, txt: string) {
+  const was = p.empty ? undefined : get('SELECT json,txt,et FROM docs WHERE id=?', p.id)
+  const last = was && get('SELECT ct FROM snaps WHERE page=? ORDER BY ct DESC LIMIT 1', p.id)
+  if (was && (!last || (last.ct < was.et && was.txt.length > 60 && txt.length < was.txt.length / 2))) snap(p, p.eb || p.cb || null, null, JSON.parse(was.json), was.et)
+}
 function snapMaybe(p: PRec, json: J, by: string) {
   const last = get('SELECT ct,by FROM snaps WHERE page=? ORDER BY ct DESC LIMIT 1', p.id)
   if (!last || Date.now() - last.ct > SNAP_EVERY || last.by !== by) snap(p, by, null, json)
   // And once more two minutes after the last change, so the final state is always kept.
   clearTimeout(endSnap.get(p.id))
-  const t = setTimeout(() => { endSnap.delete(p.id); if (pages.has(p.id)) snap(p, by) }, 120000)
+  const t = setTimeout(() => { endSnap.delete(p.id); if (pages.has(p.id)) keep(p, by) }, 120000)
   t.unref?.()
   endSnap.set(p.id, t)
 }

@@ -103,7 +103,7 @@ function View({ id, peek, thread, hash, view, bar }: { id: string; peek?: boolea
   const may = mayEdit(p) && !lock && !bin, head = may && (p.kind !== 'db' || atLeast(p.level, 'edit'))
   const talkOk = atLeast(p.level, 'comment') && !!S.me?.id && !bin
   const isDb = p.kind === 'db'
-  const dir = p.opt.dir === 'rtl' || p.opt.dir === 'ltr' ? p.opt.dir : dirOf(p.title) || (rtl() ? 'rtl' : 'ltr')
+  const dir = p.opt.dir === 'rtl' || p.opt.dir === 'ltr' ? p.opt.dir : p.rtl ? 'rtl' : dirOf(p.title) || (rtl() ? 'rtl' : 'ltr')
   const tail = () => {
     if (!ed || !may) return
     const l = ed.state.doc.lastChild!

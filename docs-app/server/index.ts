@@ -12,7 +12,7 @@ import { accept, firstOwners, forgot, invite, linkOf, login, logout, mailOn, set
 import { companyDoor } from './company.ts'
 import { demo, demoDoor, demoEnter, demoStart } from './demo.ts'
 import { methods, limit, type Ctx } from './rpc.ts'
-import { conns, lost, send, type Conn } from './rt.ts'
+import { conns, endSignIns, lost, send, type Conn } from './rt.ts'
 import { closeAll, joinRoom, leaveRoom, onBinary } from './docs.ts'
 import { sendFile, takeUpload } from './files.ts'
 import { daily, tick } from './auto.ts'
@@ -78,7 +78,7 @@ app.post('/api/m/:name', own, json, wrap(async (req) => {
   if (!f) throw new Deny('no_such_method', 404)
   // Someone with only a link can read an open page without an account.
   if (!w && !OPEN.has(req.params.name as string)) throw new Deny('sign_in', 401)
-  const c: Ctx = { uid: w?.uid || (null as any), ip: req.ip || '', ua: String(req.headers['user-agent'] || ''), origin: originOf(req) }
+  const c: Ctx = { uid: w?.uid || (null as any), sid: w?.sid, ip: req.ip || '', ua: String(req.headers['user-agent'] || ''), origin: originOf(req) }
   return (await f(c, req.body || {})) ?? { ok: true }
 }))
 const OPEN = new Set(['page.open', 'page.kids', 'page.meta', 'db.open', 'thread.list', 'row.list', 'form.open', 'form.send'])
@@ -133,7 +133,7 @@ server.on('upgrade', (req, sock, head) => {
   live.handleUpgrade(req, sock, head, (s) => {
     const w = who(req.headers.cookie)
     const ws = u.searchParams.get('ws')
-    const c: Conn = { sock: s, uid: w?.uid || null, ws: w && ws && roleIn(w.uid, ws) ? ws : w ? wsOf(w.uid)[0] || null : null, docs: new Set(), watch: new Set(), alive: true }
+    const c: Conn = { sock: s, uid: w?.uid || null, sid: w?.sid, ws: w && ws && roleIn(w.uid, ws) ? ws : w ? wsOf(w.uid)[0] || null : null, docs: new Set(), watch: new Set(), alive: true }
     conns.add(c)
     s.on('pong', () => { c.alive = true })
     s.on('message', (data: Buffer, bin: boolean) => {
@@ -155,7 +155,7 @@ server.on('upgrade', (req, sock, head) => {
   })
 })
 lost.f = (c, id) => { c.docs.delete(id); leaveRoom(id, c) }
-const beat = setInterval(() => { for (const c of conns) { if (!c.alive) { c.sock.terminate(); continue } c.alive = false; c.sock.ping() } }, 30000)
+const beat = setInterval(() => { endSignIns(); for (const c of conns) { if (!c.alive) { c.sock.terminate(); continue } c.alive = false; c.sock.ping() } }, 30000)
 
 let busy = false
 const clock = setInterval(() => { if (busy) return; busy = true; tick().catch((e) => console.error('tick', e)).finally(() => { busy = false }) }, 15000)

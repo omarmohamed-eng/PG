@@ -37,7 +37,7 @@ function SettingsWin({ close, first }: { close: () => void; first?: string }) {
 }
 
 function Me() {
-  const [ses, setSes] = useState<any[] | null>(null)
+  const [ses, setSes] = useState<any[] | null>(null), [every, setEvery] = useState(false)
   useEffect(() => { call('me.sessions').then(setSes).catch(() => {}) }, [])
   const save = async (p: any) => { const r = await tryIt(call('me.set', p)); if (r) { S.me = r.me; const o = S.people.get(S.me.id); if (o) S.people.set(S.me.id, { ...o, name: r.me.name, avatar: r.me.avatar, color: r.me.color }); bump('me', 'team', 'tree') } }
   const pic = async () => { const f = (await pickFiles('image/*'))[0]; if (!f) return; const b = await cropSquare(f); const r = await tryIt(upload(b, { ws: S.ws.id, name: 'photo.jpg' })); if (r) save({ avatar: r.url }) }
@@ -46,8 +46,8 @@ function Me() {
     <Row t={L('الإيميل', 'Email')} d={<span className="ltr">{S.me.email}</span>} />
     <Row t={L('الباسورد', 'Password')} d={S.me.hasPass ? L('عندك باسورد خاص بالبرنامج.', 'You have a password for this app.') : S.pub?.company ? L(`بتدخل بباسورد ${HOUSE[S.pub.company]}. تقدر تحط باسورد خاص هنا كمان.`, `You sign in with your ${HOUSE[S.pub.company]} password. You can also set one just for this app.`) : L('لسه ماحطتش باسورد هنا.', 'You have not set a password here yet.')}><button className="btn sm" onClick={() => modal((c) => <PassForm close={c} />, { cls: 'small' })}>{S.me.hasPass ? L('غيّره', 'Change') : L('حط باسورد', 'Set password')}</button></Row>
     <h3>{L('الأجهزة اللي داخلة بحسابك', 'Devices signed in')}</h3>
-    {!ses ? <Loading /> : ses.map((s, i) => <Row key={s.id} t={<span className="row"><Monitor size={16} className="dim" />{device(s.ua)}</span>} d={<><span className="ltr">{s.ip}</span> · {i === 0 ? L('الجهاز ده', 'This device') : ago(s.seen)}</>}>{i > 0 && <button className="btn sm" onClick={async () => { await tryIt(call('me.signout', { id: s.id })); setSes(ses.filter((x) => x !== s)) }}>{L('اخرج منه', 'Sign out')}</button>}</Row>)}
-    {!!ses && ses.length > 1 && <button className="btn sm red" onClick={async () => { await tryIt(call('me.signout', { keep: ses[0].id })); setSes(ses.slice(0, 1)) }}>{L('اخرج من كل الأجهزة التانية', 'Sign out everywhere else')}</button>}
+    {!ses ? <Loading /> : (every ? ses : ses.slice(0, 4)).map((s) => <Row key={s.id} t={<span className="row"><Monitor size={16} className="dim" />{device(s.ua)}</span>} d={<><span className="ltr">{s.ip}</span> · {s.me ? L('الجهاز ده', 'This device') : ago(s.seen)}</>}>{!s.me && <button className="btn sm" onClick={async () => { await tryIt(call('me.signout', { id: s.id })); setSes(ses.filter((x) => x !== s)) }}>{L('اخرج منه', 'Sign out')}</button>}</Row>)}
+    {!!ses && ses.length > 1 && <div className="row wrap" style={{ marginTop: 12 }}>{!every && ses.length > 4 && <button className="btn sm" onClick={() => setEvery(true)}>{L(`اعرض الكل (${ses.length})`, `Show all (${ses.length})`)}</button>}<button className="btn sm red" onClick={async () => { await tryIt(call('me.signout', {})); setSes(ses.filter((s) => s.me)) }}>{L('اخرج من كل الأجهزة التانية', 'Sign out everywhere else')}</button></div>}
   </>
 }
 const device = (ua = '') => [/(Edg|OPR|Chrome|Firefox|Safari)/.exec(ua)?.[1]?.replace('Edg', 'Edge').replace('OPR', 'Opera') || L('متصفح', 'Browser'), /Windows|Android|iPhone|iPad|Mac OS|Linux/.exec(ua)?.[0]?.replace('Mac OS', 'Mac')].filter(Boolean).join(' · ')
@@ -76,7 +76,7 @@ function Notif() {
   const [, re] = useState(0)
   return <><H sub={L('المنشنات والردود والتذكيرات دايما بتوصل في الوارد.', 'Mentions, replies and reminders always reach your inbox.')}>{L('الإشعارات', 'Notifications')}</H>
     <Row t={L('إشعارات على الجهاز', 'Notifications on this device')} d={ok === 'denied' ? L('المتصفح قافلها. افتحها من إعدادات المتصفح للموقع ده.', 'Your browser blocks them. Allow them in the browser settings for this site.') : L('طول ما البرنامج مفتوح في المتصفح.', 'While the app is open in your browser.')}><Sw on={!!p.desk && ok === 'granted'} off={ok === 'denied'} set={async (v) => { if (v && ok !== 'granted') await Notification.requestPermission(); savePrefs({ desk: v }); re((n) => n + 1) }} /></Row>
-    <Row t={L('صوت مع الإشعار', 'Sound')}><Sw on={!!p.sound} set={(sound) => savePrefs({ sound })} /></Row></>
+    <Row t={L('صوت مع الإشعار', 'Sound')}><Sw on={!!p.sound} set={(sound) => { savePrefs({ sound }); if (sound) import('./nudge.ts').then((x) => x.ding()) }} /></Row></>
 }
 
 function Ws() {

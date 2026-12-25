@@ -229,6 +229,8 @@ export interface PageMeta {
   level?: Level
   shared?: boolean
   restricted?: boolean
+  /** A table whose column names mostly read from right to left. */
+  rtl?: boolean
   kids?: boolean
   inline?: boolean
   /** Nothing is written in it yet. */

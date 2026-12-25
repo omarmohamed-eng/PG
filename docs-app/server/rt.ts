@@ -1,17 +1,23 @@
 // Live connections, and telling each person only about what they may see.
 import type { WebSocket } from 'ws'
 import type { DbSettings, Level, PageMeta, Row } from '../shared/types.ts'
+import { dirOf } from '../shared/schema.ts'
 import { can, hiddenProps, levelFor, roleIn } from './access.ts'
 import { Calc, envFor, readersOf } from './compute.ts'
+import { get } from './db.ts'
 import { dbs, grants, isRow, kidsOf, pages, viewList, type PRec } from './store.ts'
 
-export interface Conn { sock: WebSocket; uid: string | null; ws: string | null; docs: Set<string>; watch: Set<string>; alive: boolean; name?: string }
+export interface Conn { sock: WebSocket; uid: string | null; sid?: string; ws: string | null; docs: Set<string>; watch: Set<string>; alive: boolean; name?: string }
 export const conns = new Set<Conn>()
+/** Closes the live connections of sign-ins that have ended, from this device or another one. */
+export function endSignIns() { for (const c of conns) if (c.sid && !get('SELECT 1 FROM sessions WHERE id=?', c.sid)) c.sock.close(4401) }
 export const send = (c: Conn, m: any) => { if (c.sock.readyState === 1) c.sock.send(JSON.stringify(m)) }
 export const toUser = (uid: string, m: any) => { for (const c of conns) if (c.uid === uid) send(c, m) }
 export const toWs = (ws: string, m: any, guests = true) => { for (const c of conns) if (c.uid && c.ws === ws && (guests || roleIn(c.uid, ws) !== 'guest')) send(c, m) }
 
 /* ---------- what a page looks like to one person ---------- */
+/** Most of these names read from right to left. */
+const arabic = (l: string[]) => l.reduce((n, s) => { const d = dirOf(s); return n + (d === 'rtl' ? 1 : d === 'ltr' ? -1 : 0) }, 0) > 0
 export function metaOut(p: PRec, uid: string | null, level?: Level): PageMeta {
   const { props: _p, tby: _t, img: _i, ...m } = p as any
   m.level = level || levelFor(uid, p.id, { link: true })
@@ -19,7 +25,7 @@ export function metaOut(p: PRec, uid: string | null, level?: Level): PageMeta {
   m.shared = (grants.get(p.id) || []).some((g) => !(g.kind === 'user' && g.sid === p.owner)) || !!p.pub?.on
   if (m.pub && !can(m.level, 'full')) m.pub = { on: m.pub.on, slug: m.pub.slug }
   if (m.pub?.pass) m.pub = { ...m.pub, pass: '•' }
-  if (p.kind === 'db') m.inline = !!dbs.get(p.id)?.settings.inline
+  if (p.kind === 'db') { const d = dbs.get(p.id); m.inline = !!d?.settings.inline; if (d && arabic(d.props.map((x) => x.name))) m.rtl = true }
   return m
 }
 export function rowOut(p: PRec, calc: Calc, hide: Set<string>, level?: Level): Row {

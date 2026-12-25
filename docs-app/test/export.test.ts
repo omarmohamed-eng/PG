@@ -37,6 +37,8 @@ const r1 = await me.call('row.add', { db: base.id, title: 'اكتب النص', p
 await me.call('row.add', { db: base.id, title: 'Empty row', props: { [P.due]: { s: '2027-02-01T10:30' } } })
 writeDoc(r1.id, { type: 'doc', content: [B('p', 'تفاصيل الصف هنا')] }, me.id)
 pages.get(r1.id)!.empty = false
+await me.call('page.set', { id: cl.id, icon: { t: 'emoji', v: '🌴' } })
+await me.call('page.set', { id: r1.id, icon: { t: 'icon', v: 'pencil', c: 'green' } })
 const linked = N('db', { db: base.id, link: true })
 writeDoc(home.id, { type: 'doc', content: [
   B('callout', 'الهدف: **12 ألف** عميل', [B('p', 'سطر جوه')], { icon: { t: 'icon', v: 'target', c: 'red' }, c: 'orange_background' }), B('callout', 'No icon here', null, { icon: 'none' }),
@@ -106,6 +108,8 @@ test('HTML with everything under it, and back in again', async () => {
   assert.deepEqual((a.props[p('Client').id] as string[]).map((i) => pages.get(i)!.title), ['نخيل'], 'a relation finds a row that has no page of its own')
   assert.equal((a.props[p('Files').id] as any)[0].name, 'brief.pdf')
   assert.match(docText(readDoc(a.id)), /تفاصيل الصف/)
+  const palm = pages.get((a.props[p('Client').id] as string[])[0])!
+  assert.deepEqual([a.icon, palm.title, palm.icon], [{ t: 'icon', v: 'pencil', c: 'green' }, 'نخيل', { t: 'emoji', v: '🌴' }], 'an icon goes beside the name, not into it')
   assert.equal(viewList(D.id).filter((v) => v.type === 'table').length, 1)
   await me.call('import.undo', { id: d.id })
 })

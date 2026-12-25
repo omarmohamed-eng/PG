@@ -41,12 +41,12 @@ export function Fresh({ token }: { token: string }) {
     {s.err && <p className="err" role="alert">{s.err}</p>}<button className="btn main lg wide" disabled={s.busy}>{s.busy ? <Spin /> : L('احفظ وادخل', 'Save and sign in')}</button></form></Frame>
 }
 /** The place to try things: choose who to be, no password. The code comes with the link people were sent. */
-function DemoDoor({ d, done }: { d: any; done: () => void }) {
+function DemoDoor({ d }: { d: any }) {
   const [busy, setBusy] = useState(''), [err, setErr] = useState('')
   const inn = async (id: string) => {
     const code = new URLSearchParams(location.search).get('code') || localStorage.getItem('dt:demo') || ''
     setErr(''); setBusy(id)
-    try { await post('/api/demo', { id, code }); localStorage.setItem('dt:demo', code); done() } catch (e: any) { setErr(e.message); setBusy('') }
+    try { await post('/api/demo', { id, code }); localStorage.setItem('dt:demo', code); localStorage.removeItem('dt:tabs'); location.replace('/') } catch (e: any) { setErr(e.message); setBusy('') }
   }
   const can: Record<string, string> = { owner: L('مالك المساحة، شايف كل الإعدادات', 'Owner, sees every setting'), admin: L('مديرة، بتدير الناس', 'Admin, manages people'), member: L('من الفريق', 'Team member') }
   return <Frame><div className="gate-f"><h1>{L('جرّب براحتك', 'Try it out')}</h1><p className="mut">{L('اختار هتدخل باسم مين. الناس والبيانات هنا مثال، وكل حاجة بترجع لأولها كل كام ساعة.', 'Choose who to be. The people and data are examples, and everything starts again every few hours.')}</p>
@@ -56,7 +56,7 @@ function DemoDoor({ d, done }: { d: any; done: () => void }) {
 export function Login({ pub, done }: { pub: any; done: () => void }) {
   const [e, setE] = useState(''), [p, setP] = useState(''), [lost, setLost] = useState(false)
   const s = useSend(() => post('/api/login', { email: e, password: p }), done)
-  if (pub.demo) return <DemoDoor d={pub.demo} done={done} />
+  if (pub.demo) return <DemoDoor d={pub.demo} />
   if (lost) return <Lost pub={pub} email={e} back={() => setLost(false)} />
   return <Frame><form className="gate-f" onSubmit={s.send}><h1>{L('أهلا بيك', 'Welcome back')}</h1><p className="mut">{pub.company ? L(`ادخل بنفس إيميل وباسورد ${HOUSE[pub.company]}.`, `Use the same email and password as ${HOUSE[pub.company]}.`) : L('ادخل بإيميلك وباسوردك.', 'Sign in with your email and password.')}</p>
     <input className="inp" type="email" required autoFocus dir="ltr" autoComplete="username" placeholder={L('الإيميل', 'Email')} value={e} onChange={(x) => setE(x.target.value)} /><Pass v={p} set={setP} place={L('الباسورد', 'Password')} />

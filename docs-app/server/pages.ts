@@ -6,7 +6,7 @@ import { emptyDoc, walkDoc, type J } from '../shared/schema.ts'
 import { all, get, js, newId, run, tx } from './db.ts'
 import { can, canSeeSpace, Deny, hiddenProps, isAdmin, levelFor, need, needRole, roleIn, spaceLevel, spaceRole, WEB } from './access.ts'
 import { below, byPos, chain, dbs, dropGrant, dropPage, grants, groups, inTrash, isRow, kids, pages, roles, saveDb, savePage, saveView, setGrant, spaces, users, viewsOf, views, wss, type DbRec, type PRec } from './store.ts'
-import { addChildBlock, indexTitle, loose, putDoc, readDoc, removeChildBlock, snap, snapRead, writeDoc } from './docs.ts'
+import { addChildBlock, indexTitle, keep, loose, putDoc, readDoc, removeChildBlock, snapRead, writeDoc } from './docs.ts'
 import { arr, audit, bad, def, email, hashPass, limit, obj, oneOf, optStr, secret, sha, str, type Ctx } from './rpc.ts'
 import { metaOut, rowOut, settingsOut, touch } from './rt.ts'
 import { Calc, envFor } from './compute.ts'
@@ -390,16 +390,18 @@ def({
   },
 
   /* ---------- versions ---------- */
-  'page.history': (c, a) => { const p = need(c.uid, str(a.id, 40), 'content'); return all('SELECT id,ct,by,title,note FROM snaps WHERE page=? ORDER BY ct DESC LIMIT 500', p.id) },
-  'page.version': (c, a) => { const s = snapRead(str(a.id, 40)); if (!s) throw new Deny('not_found', 404); need(c.uid, s.page, 'content'); return { id: s.id, ct: s.ct, by: s.by, ...s.data } },
+  // The newest one is the page as it stands.
+  'page.history': (c, a) => { const p = need(c.uid, str(a.id, 40), 'content'); if (!p.empty || isRow(p)) keep(p, p.eb || p.cb); return all('SELECT id,ct,by,title,note FROM snaps WHERE page=? ORDER BY ct DESC LIMIT 500', p.id) },
+  'page.version': (c, a) => { const s = snapRead(str(a.id, 40)); if (!s) throw new Deny('not_found', 404); const p = need(c.uid, s.page, 'content'); if (isRow(p)) for (const k of hiddenProps(c.uid, p.parent!, levelFor(c.uid, p.id)).hide) delete s.data.props[k]; return { id: s.id, ct: s.ct, by: s.by, ...s.data } },
   'page.revert': (c, a) => {
     const s = snapRead(str(a.id, 40))
     if (!s) throw new Deny('not_found', 404)
     const p = need(c.uid, s.page, 'edit')
-    snap(p, c.uid, 'before_restore')
+    keep(p, p.eb || c.uid, 'before_restore')
     if (!titleFed(p)) p.title = s.data.title
     p.icon = s.data.icon; p.cover = s.data.cover
-    if (isRow(p)) { const now = p.props; p.props = { ...now, ...s.data.props }; for (const x of dbs.get(p.parent!)!.props) if (x.sync) { if (now[x.id] === undefined) delete p.props[x.id]; else p.props[x.id] = now[x.id] } }
+    // Columns this person may not see or change stay as they are.
+    if (isRow(p)) { const now = p.props, { hide, fixed } = hiddenProps(c.uid, p.parent!, levelFor(c.uid, p.id)); p.props = { ...now, ...s.data.props }; for (const k of [...hide, ...fixed]) { if (now[k] === undefined) delete p.props[k]; else p.props[k] = now[k] } }
     savePage(p)
     writeDoc(p.id, s.data.doc, c.uid)
     audit(c, p.ws, 'page.revert', p.id, { to: s.ct })

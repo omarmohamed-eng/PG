@@ -59,6 +59,15 @@ function dragLeaf(e: PE, id: string, fav: boolean) {
   }, (ok, ev) => { mark(null); g?.end(); pageDrop.off?.(); if (!ok || !ev) return; if (body) pageDrop.drop?.(ev, id); else to?.() }, 5)
 }
 
+/** Brings the open page's line into sight, unless it already shows somewhere in the list. The branches above it may still be coming in, so this is asked again for a moment. */
+let since = 0
+const hands = () => { since = 0 }
+function inSight(now?: boolean) {
+  if (now) since = Date.now()
+  if (Date.now() - since > 3000) return
+  const l = [...document.querySelectorAll<HTMLElement>('.s-scroll .leaf.on')], b = l[0]?.closest('.s-scroll')!.getBoundingClientRect()
+  if (b?.height && !l.some((e) => { const r = e.getBoundingClientRect(); return r.top >= b.top && r.bottom <= b.bottom })) l[0].scrollIntoView({ block: 'nearest' })
+}
 function Leaf({ id, depth, fav }: { id: string; depth: number; fav?: boolean }) {
   useT('page:' + id)
   const r = useRoute()
@@ -67,6 +76,7 @@ function Leaf({ id, depth, fav }: { id: string; depth: number; fav?: boolean }) 
   const key = (fav ? 'f:' : '') + id
   const open = opened.has(key)
   const cur = r.name === 'page' && r.id === id
+  useEffect(() => { if (cur) inSight(true) }, [cur])
   const db = p.kind === 'db'
   const more = (e: any) => { const el = e.currentTarget.closest('.leaf'); menu(e.currentTarget, pageItems(id, el), { w: 230 }) }
   return <>
@@ -90,7 +100,7 @@ function DbViews({ id, depth }: { id: string; depth: number }) {
 function Branch({ k, depth, fav }: { k: string; depth: number; fav?: boolean }) {
   useT('tree')
   const ids = S.kids.get(k)
-  useEffect(() => { if (!ids) loadKids(k).catch(() => {}) }, [k, !ids])
+  useEffect(() => { if (!ids) loadKids(k).catch(() => {}); else inSight() }, [k, !ids])
   if (!ids) return null
   const list = ids.filter((i) => S.pages.has(i))
   if (!list.length) return <div className="leaf none" style={{ paddingInlineStart: 16 + depth * 18 }}>{L('مفيش صفحات جواها', 'No pages inside')}</div>
@@ -118,7 +128,7 @@ function Space({ s }: { s: SpaceOut }) {
 
 const NavI = ({ icon, text, on, f, badge, kid }: { icon: any; text: string; on?: boolean; f: () => void; badge?: number; kid?: any }) => <button className={cx('s-nav', on && 'on')} onClick={() => { f(); if (innerWidth <= 900) side.set(false) }}>{icon}<span className="ell sp">{text}</span>{!!badge && <span className="badge num">{badge > 99 ? '99+' : badge}</span>}{kid}</button>
 /** Shows from anywhere that an answer is being written, or waits for a yes. */
-function AiDot() { useT('ais'); const l = [...talks.values()].map((t) => t.chat); return l.some((c) => c.live && c.ask) ? <span className="s-dot ask" /> : l.some((c) => c.live) ? <span className="s-dot" /> : null }
+function AiDot() { useT('ais'); const l = [...talks.values()].map((t) => t.chat); return l.some((c) => c.live && c.ask) ? <span className="s-dot is-ask" /> : l.some((c) => c.live) ? <span className="s-dot" /> : null }
 export function Side() {
   useT('tree'); useT('team'); useT('me'); useT('inbox'); useT('side')
   const r = useRoute()
@@ -135,7 +145,7 @@ export function Side() {
       </div>
       <button className="s-search" onClick={() => openSearch()}><Search size={16} /><span className="sp">{L('ابحث في كل حاجة', 'Search everything')}</span><kbd>{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd></button>
       <nav><NavI icon={<Home />} text={L('الرئيسية', 'Home')} on={r.name === 'home'} f={() => go('/')} /><NavI icon={<Inbox />} text={L('الوارد', 'Inbox')} on={r.name === 'inbox'} badge={S.unread} f={() => go('/inbox')} />{(aiOn() || (isAdmin() && S.ws.settings.ai?.on !== false)) && <NavI icon={<Sparkles />} text={L('المساعد', 'Assistant')} on={r.name === 'ai'} f={() => go('/ai')} kid={<AiDot />} />}</nav>
-      <div className="s-scroll" role="tree">
+      <div className="s-scroll" role="tree" onWheel={hands} onPointerDown={hands}>
         {!!S.favs.length && <Section k="fav" title={L('المفضلة', 'Favourites')}>{S.favs.map((i) => <Leaf key={i} id={i} depth={0} fav />)}</Section>}
         {!isGuest() && <Section k="sp" title={L('فرق العمل', 'Teamspaces')} right={<><Ib className="s" tip={L('كل الفرق', 'Browse teamspaces')} onClick={() => go('/spaces')}><Compass size={14} /></Ib><Ib className="s" tip={L('فريق جديد', 'New teamspace')} onClick={() => newSpace()}><Plus size={15} /></Ib></>}>{mine.map((s) => <Space key={s.id} s={s} />)}</Section>}
         {!!shared.length && <Section k="sh" title={L('مشترك معايا', 'Shared')}>{shared.map((i) => <Leaf key={i} id={i} depth={0} />)}</Section>}

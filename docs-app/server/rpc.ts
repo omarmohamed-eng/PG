@@ -9,7 +9,7 @@ import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib'
 import { run } from './db.ts'
 import { Deny } from './access.ts'
 
-export interface Ctx { uid: string; ip: string; ua: string; /** Set when the call comes from the public API, an automation, a public form or the outside source of a table. */ via?: 'api' | 'auto' | 'form' | 'feed'; /** With "feed": the person who connected the source, whom its columns filled by the assistant work for. */ host?: string; /** The program that asked, such as Claude, for the activity log. */ app?: string; origin: string; /** A mark for someone reading a published page, new every day. */ visitor?: string }
+export interface Ctx { uid: string; ip: string; ua: string; /** The sign-in the call came with. */ sid?: string; /** Set when the call comes from the public API, an automation, a public form or the outside source of a table. */ via?: 'api' | 'auto' | 'form' | 'feed'; /** With "feed": the person who connected the source, whom its columns filled by the assistant work for. */ host?: string; /** The program that asked, such as Claude, for the activity log. */ app?: string; origin: string; /** A mark for someone reading a published page, new every day. */ visitor?: string }
 export const methods: Record<string, (c: Ctx, a: any) => any> = {}
 export const def = (m: Record<string, (c: Ctx, a: any) => any>) => { Object.assign(methods, m) }
 

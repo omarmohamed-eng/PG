@@ -25,6 +25,33 @@ test('sign-in rules', async () => {
   assert.equal(r.status, 403)
   await refused(() => x.post('/api/setup', { name: 'x', email: 'x@x.xx', password: 'password1' }), 'already_set_up')
 })
+test('signing a device out ends its live connection, and never the one that asks', async () => {
+  const at = async (p: Person) => { const s = await p.live(() => {}); const o = { s, code: 0 }; s.on('close', (c) => { o.code = c }); return o }
+  const dev = async () => { const p = new Person(app.base); await p.post('/api/login', { email: 'mona@example.com', password: 'password1' }); await p.start(); return p }
+  const desk = await dev(), phone = await dev(), old = await dev()
+  const [a, b, c] = [await at(desk), await at(phone), await at(old)]
+  // The one that asks is marked and comes first, whichever was seen last.
+  const list = await desk.call('me.sessions')
+  assert.deepEqual(list.map((s: any) => s.me), list.map((_: any, i: number) => i === 0))
+  const other = (await phone.call('me.sessions'))[0]
+  assert.notEqual(other.id, list[0].id)
+  await desk.call('me.signout', { id: other.id })
+  await nap(60)
+  assert.deepEqual([a.code, b.code, c.code], [0, 4401, 0])
+  await refused(() => phone.call('boot'), 'sign_in')
+  await desk.call('me.signout')
+  await nap(60)
+  assert.deepEqual([a.code, c.code], [0, 4401])
+  assert.equal((await desk.call('me.sessions')).length, 1)
+  // A new password puts out whoever is in with the old one.
+  const late = await dev(), l = await at(late)
+  await desk.call('me.password', { old: 'password1', password: 'password2' })
+  await nap(60)
+  assert.deepEqual([a.code, l.code], [0, 4401])
+  await desk.call('me.password', { old: 'password2', password: 'password1' })
+  a.s.close()
+  await mona.post('/api/login', { email: 'mona@example.com', password: 'password1' })
+})
 test('private pages stay private, shared ones do not leak upwards', async () => {
   const a = await boss.call('page.create', { ws: boss.ws, title: 'Secret plan' })
   const b = await boss.call('page.create', { parent: a.id, title: 'Shared child', blocks: [B('p', 'hello there')] })
@@ -67,6 +94,11 @@ test('a new database: a status column has choices from the start, and a column c
 })
 
 let db: any, status: any
+test('a table with Arabic columns reads from right to left, whatever its title', async () => {
+  const mk = async (...names: string[]) => (await boss.call('page.create', { ws: boss.ws, kind: 'db', title: 'clients', props: names.map((name, i) => ({ type: i ? 'text' : 'title', name })) })).rtl
+  assert.equal(await mk('العميل', 'المدينة', 'ID'), true)
+  assert.equal(await mk('Client', 'المدينة', 'Budget'), undefined)
+})
 test('databases: rows, options, formulas, relations and rollups', async () => {
   const sp = (await boss.call('boot')).spaces[0].id
   db = await boss.call('page.create', { space: sp, kind: 'db', title: 'Projects', props: [{ type: 'title', name: 'Name' }, { type: 'number', name: 'Budget' }, { type: 'status', name: 'Status', opts: [{ id: 'st1', name: 'Todo', color: 'gray', group: 'todo' }, { id: 'st2', name: 'Done', color: 'green', group: 'done' }] }] })
@@ -127,6 +159,14 @@ test('paid rules: columns and rows only some people see', async () => {
   assert.equal((await guest.call('page.open', { id: r.id })).page.level, 'content')
   const go = await guest.call('db.open', { id: db.id })
   assert.deepEqual(go.rows.map((q: any) => q.title), ['Hidden cost'])
+  // An earlier version does not give the column away, and bringing it back leaves the column as it is.
+  const v = (await mona.call('page.history', { id: r.id }))[0].id
+  assert.equal(cost.id in (await mona.call('page.version', { id: v })).props, false)
+  assert.equal((await boss.call('page.version', { id: v })).props[cost.id], 99)
+  await boss.call('row.set', { id: r.id, props: { [cost.id]: 120 } })
+  await boss.call('share.set', { id: db.id, kind: 'space', sid: (await boss.call('boot')).spaces[0].id, level: 'edit' })
+  await mona.call('page.revert', { id: v })
+  assert.equal((await boss.call('db.open', { id: db.id })).rows.find((q: any) => q.id === r.id).props[cost.id], 120)
 })
 test('two people type in one page, and what they wrote is indexed', async () => {
   const sp = (await boss.call('boot')).spaces[0].id
@@ -259,6 +299,25 @@ test('earlier versions come back', async () => {
   await boss.call('page.revert', { id: old.id })
   assert.equal(docText(readDoc(p.id)), 'first')
   assert.equal((await boss.call('page.open', { id: p.id })).page.title, 'V1')
+})
+test('what a page said before a big change is kept', async () => {
+  const { writeDoc } = await import('../server/docs.ts')
+  const said = async (id: string) => Promise.all((await boss.call('page.history', { id })).map(async (h: any) => docText((await boss.call('page.version', { id: h.id })).doc)))
+  const put = (id: string, ...lines: string[]) => writeDoc(id, { type: 'doc', content: lines.map((x) => B('p', x)) }, boss.id)
+  // Made with its text in it, so nothing was kept before the first change.
+  const p = await boss.call('page.create', { ws: boss.ws, title: 'Imported', blocks: [B('p', 'came with the page')] })
+  put(p.id, 'something else')
+  assert.deepEqual(await said(p.id), ['something else', 'came with the page'])
+  // Written since the last kept version, then nearly all of it removed at once.
+  const long = 'a line that says quite a lot about the plan for the spring campaign'
+  put(p.id, 'something else', long, long)
+  put(p.id, 'something else')
+  const kept = await said(p.id)
+  assert.deepEqual(kept.map((t) => t.includes(long)), [false, true, false, false])
+  // Small changes do not pile up versions, and looking again adds none.
+  for (const w of ['one', 'two', 'three']) put(p.id, 'something else', w)
+  const now = await said(p.id)
+  assert.equal(now.length, 5); assert.ok(now[0].includes('three')); assert.equal((await said(p.id)).length, 5)
 })
 test('files are only for people who can see where they are used', async () => {
   const p = await boss.call('page.create', { ws: boss.ws, title: 'Files' })
