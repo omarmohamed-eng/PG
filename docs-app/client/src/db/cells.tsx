@@ -5,7 +5,7 @@ import { COLORS, type FileVal, type Opt, type PlaceVal, type Prop, type Row } fr
 import { readPlace, shortLink } from '../../../shared/place.ts'
 import { fold, optOf, rawValue } from '../../../shared/engine.ts'
 import { fmtDate, toWall, wallDay, wallTime } from '../../../shared/dates.ts'
-import { fmtNumber, parseNumber } from '../../../shared/numbers.ts'
+import { parseNumber, showNumber } from '../../../shared/numbers.ts'
 import { safeLink } from '../../../shared/schema.ts'
 import { call, pickFiles, upload } from '../api.ts'
 import { env, loadDb, nameOf, oops, putRow, refOf, S, toast, tryIt, UNTITLED, useT, type Ref } from '../store.ts'
@@ -25,7 +25,7 @@ export function Txt({ s }: { s: string }) {
 }
 const host = (u: string) => { try { const x = new URL(safeLink(u)); return (x.hostname.replace(/^www\./, '') + (x.pathname === '/' ? '' : x.pathname) + x.search).slice(0, 300) } catch { return u } }
 export const Num = ({ n, num }: { n: number; num?: Prop['num'] }) => {
-  const t = fmtNumber(n, num?.fmt, num?.dec)
+  const t = showNumber(n, num?.fmt, num?.dec)
   if (!num?.show || num.show === 'number') return <span className="num">{t}</span>
   const k = Math.max(0, Math.min(1, n / (num.max || (num.fmt === 'percent' ? 1 : 100)))), c = 'c-' + (num.color || 'green')
   return <span className={cx('nb', c)}>{!num.hideNum && <span className="num">{t}</span>}{num.show === 'ring' ? <svg viewBox="0 0 20 20" width="18" height="18"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--soft2)" strokeWidth="3.6" /><circle cx="10" cy="10" r="8" fill="none" stroke="var(--td)" strokeWidth="3.6" strokeDasharray={`${k * 50.27} 60`} transform="rotate(-90 10 10)" strokeLinecap={k > 0.02 ? 'round' : 'butt'} /></svg> : <i><b style={{ width: k * 100 + '%' }} /></i>}</span>

@@ -98,7 +98,7 @@ const report: Tpl = {
     const nums = t.db('nums', _('الأرقام', 'The numbers'), {
       icon: '🔢',
       props: [C.title(_('المؤشر', 'Measure')), C.num('was', was, 'commas'), C.num('now', now, 'commas'), C.calc('diff', _('التغيير', 'Change'), `if(empty(prop("${was}")) or prop("${was}") == 0, empty(), round((prop("${now}") - prop("${was}")) / prop("${was}"), 3))`, { fmt: 'percent' }), C.text('why', _('ليه؟', 'Why?'))],
-      views: [view('table', _('جدول', 'Table'), { widths: { why: 260 }, colors: [{ f: is('diff', 'gt', 0), color: 'green', on: 'prop' }, { f: is('diff', 'lt', 0), color: 'red', on: 'prop' }] })],
+      views: [view('table', _('جدول', 'Table'), { showTitle: false, widths: { why: 260 }, colors: [{ f: is('diff', 'gt', 0), color: 'green', on: 'prop' }, { f: is('diff', 'lt', 0), color: 'red', on: 'prop' }] })],
       rows: [[_('الرسايل المبعوتة', 'Messages sent'), { was: 182000, now: 176500, why: _('قللنا التكرار على النشطين.', 'Fewer repeats to active customers.') }], [_('الطلبات من الرسايل', 'Orders from messages'), { was: 3240, now: 3910, why: _('حملة آخر الأسبوع.', 'The weekend campaign.') }], [_('العائد (ر.س)', 'Revenue (SAR)'), { was: 268000, now: 331500 }], [_('عملاء رجعوا بعد 60 يوم', 'Customers back after 60 days'), { was: 410, now: 655, why: _('سلسلة الرجوع الجديدة.', 'The new win-back series.') }], [_('إلغاء الاشتراك في الرسايل', 'Unsubscribes'), { was: 390, now: 301 }]],
     })
     const chans = t.db('chans', _('القنوات', 'Channels'), {

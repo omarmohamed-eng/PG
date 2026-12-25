@@ -23,7 +23,7 @@ type Choice = [id: string, name: string, color?: Color]
 type Stage = [id: string, name: string, color: Color, group: StatusGroup]
 /** Values as they are easiest to write: days from today for dates, numbers for people and for rows of another table. */
 export type Vals = Record<string, any>
-export interface RowO { icon?: string; cover?: string; body?: J[]; /** Part of the template itself, so it stays when someone asks for no samples. */ keep?: boolean; ago?: number; under?: number }
+export interface RowO { icon?: string; cover?: string; body?: J[]; /** Part of the template itself, so it stays when someone asks for no samples. */ keep?: boolean; ago?: number; under?: number; /** Marked as checked and right, for this many days. */ sure?: number }
 export type RowIn = [title: string, vals?: Vals, o?: RowO]
 export interface DbO {
   icon?: string; up?: Item; inline?: boolean; props: Prop[]; views: NewV[]; rows?: RowIn[]
@@ -87,6 +87,7 @@ export class Kit {
   samples: boolean
   now: number
   autos: { db: Item; list: NonNullable<DbO['autos']> }[] = []
+  sure: { id: string; days: number }[] = []
   constructor(tpl: Tpl, lang: Lang, book: Book, o: { samples?: boolean; now?: number } = {}) {
     this.lang = lang; this.book = book; this.samples = o.samples !== false; this.now = o.now || Date.now()
     this.root = book.add({ key: 'root', kind: 'page', up: null, title: this._(...tpl.name), icon: icon(tpl.icon), cover: cover(tpl.cover), opt: { ...tpl.opt } })
@@ -100,6 +101,8 @@ export class Kit {
   at(n: number, from: string, to?: string): DateVal { return { s: this.day(n, from), ...(to ? { e: this.day(n, to) } : {}) } }
   /** Days until the next time this weekday comes, 0 being Sunday. */
   next(weekday: number, weeks = 0): number { return ((weekday - new Date(this.now).getUTCDay() + 7) % 7) + weeks * 7 }
+  /** The made-up colleague's name, for text. */
+  cast(n: number): string { return CAST[this.lang][(n - 1) % 6] }
   person(n: number): string { const key = 'cast' + n; if (!this.book.people.has(key)) this.book.people.set(key, { key, name: n ? CAST[this.lang][(n - 1) % 6] : '', n: 1, uid: null }); return key }
 
   page(title: string, o: { icon?: string; cover?: string; up?: Item; body?: J[] | (() => J[]); opt?: PageOpt } = {}): Item {
@@ -117,6 +120,7 @@ export class Kit {
       if (!this.samples && !r.keep) return
       const row = this.book.add({ key: id, kind: 'page', up: key, title: t, icon: icon(r.icon), cover: cover(r.cover), body: r.body ? () => r.body! : undefined, ct: this.now - (r.ago ?? 0) * 864e5 - ((o.rows!.length - n) * 6e4) })
       this.fill(row, props, { ...vals, ...(r.under != null && o.sub ? { up: r.under } : {}) }, key)
+      if (r.sure) this.sure.push({ id: row.id, days: r.sure })
     })
     ;(o.tpls || []).forEach((x, n) => {
       const row = this.book.add({ key: `${key}/tpl${n}`, kind: 'page', up: key, title: x.title, icon: icon(x.icon), tpl: true, body: () => x.body })

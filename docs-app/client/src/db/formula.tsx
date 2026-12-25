@@ -21,7 +21,7 @@ const GROUPS: [string, string, Fn[]][] = [
     ['and', 'a and b', 'صح لو الاتنين صح.', 'True when both are true.', 'prop("Open") and prop("Paid")'],
     ['or', 'a or b', 'صح لو واحد منهم صح.', 'True when either one is true.', 'prop("Open") or prop("Paid")'],
     ['not', 'not a', 'يعكس صح وغلط.', 'Turns true into false and back.', 'not prop("Done")'],
-    ['empty', 'empty(value)', 'صح لو القيمة فاضية أو صفر.', 'True when the value is empty or zero.', 'empty(prop("Due"))'],
+    ['empty', 'empty(value)', 'صح لو القيمة فاضية أو صفر. ومن غير قيمة: خانة فاضية.', 'True when the value is empty or zero. With no value it is a blank cell.', 'empty(prop("Due"))'],
     ['ifEmpty', 'ifEmpty(value, other)', 'يستخدم القيمة التانية لو الأولى فاضية.', 'Uses the second value when the first is empty.', 'ifEmpty(prop("Notes"), "No notes")'],
     ['equal', 'equal(a, b)', 'زي a == b.', 'Same as a == b.', 'equal(1, 1)'],
     ['unequal', 'unequal(a, b)', 'زي a != b.', 'Same as a != b.', 'unequal(1, 2)'],

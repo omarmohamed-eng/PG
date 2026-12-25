@@ -29,6 +29,8 @@ export function fmtNumber(n: number | null | undefined, fmt = 'number', dec?: nu
   else if (cur) s = cur[1] ? `${s} ${cur[0]}` : cur[0] + s
   return (neg ? '-' : '') + s
 }
+/** For the screen: keeps the minus sign on the left of the number inside Arabic text. */
+export const showNumber = (n: number | null | undefined, fmt?: string, dec?: number) => (n != null && n < 0 ? '\u200e' : '') + fmtNumber(n, fmt, dec)
 export function parseNumber(s: string): number | null {
   const t = s.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g, '.').replace(/[,،٬\s]/g, '')
   const m = /-?\d*\.?\d+(e[+-]?\d+)?/i.exec(t)

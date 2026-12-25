@@ -4,7 +4,7 @@ import { ChartBar, ChartColumn, ChartLine, ChartPie, Download, Hash, Settings2, 
 import type { AggFn, ChartCfg, Color, GroupBy, Prop, Row } from '../../../shared/types.ts'
 import { aggregate, aggsFor, columnKind, groupName, groupRows, type Env, type Group } from '../../../shared/engine.ts'
 import { addMonths, DAY, fmtDay, monthName, parseWall, wallDay } from '../../../shared/dates.ts'
-import { fmtNumber } from '../../../shared/numbers.ts'
+import { showNumber } from '../../../shared/numbers.ts'
 import { UNTITLED } from '../store.ts'
 import { count, L } from '../i18n.ts'
 import { cx, Ib, Menu, MenuOf, menu, PIcon, pop, Seg, Sw, touch, useSize, type Anchor, type Item } from '../ui.tsx'
@@ -36,7 +36,7 @@ function paints(l: Group[], how: string | undefined, all: Group[]): string[] {
 }
 export function chartData(x: Src, c: ChartCfg, name: string, h: number): ChartD | null {
   const { props, env } = x, yp = c.y?.p ? props.find((p) => p.id === c.y!.p) : undefined, fn: AggFn = yp ? c.y!.fn : 'count_all'
-  const pct = fn.startsWith('percent'), num = (n: number) => (pct ? `${Math.round(n * 1000) / 10}%` : fmtNumber(Math.round(n * 100) / 100, ADD.has(fn) && fn !== 'sum' ? 'commas' : yp?.num?.fmt && yp.num.fmt !== 'number' ? yp.num.fmt : 'commas', yp?.num?.dec))
+  const pct = fn.startsWith('percent'), num = (n: number) => (pct ? `${Math.round(n * 1000) / 10}%` : showNumber(Math.round(n * 100) / 100, ADD.has(fn) && fn !== 'sum' ? 'commas' : yp?.num?.fmt && yp.num.fmt !== 'number' ? yp.num.fmt : 'commas', yp?.num?.dec))
   const val = (rs: Row[]) => (rs.length || ADD.has(fn) ? aggregate(rs, yp, fn, env).n : null)
   const big = aggregate(x.rows, yp, fn, env).text || '0'
   const xg = c.x || { p: 'title' }, xp = props.find((p) => p.id === xg.p)
@@ -94,7 +94,7 @@ export function ChartV({ x, bare, h }: { x: Vw; bare?: boolean; h?: number }) {
   if (!d) return <div className="empty" ref={box}><ChartColumn size={30} /><h3>{L('اختار العمود اللي هيترسم', 'Choose a property to chart')}</h3>{x.mayView && <button className="btn main" onClick={(e) => viewPop(e.currentTarget, x, 'layout')}>{L('إعدادات الرسم', 'Chart settings')}</button>}</div>
   const plot = { ...d.plot, pick }
   return <div className={cx('chart', 'k-' + c.kind, bare && 'bare')} ref={box}>
-    {c.kind === 'number' ? <button className="vnum" onClick={(e) => list(e.currentTarget, name, x.rows)}><b style={{ fontSize: Math.max(34, Math.min(60, (w || 300) / Math.max(5, d.big.length * 0.72))) }}>{d.big}</b><span dir="auto">{c.caption || yName(c, x.props)}</span></button>
+    {c.kind === 'number' ? <button className="vnum" onClick={(e) => list(e.currentTarget, name, x.rows)}><b style={{ '--fit': `${(w || 300) / Math.max(3, d.big.length * 0.62)}px` } as any}>{d.big}</b><span dir="auto">{c.caption || yName(c, x.props)}</span></button>
       : !d.plot.cats.length ? <div className="empty small" style={{ minHeight: H * 0.7 }}><p>{L('مفيش بيانات تتعرض.', 'There is no data to show.')}</p></div> : table ? <PlotTable p={plot} /> : <Plot {...plot} />}
     {c.kind !== 'number' && <footer className="row"><span className="dim sp ell" dir="auto">{c.caption || (bare ? '' : yName(c, x.props))}{d.cut > 0 && ` (${L(`أول 100 من ${d.cut}`, `first 100 of ${d.cut}`)})`}</span>{!!d.plot.cats.length && <span className="vtools"><Ib className="s" on={table} tip={table ? L('اعرض الرسم', 'Show chart') : L('اعرض الأرقام في جدول', 'Show the numbers as a table')} onClick={() => setTable(!table)}><Table2 size={15} /></Ib>{!table && !touch && <Ib className="s" tip={L('نزّله صورة', 'Save as picture')} onClick={() => savePlot(box.current!, name, plot)}><Download size={15} /></Ib>}{x.mayView && !bare && <Ib className="s" tip={L('إعدادات الرسم', 'Chart settings')} onClick={(e: any) => viewPop(e.currentTarget, x, 'layout')}><Settings2 size={15} /></Ib>}</span>}</footer>}
   </div>

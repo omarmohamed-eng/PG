@@ -21,6 +21,7 @@ async function put(t: Tpl, lang: Lang, to: Dest, uid: string, o: { samples?: boo
   const [id] = await b.write(to)
   if (b.notes.size) console.warn('template', t.key, lang, [...b.notes].map(([n, x]) => `${n}: ${x.of.join(', ')}`).join(' | '))
   for (const a of k.autos) for (const x of a.list) putAuto({ db: a.db.id, name: x.name, on: true, any: 'any', triggers: x.triggers, actions: x.actions.map((q) => ({ id: newId(6), ...q })), by: uid, last: null, err: null }, to.ws)
+  for (const x of k.sure) { const p = pages.get(x.id); if (p) { p.verify = { by: k.book.people.get('cast0')?.uid || uid, at: Date.now(), until: Date.now() + x.days * 864e5 }; savePage(p) } }
   for (const i of b.items.values()) if (i.db) rowsStale(i.id)
   return id
 }

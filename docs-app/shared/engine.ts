@@ -1,7 +1,7 @@
 // Reading, filtering, sorting, grouping and adding up database rows. Runs in the browser and on the server.
 import type { AggFn, DateVal, FilterGroup, FilterLeaf, GroupBy, Opt, Prop, Row, Sort, User } from './types.ts'
 import { DAY, addMonths, addUnit, dayName, fmtDate, fmtDay, monthName, parseWall, startOfDay, startOfMonth, startOfQuarter, startOfWeek, startOfYear, toWall, wallDay, wallTime } from './dates.ts'
-import { fmtNumber } from './numbers.ts'
+import { fmtNumber, showNumber } from './numbers.ts'
 
 export interface Env {
   me?: string | null
@@ -424,7 +424,7 @@ export function aggNumbers(ns: number[], fn: AggFn): number | null {
 export function aggregate(rows: Row[], p: Prop | undefined, fn: AggFn, env: Env): AggOut {
   const n = rows.length
   const pct = (x: number) => ({ n: x, text: `${Math.round(x * 1000) / 10}%` })
-  const num = (x: number | null) => ({ n: x, text: x == null ? '' : fmtNumber(Math.round(x * 100) / 100, p?.num?.fmt && p.num.fmt !== 'number' ? p.num.fmt : 'commas', p?.num?.dec) })
+  const num = (x: number | null) => ({ n: x, text: x == null ? '' : showNumber(Math.round(x * 100) / 100, p?.num?.fmt && p.num.fmt !== 'number' ? p.num.fmt : 'commas', p?.num?.dec) })
   const cnt = (x: number) => ({ n: x, text: fmtNumber(x, 'commas') })
   if (fn === 'none') return { n: null, text: '' }
   if (fn === 'count_all' || !p) return cnt(n)

@@ -303,7 +303,8 @@ const num1 = (f: (n: number) => number): Fn => (a, _c, at) => (a[0] == null ? nu
 const datePart = (f: (ms: number) => number): Fn => (a, _c, at) => (a[0] == null || (Array.isArray(a[0]) && !a[0].length) ? null : f(needDate(a[0], at).s))
 
 const FNS: Record<string, Fn> = {
-  empty: (a) => isEmpty(a[0] ?? null),
+  // With nothing between the brackets it is the blank value itself, as in if(x, 5, empty()).
+  empty: (a) => (a.length ? isEmpty(a[0] ?? null) : null),
   length: (a, c) => (Array.isArray(a[0]) ? a[0].length : [...toText(a[0], c)].length),
   substring: (a, c, at) => [...toText(a[0], c)].slice(toNum(a[1], at), a[2] == null ? undefined : toNum(a[2], at)).join(''),
   contains: (a, c) => (Array.isArray(a[0]) ? a[0].some((x) => same(x, a[1])) : toText(a[0], c).includes(toText(a[1], c))),
