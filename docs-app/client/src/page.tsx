@@ -1,6 +1,6 @@
 // One page on screen: its bar, cover, title, body and talk, the panel beside it, and a page opened on top of it.
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Activity, AlignLeft, ArrowDown, ArrowUp, BadgeCheck, BellRing, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, Copy, CornerUpRight, Download, FileClock, Globe, Image as Pic, LayoutTemplate, Link2, ListChecks, ListTree, Lock, LockOpen, Maximize2, MessageSquare, MoreHorizontal, MoveHorizontal, MoveVertical, PanelRight, PictureInPicture2, RotateCcw, Share2, SmilePlus, Sparkles, SquareKanban, Star, Table2, Trash2, Type, Upload, X } from 'lucide-react'
+import { Activity, AlignLeft, ArrowDown, ArrowUp, BadgeCheck, BellRing, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, Copy, CornerUpRight, Download, FileClock, Globe, Image as Pic, LayoutTemplate, Link2, ListChecks, ListTree, Lock, LockOpen, Maximize2, MessageSquare, MoreHorizontal, MoveHorizontal, MoveVertical, PanelRight, PictureInPicture2, Presentation, RotateCcw, Share2, SmilePlus, Sparkles, SquareKanban, Star, Table2, Trash2, Type, Upload, X } from 'lucide-react'
 import { atLeast, type Cover, type PageMeta, type PageOpt, type Row } from '../../shared/types.ts'
 import { B, docText } from '../../shared/schema.ts'
 import { call, copyText } from './api.ts'
@@ -71,6 +71,8 @@ export function PageScreen({ id }: { id: string }) {
 }
 
 const spots = new Map<string, number>()
+/** The page as slides. The screen is asked to go full at once, because browsers allow that only right after a press. */
+const showPage = (id: string, ed: Ed) => { document.documentElement.requestFullscreen?.().catch(() => {}); import('./present.tsx').then((m) => m.present(id, ed)).catch(oops) }
 function View({ id, peek, beside, thread, hash, view, bar }: { id: string; peek?: boolean; /** Another page is open next to it. */ beside?: boolean; thread?: string; hash?: string; view?: string; bar?: ReactNode }) {
   const { o, p, err, load } = usePage(id, peek)
   useT('look')
@@ -80,6 +82,7 @@ function View({ id, peek, beside, thread, hash, view, bar }: { id: string; peek?
   useLayoutEffect(() => { if (!beside) return; setP((x) => { put.current = x; return '' }); return () => setP((x) => x || put.current) }, [beside])
   const setPanel = (x: Panel) => { setP(x); if (!peek) setLocal('panel', x || null) }
   useEffect(() => { if (peek) return; const f = () => setPanel('ai'); addEventListener('ai-open', f); return () => removeEventListener('ai-open', f) }, [])
+  useEffect(() => { if (peek || !ed || SITE) return; const f = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.altKey && (keyOf(e) === 'p' || e.code === 'KeyP')) { e.preventDefault(); showPage(id, ed) } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [ed, id, peek])
   const db = p && o?.db ? p.parent! : null
   useEffect(() => { if (!db) return; watch(db); loadDb(db).catch(() => {}); return () => unwatch(db) }, [db])
   // Coming back to a page puts it where it was.
@@ -217,6 +220,7 @@ function pageMenu(a: Element, id: string, x: { ed: Ed | null; o: Open; setPanel:
       ...(full && !bin && !fed ? [{ text: L('انقل لـ', 'Move to'), icon: <CornerUpRight />, f: () => { setTimeout(() => movePop(a, id)) } } as Item] : []),
       { sep: true },
       ...(!isDb && x.ed ? [{ text: L('انسخ المحتوى كـ Markdown', 'Copy page contents'), icon: <AlignLeft />, f: async () => { const t = texts({ bs: fromJ(x.ed!.json().content || []) }); if (await copyText('# ' + (p.title || UNTITLED()) + '\n\n' + t.md, t.html)) toast(L('المحتوى اتنسخ', 'Contents copied')) } } as Item] : []),
+      ...(!isDb && x.ed ? [{ text: L('اعرضها كشرايح', 'Present'), icon: <Presentation />, hint: keys('Mod+Alt+P'), f: () => { showPage(id, x.ed!) } } as Item] : []),
       { text: L('نزّل الصفحة', 'Export'), icon: <Download />, desc: 'PDF · HTML · Markdown', f: () => { import('./export.tsx').then((m) => m.exportWin(id)) } },
       ...(may && !(isDb && from) ? [{ text: L('استورد جوه الصفحة', 'Import into this page'), icon: <Upload />, f: () => { go('/import?to=' + id) } } as Item] : []),
       { sep: true },
