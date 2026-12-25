@@ -8,9 +8,10 @@ import { fmtDate, wallDay } from '../../../shared/dates.ts'
 import { call } from '../api.ts'
 import { env, loadDb, refOf, S, tryIt, useT } from '../store.ts'
 import { L, lang } from '../i18n.ts'
-import { ask, cx, Face, Ib, Menu, menu, people, pop, Seg, Sw, Tag, type Anchor, type Item } from '../ui.tsx'
+import { ask, cx, Face, Ib, Loading, Menu, menu, people, pop, Seg, Sw, Tag, type Anchor, type Item } from '../ui.tsx'
 import { cname, PagePick, pickIcon } from '../pickers.tsx'
 import { aiOn } from '../aistore.ts'
+import { feedName } from '../feedkinds.tsx'
 import { addOpt, addProp, dropProp, setProp, titleOf, toggleShown, type Vw } from './core.tsx'
 import { dragOpt, Num, optPop } from './cells.tsx'
 import { addQuick, addSort, kindFor } from './filter.tsx'
@@ -34,6 +35,12 @@ function Head({ db, p, start }: { db: string; p: Prop; start?: boolean }) {
     {info && <textarea className="inp" rows={2} dir="auto" defaultValue={p.desc || ''} placeholder={L('العمود ده بيقول إيه؟ بيظهر لما حد يقف على اسمه.', 'What is this column for? Shown when someone points at its name.')} onKeyDown={(e) => e.key !== 'Escape' && e.stopPropagation()} onBlur={(e) => e.target.value !== (p.desc || '') && setProp(db, p.id, { desc: e.target.value })} />}</div>
 }
 
+/** Says where the values of a synced column are changed. */
+function FromNote({ db, p }: { db: string; p: Prop }) {
+  const s = S.dbs.get(db)?.db.settings.sync
+  return s && p.sync ? <p className="from-n"><Lock size={13} />{L(`قيمه بتيجي من ${feedName(s.kind)}، فبتتعدّل هناك.`, `Its values come from ${feedName(s.kind)}, so they are edited there.`)}</p> : null
+}
+
 /* ---------- the menu of a table column ---------- */
 export function propMenu(a: Anchor, x: Vw, p: Prop) { pop(a, (close) => <ColMenu x={x} id={p.id} close={close} el={a} />, { w: 258, id: 'col:' + p.id }) }
 function ColMenu({ x, id, close, el }: { x: Vw; id: string; close: () => void; el: Anchor }) {
@@ -47,7 +54,7 @@ function ColMenu({ x, id, close, el }: { x: Vw; id: string; close: () => void; e
     ...(x.mayDb ? [
       ...(p.type === 'formula' ? [{ text: L('عدّل المعادلة', 'Edit formula'), icon: <SquareFunction />, f: later((e) => import('./formula.tsx').then((m) => m.formulaPop(e, x.db, p))) } as Item] : []),
       ...(!title ? [{ text: L('إعدادات العمود', 'Edit property'), icon: <Settings2 />, f: later((e) => editProp(e, x, id)) } as Item, turnItem(x, p)] : []),
-      ...(aiOn() && AI_TYPES.has(p.type) ? [{ text: L('مليه بالذكاء الاصطناعي', 'AI autofill'), icon: <Sparkles />, on: !!p.ai, f: later((e) => import('./aifill.tsx').then((m) => m.fillPop(e, x.db, id))) } as Item] : []), { sep: true } as Item] : []),
+      ...(aiOn() && AI_TYPES.has(p.type) && !p.sync ? [{ text: L('مليه بالذكاء الاصطناعي', 'AI autofill'), icon: <Sparkles />, on: !!p.ai, f: later((e) => import('./aifill.tsx').then((m) => m.fillPop(e, x.db, id))) } as Item] : []), { sep: true } as Item] : []),
     ...(sortable ? [
       { text: L('فلتر', 'Filter'), icon: <ListFilter />, f: later((e) => addQuick(x, e, p)) },
       { text: L('ترتيب تصاعدي', 'Sort ascending'), icon: <ArrowUp />, on: cfg.sorts?.some((s) => s.p === id && s.d === 'asc'), f: () => addSort(x, id, 'asc') },
@@ -65,7 +72,7 @@ function ColMenu({ x, id, close, el }: { x: Vw; id: string; close: () => void; e
       { text: L('ضيف عمود بعده', 'Insert after'), icon: lang === 'ar' ? <ArrowLeftToLine /> : <ArrowRightToLine />, f: later((e) => newProp(e, x, { after: id })) },
       ...(!title ? [{ text: L('كرر العمود', 'Duplicate property'), icon: <Copy />, f: () => { tryIt(call('prop.dup', { db: x.db, id })) } }, { text: L('امسح العمود', 'Delete property'), icon: <Trash2 />, danger: true, f: () => { dropProp(x.db, p) } }] as Item[] : [])] : []),
   ]
-  return <Menu items={items} close={close} top={x.mayDb ? <Head db={x.db} p={p} /> : <div className="mhead"><PropIcon p={p} s={14} /> {p.name}{p.desc && <p>{p.desc}</p>}</div>} />
+  return <Menu items={items} close={close} top={x.mayDb ? <><Head db={x.db} p={p} /><FromNote db={x.db} p={p} /></> : <div className="mhead"><PropIcon p={p} s={14} /> {p.name}{p.desc && <p>{p.desc}</p>}</div>} />
 }
 export function CalcMenu({ x, p, close, now, set }: { x: Pick<Vw, 'cfg' | 'set' | 'd'>; p: Prop; close: () => void; now?: AggFn; set?: (f: AggFn) => void }) {
   const cur = now ?? x.cfg.calc?.[p.id] ?? 'none'
@@ -80,7 +87,10 @@ const turnItem = (h: Host, p: Prop): Item => ({
   text: L('غيّر النوع', 'Change type'), icon: <ArrowRightLeft />, hint: undefined, subW: 250,
   sub: () => <Turn h={h} p={p} />,
 })
+/** A column that an outside source fills can only become something that source can fill. */
 function Turn({ h, p }: { h: Host; p: Prop }) {
+  const [can, setCan] = useState<PropType[] | null>(p.sync ? null : TURN)
+  useEffect(() => { if (p.sync) call('feed.get', { db: h.db }).then((f) => setCan(f.cols.find((c: any) => c.prop === p.id)?.can || [p.type])).catch(() => setCan([p.type])) }, [])
   const go = async (t: PropType) => {
     if (t === p.type) return
     if (t === 'relation') { pop(null, (close) => <RelNew h={h} done={async (r) => { close(); await setProp(h.db, p.id, { type: 'relation', relation: { db: r.db, ...(r.limit ? { limit: 1 } : {}) } }, r.two ? { two: true, backName: r.name } : {}) }} />, { w: 320 }); return }
@@ -88,7 +98,8 @@ function Turn({ h, p }: { h: Host; p: Prop }) {
     if (loses && !(await ask({ title: L('تغيير النوع هيمسح القيم اللي في العمود', 'Changing the type clears this column'), text: L(`القيم اللي في "${p.name}" مش هتنفع مع النوع الجديد.`, `The values in "${p.name}" cannot be kept with the new type.`), yes: L('غيّر النوع', 'Change type'), danger: true }))) return
     await setProp(h.db, p.id, { type: t })
   }
-  return <Menu close={() => { document.dispatchEvent(new Event('x')) }} search items={TURN.map((t) => ({ id: t, ...typeRow(t), desc: undefined, on: t === p.type, f: () => { go(t) } }))} />
+  if (!can) return <Loading />
+  return <Menu close={() => { document.dispatchEvent(new Event('x')) }} search={can.length > 8} items={can.map((t) => ({ id: t, ...typeRow(t), desc: undefined, on: t === p.type, f: () => { go(t) } }))} />
 }
 
 /* ---------- settings of a column ---------- */
@@ -101,7 +112,7 @@ export function PropPanel({ h, id, close, start }: { h: Host; id: string; close:
   if (!p || !d) return null
   const set = (patch: Partial<Prop>, more?: any) => setProp(h.db, id, patch, more)
   const title = p.type === 'title'
-  return <div className="pp"><Head db={h.db} p={p} start={start} />
+  return <div className="pp"><Head db={h.db} p={p} start={start} /><FromNote db={h.db} p={p} />
     {!title && <button className="pl but" onClick={(e) => pop(e.currentTarget, () => <Turn h={h} p={p} />, { w: 250 })}><span>{L('النوع', 'Type')}</span><div className="row"><TypeIcon t={p.type} />{typeName(p.type)}</div></button>}
     <TypeSets h={h} p={p} set={set} />
     {!title && <Line t={L('في صفحة الصف', 'On the row’s page')}><Pick now={p.hideIn || 'never'} set={(v) => set({ hideIn: v as 'never' })} list={[['never', L('ظاهر دايما', 'Always show')], ['empty', L('اخفيه لو فاضي', 'Hide when empty')], ['always', L('مخفي', 'Always hide')]]} /></Line>}

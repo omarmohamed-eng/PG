@@ -141,7 +141,8 @@ export function textOf(raw: Raw, ar: boolean): string {
   if (raw == null) return ''
   if (Array.isArray(raw)) return raw.map((x) => (typeof x === 'string' ? bare(x) : x.name || x.url)).join(ar ? '، ' : ', ')
   if (typeof raw === 'boolean') return raw ? (ar ? 'نعم' : 'Yes') : ar ? 'لا' : 'No'
-  if (typeof raw === 'object') return (raw.e ? `${raw.s} → ${raw.e}` : raw.s).replace(/T/g, ' ')
+  // An hour on the same day needs its date said once.
+  if (typeof raw === 'object') return (raw.e && raw.e !== raw.s ? `${raw.s} → ${raw.e.slice(0, 10) === raw.s.slice(0, 10) ? raw.e.slice(11) : raw.e}` : raw.s).replace(/T/g, ' ')
   return bare(String(raw))
 }
 const parts = (raw: Raw, ar: boolean): string[] => (Array.isArray(raw) ? raw.map((x) => (typeof x === 'string' ? x : x.name)) : typeof raw === 'string' ? raw.split(/\s*[,،;\n]\s*/) : raw == null ? [] : [textOf(raw, ar)]).map((x) => x.trim()).filter(Boolean)

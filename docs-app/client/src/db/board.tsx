@@ -34,7 +34,7 @@ export function Board({ x }: { x: Vw }) {
     <div className="bh-n" onPointerDown={(e) => x.mayView && !touch && moveCol(e, c.key)}><GroupName g={c} tag={document.documentElement.dataset.look === 'classic'} /></div>
     <button className="bh-c num" data-tip={calc ? aggName(calc.fn) : L('عدد الصفحات', 'Number of pages')} onClick={(e) => x.mayView && groupCalc(e.currentTarget, x)}>{calc && calc.fn !== 'count_all' ? aggregate(c.rows, x.props.find((q) => q.id === calc.p), calc.fn, x.env).text || '0' : c.rows.length}</button><span className="sp" />
     <Ib className="s bh-m" tip={L('خيارات المجموعة', 'Group options')} onClick={(e: any) => groupMenu(e.currentTarget, x, 'group', c)}><MoreHorizontal size={16} /></Ib>
-    {x.may && canMoveIn(x, g) && <Ib className="s" tip={L('صفحة جديدة هنا', 'New page here')} onClick={() => add(c.key, undefined, true, c.rows[0]?.id)}><Plus size={17} /></Ib>}</div>
+    {x.mayAdd && canMoveIn(x, g) && <Ib className="s" tip={L('صفحة جديدة هنا', 'New page here')} onClick={() => add(c.key, undefined, true, c.rows[0]?.id)}><Plus size={17} /></Ib>}</div>
   const closed = new Set(sub?.closed || [])
   return <div className={cx('board', 'cs-' + size, x.cfg.colorCols === true && 'tint', x.cfg.colorCols === false && 'plain', sub && 'lanes')} ref={root}>
     {sub && <div className="b-row heads">{cols.map(head)}</div>}
@@ -46,7 +46,7 @@ export function Board({ x }: { x: Vw }) {
           {!sub && head(c)}
           <div className="bcards">{l.slice(0, n).map((r) => <Card key={r.id} x={now} r={r} props={x.shown} tint={rowTint(x, r)} look={look} onDown={start} />)}
             {l.length > n && <button className="addl" onClick={() => setMore({ ...more, [k]: n + step })}><ChevronDown size={16} />{L(`كمان ${l.length - n}`, `${l.length - n} more`)}</button>}
-            {x.may && canMoveIn(x, g) && <AddLine on={() => add(c.key, lane?.key, false)} />}</div></div>
+            {x.mayAdd && canMoveIn(x, g) && <AddLine on={() => add(c.key, lane?.key, false)} />}</div></div>
       })}
         {!sub && (!!hid.length || (x.mayDb && ['select', 'multi', 'status'].includes(p.type))) && <div className="b-end">
           {!!hid.length && <><div className="bh"><span className="mut row"><EyeOff size={14} />{L('مجموعات مخفية', 'Hidden groups')}</span></div>{hid.map((h) => <button key={h.key} className="hidg" data-g={h.key} onClick={() => x.set({ group: { ...g, hidden: g.hidden!.filter((q) => q !== h.key) } })} data-tip={L('اظهرها', 'Show')}><GroupName g={h} /><small className="dim num">{h.rows.length}</small></button>)}</>}

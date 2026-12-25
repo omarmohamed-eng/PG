@@ -7,7 +7,7 @@ import { cellText, defaultsFromFilter, filterOk, fold, leafOk, sortRows, type En
 import { call } from '../api.ts'
 import { watch, unwatch } from '../live.ts'
 import { bump, did, env, loadDb, local, oops, putRow, S, setLocal, toast, tryIt, UNTITLED, useT, type DbState } from '../store.ts'
-import { count, L } from '../i18n.ts'
+import { count, errText, L } from '../i18n.ts'
 import { setTitle } from '../actions.tsx'
 import { touch } from '../ui.tsx'
 import { openRow, peekList, type OpenMode } from './open.ts'
@@ -64,7 +64,7 @@ export interface NewRow { props?: Record<string, any>; title?: string; tpl?: str
 export interface Vw {
   db: string; owner: string; page: string; d: DbState; v: View; cfg: ViewCfg; props: Prop[]; shown: Prop[]; rows: Row[]; all: number; env: Env; title: string
   /** May change rows, the database's columns, and this view. */
-  may: boolean; mayDb: boolean; mayView: boolean; full: boolean; inline: boolean; q: string; sorted: boolean
+  may: boolean; mayDb: boolean; mayView: boolean; /** A table that follows an outside source gets its rows from there, and loses them there. */ mayAdd: boolean; mayDrop: boolean; full: boolean; inline: boolean; q: string; sorted: boolean
   set(patch: Partial<ViewCfg>, now?: boolean): void
   open(id: string, e?: any, isNew?: boolean): void
   add(o?: NewRow): Promise<Row | undefined>
@@ -86,13 +86,13 @@ export function makeView(o: { d: DbState; v: View; owner: string; page: string; 
   const cfg = cfgOf(v), lock = !!d.db.settings.locked || !!d.page?.opt?.lock, bin = !!d.page?.trashed
   const mayDb = atLeast(d.level, 'edit') && !lock && !bin, own = owner === v.db
   const mayView = own ? mayDb : !!o.mayPage
-  const props = d.db.props
+  const props = d.db.props, sync = d.db.settings.sync, may = atLeast(d.level, 'content') && !d.page?.opt?.lock && !bin
   const x: any = {
-    db: v.db, owner, page, d, v, cfg, props, shown: shownProps(props, v, cfg), env: env(), title: d.page?.title || '', may: atLeast(d.level, 'content') && !d.page?.opt?.lock && !bin, mayDb, mayView, full: atLeast(d.level, 'full'), inline, q: o.q || '', sorted: !!cfg.sorts?.length,
+    db: v.db, owner, page, d, v, cfg, props, shown: shownProps(props, v, cfg), env: env(), title: d.page?.title || '', may, mayAdd: may && !sync, mayDrop: may && (!sync || !!sync.keep), mayDb, mayView, full: atLeast(d.level, 'full'), inline, q: o.q || '', sorted: !!cfg.sorts?.length,
     set: (p: any, now?: boolean) => setCfg(v, mayView, p, now),
     open: (id: string, e: any, isNew?: boolean) => { peekList.ids = x.rows?.map((r: Row) => r.id) || []; openRow(id, openMode(v, cfg), e, isNew) },
   }
-  x.add = (n: NewRow = {}) => addRow(x, n)
+  x.add = async (n: NewRow = {}) => { if (sync) { toast(errText('synced_rows'), { bad: true }); return } return addRow(x, n) }
   return x
 }
 export function pickRows(x: Pick<Vw, 'd' | 'v' | 'cfg' | 'props' | 'env' | 'q'>, more?: (r: Row) => boolean): Row[] {

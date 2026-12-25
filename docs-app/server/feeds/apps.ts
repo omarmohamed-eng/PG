@@ -256,6 +256,8 @@ export const sprint: Source = {
   },
 }
 const TNAMES: Record<string, [string, string]> = { title: ['المهمة', 'Task'], name: ['المهمة', 'Task'], assignee: ['المسؤول', 'Assignee'], assignees: ['المسؤولين', 'Assignees'], project: ['المشروع', 'Project'], projects: ['المشاريع', 'Projects'], section: ['القسم', 'Section'], status: ['الحالة', 'Status'], client: ['العميل', 'Client'], importance: ['الأهمية', 'Importance'], due_on: ['الميعاد', 'Due'], start_on: ['البداية', 'Start'], estimated: ['الوقت المتوقع', 'Estimated'], description: ['الوصف', 'Description'], created_at: ['اتعملت', 'Created'], completed: ['خلصت', 'Done'], completed_at: ['خلصت يوم', 'Done on'], url: ['اللينك', 'Link'], id: ['الرقم', 'Number'], team: ['الفريق', 'Team'], tags: ['العلامات', 'Labels'] }
+/** A few tasks are not enough to see that these repeat, so it is said here. */
+const TKINDS: Record<string, PropType> = { status: 'status', assignee: 'select', project: 'select', section: 'select', client: 'select', team: 'select', importance: 'select' }
 export const tasks: Source = {
   clean: (c, k) => ({ conf: { query: String(c.query || '').trim().slice(0, 500) }, key: token(k) }),
   read: async (a): Promise<Haul> => {
@@ -267,7 +269,7 @@ export const tasks: Source = {
     if (!l) throw new FeedErr('feed_format')
     if (!l.length) throw new FeedErr('feed_empty')
     const h = fromList({ ...a, conf: { id: l.every((x) => x?.id != null) ? 'id' : '' } }, l.map((x) => ({ ...x, url: x.url || `${at('TASKS', true)}/#/t/${x.id}` })), 'DigiTell Tasks', { link: at('TASKS', true) || undefined })
-    for (const f of h.fields) { if (TNAMES[f.key]) f.name = TNAMES[f.key]; if (f.key === 'id') f.low = true }
+    for (const f of h.fields) { if (TNAMES[f.key]) f.name = TNAMES[f.key]; if (TKINDS[f.key] && f.type === 'text') f.type = TKINDS[f.key]; if (f.key === 'id') f.low = true }
     // The search gives a limited number, so a task that is not in the answer may still be there.
     return { ...h, all: l.length < 1000, ordered: false }
   },

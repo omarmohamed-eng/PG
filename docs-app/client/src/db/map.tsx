@@ -52,7 +52,7 @@ function TheMap({ x, p }: { x: Vw; p: Prop }) {
     if (x.inline) { m.on('focus', () => m.scrollWheelZoom.enable()); m.on('blur', () => m.scrollWheelZoom.disable()) }
     m.on('zoomend', () => setZ(m.getZoom())); m.on('movestart zoomstart', () => setHot(null))
     m.on('moveend', () => { const c = m.getCenter(); setLocal('map:' + x.v.id, { c: [c.lat, c.lng], z: m.getZoom() }) })
-    m.on('contextmenu', (e) => { const y = now.current; if (y.may) ctx(e.originalEvent, [{ text: L('صفحة جديدة هنا', 'New page here'), icon: <MapPinPlus />, f: () => put(e.latlng) }]) })
+    m.on('contextmenu', (e) => { const y = now.current; if (y.mayAdd) ctx(e.originalEvent, [{ text: L('صفحة جديدة هنا', 'New page here'), icon: <MapPinPlus />, f: () => put(e.latlng) }]) })
     const o = new ResizeObserver(() => m.invalidateSize())
     o.observe(box.current!)
     setZ(m.getZoom())

@@ -2,9 +2,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BookOpen, ChevronDown, Copy, ExternalLink, KeyRound, Plug, Plus, X } from 'lucide-react'
 import { call, copyText, getJson } from './api.ts'
-import { ago, L } from './i18n.ts'
-import { bump, isAdmin, isGuest, oops, S, toast, tryIt, useT } from './store.ts'
+import { ago, errText, L } from './i18n.ts'
+import { bump, isAdmin, isGuest, on, oops, S, toast, tryIt, UNTITLED, useT } from './store.ts'
 import { ask, askText, cx, Ib, Loading, menu, modal, Seg, type Item } from './ui.tsx'
+import { everyText, feedName, FeedTile, syncWin } from './feedkinds.tsx'
 
 const copy = (t: string) => copyText(t).then(() => toast(L('اتنسخ', 'Copied')))
 export const Line = ({ text, label }: { text: string; label?: string }) => <div className="codeline"><code className="ltr">{text}</code><Ib tip={label || L('انسخ', 'Copy')} onClick={() => copy(text)}><Copy size={15} /></Ib></div>
@@ -39,6 +40,18 @@ function How({ who }: { who: Who }) {
     : who === 'chatgpt' ? L('لو بتشتغلوا بمساحة عمل في ChatGPT، المدير يضيفه من Admin console ثم Plugins. وChatGPT بيسألك قبل أي تعديل.', 'In a ChatGPT workspace an admin adds it in the Admin console, Plugins. ChatGPT asks you before it changes anything.') : ''
   return <><ol className="im-steps">{steps.map((x, i) => <li key={i}><i>{i + 1}</i><div>{x}</div></li>)}</ol>{tip && <p className="im-tip">{tip}</p>}</>
 }
+/** Every table here that follows an outside source, for those who can open it. */
+function Feeds() {
+  useT('feeds')
+  const [l, setL] = useState<any[] | null>(null), [all, setAll] = useState(false)
+  const load = () => call('feed.list', { ws: S.ws.id }).then(setL).catch(oops)
+  useEffect(() => { load() }, [])
+  useEffect(() => on('feeds', load), [])
+  return <><h3>{L('الجداول المتزامنة', 'Synced tables')}</h3>
+    {!l ? <Loading /> : !l.length ? <p className="mut">{L('جداول بتتملي لوحدها من Google Sheets أو تقويم أو GitHub أو Jira أو Notion.', 'Tables that fill themselves from Google Sheets, a calendar, GitHub, Jira or Notion.')}</p>
+      : <div>{l.slice(0, all ? undefined : 6).map((x) => <Row key={x.db} i={<FeedTile k={x.kind} s bad={!!x.err} />} t={x.title || UNTITLED()} d={x.err ? errText(x.err) : <>{feedName(x.kind)} · {x.at ? L(`اتحدّث ${ago(x.at)}`, `updated ${ago(x.at)}`) : L('لسه ماتقراش', 'not read yet')} · {everyText(x.every)}</>}>{x.may && <button className="btn sm" onClick={() => syncWin(x.db)}>{L('الإعدادات', 'Manage')}</button>}</Row>)}{l.length > 6 && <button className="lnk" onClick={() => setAll(!all)}>{all ? L('اعرض أقل', 'Show fewer') : L(`اعرض الكل (${l.length})`, `Show all (${l.length})`)}</button>}</div>}
+    <div className="row"><button className="btn sm" onClick={() => import('./feed.tsx').then((m) => m.newFeed())}><Plus size={15} />{L('جدول متزامن جديد', 'New synced table')}</button></div></>
+}
 export function Links() {
   useT('me')
   const [keys, setKeys] = useState<any[] | null>(null), [apps, setApps] = useState<any[] | null>(null), [made, setMade] = useState<string | null>(null), [who, setWho] = useState<Who>('claude')
@@ -54,6 +67,7 @@ export function Links() {
   }
   return <><div className="st-h"><h2>{L('الربط مع البرامج', 'Connections')}</h2><p>{L('خلي Claude أو ChatGPT أو n8n يشتغلوا على صفحات الفريق. أي برنامج بيشوف اللي انت بتشوفه بس.', 'Let Claude, ChatGPT or n8n work with the team’s pages. A program only sees what you can see.')}</p></div>
     {S.pub?.tasks && <Row t="DigiTell Tasks" d={S.me.prefs.tasks ? L('متوصل. تقدر تجيب تاسكات جوه الصفحات وتعمل تاسك من أي سطر.', 'Connected. You can show tasks in pages and make a task from any line.') : L('حط مفتاحك من Tasks: صفحتك الشخصية، وصول للبرامج التانية.', 'Add your key from Tasks: your profile, access for other programs.')}>{S.me.prefs.tasks ? <button className="btn sm" onClick={async () => { await tryIt(call('tasks.key', {})); S.me.prefs.tasks = false; bump('me') }}>{L('افصل', 'Disconnect')}</button> : <button className="btn sm main" onClick={async () => { const k = await askText({ title: L('مفتاح DigiTell Tasks', 'DigiTell Tasks key'), place: 'tk_…', yes: L('وصّل', 'Connect') }); if (k && await tryIt(call('tasks.key', { key: k }))) { S.me.prefs.tasks = true; bump('me'); toast(L('اتوصل', 'Connected')) } }}>{L('وصّل', 'Connect')}</button>}</Row>}
+    {!isGuest() && <Feeds />}
     {isGuest() ? null : off ? <p className="note-b"><Plug size={18} /><span>{isAdmin() ? L('ربط البرامج مقفول لكل مساحة العمل. افتحه من تاب الأمان.', 'Connections are turned off for the whole workspace. Turn them on in Security.') : L('مدير مساحة العمل قافل ربط البرامج.', 'An admin of this workspace turned connections off.')}</span></p> : <>
       <h3>{L('وصّل مساعد ذكي', 'Connect an assistant')}</h3>
       <Line text={location.origin + '/mcp'} label={L('انسخ العنوان', 'Copy the address')} />

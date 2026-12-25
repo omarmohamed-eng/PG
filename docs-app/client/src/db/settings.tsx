@@ -5,7 +5,7 @@ import { ArrowDownUp, ArrowLeft, ArrowRight, CalendarDays, ChartColumn, Copy, Ey
 import { COLORS, LEVELS, type Color, type GroupBy, type Level, type Prop, type Row, type View, type ViewType } from '../../../shared/types.ts'
 import { CONDS, groupRows, type Kind } from '../../../shared/engine.ts'
 import { call } from '../api.ts'
-import { toast, tryIt, UNTITLED } from '../store.ts'
+import { S, toast, tryIt, UNTITLED } from '../store.ts'
 import { count, L, lang } from '../i18n.ts'
 import { copyLink } from '../actions.tsx'
 import { ask, cx, drag, Fwd, Ib, menu, PIcon, pop, Seg, Sw, type Anchor, type Item } from '../ui.tsx'
@@ -17,6 +17,7 @@ import { editProp, newProp } from './propmenu.tsx'
 import { PropIcon, typeName } from './types.tsx'
 import { look } from '../look.ts'
 import { levelName } from '../spaces.tsx'
+import { feedName, syncWin } from '../feedkinds.tsx'
 
 export const VIEWS: [ViewType, any, string, string, string, string][] = [
   ['table', Table2, 'جدول', 'Table', 'صفوف وأعمدة', 'Rows and columns'], ['board', Kanban, 'لوحة', 'Board', 'أعمدة وتسحب الكروت بينها', 'Drag cards between columns'], ['timeline', GanttChart, 'خط زمني', 'Timeline', 'المدد والاعتماد بين المهام', 'Durations and dependencies'], ['calendar', CalendarDays, 'تقويم', 'Calendar', 'كل حاجة في يومها', 'Everything on its day'], ['list', List, 'قايمة', 'List', 'بسيطة ومن غير زحمة', 'Simple and clean'], ['gallery', LayoutGrid, 'معرض', 'Gallery', 'كروت بالصور', 'Cards with pictures'],
@@ -56,10 +57,10 @@ function ViewSets({ src, start, close }: { src: Src; start: Tab; close: () => vo
       <Line icon={<GitBranch />} t={L('الاعتماد بين المهام', 'Dependencies')} v={s.dep ? L('شغال', 'On') : L('مقفول', 'Off')} go={() => setTab('deps')} />
       <Line icon={<Zap />} t={L('الأتمتة', 'Automations')} go={() => { close(); import('./auto.tsx').then((m) => m.autoWin(x.db)) }} />
       {x.full && <Line icon={<ShieldCheck />} t={L('وصول على مستوى الصف', 'Row-level access')} v={s.rowAccess?.length ? L('شغال', 'On') : L('مقفول', 'Off')} go={() => setTab('access')} />}
-      {x.full && s.sync && <Line icon={<RefreshCw />} t={L('المزامنة', 'Sync')} v={s.sync.kind} go={() => { close(); import('../import.tsx').then((m) => (m as any).syncWin?.(x.db)) }} />}</>}
+      {s.sync && <Line icon={<RefreshCw />} t={L('المزامنة', 'Sync')} v={feedName(s.sync.kind)} go={() => { close(); syncWin(x.db) }} />}</>}
     {data && <Line icon={s.locked ? <Lock /> : <Unlock />} t={L('اقفل العروض والأعمدة', 'Lock views and properties')} on={!!s.locked} go={() => { setDb(x.db, { locked: s.locked ? null : true }) }} />}
     <Line icon={<FileSpreadsheet />} t={L('نزّله CSV', 'Export as CSV')} go={() => { close(); csv(x) }} />
-    {data && !s.locked && <Line icon={<Plus />} t={L('ضيف صفوف من ملف', 'Merge with CSV')} go={() => { close(); import('../import.tsx').then((m) => (m as any).csvInto?.(x.db)) }} />}
+    {data && !s.locked && !s.sync && <Line icon={<Plus />} t={L('ضيف صفوف من ملف', 'Merge with CSV')} go={() => { close(); import('../import.tsx').then((m) => m.csvInto(x.db)) }} />}
   </div></div>
   const nShown = x.shown.length, nf = (cfg.quick?.length || 0) + (cfg.filter?.items?.length || 0), isChart = ['chart', 'form', 'dashboard'].includes(v.type)
   return <div className="vset">{head(L('إعدادات العرض', 'View settings'))}
@@ -85,13 +86,15 @@ export const pickView: { f: null | ((owner: string, id: string) => void) } = { f
 /* ---------- layout ---------- */
 export function setType(x: Vw, t: ViewType) { if (t !== x.v.type) tryIt(call('view.set', { id: x.v.id, type: t })).then((n) => n && putView(n)) }
 export const Kinds = ({ now, set, skip = [] }: { now?: ViewType; set: (t: ViewType) => void; skip?: ViewType[] }) => <div className="kinds">{VIEWS.filter((v) => !skip.includes(v[0])).map(([t, I, ar, en]) => <button key={t} className={cx(t === now && 'on')} onClick={() => set(t)}><I size={20} strokeWidth={1.7} />{L(ar, en)}</button>)}</div>
+/** A form makes rows, and the rows of a synced table are made at its source. */
+const noForm = (db: string, now?: ViewType): ViewType[] => (S.dbs.get(db)?.db.settings.sync && now !== 'form' ? ['form'] : [])
 function Layout({ x }: { x: Vw }) {
   const { cfg, v } = x, t = v.type, wrap = cfg.wrap === true
   const of = (...k: string[]): [string, string][] => x.props.filter((p) => k.includes(p.type) || (['formula', 'rollup'].includes(p.type) && k.includes(kindFor(x, p)))).map((p) => [p.id, p.name])
   const tog = (label: string, on: boolean, f: (v: boolean) => void) => <Row t={label}><Sw on={on} set={f} /></Row>
   const card = ['board', 'gallery'].includes(t), c = cfg.cover || { from: 'none' as const }
   const files = x.props.filter((p) => p.type === 'files')
-  return <div className="vs-b"><Kinds now={t} set={(k) => setType(x, k)} />
+  return <div className="vs-b"><Kinds now={t} set={(k) => setType(x, k)} skip={noForm(x.db, t)} />
     {t === 'chart' && <Suspense fallback={null}><ChartSets x={x} /></Suspense>}
     {['calendar', 'timeline'].includes(t) && <Row t={t === 'calendar' ? L('اعرض بتاريخ', 'Show calendar by') : L('بداية المدة', 'Show timeline by')}><Pick now={cfg.dateProp || ''} set={(p) => x.set({ dateProp: p })} list={of('date', 'created_time', 'edited_time')} /></Row>}
     {t === 'timeline' && <Row t={L('نهاية المدة', 'End date from')}><Pick now={cfg.endProp || ''} set={(p) => x.set({ endProp: p || undefined })} list={[['', L('نفس العمود', 'Same property')], ...of('date').filter((q) => q[0] !== cfg.dateProp)]} /></Row>}
@@ -104,7 +107,7 @@ function Layout({ x }: { x: Vw }) {
       <Row t={L('حجم الكارت', 'Card size')}><Seg value={c.size || 'm'} set={(s) => x.set({ cover: { ...c, size: s } })} list={[['s', L('صغير', 'S')], ['m', L('وسط', 'M')], ['l', L('كبير', 'L')]]} /></Row>
       {c.from !== 'none' && tog(L('اعرض الصورة كاملة', 'Fit image'), !!c.fit, (on) => x.set({ cover: { ...c, fit: on } }))}</>}
     {t === 'board' && tog(L('لوّن الأعمدة', 'Colour columns'), cfg.colorCols ?? look.v === 'classic', (on) => x.set({ colorCols: on }))}
-    {['table', 'board', 'gallery', 'list', 'timeline'].includes(t) && tog(t === 'table' ? L('لف الكلام في كل الأعمدة', 'Wrap all content') : L('لف كل القيم', 'Wrap all content'), wrap, (on) => x.set({ wrap: on }))}
+    {['table', 'board', 'gallery', 'list'].includes(t) && tog(t === 'table' ? L('لف الكلام في كل الأعمدة', 'Wrap all content') : L('لف كل القيم', 'Wrap all content'), wrap, (on) => x.set({ wrap: on }))}
     {t === 'table' && tog(L('خطوط بين الأعمدة', 'Vertical lines'), cfg.lines !== false, (on) => x.set({ lines: on }))}
     {x.inline && tog(L('اسم الجدول فوق العرض', 'Show database title'), cfg.showTitle !== false, (on) => x.set({ showTitle: on }))}
     {!['chart', 'form', 'dashboard'].includes(t) && <Row t={L('الصفحات تفتح', 'Open pages in')}><Pick now={cfg.openIn || (['gallery', 'calendar', 'feed'].includes(t) ? 'center' : 'side')} set={(m) => x.set({ openIn: m as 'side' })} list={[['side', L('جنب الجدول', 'Side peek')], ['center', L('في النص', 'Centre peek')], ['full', L('صفحة كاملة', 'Full page')]]} /></Row>}
@@ -209,5 +212,5 @@ export function csv(x: Vw) {
 
 /* ---------- adding a view ---------- */
 export function newView(a: Anchor, o: { owner: string; db: string; page: string; done: (v: View) => void }) {
-  pop(a, (close) => <div className="vset"><header className="vs-h"><b>{L('عرض جديد', 'New view')}</b></header><Kinds set={async (t) => { close(); const v = await addView(o.owner, o.db, o.page, t); if (v) o.done(v) }} /></div>, { w: 330 })
+  pop(a, (close) => <div className="vset"><header className="vs-h"><b>{L('عرض جديد', 'New view')}</b></header><Kinds skip={noForm(o.db)} set={async (t) => { close(); const v = await addView(o.owner, o.db, o.page, t); if (v) o.done(v) }} /></div>, { w: 330 })
 }

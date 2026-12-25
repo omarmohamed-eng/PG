@@ -11,6 +11,7 @@ import { openPage } from '../route.ts'
 import { dropView, putView, setDb, unsaved, type Vw } from './core.tsx'
 import { FilterBar, filterMenu, hasRules, sortMenu } from './filter.tsx'
 import { newView, pickView, ViewIcon, viewName, viewPop } from './settings.tsx'
+import { SyncMark } from '../feedkinds.tsx'
 
 /** The views as tabs. The ones that do not fit go into a list at the end. */
 export function Tabs({ x, views, pick }: { x: Vw; views: View[]; pick: (id: string) => void }) {
@@ -55,7 +56,7 @@ export function Tabs({ x, views, pick }: { x: Vw; views: View[]; pick: (id: stri
 
 /** The dark button. Its arrow lists the templates a new page can start from. */
 export function NewButton({ x }: { x: Vw }) {
-  if (!x.may || x.v.type === 'form' || x.v.type === 'dashboard') return null
+  if (!x.mayAdd || x.v.type === 'form' || x.v.type === 'dashboard') return null
   const start = (tpl?: string | null) => x.add({ top: true, open: true, ...(tpl !== undefined ? { tpl } : {}) })
   return <span className="newb"><button onClick={() => start()}>{L('جديد', 'New')}</button><button aria-label={L('القوالب', 'Templates')} onClick={(e) => tplMenu(e.currentTarget, x, start)}><ChevronDown size={15} /></button></span>
 }
@@ -81,7 +82,7 @@ export function Bar({ x, views, pick, q, setQ, bare }: { x: Vw; views: View[]; p
   const chips = open[v.id] ?? !!cfg.quick?.length, setChips = (on: boolean) => setOpen((o) => ({ ...o, [v.id]: on }))
   pickView.f = (o, id) => { if (o === x.owner) pick(id) }
   return <><div className="dbar"><Tabs x={x} views={views} pick={pick} /><span className="sp" />
-    <div className="dtools">{!plain && <><Ib tip={L('فلتر', 'Filter')} className={cx(!!(cfg.filter?.items?.length || cfg.quick?.length) && 'lit')} onClick={(e: any) => (rules && !(cfg.filter?.items?.length || cfg.quick?.length) ? (setChips(true), filterMenu(e.currentTarget, x)) : rules ? setChips(!chips) : (setChips(true), filterMenu(e.currentTarget, x)))}><ListFilter size={18} /></Ib>
+    <div className="dtools"><SyncMark x={x} />{!plain && <><Ib tip={L('فلتر', 'Filter')} className={cx(!!(cfg.filter?.items?.length || cfg.quick?.length) && 'lit')} onClick={(e: any) => (rules && !(cfg.filter?.items?.length || cfg.quick?.length) ? (setChips(true), filterMenu(e.currentTarget, x)) : rules ? setChips(!chips) : (setChips(true), filterMenu(e.currentTarget, x)))}><ListFilter size={18} /></Ib>
       {!['chart', 'dashboard'].includes(v.type) && <Ib tip={L('ترتيب', 'Sort')} className={cx(!!cfg.sorts?.length && 'lit')} onClick={(e: any) => { setChips(true); sortMenu(e.currentTarget, x) }}><ArrowUpDown size={17} /></Ib>}</>}
       {x.mayDb && <Ib tip={L('الأتمتة', 'Automations')} className="hide-s" onClick={() => import('./auto.tsx').then((m) => m.autoWin(x.db))}><Zap size={17} /></Ib>}
       {!plain && (find || q ? <span className="dfind"><Search size={15} /><input autoFocus dir="auto" value={q} placeholder={L('ابحث هنا', 'Search here')} onChange={(e) => setQ(e.target.value)} onBlur={() => !q && setFind(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setQ(''); setFind(false) } }} /><button className="ib s" aria-label={L('امسح البحث', 'Clear search')} onClick={() => { setQ(''); setFind(false) }}><X size={14} /></button></span> : <Ib tip={L('ابحث في الجدول', 'Search')} onClick={() => setFind(true)}><Search size={17} /></Ib>)}

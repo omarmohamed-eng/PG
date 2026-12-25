@@ -182,10 +182,10 @@ export class Ed {
       const l = bs[bs.length - 1]
       if (o.focus !== false && l.attrs.id) {
         // After something that holds no text, writing goes on in the line below it.
-        if (l.isAtom && ['divider', 'toc', 'crumbs', 'page', 'button'].includes(l.type.name)) {
+        if (l.isAtom && ['divider', 'toc', 'crumbs', 'page', 'button', 'db'].includes(l.type.name)) {
           const g = find(tr.doc, l.attrs.id)!
           const nx = tr.doc.resolve(g.pos + g.node.nodeSize).nodeAfter
-          if (!nx) { const p = newBlk(); tr.insert(g.pos + g.node.nodeSize, p); caretIn(tr, p.attrs.id, 'start') } else if (isText(nx)) caretIn(tr, nx.attrs.id, 'start'); else caretIn(tr, l.attrs.id)
+          if (!nx || (l.type.name === 'db' && !isText(nx))) { const p = newBlk(); tr.insert(g.pos + g.node.nodeSize, p); caretIn(tr, p.attrs.id, 'start') } else if (isText(nx)) caretIn(tr, nx.attrs.id, 'start'); else caretIn(tr, l.attrs.id)
         } else caretIn(tr, bs[0].attrs.id, bs.length > 1 || isText(l) ? 'end' : 'end')
       }
       return true

@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { computePosition, flip, offset, shift, size as sizeM } from '@floating-ui/react'
-import { AlignLeft, ArrowUpRight, AtSign, Baseline, Bell, Bold, Bookmark, Braces, CalendarDays, ChartColumn, ChevronDown, ChevronsRight, ClipboardList, Clock, Code, CodeXml, Columns2, Columns3, Columns4, Copy, CornerUpRight, Eraser, FilePlus2, FileText, FileUp, Frame, GanttChart, Globe, Heading1, Heading2, Heading3, Heading4, Image as ImageI, Italic, Kanban, LayoutDashboard, LayoutGrid, Lightbulb, Link2, List, ListChecks, ListOrdered, ListTree, Map as MapI, MessageSquare, MessageSquarePlus, Mic, Minus, MoreHorizontal, MousePointerClick, Music, Newspaper, Paintbrush, PanelTop, Pencil, Quote, RefreshCw, Rows3, Sigma, Smile, Sparkles, SquareCheckBig, Strikethrough, Table, Table2, Trash2, Type, Underline, Unlink, Video, Workflow } from 'lucide-react'
+import { AlignLeft, ArrowUpRight, AtSign, Baseline, Bell, Bold, Bookmark, Braces, CalendarDays, ChartColumn, CloudDownload, ChevronDown, ChevronsRight, ClipboardList, Clock, Code, CodeXml, Columns2, Columns3, Columns4, Copy, CornerUpRight, Eraser, FilePlus2, FileText, FileUp, Frame, GanttChart, Globe, Heading1, Heading2, Heading3, Heading4, Image as ImageI, Italic, Kanban, LayoutDashboard, LayoutGrid, Lightbulb, Link2, List, ListChecks, ListOrdered, ListTree, Map as MapI, MessageSquare, MessageSquarePlus, Mic, Minus, MoreHorizontal, MousePointerClick, Music, Newspaper, Paintbrush, PanelTop, Pencil, Quote, RefreshCw, Rows3, Sigma, Smile, Sparkles, SquareCheckBig, Strikethrough, Table, Table2, Trash2, Type, Underline, Unlink, Video, Workflow } from 'lucide-react'
 import { TextSelection } from 'prosemirror-state'
 import { schema, bid, cols, table, safeLink } from '../../../shared/schema.ts'
 import { DAY, fmtDate, startOfDay, wallDay } from '../../../shared/dates.ts'
@@ -106,6 +106,7 @@ export const cmds = (): Cmd[] => [
   { id: 'bookmark', ar: 'كارت لينك', en: 'Web bookmark', k: 'bookmark', icon: <Bookmark />, sec: 'media', run: put('bookmark') },
   ...VT.map(([t, icon, ar, en, da, de]): Cmd => ({ id: 'v' + t, ar, en, k: 'database view ' + t, d: [da, de], icon, sec: 'db', run: newDb(t) })),
   { id: 'dbpage', ar: 'جدول في صفحة لوحده', en: 'Database, full page', k: 'database full page', icon: <FilePlus2 />, sec: 'db', run: newDb('table', true) },
+  { id: 'feed', ar: 'جدول متزامن', en: 'Synced table', k: 'sync feed google sheets excel calendar github jira notion sprint tasks api مزامنة تقويم شيت', d: ['بيتملي لوحده من شيت أو تقويم أو GitHub أو Jira', 'Fills itself from a sheet, a calendar, GitHub or Jira'], icon: <CloudDownload />, sec: 'db', run: (ed) => { import('../feed.tsx').then((m) => m.newFeed({ ed })) } },
   { id: 'dblink', ar: 'عرض من جدول موجود', en: 'Linked view of a database', k: 'linked database', icon: <Link2 />, sec: 'db', run: put('db', { link: true }) },
   { id: 'toc', ar: 'محتويات الصفحة', en: 'Table of contents', k: 'toc outline فهرس', icon: <ListTree />, sec: 'more', run: put('toc', {}, false) },
   { id: 'math', ar: 'معادلة', en: 'Block equation', k: 'latex tex', icon: <Sigma />, sec: 'more', hint: '$$', run: put('math') },
@@ -208,7 +209,7 @@ function SugBox({ ed }: { ed: Ed }) {
     go()
     addEventListener('scroll', go, true); addEventListener('resize', go)
     return () => { removeEventListener('scroll', go, true); removeEventListener('resize', go) }
-  }, [rows.length > 0])
+  }, [rows])
   useEffect(() => { box.current?.querySelector('.at')?.scrollIntoView({ block: 'nearest' }) }, [n, rows])
   return <div ref={box} className={cx('pop mini sugbox', dock && 'dock', dock && g.k === '/' && 'two')} style={{ visibility: 'hidden' }} onMouseDown={(e) => e.preventDefault()}><div className="menu">{rows.map((r, i) => <div key={r.id}>{r.head && <div className="mhead">{r.head}</div>}<div className={cx('mi', i === n && 'at', !!r.desc && 'tall')} onPointerMove={() => i !== n && setN(i)} onClick={() => run(r)}>{r.icon && <span className="mic">{r.icon}</span>}<span className="mtx"><span dir="auto">{r.text}</span>{r.desc && <small dir="auto">{r.desc}</small>}</span>{r.hint && <kbd>{r.hint}</kbd>}</div></div>)}
     {!rows.length && <div className="mempty">{g.k === '/' ? L('مفيش أمر بالاسم ده', 'No matching command') : L('مفيش نتايج', 'No results')}</div>}</div></div>

@@ -196,6 +196,8 @@ function pageMenu(a: Element, id: string, x: { ed: Ed | null; o: Open; setPanel:
     if (!p) return []
     const full = mayFull(p), can = mayEdit(p), bin = x.o.binned, isDb = p.kind === 'db', may = can && !p.opt.lock && !bin
     const opt = (o: PageOpt) => { setPage(id, { opt: o }) }
+    // The rows of a table that follows an outside source come and go there. The table itself is a page like any other.
+    const from = (isDb ? S.dbs.get(id)?.db : x.o.db)?.settings?.sync, fed = !isDb && !!from
     const words = x.ed && !x.ed.dead ? docText(x.ed.json()) : ''
     const nw = (words.match(/[\p{L}\p{N}\p{M}_]+/gu) || []).length
     return [
@@ -208,17 +210,17 @@ function pageMenu(a: Element, id: string, x: { ed: Ed | null; o: Open; setPanel:
       ...(S.me?.id ? [{ text: S.favs.includes(id) ? L('شيل من المفضلة', 'Remove from favourites') : L('ضيف للمفضلة', 'Add to favourites'), icon: <Star />, f: () => { star(id, !S.favs.includes(id)) } } as Item,
         { text: L('اعمل نسخة', 'Duplicate'), icon: <Copy />, f: () => { dup(id, { open: true }) } } as Item] : []),
       ...(can && !bin && !p.tpl && (!x.o.db || isDb) ? [{ text: p.opt.template ? L('شيلها من قوالب الفريق', 'Remove from team templates') : L('احفظها كقالب للفريق', 'Save as a team template'), icon: <LayoutTemplate />, f: () => { p.opt.template ? dropKept(id) : keepWin(id) } } as Item] : []),
-      ...(full && !bin ? [{ text: L('انقل لـ', 'Move to'), icon: <CornerUpRight />, f: () => { setTimeout(() => movePop(a, id)) } } as Item] : []),
+      ...(full && !bin && !fed ? [{ text: L('انقل لـ', 'Move to'), icon: <CornerUpRight />, f: () => { setTimeout(() => movePop(a, id)) } } as Item] : []),
       { sep: true },
       ...(!isDb && x.ed ? [{ text: L('انسخ المحتوى كـ Markdown', 'Copy page contents'), icon: <AlignLeft />, f: async () => { const t = texts({ bs: fromJ(x.ed!.json().content || []) }); if (await copyText('# ' + (p.title || UNTITLED()) + '\n\n' + t.md, t.html)) toast(L('المحتوى اتنسخ', 'Contents copied')) } } as Item] : []),
       { text: L('نزّل الصفحة', 'Export'), icon: <Download />, desc: 'PDF · HTML · Markdown', f: () => { import('./export.tsx').then((m) => m.exportWin(id)) } },
-      ...(may ? [{ text: L('استورد جوه الصفحة', 'Import into this page'), icon: <Upload />, f: () => { go('/import?to=' + id) } } as Item] : []),
+      ...(may && !(isDb && from) ? [{ text: L('استورد جوه الصفحة', 'Import into this page'), icon: <Upload />, f: () => { go('/import?to=' + id) } } as Item] : []),
       { sep: true },
       ...(can ? [{ text: L('النسخ القديمة', 'Version history'), icon: <FileClock />, f: () => { historyWin(id) } } as Item] : []),
       ...(aiOn() ? [{ text: L('اسأل المساعد', 'Ask the assistant'), icon: <Sparkles />, hint: keys('Mod+J'), f: () => { x.setPanel('ai') } } as Item] : []),
       ...(S.me?.id ? [{ text: L('النشاط ومين شافها', 'Activity and views'), icon: <Activity />, f: () => { x.setPanel('news') } } as Item, { text: L('يوصلني إيه', 'Notify me'), icon: <BellRing />, sub: () => <MenuOf items={followItems(id)} />, subW: 280 } as Item] : []),
       ...(full && !isDb ? [{ text: p.verify ? L('التوثيق', 'Verification') : L('وثّق الصفحة', 'Verify page'), icon: <BadgeCheck />, desc: p.verify ? L('من ', 'By ') + nameOf(p.verify.by) : undefined, sub: () => <MenuOf items={verifyItems(p)} />, subW: 230 } as Item] : []),
-      ...(can && !bin ? [{ sep: true } as Item, { text: L('انقل للمهملات', 'Move to trash'), icon: <Trash2 />, danger: true, f: () => { trash([id]) } } as Item] : []),
+      ...(can && !bin && (!fed || from.keep) ? [{ sep: true } as Item, { text: L('انقل للمهملات', 'Move to trash'), icon: <Trash2 />, danger: true, f: () => { trash([id]) } } as Item] : []),
       { id: 'foot', node: <div className="pm-foot">{!!nw && <span>{count(nw, ['كلمة واحدة', 'كلمتين', 'كلمات', 'كلمة'], ['word', 'words'])} · {count(Math.max(1, Math.round(nw / 200)), ['دقيقة قراية', 'دقيقتين قراية', 'دقايق قراية', 'دقيقة قراية'], ['min read', 'min read'])}</span>}<span>{L('آخر تعديل: ', 'Last edited by ')}{nameOf(p.eb)}</span><span>{when(p.et)}</span></div> },
     ]
   }, { w: 264, side: 'bottom-end', search: false })
@@ -262,10 +264,12 @@ function Head({ p, o, ed, may, talkOk, onTalk, row }: { p: PageMeta; o: Open; ed
     {acts}
     <div className="p-t">
       {p.icon && <button className="p-icon" disabled={!may} aria-label={L('غيّر الأيقونة', 'Change icon')} onClick={icon}><PIcon icon={p.icon} s={look.v === 'classic' ? 62 : 36} /></button>}
-      <div className="sp"><Title p={p} may={may} ed={ed} />{p.kind === 'db' ? <Descr id={p.id} may={may} /> : row ? <Safe small><RowChips {...row} /></Safe> : SITE ? null : <Chips p={p} o={o} />}</div>
+      <div className="sp"><Title p={p} may={may && !(row && titleFixed(row))} ed={ed} />{p.kind === 'db' ? <Descr id={p.id} may={may} /> : row ? <Safe small><RowChips {...row} /></Safe> : SITE ? null : <Chips p={p} o={o} />}</div>
     </div>
   </header>
 }
+/** The name of a row can be closed like any other column, or come from an outside source. */
+const titleFixed = (row: RowOf) => { const d = (S.dbs.get(row.db)?.db || row.def) as RowOf['def']; return !!d?.fixed?.includes(d.props.find((q) => q.type === 'title')?.id || '') }
 function Title({ p, may, ed }: { p: PageMeta; may: boolean; ed: Ed | null }) {
   const r = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => { const e = r.current!; if (e.textContent !== p.title && (document.activeElement !== e || !typing.current)) e.textContent = p.title }, [p.title])

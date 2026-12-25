@@ -248,6 +248,8 @@ export function Handle({ ed, wrap }: { ed: Ed; wrap: RefObject<HTMLDivElement | 
 export function marquee(e: React.PointerEvent, ed: Ed | null, tap?: () => void) {
   if (!ed || e.button || touch) return
   const t = e.target as Element
+  // A list drawn over the page still tells the page it was pressed. That press is not on the page.
+  if (!e.currentTarget.contains(t)) return
   if (t.closest('.line,button,a,input,textarea,select,[data-live],.ax,.hd,table,pre,.hndl,.p-head,.db,[data-pop],.nomarq')) return
   const box = document.createElement('div')
   box.className = 'marq'

@@ -106,7 +106,7 @@ async function work(j: Job) {
     if (!did) return
     run('UPDATE feeds SET last=?,next=?,whole=?,mark=?,err=NULL,detail=NULL,fails=0,log=? WHERE id=?', t0, t0 + f.every * MIN, h.all ? t0 : f.whole, h.mark ?? f.mark, log(did), f.id)
     const now = dbs.get(f.db)!
-    now.settings.sync = { kind: f.kind, every: f.every, at: t0, ...(open(f, h) ? { link: open(f, h) } : {}) }
+    now.settings.sync = { kind: f.kind, every: f.every, at: t0, ...(open(f, h) ? { link: open(f, h) } : {}), ...(f.conf.keep ? { keep: true } : {}) }
     saveDb(now)
   } catch (e: any) {
     if (stopped() || !feedBy(f.id)) return

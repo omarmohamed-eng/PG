@@ -11,6 +11,7 @@ import { PeoplePick, pickIcon } from './pickers.tsx'
 import { exportWin } from './export.tsx'
 import { Daily, DAYS } from './daily.tsx'
 import { Links } from './links.tsx'
+import { feedName } from './feedkinds.tsx'
 
 let shut: (() => void) | null = null
 export function openSettings(tab?: string) { if (shut) shut(); shut = modal((close) => <SettingsWin close={close} first={tab} />, { cls: 'settings tall', onClose: () => { shut = null } }) }
@@ -161,11 +162,12 @@ function Stats() {
 }
 const KN: Record<string, [string, string]> = {
   login: ['دخل البرنامج', 'signed in'], 'login.bad': ['محاولة دخول غلط', 'failed sign-in'], password: ['غيّر الباسورد', 'changed password'], 'user.new': ['حساب جديد', 'new account'], 'page.new': ['عمل صفحة', 'made a page'], 'page.trash': ['نقل صفحة للمهملات', 'moved a page to trash'], 'page.restore': ['رجّع صفحة', 'restored a page'], 'page.purge': ['مسح صفحة للأبد', 'deleted a page for good'], 'page.move': ['نقل صفحة', 'moved a page'], 'page.dup': ['نسخ صفحة', 'copied a page'], 'page.lock': ['قفل صفحة', 'locked a page'], 'page.unlock': ['فتح قفل صفحة', 'unlocked a page'], 'page.publish': ['نشر صفحة على الويب', 'published a page'], 'page.unpublish': ['وقف نشر صفحة', 'unpublished a page'], 'page.revert': ['رجّع نسخة قديمة', 'restored a version'], 'page.verify': ['وثّق صفحة', 'verified a page'], 'page.unverify': ['شال التوثيق', 'removed verification'], 'page.view': ['ضيف فتح صفحة', 'guest opened a page'], 'page.export': ['صدّر صفحة', 'exported a page'], 'share.set': ['غيّر صلاحيات صفحة', 'changed page access'], 'share.drop': ['شال صلاحية', 'removed access'], 'share.restrict': ['فصل صلاحيات صفحة', 'restricted a page'], 'share.invite': ['شارك صفحة بالإيميل', 'shared a page by email'],
+  'feed.new': ['ربط جدول بمصدر بره', 'connected a table to a source'], 'feed.set': ['غيّر إعدادات المزامنة', 'changed a table’s sync settings'], 'feed.stop': ['وقّف مزامنة جدول', 'stopped a table’s sync'],
   'member.invite': ['دعا ناس', 'invited people'], 'member.join': ['انضم', 'joined'], 'member.role': ['غيّر دور شخص', 'changed a role'], 'member.remove': ['شال شخص', 'removed a person'], 'member.leave': ['خرج من مساحة العمل', 'left the workspace'], 'invite.link': ['عمل لينك دعوة', 'made an invitation link'], 'group.set': ['عدّل مجموعة', 'changed a group'], 'group.drop': ['مسح مجموعة', 'deleted a group'], 'space.new': ['عمل فريق', 'made a teamspace'], 'space.set': ['عدّل فريق', 'changed a teamspace'], 'ws.set': ['غيّر الإعدادات', 'changed settings'], 'token.new': ['عمل مفتاح وصول', 'made an access key'], 'token.drop': ['ألغى مفتاح وصول', 'revoked an access key'], 'app.new': ['وصّل برنامج', 'connected a program'], 'app.drop': ['فصل برنامج', 'disconnected a program'], 'app.cut': ['ربط برنامج اتقفل للأمان', 'a connection was closed for safety'], 'ai.fill': ['ملا عمود بالمساعد', 'filled a column with the assistant'], 'ai.clear': ['مسح محادثاته مع المساعد', 'deleted their conversations with the assistant'],
 }
 export const auditText = (k: string) => (KN[k] ? L(...KN[k]) : k)
 /** What a change was made through: a connected program, a personal key, or our own assistant. */
-export const viaName = (v: string) => (v === 'ai' ? L('المساعد', 'the assistant') : v)
+export const viaName = (v: string) => (v === 'ai' ? L('المساعد', 'the assistant') : feedName(v))
 function Audit() {
   const [l, setL] = useState<any[] | null>(null), [u, setU] = useState<string[]>([]), [k, setK] = useState('')
   const load = (before?: number) => call('audit.list', { ws: S.ws.id, user: u[0], kind: k, before }).then((r) => setL((o) => (before && o ? [...o, ...r] : r))).catch(oops)

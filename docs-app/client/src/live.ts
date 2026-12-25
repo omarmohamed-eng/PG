@@ -94,6 +94,7 @@ function take(m: any) {
     case 'unread': S.unread = m.n; bump('inbox'); break
     case 'team': boot(S.ws?.id).catch(() => {}); break
     case 'ai': case 'aiw': case 'aif': takeAi(m); break
+    case 'feed': { const s = S.dbs.get(m.db)?.db.settings.sync; if (s) { s.busy = m.n; bump('db:' + m.db) } break }
     case 'job': S.jobs.set(m.j.id, m.j); bump('job:' + m.j.id); if (m.j.state === 'done' || m.j.state === 'fail') import('./import.tsx').then((x) => x.jobNews(m.j)); break
   }
 }

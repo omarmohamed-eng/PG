@@ -3,9 +3,9 @@ import { memo, type CSSProperties, type ReactNode } from 'react'
 import { ArrowUpRight, ChevronRight, Copy, CornerUpRight, EyeOff, Link2, Maximize2, MoreHorizontal, PanelRight, PanelTop, PencilLine, Plus, Settings2, SmilePlus, Star, StarOff, Trash2 } from 'lucide-react'
 import { COLORS, type Color, type GroupBy, type Prop, type Row } from '../../../shared/types.ts'
 import { groupRows, isBlank, leafOk, leafReady, optOf, valueForGroup, type Env, type Group } from '../../../shared/engine.ts'
-import { S, UNTITLED } from '../store.ts'
+import { S, toast, UNTITLED } from '../store.ts'
 import { look } from '../look.ts'
-import { L } from '../i18n.ts'
+import { errText, L } from '../i18n.ts'
 import { copyLink, movePop, star } from '../actions.tsx'
 import { ask, cx, drag, Face, Ib, Menu, menu, PIcon, Tag, touch, type Anchor, type Item } from '../ui.tsx'
 import { cname, GRADS, pickIcon } from '../pickers.tsx'
@@ -34,9 +34,11 @@ export const propsFor = (x: Pick<Vw, 'props'>, l: [GroupBy | undefined, string |
   return o
 }
 /** Whether dropping a card in another group can change its value. */
-export const canMoveIn = (x: Pick<Vw, 'props'>, g?: GroupBy) => { const p = g && x.props.find((q) => q.id === g.p); return !!p && EDITABLE.has(p.type) && !(p.type === 'title') }
+export const canMoveIn = (x: Pick<Vw, 'props' | 'd'>, g?: GroupBy) => { const p = g && x.props.find((q) => q.id === g.p); return !!p && EDITABLE.has(p.type) && p.type !== 'title' && !x.d.db.fixed?.includes(p.id) }
 /** Moves rows next to another one and into its groups. */
 export async function dropInto(x: Vw, ids: string[], to: { before?: string; after?: string }, groups: [GroupBy | undefined, string | undefined, string | undefined][]) {
+  // A group that stands for a value nobody may change here takes no new cards.
+  if (groups.some(([g, k, from]) => g && k !== undefined && k !== from && x.d.db.fixed?.includes(g.p))) { toast(errText('fixed_column'), { bad: true }); return }
   if (x.sorted && (to.before || to.after)) {
     const only = groups.every(([g, k, from]) => !g || k === from)
     if (only) { if (!(await ask({ title: L('العرض ده مترتب تلقائي', 'This view is sorted'), text: L('عشان ترتب الصفوف بإيدك، نشيل الترتيب؟', 'Remove sorting so you can arrange rows by hand?'), yes: L('شيل الترتيب', 'Remove sorting') }))) return; x.set({ sorts: undefined }) } else to = {}
@@ -53,7 +55,7 @@ export function groupMenu(a: Anchor, x: Vw, k: 'group' | 'sub', g: Group, more: 
   menu(a, [
     ...more,
     ...(x.mayView ? [{ text: L('اخفي المجموعة', 'Hide group'), icon: <EyeOff />, f: () => x.set({ [k]: { ...by, hidden: [...new Set([...(by.hidden || []), g.key])] } }) } as Item, { text: L('إعدادات التجميع', 'Edit groups'), icon: <Settings2 />, f: (el) => { const at = el?.isConnected ? el : a; setTimeout(() => import('./settings.tsx').then((m) => m.viewPop(at, x, k))) } } as Item] : []),
-    ...(x.may && g.rows.length ? [{ text: L('امسح صفحات المجموعة', 'Delete pages in group'), icon: <Trash2 />, danger: true, f: async () => { if (await ask({ title: L(`${g.rows.length} صفحة هتروح المهملات`, `${g.rows.length} pages will move to the trash`), yes: L('امسحهم', 'Delete'), danger: true })) dropRows(x.db, g.rows.map((r) => r.id)) } } as Item] : []),
+    ...(x.mayDrop && g.rows.length ? [{ text: L('امسح صفحات المجموعة', 'Delete pages in group'), icon: <Trash2 />, danger: true, f: async () => { if (await ask({ title: L(`${g.rows.length} صفحة هتروح المهملات`, `${g.rows.length} pages will move to the trash`), yes: L('امسحهم', 'Delete'), danger: true })) dropRows(x.db, g.rows.map((r) => r.id)) } } as Item] : []),
     ...(x.mayDb && g.opt ? [{ head: L('اللون', 'Colour') } as Item, ...COLORS.map((c): Item => ({ id: c, text: cname(c), icon: <span className={'csq c-' + c} style={{ background: 'var(--tb)' }} />, on: g.opt!.color === c, f: () => { setProp(x.db, p.id, { opts: p.opts!.map((o) => (o.id === g.opt!.id ? { ...o, color: c } : o)) }) } }))] : []),
   ], { w: 230 })
 }
@@ -62,7 +64,7 @@ export function groupMenu(a: Anchor, x: Vw, k: 'group' | 'sub', g: Group, more: 
 export function GrpHead({ x, g, shut, add }: { x: Vw; g: Group; shut: boolean; add?: () => void }) {
   const by = x.cfg.group!
   return <div className="grp-h"><button className={cx('ib s tgl', !shut && 'open')} aria-expanded={!shut} aria-label={L('افتح أو اقفل', 'Open or close')} onClick={() => x.set({ group: { ...by, closed: shut ? (by.closed || []).filter((k) => k !== g.key) : [...(by.closed || []), g.key] } })}><ChevronRight size={16} /></button><GroupName g={g} tag /><small className="dim num">{g.rows.length}</small>
-    <span className="grp-b"><Ib className="s" tip={L('خيارات المجموعة', 'Group options')} onClick={(e: any) => groupMenu(e.currentTarget, x, 'group', g)}><MoreHorizontal size={15} /></Ib>{x.may && add && <Ib className="s" tip={L('صفحة جديدة هنا', 'New page here')} onClick={add}><Plus size={15} /></Ib>}</span></div>
+    <span className="grp-b"><Ib className="s" tip={L('خيارات المجموعة', 'Group options')} onClick={(e: any) => groupMenu(e.currentTarget, x, 'group', g)}><MoreHorizontal size={15} /></Ib>{x.mayAdd && add && <Ib className="s" tip={L('صفحة جديدة هنا', 'New page here')} onClick={add}><Plus size={15} /></Ib>}</span></div>
 }
 
 /* ---------- colours by rule ---------- */
@@ -116,11 +118,11 @@ export function rowItems(x: Vw, ids: string[], a: Anchor): Item[] {
     ...(x.may ? [
       ...(one ? [{ text: L('غيّر الأيقونة', 'Edit icon'), icon: <SmilePlus />, f: () => { setTimeout(() => pickIcon(a, (icon) => { call('page.set', { id, icon }).catch(() => {}) }, { page: id })) } } as Item] : []),
       { text: L('عدّل قيمة', 'Edit property'), icon: <PencilLine />, subW: 250, sub: () => <PropList x={x} ids={ids} /> },
-      { text: L('كرر', 'Duplicate'), icon: <Copy />, hint: one ? '' : undefined, f: () => { dupRows(x, ids) } },
-      ...(one ? [{ text: L('انقل لـ', 'Move to'), icon: <CornerUpRight />, f: () => { setTimeout(() => movePop(a, id)) } } as Item] : []),
+      ...(x.mayAdd ? [{ text: L('كرر', 'Duplicate'), icon: <Copy />, f: () => { dupRows(x, ids) } } as Item] : []),
+      ...(one && x.mayAdd ? [{ text: L('انقل لـ', 'Move to'), icon: <CornerUpRight />, f: () => { setTimeout(() => movePop(a, id)) } } as Item] : []),
     ] as Item[] : []),
     ...(one ? [{ text: L('انسخ اللينك', 'Copy link'), icon: <Link2 />, f: () => { copyLink(id) } } as Item] : []),
-    ...(x.may ? [{ sep: true }, { text: one ? L('امسح', 'Delete') : L(`امسح ${ids.length}`, `Delete ${ids.length}`), icon: <Trash2 />, danger: true, f: () => { dropRows(x.db, ids) } }] as Item[] : []),
+    ...(x.mayDrop ? [{ sep: true }, { text: one ? L('امسح', 'Delete') : L(`امسح ${ids.length}`, `Delete ${ids.length}`), icon: <Trash2 />, danger: true, f: () => { dropRows(x.db, ids) } }] as Item[] : []),
   ]
 }
 /** Choosing which value to change on several rows at once. */
@@ -129,7 +131,7 @@ export function PropList({ x, ids }: { x: Vw; ids: string[] }) {
 }
 export const rowMenu = (a: Anchor, x: Vw, ids: string[], more: Item[] = []) => menu(a, () => [...more, ...rowItems(x, ids, a)], { w: 250 })
 /** The two small buttons that show on a card when pointing at it. */
-export const CardTools = ({ x, r }: { x: Vw; r: Row }) => (touch ? null : <span className="ctools" onPointerDown={(e) => e.stopPropagation()}>{x.may && <Ib className="s" tip={L('غيّر الاسم', 'Rename')} onClick={(e: any) => { e.stopPropagation(); editCell({ db: x.db, p: x.props.find((p) => p.type === 'title')!, r, el: (e.currentTarget as Element).closest('.card,.lrow')!.querySelector('.rt') || e.currentTarget, may: true }) }}><PencilLine size={14} /></Ib>}<Ib className="s" tip={L('خيارات', 'Options')} onClick={(e: any) => { e.stopPropagation(); rowMenu(e.currentTarget, x, [r.id]) }}><MoreHorizontal size={15} /></Ib></span>)
+export const CardTools = ({ x, r }: { x: Vw; r: Row }) => (touch ? null : <span className="ctools" onPointerDown={(e) => e.stopPropagation()}>{x.may && !x.d.db.fixed?.includes(x.props.find((p) => p.type === 'title')!.id) && <Ib className="s" tip={L('غيّر الاسم', 'Rename')} onClick={(e: any) => { e.stopPropagation(); editCell({ db: x.db, p: x.props.find((p) => p.type === 'title')!, r, el: (e.currentTarget as Element).closest('.card,.lrow')!.querySelector('.rt') || e.currentTarget, may: true }) }}><PencilLine size={14} /></Ib>}<Ib className="s" tip={L('خيارات', 'Options')} onClick={(e: any) => { e.stopPropagation(); rowMenu(e.currentTarget, x, [r.id]) }}><MoreHorizontal size={15} /></Ib></span>)
 
 /* ---------- dragging cards ---------- */
 export interface Spot { ids: string[]; before?: string; after?: string; group?: string; sub?: string; into?: string }

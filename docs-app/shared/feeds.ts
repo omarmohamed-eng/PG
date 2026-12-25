@@ -10,7 +10,7 @@ export const HISTORY = [30, 90, 365, 0] as const
 export const MAX_ROWS = 10000
 
 /** What everyone who can open the table is told about where it comes from. */
-export interface FeedNow { kind: FeedKind; every: number; at?: number; err?: string; link?: string; /** Added on the way out while a reading is under way: how many rows it has so far. */ busy?: number }
+export interface FeedNow { kind: FeedKind; every: number; at?: number; err?: string; link?: string; /** Rows that left the source stay, so people may delete those by hand. */ keep?: boolean; /** Added on the way out while a reading is under way: how many rows it has so far. */ busy?: number }
 
 /** The choices that say what to bring. Anything secret travels separately and never comes back. */
 export interface FeedConf {

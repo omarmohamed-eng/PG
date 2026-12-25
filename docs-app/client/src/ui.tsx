@@ -257,7 +257,7 @@ export function PIcon({ icon, s = 18, kind, empty }: { icon?: Icon; s?: number; 
   if (kind === 'db') return <Table2 size={s} className="dim" strokeWidth={1.75} />
   return <FileText size={s} className={cx('dim', empty && 'faint')} strokeWidth={1.75} />
 }
-export const Tag = ({ c, children, dot }: { c?: string; children: ReactNode; dot?: boolean }) => <span className={cx('tag', 'c-' + (c || 'default'), dot && 'dot')}>{dot && <i />}{children}</span>
+export const Tag = ({ c, children, dot }: { c?: string; children: ReactNode; dot?: boolean }) => <span className={cx('tag', 'c-' + (c || 'default'), dot && 'dot')}>{dot && <i />}{typeof children === 'string' ? <bdi>{children}</bdi> : children}</span>
 
 /** A name that becomes a text box when clicked. */
 export function Edit({ value, set, place, className, start, onDone }: { value: string; set: (v: string) => void; place?: string; className?: string; start?: boolean; onDone?: () => void }) {

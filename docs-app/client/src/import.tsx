@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleAlert, Download, Eye, EyeOff, FileArchive, FileCode2, FileSpreadsheet, FileText, FolderOpen, KeyRound, LayoutTemplate, NotebookText, Plus, RotateCcw, Search, Upload, Users, X } from 'lucide-react'
 import type { Icon, Prop, PropType } from '../../shared/types.ts'
+import type { FeedKind } from '../../shared/feeds.ts'
 import { fold } from '../../shared/engine.ts'
 import { ApiError, call, pickFiles, send } from './api.ts'
 import { ago, count, errText, L, lang, rtl } from './i18n.ts'
@@ -10,6 +11,7 @@ import { ask, cx, Face, Ib, Loading, menu, modal, people, PIcon, pop, Spin, Sw, 
 import { PeoplePick } from './pickers.tsx'
 import { mySpot, pageSpot, wherePop, type Spot } from './actions.tsx'
 import { keepWin } from './kept.tsx'
+import { feedName, FeedTile } from './feedkinds.tsx'
 import { go, openPage, R, setQuery, useRoute } from './route.ts'
 import { EDITABLE, PropIcon, TypeIcon, typeName } from './db/types.tsx'
 
@@ -146,7 +148,7 @@ export function ImportPage() {
   if (job) return <JobView key={job} id={job} to={to} />
   if (from === 'key') return <ByKey />
   if (from === 'file' || from === 'template') return <Guide kind={from} take={take} over={over} />
-  return <Start take={take} over={over} />
+  return <Start take={take} over={over} to={to} />
 }
 function Drop({ take, over, big, notion }: { take: (l: Some[]) => void; over: boolean; big?: boolean; notion?: boolean }) {
   const pick = async (folder = false) => take(some(await pickFiles(folder ? '' : notion ? '.zip' : TAKES, true, folder)))
@@ -156,7 +158,9 @@ function Drop({ take, over, big, notion }: { take: (l: Some[]) => void; over: bo
     <div className="row" onClick={(e) => e.stopPropagation()}><button className="btn main" onClick={() => pick()}>{L('اختار ملف', 'Choose a file')}</button>{!notion && <button className="btn line" onClick={() => pick(true)}><FolderOpen size={16} />{L('فولدر', 'Folder')}</button>}</div>
   </div>
 }
-function Start({ take, over }: { take: (l: Some[]) => void; over: boolean }) {
+function Start({ take, over, to }: { take: (l: Some[]) => void; over: boolean; to: string | null }) {
+  const [feeds, setFeeds] = useState<FeedKind[]>([])
+  useEffect(() => { call('feed.kinds', {}).then((r) => setFeeds(r.list)).catch(oops) }, [])
   const card = (from: string, I: any, c: string, t: string, d: string, badge?: string) => <button className="im-card" onClick={() => setQuery({ from })}><span className={cx('im-t', c)}><I size={20} /></span><span className="sp"><b>{t}{badge && <em>{badge}</em>}</b><small>{d}</small></span></button>
   const kind = (I: any, c: string, t: string, accept: string) => <button className="im-kind" onClick={async () => take(some(await pickFiles(accept, true)))}><span className={cx('im-t s', c)}><I size={17} /></span>{t}</button>
   return <div className="plainpage im"><header><h1>{L('استيراد', 'Import')}</h1><p className="mut">{L('هات صفحاتك وجداولك، وراجع كل حاجة قبل ما تتضاف.', 'Bring your pages and databases in, and check everything before it is added.')}</p></header>
@@ -169,13 +173,15 @@ function Start({ take, over }: { take: (l: Some[]) => void; over: boolean }) {
     </div>
     <h2>{L('من برامج تانية', 'From other apps')}</h2>
     <div className="im-kinds">{kind(FileSpreadsheet, 'c-green', L('Excel وCSV', 'Excel and CSV'), '.xlsx,.xlsm,.csv,.tsv')}{kind(FileText, 'c-blue', 'Word', '.docx')}{kind(NotebookText, 'c-purple', L('Markdown وObsidian', 'Markdown and Obsidian'), '.md,.markdown,.zip')}{kind(FileCode2, 'c-red', L('HTML ونصوص', 'HTML and text'), '.html,.htm,.txt,.zip')}</div>
+    {!!feeds.length && <><h2>{L('جداول بتتحدّث لوحدها', 'Tables that update themselves')}</h2>
+      <div className="im-kinds">{feeds.map((k) => <button key={k} className="im-kind" onClick={() => import('./feed.tsx').then((m) => m.newFeed({ kind: k, to }))}><FeedTile k={k} s />{feedName(k)}</button>)}</div></>}
     <Past />
   </div>
 }
 
 /* ---------- how to get it out of Notion ---------- */
-const K = ({ children }: { children: ReactNode }) => <span className="im-k">{children}</span>
-const Steps = ({ list }: { list: ReactNode[] }) => <ol className="im-steps">{list.map((x, i) => <li key={i}><i>{i + 1}</i><div>{x}</div></li>)}</ol>
+export const K = ({ children }: { children: ReactNode }) => <span className="im-k">{children}</span>
+export const Steps = ({ list }: { list: ReactNode[] }) => <ol className="im-steps">{list.map((x, i) => <li key={i}><i>{i + 1}</i><div>{x}</div></li>)}</ol>
 function Guide({ kind, take, over }: { kind: 'file' | 'template'; take: (l: Some[]) => void; over: boolean }) {
   const exp: ReactNode[] = lang === 'ar'
     ? [<>افتح الصفحة في Notion، ومن <K>•••</K> فوق اختار <K>Export</K>.</>, <>خلي النوع <K>HTML</K>، وشغّل <K>Include subpages</K>، ودوس <K>Export</K>.</>, <>ارفع الملف المضغوط هنا زي ما نزل، من غير ما تفكّه.</>]
@@ -228,7 +234,7 @@ function JobView({ id, to }: { id: string; to: string | null }) {
 const Failed = ({ code, again }: { code: string; again: () => void }) => <div className="im-mid"><span className={cx('im-up', code !== 'stopped' && 'bad')}>{code === 'stopped' ? <X size={24} /> : <CircleAlert size={24} />}</span><h1>{code === 'stopped' ? L('الاستيراد وقف', 'Import stopped') : L('الاستيراد ماكملش', 'The import did not finish')}</h1><p className="mut">{errText(code)}</p><button className="btn main" onClick={again}>{L('ابدأ من جديد', 'Start again')}</button></div>
 
 /* ---------- checking before anything is made ---------- */
-function useSpot(to: string | null): [Spot, (s: Spot) => void] {
+export function useSpot(to: string | null): [Spot, (s: Spot) => void] {
   const [s, set] = useState<Spot>(() => { const p = to ? S.pages.get(to) || refOf(to) : null; return p ? pageSpot(p as any) : mySpot() })
   return [s, set]
 }
@@ -237,7 +243,7 @@ function Foot({ spot, setSpot, yes, off, on, again, children }: { spot: Spot; se
   return <footer className="im-foot"><span className="mut">{L('هيتحط في', 'Goes into')}</span><button className="btn line" onClick={(e) => wherePop(e.currentTarget, setSpot, { place: L('يتحط فين؟', 'Where should it go?'), skip: (p) => p.kind === 'db' })}>{spot.icon}<span className="ell" dir="auto">{spot.text}</span><ChevronDown size={14} /></button>{children}<span className="sp" />
     <button className="btn ghost" onClick={again}>{L('إلغاء', 'Cancel')}</button><button className="btn main" disabled={off || busy} onClick={async () => { setBusy(true); await on(); setBusy(false) }}>{busy ? <Spin size={16} /> : null}{yes}</button></footer>
 }
-const place = (s: Spot) => (s.parent ? { parent: s.parent } : s.space ? { space: s.space } : { ws: S.ws.id })
+export const place = (s: Spot) => (s.parent ? { parent: s.parent } : s.space ? { space: s.space } : { ws: S.ws.id })
 function Look({ j, to, again }: { j: Job; to: string | null; again: () => void }) {
   const [spot, setSpot] = useSpot(to)
   const [who, setWho] = useState<Record<string, string | null>>(() => Object.fromEntries((j.people || []).map((p) => [p.key, p.uid])))
@@ -265,18 +271,18 @@ function Look({ j, to, again }: { j: Job; to: string | null; again: () => void }
 
 /* ---------- a table's columns ---------- */
 const KINDS: PropType[] = ['text', 'number', 'select', 'multi', 'status', 'date', 'person', 'checkbox', 'url', 'email', 'phone', 'files']
-function Sheet({ t, open, cols, set, name, setName }: { t: Tab; open: boolean; cols: Col[]; set: (c: Col[]) => void; name: string; setName: (n: string) => void }) {
+export function Sheet({ t, open, cols, set, name, setName, icon, tag, can }: { t: Tab; open: boolean; cols: Col[]; set: (c: Col[]) => void; name: string; setName: (n: string) => void; icon?: ReactNode; /** Said beside the name in place of the number of rows. */ tag?: string; /** The types one column may take, when it is not free to be anything. */ can?: (i: number) => PropType[] }) {
   const [on, setOn] = useState(open)
   const put = (i: number, x: Partial<Col>) => set(cols.map((c, k) => (k === i ? { ...c, ...x } : x.type === 'title' && c.type === 'title' ? { ...c, type: 'text' } : c)))
   const kinds = (i: number, c: Col): Item[] => [
     { text: L('اسم الصف', 'Row name'), icon: <TypeIcon t="title" />, on: c.type === 'title', f: () => put(i, { type: 'title' }) }, { sep: true },
-    ...KINDS.map((k): Item => ({ text: typeName(k), icon: <TypeIcon t={k} />, on: c.type === k, f: () => put(i, { type: k }) })),
-    ...(c.type === 'date' ? [{ sep: true }, { text: L('اليوم قبل الشهر (31/12)', 'Day first (31/12)'), on: c.order !== 'mdy', f: () => put(i, { order: 'dmy' }) }, { text: L('الشهر قبل اليوم (12/31)', 'Month first (12/31)'), on: c.order === 'mdy', f: () => put(i, { order: 'mdy' }) }] as Item[] : []),
+    ...(can ? can(i) : KINDS).map((k): Item => ({ text: typeName(k), icon: <TypeIcon t={k} />, on: c.type === k, f: () => put(i, { type: k }) })),
+    ...(c.type === 'date' && (!can || c.order) ? [{ sep: true }, { text: L('اليوم قبل الشهر (31/12)', 'Day first (31/12)'), on: c.order !== 'mdy', f: () => put(i, { order: 'dmy' }) }, { text: L('الشهر قبل اليوم (12/31)', 'Month first (12/31)'), on: c.order === 'mdy', f: () => put(i, { order: 'mdy' }) }] as Item[] : []),
     { sep: true }, { text: L('متجيبش العمود ده', 'Leave this column out'), icon: <X />, on: c.type === 'skip', off: c.type === 'title', f: () => put(i, { type: 'skip' }) },
   ]
-  return <section className="im-box im-sheet"><header className="row"><Ib onClick={() => setOn(!on)} aria-expanded={on} aria-label={L('الأعمدة', 'Columns')}><ChevronDown size={16} className={cx(!on && 'flip')} /></Ib><FileSpreadsheet size={18} className="dim" /><input className="inp" dir="auto" value={name} onChange={(e) => setName(e.target.value)} aria-label={L('اسم الجدول', 'Database name')} /><small className="dim">{nRows(t.rows)}</small></header>
+  return <section className="im-box im-sheet"><header className="row">{!icon && <Ib onClick={() => setOn(!on)} aria-expanded={on} aria-label={L('الأعمدة', 'Columns')}><ChevronDown size={16} className={cx(!on && 'flip')} /></Ib>}{icon || <FileSpreadsheet size={18} className="dim" />}<input className="inp" dir="auto" value={name} onChange={(e) => setName(e.target.value)} aria-label={L('اسم الجدول', 'Database name')} /><small className="dim">{tag || nRows(t.rows)}</small></header>
     {on && <div className="im-tab"><table><thead><tr>{cols.map((c, i) => <th key={i} className={cx(c.type === 'skip' && 'off')}><input dir="auto" value={c.name} disabled={c.type === 'skip'} onChange={(e) => put(i, { name: e.target.value })} aria-label={L('اسم العمود', 'Column name')} /><button onClick={(e) => menu(e.currentTarget, kinds(i, c), { w: 220 })}>{c.type === 'skip' ? <><X size={14} />{L('مش هييجي', 'Left out')}</> : <><TypeIcon t={c.type} s={14} />{c.type === 'title' ? L('اسم الصف', 'Row name') : typeName(c.type)}</>}<ChevronDown size={13} /></button></th>)}</tr></thead>
-      <tbody>{t.top.map((r, n) => <tr key={n}>{cols.map((c, i) => <td key={i} className={cx(c.type === 'skip' && 'off', c.type === 'title' && 'b')}><bdi>{r[i]}</bdi></td>)}</tr>)}</tbody></table></div>}
+      <tbody>{t.top.map((r, n) => <tr key={n}>{cols.map((c, i) => <td key={i} className={cx(c.type === 'skip' && 'off', c.type === 'title' && 'b')}><span dir="auto">{r[i]}</span></td>)}</tr>)}</tbody></table></div>}
   </section>
 }
 
@@ -412,4 +418,3 @@ function Into({ db, close }: { db: string; close: () => void }) {
   })()
   return <><header className="wh"><b className="sp">{L('ضيف صفوف من ملف', 'Add rows from a file')}{t && <small className="mut"><bdi>{j!.name}</bdi></small>}</b><Ib tip={L('إغلاق', 'Close')} onClick={quit}><X size={18} /></Ib></header>{body}</>
 }
-export const syncWin = (_db: string) => {}

@@ -121,7 +121,7 @@ export function Timeline({ x }: { x: Vw }) {
   /* Arrows run from the end of a page to the start of the one that waits for it. */
   const ys = new Map<string, number>()
   let y = 0
-  for (const q of blocks) { if (q.g) y += GH; if (q.shut) continue; for (const l of q.lines) { if (!ys.has(l.r.id)) ys.set(l.r.id, y + RH / 2); y += RH } if (q.left) y += AH; if (x.may) y += AH }
+  for (const q of blocks) { if (q.g) y += GH; if (q.shut) continue; for (const l of q.lines) { if (!ys.has(l.r.id)) ys.set(l.r.id, y + RH / 2); y += RH } if (q.left) y += AH; if (x.mayAdd) y += AH }
   const sp = (id: string) => (mv?.id === id ? mv : spans.get(id)), stop = (s: Span) => (s.time ? Math.max(s.e, s.s + HOUR / 2) : s.e + DAY)
   const wires: { k: string; from: string; to: string; d: string; bad: boolean; tip: string }[] = []
   if (dep) for (const [id, y1] of ys) { const s1 = sp(id), r = x.d.rows.get(id); if (!s1 || !r) continue; for (const t of (r.props[dep.blocking] as string[]) || []) { const s2 = sp(t), y2 = ys.get(t); if (!s2 || y2 == null) continue; const x1 = side + X(stop(s1)), x2 = side + X(s2.s), g = 11, pts: [number, number][] = x2 - x1 > 2 * g ? [[x1, y1], [x1 + g, y1], [x1 + g, y2], [x2 - 2, y2]] : [[x1, y1], [x1 + g, y1], [x1 + g, y1 + (y2 > y1 ? RH / 2 : -RH / 2)], [x2 - g, y1 + (y2 > y1 ? RH / 2 : -RH / 2)], [x2 - g, y2], [x2 - 2, y2]]; wires.push({ k: id + t, from: id, to: t, d: elbow(pts.map(([m, n]) => [m * dir, n])), bad: stop(s1) > s2.s, tip: '' }) } }
@@ -139,7 +139,7 @@ export function Timeline({ x }: { x: Vw }) {
         {q.g && <div className="tl-g"><GrpHead x={x} g={q.g} shut={q.shut} add={() => add(k)} /></div>}
         {!q.shut && <>{q.lines.map((l) => { const s = sp(l.r.id), z1 = s ? stop(s) : 0; return <TRow key={l.key} x={now} l={l} r={l.r} open={l.open} kids={l.kids} depth={l.depth} nest={nest} side={side} s={s} l0={s ? X(s.s) : 0} w0={s ? Math.max(6, (z1 - s.s) * px) : 0} far={!s ? 0 : z1 < a ? -1 : s.s > b ? 1 : 0} may={may} dep={mayDep} tint={toneOf(x, l.r)} look={look} drag={mv?.id === l.r.id} p={p} end={end} f={f} full={full} /> })}
           {q.left > 0 && <div className="tl-a"><div><More n={q.left} auto={false} on={() => setMore({ ...more, [k]: (more[k] || Math.max(cfg.limit || 50, 60)) + 60 })} /></div></div>}
-          {x.may && <div className="tlr tl-a"><div style={side ? { width: side } : undefined}><button className="addl" onClick={(e) => { e.stopPropagation(); add(k) }}><Plus size={16} />{L('صفحة جديدة', 'New page')}</button></div>{may && <div className="tl-l" data-none="" style={{ width: full }} />}</div>}</>}</section> })}
+          {x.mayAdd && <div className="tlr tl-a"><div style={side ? { width: side } : undefined}><button className="addl" onClick={(e) => { e.stopPropagation(); add(k) }}><Plus size={16} />{L('صفحة جديدة', 'New page')}</button></div>{may && <div className="tl-l" data-none="" style={{ width: full }} />}</div>}</>}</section> })}
       <svg className="tl-w1" aria-hidden><defs><marker id={'ah' + x.v.id} viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L7 4L1 7" /></marker></defs>{wires.map((q) => <g key={q.k} className={cx(q.bad && 'bad')} onClick={(e) => { e.stopPropagation(); unlink(e, q) }}><path className="hit" d={q.d} /><path d={q.d} markerEnd={`url(#ah${x.v.id})`} /></g>)}<path ref={wire} className="live" /></svg>
       {tip}<div className="tl-gh" ref={gh}><Plus size={14} /></div></div></div>
   </div>

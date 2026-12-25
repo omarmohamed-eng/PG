@@ -134,8 +134,8 @@ class Grid {
     const stop = () => { e.preventDefault(); e.stopPropagation() }
     if (this.picked.size) {
       if (e.key === 'Escape') { stop(); this.picked = new Set(); this.redraw(); return }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && this.x.may) { stop(); const ids = [...this.picked]; this.picked = new Set(); this.redraw(); dropRows(this.x.db, ids); return }
-      if (mod && e.key.toLowerCase() === 'd' && this.x.may) { stop(); dupRows(this.x, [...this.picked]); return }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && this.x.mayDrop) { stop(); const ids = [...this.picked]; this.picked = new Set(); this.redraw(); dropRows(this.x.db, ids); return }
+      if (mod && e.key.toLowerCase() === 'd' && this.x.mayAdd) { stop(); dupRows(this.x, [...this.picked]); return }
     }
     if (mod && e.key.toLowerCase() === 'a') { stop(); this.picked = new Set(this.x.rows.map((r) => r.id)); this.redraw(); return }
     if (!s) return
@@ -180,7 +180,7 @@ class Grid {
     }
     const make = ch.some((l) => Object.entries(l.props).some(([k, v]) => { const p = this.cols.find((z) => z.id === k); return p && ['select', 'multi', 'status'].includes(p.type) && v != null && ![v].flat().every((z) => p.opts?.some((o) => o.id === z)) }))
     if (ch.length) setVals(this.x.db, ch, { make })
-    if (more.length) { const r: Row[] | undefined = await tryIt(call('row.add', { db: this.x.db, rows: more.slice(0, 2000) })); r?.forEach((n) => putRow(this.x.db, n)) }
+    if (more.length && this.x.mayAdd) { const r: Row[] | undefined = await tryIt(call('row.add', { db: this.x.db, rows: more.slice(0, 2000) })); r?.forEach((n) => putRow(this.x.db, n)) }
     this.set({ r1: this.lines[q.r1].key, c1: q.c1, r2: this.lines[Math.min(this.lines.length - 1, q.r1 + rows - 1)].key, c2: Math.min(this.cols.length - 1, q.c1 + cols - 1) })
   }
   /** Dragging the corner copies the chosen cells down or up. */
@@ -244,7 +244,7 @@ async function addNear(g: Grid, k: string, above = false) {
 const RowLine = memo(function RowLine({ g, line, meta, may, nest, picked, tint, cells }: { g: Grid; line: Line; meta: Meta[]; may: boolean; nest: boolean; picked: boolean; tint?: Color; cells: string; r: Row; open: boolean; kids: number }) {
   const { r } = line, tints = cells ? JSON.parse(cells) : null
   return <div className={cx('tr', picked && 'pk', tint && 'tinted c-' + tint)} data-r={r.id} data-k={line.key}>
-    {!touch && <div className="gut">{may && <><button className="ib s" tabIndex={-1} data-tip={L('ضيف صف تحته، ومع Alt فوقه', 'Add a row below, or above with Alt')} aria-label={L('ضيف صف', 'Add a row')} onClick={(e) => addNear(g, line.key, e.altKey)}><Plus size={15} /></button><span className="grip" data-tip={L('اسحب للنقل، أو دوس للخيارات', 'Drag to move, click for options')} onPointerDown={(e) => { e.stopPropagation(); startDrag(g, e, line) }} onClick={(e) => rowMenu(e.currentTarget, g.x, g.picked.has(r.id) ? [...g.picked] : [r.id])}><GripVertical size={15} /></span></>}<Box on={picked} s={16} set={(on) => { const n = new Set(g.picked); if (on) n.add(r.id); else n.delete(r.id); g.picked = n; g.set(null); g.redraw(); g.focus() }} /></div>}
+    {!touch && <div className="gut">{may && <>{g.x.mayAdd && <button className="ib s" tabIndex={-1} data-tip={L('ضيف صف تحته، ومع Alt فوقه', 'Add a row below, or above with Alt')} aria-label={L('ضيف صف', 'Add a row')} onClick={(e) => addNear(g, line.key, e.altKey)}><Plus size={15} /></button>}<span className="grip" data-tip={L('اسحب للنقل، أو دوس للخيارات', 'Drag to move, click for options')} onPointerDown={(e) => { e.stopPropagation(); startDrag(g, e, line) }} onClick={(e) => rowMenu(e.currentTarget, g.x, g.picked.has(r.id) ? [...g.picked] : [r.id])}><GripVertical size={15} /></span></>}<Box on={picked} s={16} set={(on) => { const n = new Set(g.picked); if (on) n.add(r.id); else n.delete(r.id); g.picked = n; g.set(null); g.redraw(); g.focus() }} /></div>}
     {meta.map((m, i) => <div key={m.p.id} className={cx(m.cls, tints?.[m.p.id] && 'ctint c-' + tints[m.p.id])} style={m.style} data-c={i}>{m.p.type === 'title' ? <span className="ttl" style={line.depth ? { paddingInlineStart: line.depth * 22 } : undefined}>
       {nest && <button className={cx('ib s sub-t', line.open && 'open', !line.kids && 'none')} tabIndex={-1} aria-label={L('المهام الفرعية', 'Sub-items')} aria-expanded={line.open} onClick={() => flip(g, r.id)}><ChevronRight size={15} /></button>}
       {r.icon && <PIcon icon={r.icon} s={18} />}<span className="ttl-t" dir="auto">{r.title || <i className="dim">{UNTITLED()}</i>}</span>{nest && !line.open && line.kids > 0 && <small className="subn num">{line.kids}</small>}{!touch && <button className="openb" tabIndex={-1} onClick={(e) => g.x.open(r.id, e)}><PanelRight size={13} />{L('افتح', 'Open')}</button>}</span> : <><Val p={m.p} r={r} db={g.x.db} may={may} />{m.p.ai && !touch && aiOn() && g.can(m.p) && <CellFill db={g.x.db} p={m.p} r={r.id} />}</>}</div>)}
@@ -315,7 +315,7 @@ export function Table({ x }: { x: Vw }) {
         {b.g && <GrpHead x={x} g={b.g} shut={b.shut} add={() => add(b.g!.key)} />}
         {!b.shut && <>{b.lines.map((l, i) => { const ct = cfg.colors?.some((c) => c.on === 'prop') ? JSON.stringify(Object.fromEntries(cols.map((p) => [p.id, propTint(x, l.r, p.id)]).filter((q) => q[1]))) : ''; const nx = b.lines[i + 1]; return [<RowLine key={l.key} g={t} line={l} r={l.r} open={l.open} kids={l.kids} meta={meta} may={x.may} nest={nest} picked={t.picked.has(l.r.id)} tint={rowTint(x, l.r)} cells={ct === '{}' ? '' : ct} />, ...(nest && x.may ? closers(l, nx, b.lines).map((q) => <button key={'n' + q.r.id} className="addl subadd" style={{ paddingInlineStart: (q.depth + 1) * 22 + 30 }} onClick={() => add(undefined, q.r.id)}><Plus size={14} />{L('مهمة فرعية جديدة', 'New sub-item')}</button>) : [])] })}
           {b.left > 0 && <More n={b.left} auto={!x.inline} on={() => load(b)} />}
-          {x.may && <AddLine cls="t-add" on={() => add(b.g?.key)} />}
+          {x.mayAdd && <AddLine cls="t-add" on={() => add(b.g?.key)} />}
           {b.g && anyCalc && foot(b.g.rows, 'in')}</>}</section>)}
       <div className="t-sel" ref={(e) => { if (e) t.box = e }}>{x.may && !touch && <i onPointerDown={t.fill} />}</div></div></div>
     <div className="t-foot" ref={(e) => { t.foot = e }} onScroll={(e) => sync(e.currentTarget)}><div className="t-in">{(!cfg.group || !anyCalc) && (x.mayView || anyCalc) ? foot(x.rows) : <div className="t-bar" style={{ width: left }} />}</div></div>
@@ -357,6 +357,6 @@ function Bulk({ g, x }: { g: Grid; x: Vw }) {
   const ids = [...g.picked], off = () => { g.picked = new Set(); g.redraw() }
   const ps = x.shown.filter((p) => EDITABLE.has(p.type) && p.type !== 'title').slice(0, 6)
   return <div className="bulk"><button className="bulk-n" onClick={off} data-tip={L('الغي الاختيار', 'Clear selection')}>{count(ids.length, ['صف واحد', 'صفين', 'صفوف', 'صف'], ['row', 'rows'])}<X size={14} /></button>
-    {x.may && <>{ps.map((p) => <button key={p.id} className="hide-s" onClick={(e) => { const r = x.d.rows.get(ids[0]); if (r) editCell({ db: x.db, p, r, el: e.currentTarget, may: true, mayDb: x.mayDb, ids, over: false }) }}><PropIcon p={p} s={15} />{p.name}</button>)}<button onClick={(e) => pop(e.currentTarget, () => <PropList x={x} ids={ids} />, { w: 250 })}><PencilLine size={15} />{L('عدّل', 'Edit')}</button><button data-tip={L('كرر', 'Duplicate')} aria-label={L('كرر', 'Duplicate')} onClick={() => { dupRows(x, ids); off() }}><Copy size={15} /></button><button className="red" data-tip={L('امسح', 'Delete')} aria-label={L('امسح', 'Delete')} onClick={async () => { if (ids.length > 20 && !(await ask({ title: L(`${ids.length} صف هيروحوا المهملات`, `${ids.length} rows will move to the trash`), yes: L('امسحهم', 'Delete'), danger: true }))) return; off(); dropRows(x.db, ids) }}><Trash2 size={15} /></button></>}
+    {x.may && <>{ps.map((p) => <button key={p.id} className="hide-s" onClick={(e) => { const r = x.d.rows.get(ids[0]); if (r) editCell({ db: x.db, p, r, el: e.currentTarget, may: true, mayDb: x.mayDb, ids, over: false }) }}><PropIcon p={p} s={15} />{p.name}</button>)}<button onClick={(e) => pop(e.currentTarget, () => <PropList x={x} ids={ids} />, { w: 250 })}><PencilLine size={15} />{L('عدّل', 'Edit')}</button>{x.mayAdd && <button data-tip={L('كرر', 'Duplicate')} aria-label={L('كرر', 'Duplicate')} onClick={() => { dupRows(x, ids); off() }}><Copy size={15} /></button>}{x.mayDrop && <button className="red" data-tip={L('امسح', 'Delete')} aria-label={L('امسح', 'Delete')} onClick={async () => { if (ids.length > 20 && !(await ask({ title: L(`${ids.length} صف هيروحوا المهملات`, `${ids.length} rows will move to the trash`), yes: L('امسحهم', 'Delete'), danger: true }))) return; off(); dropRows(x.db, ids) }}><Trash2 size={15} /></button>}</>}
     <button aria-label={L('خيارات', 'Options')} onClick={(e) => (ids.length === 1 ? rowMenu(e.currentTarget, x, ids) : menu(e.currentTarget, [{ text: L('انسخ', 'Copy'), icon: <Copy />, f: () => { g.focus(); document.execCommand('copy') } }], { w: 180 }))}><MoreHorizontal size={15} /></button></div>
 }

@@ -40,7 +40,7 @@ export function ListV({ x }: { x: Vw }) {
     {b.g && <GrpHead x={x} g={b.g} shut={b.shut} add={() => x.add({ props: propsFor(x, [[x.cfg.group, k]]), open: true })} />}
     {!b.shut && <>{b.lines.map((l) => <LRow key={l.key} x={now} l={l} r={l.r} open={l.open} kids={l.kids} depth={l.depth} props={props} nest={some} tint={rowTint(x, l.r)} look={look} {...fns.current} />)}
       {b.left > 0 && <More n={b.left} auto={!x.inline} on={() => setMore({ ...more, [k]: (more[k] || x.cfg.limit || 50) + 50 })} />}
-      {x.may && <AddLine on={() => x.add({ props: propsFor(x, [[x.cfg.group, b.g ? k : undefined]]), open: true })} />}</>}</section> })}</div>
+      {x.mayAdd && <AddLine on={() => x.add({ props: propsFor(x, [[x.cfg.group, b.g ? k : undefined]]), open: true })} />}</>}</section> })}</div>
 }
 
 /* ---------- gallery ---------- */
@@ -51,7 +51,7 @@ export function Gallery({ x }: { x: Vw }) {
   return <div className={cx('gal', 'cs-' + (x.cfg.cover?.size || 'm'))} ref={root}>{(on ? seenGroups(groupsOf(x, g!, x.rows), g!) : [null]).map((q) => {
     const k = q?.key ?? '*', rows = q ? q.rows : x.rows, n = more[k] || step, shut = !!q && !!g!.closed?.includes(k), add = () => x.add({ props: propsFor(x, [[g, q?.key]]), open: true })
     return <section key={k} data-g={k}>{q && <GrpHead x={x} g={q} shut={shut} add={add} />}
-      {!shut && <><div className="gal-in">{rows.slice(0, n).map((r) => <Card key={r.id} x={now} r={r} props={props} tint={rowTint(x, r)} look={look} onDown={down} />)}{x.may && <button className="galadd" onClick={add}><Plus size={18} />{L('صفحة جديدة', 'New page')}</button>}</div>
+      {!shut && <><div className="gal-in">{rows.slice(0, n).map((r) => <Card key={r.id} x={now} r={r} props={props} tint={rowTint(x, r)} look={look} onDown={down} />)}{x.mayAdd && <button className="galadd" onClick={add}><Plus size={18} />{L('صفحة جديدة', 'New page')}</button>}</div>
         {rows.length > n && <More n={rows.length - n} auto={!x.inline} on={() => setMore({ ...more, [k]: n + Math.max(step, 50) })} />}</>}</section>
   })}</div>
 }
@@ -59,7 +59,7 @@ export function Gallery({ x }: { x: Vw }) {
 /* ---------- feed ---------- */
 export function Feed({ x }: { x: Vw }) {
   const now = useNow(x), [n, setN] = useState(0), step = Math.min(x.cfg.limit || 10, 50), k = n || step, props = x.shown.filter((p) => p.type !== 'title')
-  return <div className="feed">{x.may && <button className="feed-new" onClick={() => x.add({ open: true, top: true })}><Plus size={17} />{L('اكتب بوست جديد', 'Write a new post')}</button>}
+  return <div className="feed">{x.mayAdd && <button className="feed-new" onClick={() => x.add({ open: true, top: true })}><Plus size={17} />{L('اكتب بوست جديد', 'Write a new post')}</button>}
     {x.rows.slice(0, k).map((r) => <Post key={r.id} x={now} r={r} props={props} look={lookKey(x)} />)}
     {x.rows.length > k && <More n={x.rows.length - k} auto={!x.inline} on={() => setN(k + step)} />}</div>
 }

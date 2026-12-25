@@ -66,7 +66,7 @@ const feedOut = (c: Ctx, f: Feed) => {
   return {
     id: f.id, db: f.db, kind: f.kind, every: f.every, by: f.by, mine: own, at: f.last, next: f.next, err: f.err, detail: own ? f.detail : null, fails: f.fails, log: f.log, conf: confOut(f, own), key: !!f.secret, n, ...(filling.has(f.db) ? { busy: filling.get(f.db) } : {}),
     // Fields that were left out may have been left out for a reason, so they are listed only for the person who left them.
-    cols: f.map.seen.filter((s) => own || f.map.cols[s.key]).map((s) => { const p = d.props.find((q) => q.id === f.map.cols[s.key]); return { key: s.key, name: s.name[ar ? 0 : 1], type: p?.type || natural(s as Field), on: !!p, title: p?.type === 'title', ...(p && p.name !== s.name[ar ? 0 : 1] ? { as: p.name } : {}) } }),
+    cols: f.map.seen.filter((s) => own || f.map.cols[s.key]).map((s) => { const p = d.props.find((q) => q.id === f.map.cols[s.key]); return { key: s.key, prop: p?.id, name: s.name[ar ? 0 : 1], type: p?.type || natural(s as Field), can: p?.type === 'title' ? ['title'] : [...new Set([natural(s as Field), ...(s.can || [])])], on: !!p, title: p?.type === 'title', ...(p && p.name !== s.name[ar ? 0 : 1] ? { as: p.name } : {}) } }),
   }
 }
 
@@ -121,7 +121,7 @@ def({
     tx(() => {
       const d = dbs.get(meta.id)!
       for (const p of d.props) { const s = props.find((q) => q.id === p.id)?.sync; if (s) p.sync = s }
-      d.settings.sync = { kind: k.kind, every }
+      d.settings.sync = { kind: k.kind, every, ...(conf.keep ? { keep: true } : {}) }
       saveDb(d)
       run('INSERT INTO feeds(id,db,ws,kind,conf,secret,by,every,next,map,ct,et) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', id, d.id, k.ws, k.kind, JSON.stringify(conf), typed(k.key) ? seal(k.key) : null, c.uid, every, now, JSON.stringify(m), now, now)
     })
@@ -171,7 +171,7 @@ def({
     if (force || had !== JSON.stringify([f.conf, f.map.cols])) audit(c, f.ws, 'feed.set', f.db, { src: f.kind })
     // The time of the change tells a reading that is under way to give up its work.
     run('UPDATE feeds SET conf=?,secret=?,by=?,every=?,mark=?,next=?,err=?,detail=?,fails=?,et=? WHERE id=?', JSON.stringify(f.conf), f.secret, f.by, every, f.mark, force ? now : Math.min(f.next ?? Infinity, now + every * 60_000), force ? null : f.err, force ? null : f.detail, force ? 0 : f.fails, force ? Math.max(now, f.et + 1) : f.et, f.id)
-    if (d.settings.sync) { d.settings.sync = { ...d.settings.sync, every }; if (force) delete d.settings.sync.err; saveDb(d); dbChanged(f.db) }
+    if (d.settings.sync) { d.settings.sync = { ...d.settings.sync, every, keep: f.conf.keep }; if (force) delete d.settings.sync.err; saveDb(d); dbChanged(f.db) }
     if (force) readSoon(f, { force: true, hand: true })
     return feedOut(c, feedOf(f.db)!)
   }),
