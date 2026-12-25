@@ -8,7 +8,7 @@ import { env, nameOf } from '../store.ts'
 import { count, L, lang } from '../i18n.ts'
 import { cx, drag, Ib, Menu, menu, pop, type Anchor, type Item } from '../ui.tsx'
 import { DatePick, PeoplePick } from '../pickers.tsx'
-import { dropOver, saveForAll, titleOf, unsaved, type Vw } from './core.tsx'
+import { dropOver, Live, saveForAll, titleOf, unsaved, type Vw } from './core.tsx'
 import { RelPick } from './cells.tsx'
 import { PropIcon } from './types.tsx'
 
@@ -84,9 +84,9 @@ function Choices({ p, l, set }: { p: Prop; l: string[]; set: (l: string[]) => vo
 }
 
 /* ---------- chips ---------- */
-function leafPop(a: Anchor, x: Vw, i: number) { pop(a, (close) => <LeafPop x={x} i={i} close={close} />, { w: 290 }) }
+function leafPop(a: Anchor, x: Vw, i: number) { pop(a, (close) => <Live x={x}>{(n) => <LeafPop x={n} i={i} close={close} />}</Live>, { w: 290 }) }
 function LeafPop({ x, i, close }: { x: Vw; i: number; close: () => void }) {
-  const [f, setF] = useState<FilterLeaf>(x.cfg.quick![i])
+  const [f, setF] = useState<FilterLeaf | undefined>(x.cfg.quick?.[i])
   const p = x.props.find((q) => q.id === f?.p)
   if (!f || !p) return null
   const put = (n: FilterLeaf) => { setF(n); x.set({ quick: (x.cfg.quick || []).map((q, k) => (k === i ? n : q)) }) }
@@ -113,7 +113,7 @@ export function FilterBar({ x }: { x: Vw }) {
 export const filterMenu = (a: Anchor, x: Vw) => pickProp(a, x, (p) => addQuick(x, a, p), { more: [{ text: x.cfg.filter?.items?.length ? L('القواعد المتقدمة', 'Advanced filter') : L('ضيف قواعد متقدمة', 'Add advanced filter'), icon: <Plus />, f: () => { if (!x.cfg.filter?.items?.length) x.set({ filter: { op: 'and', items: [newLeaf(x, x.props[0])] } }); setTimeout(() => advPop(a, x)) } }] })
 
 /* ---------- rules inside rules ---------- */
-export const advPop = (a: Anchor, x: Vw) => pop(a, (close) => <Adv x={x} close={close} />, { w: 'min(620px, calc(100vw - 16px))' })
+export const advPop = (a: Anchor, x: Vw) => pop(a, (close) => <Live x={x}>{(n) => <Adv x={n} close={close} />}</Live>, { w: 'min(620px, calc(100vw - 16px))' })
 function Adv({ x, close }: { x: Vw; close: () => void }) {
   const [g, setG] = useState<FilterGroup>(x.cfg.filter?.items ? x.cfg.filter : { op: 'and', items: [] })
   const put = (n: FilterGroup) => { setG(n); x.set({ filter: n.items.length ? n : undefined }) }
@@ -133,7 +133,7 @@ export function GroupBox({ x, g, set, top }: { x: Pick<Vw, 'props' | 'd' | 'db'>
 
 /* ---------- sorting ---------- */
 export const sortMenu = (a: Anchor, x: Vw) => (x.cfg.sorts?.length ? sortPop(a, x) : pickProp(a, x, (p) => { addSort(x, p.id, 'asc') }))
-export const sortPop = (a: Anchor, x: Vw) => pop(a, (close) => <Sorts x={x} close={close} />, { w: 340 })
+export const sortPop = (a: Anchor, x: Vw) => pop(a, (close) => <Live x={x}>{(n) => <Sorts x={n} close={close} />}</Live>, { w: 340 })
 function Sorts({ x, close }: { x: Vw; close: () => void }) {
   const [l, setL] = useState<Sort[]>(x.cfg.sorts || [])
   const put = (n: Sort[]) => { setL(n); x.set({ sorts: n.length ? n : undefined }); if (!n.length) close() }

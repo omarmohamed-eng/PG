@@ -2,7 +2,7 @@
 import { memo, type CSSProperties, type ReactNode } from 'react'
 import { ArrowUpRight, Copy, CornerUpRight, EyeOff, Link2, Maximize2, MoreHorizontal, PanelRight, PanelTop, PencilLine, Plus, Settings2, SmilePlus, Star, StarOff, Trash2 } from 'lucide-react'
 import { COLORS, type Color, type GroupBy, type Prop, type Row } from '../../../shared/types.ts'
-import { groupRows, isBlank, leafOk, valueForGroup, type Env, type Group } from '../../../shared/engine.ts'
+import { groupRows, isBlank, leafOk, leafReady, valueForGroup, type Env, type Group } from '../../../shared/engine.ts'
 import { S, UNTITLED } from '../store.ts'
 import { L } from '../i18n.ts'
 import { copyLink, movePop, star } from '../actions.tsx'
@@ -58,8 +58,8 @@ export function groupMenu(a: Anchor, x: Vw, k: 'group' | 'sub', g: Group, more: 
 }
 
 /* ---------- colours by rule ---------- */
-export function rowTint(x: Pick<Vw, 'cfg' | 'props' | 'env'>, r: Row): Color | undefined { return x.cfg.colors?.find((c) => c.on === 'row' && leafOk(c.f, x.props, r, x.env))?.color }
-export function propTint(x: { cfg: Vw['cfg']; props: Prop[]; env: Env }, r: Row, p: string): Color | undefined { return x.cfg.colors?.find((c) => c.on === 'prop' && c.f.p === p && leafOk(c.f, x.props, r, x.env))?.color }
+export function rowTint(x: Pick<Vw, 'cfg' | 'props' | 'env'>, r: Row): Color | undefined { return x.cfg.colors?.find((c) => c.on === 'row' && leafReady(c.f) && leafOk(c.f, x.props, r, x.env))?.color }
+export function propTint(x: { cfg: Vw['cfg']; props: Prop[]; env: Env }, r: Row, p: string): Color | undefined { return x.cfg.colors?.find((c) => c.on === 'prop' && c.f.p === p && leafReady(c.f) && leafOk(c.f, x.props, r, x.env))?.color }
 
 /* ---------- cards ---------- */
 const FACEY = new Set(['person', 'created_by', 'edited_by'])
@@ -140,7 +140,11 @@ export function dragRows(e: React.PointerEvent, x: Vw, ids: string[], o: { root:
     spot = { ...base, ...(after ? { after: best.dataset.r } : { before: best.dataset.r }) }
     const b = best.getBoundingClientRect(), rt = getComputedStyle(g).direction === 'rtl'
     line!.style.display = 'block'
-    if (o.side) { const lx = after !== rt ? b.right + 5 : b.left - 7; Object.assign(line!.style, { left: lx + 'px', top: b.top + 'px', width: '3px', height: b.height + 'px' }) } else Object.assign(line!.style, { left: b.left + 'px', top: (after ? b.bottom + 2 : b.top - 4) + 'px', width: b.width + 'px', height: '3px' })
+    if (o.side) { const lx = after !== rt ? b.right + 5 : b.left - 7; Object.assign(line!.style, { left: lx + 'px', top: b.top + 'px', width: '3px', height: b.height + 'px' }) } else {
+      // Rows can be wider than the screen, so the line keeps to the part that shows.
+      const rb = o.root.getBoundingClientRect(), cs = getComputedStyle(o.root), l = Math.max(b.left, rb.left + parseFloat(cs.paddingLeft) * (rt ? 0 : 1)), r = Math.min(b.right, rb.right - parseFloat(cs.paddingRight) * (rt ? 1 : 0))
+      Object.assign(line!.style, { left: l + 'px', top: (after ? b.bottom : b.top - 2) + 'px', width: r - l + 'px', height: '3px' })
+    }
   }
   const b0 = el.getBoundingClientRect(), ox = e.clientX - b0.left, oy = e.clientY - b0.top
   drag(e, (_dx, _dy, ev) => {

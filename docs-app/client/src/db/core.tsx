@@ -1,6 +1,6 @@
 // What every view of a database shares: its settings with this person's unsaved changes, its rows worked out,
 // and the things people do to rows and columns. Changes show at once and are undone if the server refuses them.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { generateNKeysBetween } from 'fractional-indexing'
 import { atLeast, type DbData, type Opt, type Prop, type PropType, type Row, type View, type ViewCfg, type ViewType } from '../../../shared/types.ts'
 import { cellText, defaultsFromFilter, filterOk, fold, leafOk, sortRows, type Env } from '../../../shared/engine.ts'
@@ -117,6 +117,19 @@ export function useRows(x: Omit<Vw, 'rows' | 'all'>, n: number, more?: (r: Row) 
 }
 export const useHeld = (v: string) => useEffect(() => () => { held.delete(v) }, [v])
 /** Always the newest view, for parts that should not redraw each time it changes. */
+/** What a settings window needs to keep itself current while it is open. */
+export type Src = { db: string; owner: string; page: string; inline: boolean; vid: string; mayPage?: boolean; add?: any }
+export const srcOf = (x: Vw): Src => ({ db: x.db, owner: x.owner, page: x.page, inline: x.inline, vid: x.v.id, mayPage: x.mayView })
+export function useSrc(s: Src): Vw | null {
+  useT('db:' + s.db); useT('views:' + s.owner)
+  const d = S.dbs.get(s.db), v = S.views.get(s.owner)?.find((q) => q.id === s.vid)
+  if (!d || !v) return null
+  const x = makeView({ d, v, owner: s.owner, page: s.page, inline: s.inline, mayPage: s.mayPage }) as Vw
+  x.rows = pickRows(x); x.all = d.rows.size
+  return x
+}
+/** Keeps a small window in step with the view it was opened from. */
+export function Live({ x, children }: { x: Vw; children: (x: Vw) => ReactNode }) { const [src] = useState(() => srcOf(x)); const n = useSrc(src); return n ? <>{children(n)}</> : null }
 export const useNow = <T,>(x: T) => { const r = useRef(x); r.current = x; return r }
 
 /* ---------- rows ---------- */

@@ -24,7 +24,7 @@ function mark(r: DOMRect | null, inside?: Element | null) {
   if (!line.el) { line.el = document.createElement('div'); line.el.className = 'dropline'; document.body.append(line.el) }
   if (inside) { inside.classList.add('into'); line.on = inside; line.el.style.display = 'none' } else if (r) Object.assign(line.el.style, { display: 'block', left: r.x + 'px', top: r.y + 'px', width: r.width + 'px', height: '3px' }); else line.el.style.display = 'none'
 }
-export function ghost(text: string) { const g = document.createElement('div'); g.className = 'ghost'; g.textContent = text; document.body.append(g); return { at: (e: PointerEvent) => { g.style.transform = `translate(${e.clientX + (rtl() ? -g.offsetWidth - 12 : 12)}px,${e.clientY + 10}px)` }, end: () => g.remove() } }
+export function ghost(text: string) { const g = document.createElement('div'); g.className = 'sghost'; g.textContent = text; document.body.append(g); return { at: (e: PointerEvent) => { g.style.transform = `translate(${e.clientX + (rtl() ? -g.offsetWidth - 12 : 12)}px,${e.clientY + 10}px)` }, end: () => g.remove() } }
 /** Lets other parts of the screen take a page dragged from the side list (the page body does). */
 export const pageDrop: { over: ((ev: PointerEvent, id: string) => boolean) | null; drop: ((ev: PointerEvent, id: string) => void) | null; off: (() => void) | null } = { over: null, drop: null, off: null }
 function dragLeaf(e: PE, id: string, fav: boolean) {

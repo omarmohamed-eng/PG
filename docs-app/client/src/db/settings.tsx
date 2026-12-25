@@ -4,12 +4,12 @@ import { ArrowDownUp, ArrowLeft, ArrowRight, CalendarDays, ChartColumn, Copy, Ey
 import { COLORS, LEVELS, type Color, type GroupBy, type Level, type Prop, type Row, type View, type ViewType } from '../../../shared/types.ts'
 import { cellText, CONDS, groupRows, type Kind } from '../../../shared/engine.ts'
 import { call } from '../api.ts'
-import { S, toast, tryIt, UNTITLED, useT } from '../store.ts'
+import { toast, tryIt, UNTITLED } from '../store.ts'
 import { count, L, lang } from '../i18n.ts'
 import { copyLink } from '../actions.tsx'
 import { ask, cx, drag, Fwd, Ib, menu, PIcon, pop, Seg, Sw, type Anchor, type Item } from '../ui.tsx'
 import { cname, pickIcon } from '../pickers.tsx'
-import { addView, dropView, feature, makeView, orderProps, pickRows, putView, setDb, toggleShown, type Vw } from './core.tsx'
+import { addView, dropView, feature, orderProps, putView, setDb, srcOf, toggleShown, useSrc, type Src, type Vw } from './core.tsx'
 import { addSort, advPop, condName, filterMenu, firstCond, kindFor, LeafValue, pickProp, sortPop } from './filter.tsx'
 import { GroupName } from './groups.tsx'
 import { editProp, newProp } from './propmenu.tsx'
@@ -25,17 +25,6 @@ export const viewMeta = (t: ViewType) => VIEWS.find((v) => v[0] === t)!
 export const ViewIcon = ({ v, s = 16 }: { v: Pick<View, 'type' | 'icon'>; s?: number }) => { if (v.icon) return <PIcon icon={v.icon} s={s} />; const I = viewMeta(v.type)[1]; return <I size={s} strokeWidth={1.8} /> }
 export const viewName = (v: Pick<View, 'type' | 'name'>) => v.name || L(viewMeta(v.type)[2], viewMeta(v.type)[3])
 
-/** What a settings window needs to keep itself current while it is open. */
-type Src = { db: string; owner: string; page: string; inline: boolean; vid: string; mayPage?: boolean; add?: any }
-export const srcOf = (x: Vw): Src => ({ db: x.db, owner: x.owner, page: x.page, inline: x.inline, vid: x.v.id, mayPage: x.mayView })
-export function useSrc(s: Src): Vw | null {
-  useT('db:' + s.db); useT('views:' + s.owner)
-  const d = S.dbs.get(s.db), v = S.views.get(s.owner)?.find((q) => q.id === s.vid)
-  if (!d || !v) return null
-  const x = makeView({ d, v, owner: s.owner, page: s.page, inline: s.inline, mayPage: s.mayPage }) as Vw
-  x.rows = pickRows(x); x.all = d.rows.size
-  return x
-}
 type Tab = 'root' | 'layout' | 'props' | 'group' | 'sub' | 'colors' | 'data' | 'access' | 'subitems' | 'deps'
 export const viewPop = (a: Anchor, x: Vw, tab: Tab = 'root') => pop(a, (close) => <ViewSets src={srcOf(x)} start={tab} close={close} />, { w: 316, side: 'bottom-end', id: 'vset:' + x.v.id })
 

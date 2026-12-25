@@ -17,7 +17,7 @@ import { calcPop, newProp, propMenu } from './propmenu.tsx'
 import { viewPop } from './settings.tsx'
 import { aggShort, EDITABLE, PropIcon, PropName, TEXTY } from './types.tsx'
 
-const W: Partial<Record<PropType, number>> = { title: 290, text: 220, number: 130, select: 150, multi: 200, status: 145, date: 165, person: 175, files: 170, checkbox: 110, url: 200, email: 200, phone: 150, formula: 160, relation: 210, rollup: 170, button: 150, uid: 100, place: 190 }
+const W: Partial<Record<PropType, number>> = { title: 290, text: 220, number: 130, select: 150, multi: 200, status: 145, date: 185, person: 175, files: 170, checkbox: 110, url: 200, email: 200, phone: 150, formula: 160, relation: 210, rollup: 170, button: 150, uid: 100, place: 190 }
 export const widthOf = (x: Pick<Vw, 'cfg'>, p: Prop) => Math.max(56, Math.min(1200, x.cfg.widths?.[p.id] ?? W[p.type] ?? 160))
 const MIME = 'application/x-dtdocs-cells'
 
@@ -116,7 +116,7 @@ class Grid {
     if (this.sel?.r1 !== k || this.sel.c1 !== c || this.sel.r2 !== k || this.sel.c2 !== c) this.set({ r1: k, c1: c, r2: k, c2: c })
     if (!this.x.may || (S.dbs.get(this.x.db)?.db.fixed || []).includes(p.id)) return
     const done = (d: Dir) => { this.focus(); if (d === 'down') this.move(1, 0); if (d === 'up') this.move(-1, 0); if (d === 'next') this.step(1); if (d === 'prev') this.step(-1) }
-    editCell({ db: this.x.db, p, r: l.r, el: p.type === 'title' ? el.querySelector('.ttl') || el : el, may: true, mayDb: this.x.mayDb, init, done })
+    editCell({ db: this.x.db, p, r: l.r, el, may: true, mayDb: this.x.mayDb, init, done })
   }
   /** Tab goes along the row and on to the next one. */
   step(d: number) { const s = this.sel; if (!s) return; const c = s.c2 + d; if (c < 0) { if ((this.at.get(s.r2) ?? 0) > 0) this.move(-1, this.cols.length) } else if (c >= this.cols.length) { if ((this.at.get(s.r2) ?? 0) < this.lines.length - 1) this.move(1, -this.cols.length) } else this.move(0, d) }
@@ -275,6 +275,8 @@ export function Table({ x }: { x: Vw }) {
   const blocks = layout(x, open, more)
   t.cols = cols; t.lines = blocks.flatMap((b) => b.lines); t.at = new Map(t.lines.map((l, i) => [l.key, i]))
   for (const id of t.picked) if (!x.d.rows.has(id)) t.picked.delete(id)
+  // A row that moved to another group takes the chosen cell with it.
+  if (t.sel) for (const k of ['r1', 'r2'] as const) if (!t.at.has(t.sel[k])) { const id = t.sel[k].slice(t.sel[k].lastIndexOf('/') + 1), l = t.lines.find((q) => q.r.id === id); if (l) t.sel = { ...t.sel, [k]: l.key } }
   const vars: any = {}
   let left = 0
   cols.forEach((p, i) => { const w = widthOf(x, p); vars['--w' + i] = w + 'px'; vars['--l' + i] = left + 'px'; left += w })

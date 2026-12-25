@@ -176,6 +176,8 @@ export function fold(s: string): string {
   return s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u065f\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
 }
 
+/** Whether a rule says enough to be used. A filter with no value yet lets everything through; a colour rule must not. */
+export const leafReady = (f: FilterLeaf) => ['empty', 'not_empty', 'checked', 'unchecked', 'rel'].includes(f.c) || !(f.v == null || f.v === '' || (Array.isArray(f.v) && !f.v.length))
 export function leafOk(f: FilterLeaf, props: Prop[], r: Row, env: Env): boolean {
   const p = props.find((x) => x.id === f.p)
   if (!p) return true
