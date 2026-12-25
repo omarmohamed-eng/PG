@@ -14,6 +14,10 @@ export interface HtmlOpts {
   /** An inline Notion database. */
   db?: (el: HEl) => J | null | undefined
   user?: (name: string) => string | null | undefined
+  /** Text written by toMd({rich}): small tags stand for what Markdown has no sign for. */
+  rich?: boolean
+  /** The block that stood in the page under this id. */
+  hold?: (id: string) => J | null | undefined
 }
 
 /* ---------- reading the tree ---------- */
@@ -60,7 +64,7 @@ export function fromParse5(d: any): HNode[] {
 }
 
 /* ---------- inline text ---------- */
-const INLINE = new Set(['a', 'abbr', 'b', 'bdi', 'bdo', 'cite', 'code', 'del', 'dfn', 'em', 'font', 'i', 'ins', 'kbd', 'label', 'mark', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'sup', 'time', 'tt', 'u', 'var', 'br', 'style', 'math', 'svg', 'wbr', 'input', 'button'])
+const INLINE = new Set(['a', 'abbr', 'b', 'bdi', 'bdo', 'cite', 'code', 'del', 'dfn', 'em', 'font', 'i', 'ins', 'kbd', 'label', 'mark', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'sup', 'time', 'tt', 'u', 'var', 'br', 'style', 'math', 'svg', 'wbr', 'input', 'button', 'mention', 'tail'])
 const SKIP = new Set(['script', 'style', 'head', 'meta', 'link', 'title', 'noscript', 'svg', 'template', 'object', 'colgroup', 'col', 'o:p'])
 const COLOR_WORD = 'gray|brown|orange|yellow|teal|green|blue|purple|pink|red|default'
 
@@ -69,6 +73,26 @@ export function notionColor(c?: string | null): string | null {
   const m = new RegExp(`(?:highlight-|block-color-|select-value-color-|^)(${COLOR_WORD})(_background)?`).exec(c)
   if (!m || m[1] === 'default') return null
   return (m[1] === 'teal' ? 'green' : m[1]) + (m[2] || '')
+}
+/** A colour written as "blue", "blue_background" or "blue_bg". */
+export function namedColor(c?: string | null): string | null {
+  const m = new RegExp(`^(${COLOR_WORD})(_background|_bg)?$`).exec((c || '').trim().toLowerCase())
+  return !m || m[1] === 'default' ? null : (m[1] === 'teal' ? 'green' : m[1]) + (m[2] ? '_background' : '')
+}
+const EMOJI = /^\p{Extended_Pictographic}/u
+/** An icon written as an emoji, an address, or a drawn one's name with its colour ("target:blue"). */
+export function namedIcon(s?: string | null): any {
+  const t = (s || '').trim()
+  if (!t || t === 'none') return 'none'
+  const m = /^([a-z][a-z0-9-]*)(?::([a-z]+))?$/.exec(t)
+  return m && !EMOJI.test(t) ? { t: 'icon', v: m[1], ...(m[2] && namedColor(m[2]) ? { c: m[2] } : {}) } : t
+}
+/** The {color="blue" align="center"} after a block's text. */
+export function tailOf(xs: J[]): { xs: J[]; at: Record<string, any> } {
+  const i = xs.findIndex((x) => x.type === 'tail')
+  if (i < 0) return { xs, at: {} }
+  const c = namedColor(xs[i].attrs!.color), al = /^(start|center|end|left|right)$/.exec(xs[i].attrs!.align || '')?.[1]
+  return { xs: trimInline(xs.slice(0, i)), at: { ...(c ? { c } : {}), ...(al ? { al } : {}) } }
 }
 /** Closest palette colour for a CSS colour, or null for plain text colours. */
 function cssColor(v: string, bg: boolean): string | null {
@@ -108,7 +132,8 @@ export function inlineOf(nodes: HNode[], o: HtmlOpts, ms: Mark[] = [], pre = fal
       const t = pre ? n.text : n.text.replace(/[ \t\r\n\f]+/g, ' ')
       if (!t) continue
       if (pre && t.includes('\n')) t.split('\n').forEach((x, i) => { if (i) push({ type: 'br' }); if (x) push(mk(x, ms)) })
-      else push(mk(t, ms))
+      // The line end after a <br> in the source is not a space.
+      else { const x = !pre && out[out.length - 1]?.type === 'br' ? t.trimStart() : t; if (x) push(mk(x, ms)) }
       continue
     }
     if (n.tag === 'br') { push({ type: 'br' }); continue }
@@ -117,6 +142,16 @@ export function inlineOf(nodes: HNode[], o: HtmlOpts, ms: Mark[] = [], pre = fal
     if (has(n, 'notion-text-equation-token') || has(n, 'katex') || n.at['data-math'] != null) {
       const tex = n.at['data-math'] || (() => { const a = findEl(n, (e) => e.tag === 'annotation'); return a ? textOf(a) : '' })()
       if (tex) push({ type: 'imath', attrs: { tex: tex.trim() } })
+      continue
+    }
+    if (n.tag === 'tail') { if (o.rich) push({ type: 'tail', attrs: { ...n.at } }); continue }
+    if (n.tag === 'mention') {
+      const t = textOf(n).replace(/^@/, '').trim(), [s, e] = (n.at.date || '').split('/')
+      if (/^\d{4}-\d\d-\d\d(T\d\d:\d\d)?$/.test(s)) push({ type: 'mention', attrs: { k: 'date', id: null, text: t, d: { s, ...(e ? { e } : {}), ...(/^[\w:]{1,12}$/.test(n.at.remind || '') ? { rem: n.at.remind } : {}) }, uid: bid() } })
+      else {
+        const id = n.at.user ? o.user?.(n.at.user) || o.user?.(t) : null, pg = n.at.page ? o.page?.(n.at.page) : null
+        push(id ? { type: 'mention', attrs: { k: 'user', id, text: t, d: null, uid: bid() } } : pg ? { type: 'mention', attrs: { k: 'page', id: pg.id, text: pg.title, d: null, uid: bid() } } : mk((n.at.user ? '@' : '') + t, ms))
+      }
       continue
     }
     if (n.at['data-mention']) {
@@ -154,6 +189,12 @@ export function inlineOf(nodes: HNode[], o: HtmlOpts, ms: Mark[] = [], pre = fal
       case 's': case 'del': case 'strike': m = addMark(m, { type: 's' }); break
       case 'code': case 'kbd': case 'samp': case 'tt': m = addMark(m, { type: 'code' }); break
       case 'mark': { const c = notionColor(n.at.class); m = c ? addMark(m, c.endsWith('_background') ? { type: 'bg', attrs: { c: c.slice(0, -11) } } : { type: 'fg', attrs: { c } }) : addMark(m, { type: 'bg', attrs: { c: 'yellow' } }); break }
+      case 'span': case 'font': {
+        const fg = namedColor(n.at.color), bg = namedColor(n.at.background)
+        if (fg) m = addMark(m, fg.endsWith('_background') ? { type: 'bg', attrs: { c: fg.slice(0, -11) } } : { type: 'fg', attrs: { c: fg } })
+        if (bg) m = addMark(m, { type: 'bg', attrs: { c: bg.replace('_background', '') } })
+        break
+      }
       case 'a': {
         const href = n.at.href || ''
         const pg = href && o.page?.(href)
@@ -184,9 +225,9 @@ function trimInline(xs: J[]): J[] {
   if (l?.type === 'text') l.text = l.text!.replace(/\s+$/, '')
   return a.filter((x) => x.type !== 'text' || x.text)
 }
-const blkI = (t: TextType, xs: J[], kids: J[] = [], attrs: any = {}): J => B(t, trimInline(xs), kids, attrs)
 
 /* ---------- blocks ---------- */
+const OWN = new Set(['block', 'page', 'database', 'toc', 'table_of_contents', 'breadcrumbs', 'bookmark', 'embed', 'file', 'pdf', 'video', 'audio', 'callout', 'columns', 'tabs', 'details'])
 const isBlockEl = (n: HNode): boolean => isEl(n) && !SKIP.has(n.tag) && (!INLINE.has(n.tag) || n.kids.some(isBlockEl) || (n.tag === 'a' && has(n, 'bookmark')))
 const LANGS: Record<string, string> = { js: 'javascript', ts: 'typescript', py: 'python', sh: 'bash', shell: 'bash', 'c#': 'csharp', 'c++': 'cpp', html: 'xml', text: 'plain', 'plain text': 'plain', plaintext: 'plain', yml: 'yaml', md: 'markdown', rb: 'ruby', golang: 'go' }
 export const langOf = (s?: string) => { const k = (s || 'plain').toLowerCase().trim(); return LANGS[k] || k || 'plain' }
@@ -218,6 +259,10 @@ export function decodeURIComponentSafe(s: string): string { try { return decodeU
 export function blocksOf(nodes: HNode[], o: HtmlOpts = {}): J[] {
   const out: J[] = []
   let run: HNode[] = []
+  const blkI = (t: TextType, xs: J[], kids: J[] = [], attrs: any = {}): J => {
+    const r = o.rich ? tailOf(trimInline(xs)) : { xs: trimInline(xs), at: {} }
+    return B(t, r.xs, kids, { ...attrs, ...r.at })
+  }
   const flush = () => {
     const xs = trimInline(inlineOf(run, o))
     run = []
@@ -233,6 +278,8 @@ export function blocksOf(nodes: HNode[], o: HtmlOpts = {}): J[] {
     const n = nodes[i]
     if (!isEl(n) || !isBlockEl(n)) {
       if (isEl(n) && (n.tag === 'img')) { flush(); out.push(...one(n)); continue }
+      // A line break on its own is an empty line somebody left on purpose.
+      if (o.rich && isEl(n) && n.tag === 'br' && !run.some((x) => (isEl(x) ? true : x.text.trim()))) { run = []; out.push(B('p')); continue }
       run.push(n)
       continue
     }
@@ -257,6 +304,7 @@ export function blocksOf(nodes: HNode[], o: HtmlOpts = {}): J[] {
     // A wrapper such as <span class="to-do-children-checked"> can hold both the line and the blocks under it.
     const kids = n.kids.flatMap((k) => (isEl(k) && INLINE.has(k.tag) && k.tag !== 'a' && isBlockEl(k) ? k.kids : [k]))
     for (const k of kids) {
+      if (o.rich && !started && isEl(k) && k.tag === 'br' && !line.some((x) => (isEl(x) ? true : x.text.trim()))) { started = true; continue }
       if (!started && !isBlockEl(k) && !(isEl(k) && k.tag === 'img')) line.push(k)
       else if (!started && isEl(k) && k.tag === 'p' && !line.some((x) => (isEl(x) ? textOf(x).trim() || x.tag === 'img' : x.text.trim()))) { line.push(...k.kids); started = true } else { started = true; rest.push(k) }
     }
@@ -274,14 +322,17 @@ export function blocksOf(nodes: HNode[], o: HtmlOpts = {}): J[] {
         return [blkI(`h${lvl}` as TextType, inlineOf(n.kids, o), [], ca)]
       }
       case 'p': {
-        const link = onlyLink(n)
+        const own = o.rich ? alone(n) : null
+        if (own) return one(own)
+        const link = o.rich ? null : onlyLink(n)
         if (link) { const pg = o.page?.(link.at.href || ''); if (pg) return [pageBlock(pg)] }
         const imgs = findAll(n, (e) => e.tag === 'img' && !/\p{Extended_Pictographic}/u.test(e.at.alt || ''))
         const xs = trimInline(inlineOf(n.kids, o))
-        const r: J[] = xs.length || !imgs.length ? [B('p', xs, [], { ...ca, ...(al === 'center' ? { al } : {}) })] : []
+        const r: J[] = xs.length || !imgs.length ? [blkI('p', xs, [], { ...ca, ...(al === 'center' ? { al } : {}) })] : []
         return [...r, ...imgs.filter((x) => x.at.src).map((x) => mediaFrom(x.at.src, o, { k: 'image', alt: x.at.alt || '' }))]
       }
-      case 'blockquote': { const { line, rest } = split(n); const l = trimInline(inlineOf(line, o)); const k = blocksOf(rest, o); if (!l.length && k.length && k[0].type === 'blk') return [B('quote', k[0].content![0].content, [...(k[0].content![1]?.content || []), ...k.slice(1)], ca)]; return [B('quote', l, k, ca)] }
+      case 'blockquote': { const { line, rest } = split(n); const l = trimInline(inlineOf(line, o)); const k = blocksOf(rest, o); if (!l.length && !o.rich && k.length && k[0].type === 'blk') return [B('quote', k[0].content![0].content, [...(k[0].content![1]?.content || []), ...k.slice(1)], ca)]; return [blkI('quote', l, k, ca)] }
+      case 'callout': { const k = blocksOf(n.kids, o); const f = k[0]?.type === 'blk' && k[0].attrs!.t === 'p' ? k.shift()! : null; return [B('callout', f?.content?.[0]?.content || [], [...(f?.content?.[1]?.content || []), ...k], { icon: n.at.icon ? namedIcon(n.at.icon) : '💡', c: namedColor(n.at.color) })] }
       case 'aside': { const { icon, rest } = aside(n); const k = blocksOf(rest, o); const f = k[0]?.type === 'blk' && k[0].attrs!.t === 'p' ? k.shift()! : null; return [B('callout', f?.content?.[0]?.content || [], [...(f?.content?.[1]?.content || []), ...k], { icon, c: color || 'gray_background' })] }
       case 'ul': case 'ol': case 'menu': return listOf(n)
       case 'li': return listOf({ tag: 'ul', at: {}, kids: [n] })
@@ -292,7 +343,8 @@ export function blocksOf(nodes: HNode[], o: HtmlOpts = {}): J[] {
         const size = parseFloat(/font-size:\s*([\d.]+)em/.exec(s?.at.style || '')?.[1] || '0')
         const h = s?.kids.find((k) => isEl(k) && /^h[1-4]$/.test(k.tag)) as HEl | undefined
         const t: TextType = h ? (h.tag as TextType) : size >= 1.8 ? 'h1' : size >= 1.45 ? 'h2' : size >= 1.2 ? 'h3' : size > 1 ? 'h4' : 'toggle'
-        return [blkI(t, inlineOf(s ? s.kids : [], o), blocksOf(rest, o), { ...ca, ...(t !== 'toggle' ? { tog: true } : {}) })]
+        const c = namedColor(n.at.color)
+        return [blkI(t, inlineOf(s ? s.kids : [], o), blocksOf(rest, o), { ...ca, ...(c ? { c } : {}), ...(t !== 'toggle' ? { tog: true } : {}) })]
       }
       case 'pre': {
         const c = byTag(n, 'code')
@@ -303,11 +355,27 @@ export function blocksOf(nodes: HNode[], o: HtmlOpts = {}): J[] {
       case 'hr': return [N('divider')]
       case 'img': return n.at.src ? [mediaFrom(n.at.src, o, { k: 'image', alt: n.at.alt || '', w: px(n) })] : []
       case 'video': case 'audio': { const s = n.at.src || byTag(n, 'source')?.at.src; return s ? [mediaFrom(s, o, { k: n.tag })] : [] }
+      case 'embed': return n.at.src && /^https?:/.test(n.at.src) ? [N('embed', { url: n.at.src, kind: embedKind(n.at.src) })] : []
+      case 'bookmark': { const u = n.at.url || byTag(n, 'a')?.at.href || ''; return /^https?:/.test(u) ? [N('bookmark', { url: u, title: textOf(n).trim() || u })] : [] }
+      case 'file': case 'pdf': { const u = n.at.src || n.at.url || byTag(n, 'a')?.at.href || ''; const t = textOf(n).trim(); return u ? [mediaFrom(u, o, { k: n.tag, ...(t ? { name: t } : {}) })] : [] }
+      case 'toc': case 'table_of_contents': return [N('toc')]
+      case 'breadcrumbs': return [N('crumbs')]
+      case 'page': case 'database': { const pg = o.page?.(n.at.url || ''); return !pg ? (textOf(n).trim() ? [blkI('p', inlineOf(n.kids, o))] : []) : n.tag === 'page' ? [N('page', { pid: pg.id, link: !pg.child })] : [N('db', { db: pg.id, link: !pg.child })] }
+      case 'block': { const was = n.at.id ? o.hold?.(n.at.id) : null; return was ? [was] : blocksOf(n.kids, o) }
+      case 'columns': {
+        const cs = n.kids.filter((k): k is HEl => isEl(k) && k.tag === 'column')
+        if (cs.length < 2) return blocksOf(cs[0]?.kids || n.kids, o)
+        return [N('cols', {}, cs.map((c) => { const b = blocksOf(c.kids, o); return { type: 'col', attrs: { w: Math.min(20, Math.max(0.05, parseFloat(c.at.width) || 1)) }, content: b.length ? b : [B('p')] } }))]
+      }
       case 'iframe': return n.at.src && /^https?:/.test(n.at.src) ? [N('embed', { url: n.at.src, kind: embedKind(n.at.src) })] : []
       case 'table': return tableOf(n)
       case 'nav': return has(n, 'table_of_contents') ? [N('toc', { c: color })] : has(n, 'breadcrumbs') ? [N('crumbs')] : blocksOf(n.kids, o)
       case 'figure': return figure(n, color)
       case 'a': return has(n, 'bookmark') ? figure({ tag: 'figure', at: {}, kids: [n] }, color) : blocksOf(n.kids, o)
+      case 'tabs': {
+        const ts = n.kids.filter((k): k is HEl => isEl(k) && k.tag === 'tab')
+        return ts.length ? [N('tabs', {}, ts.map((t, i) => { const b = blocksOf(t.kids, o); return { type: 'tab', attrs: { label: t.at.title || t.at.label || `${i + 1}` }, content: b.length ? b : [B('p')] } }))] : blocksOf(n.kids, o)
+      }
       case 'div': case 'section': case 'article': case 'main': {
         if (has(n, 'column-list')) {
           const cs = n.kids.filter((k): k is HEl => isEl(k) && has(k, 'column'))
@@ -328,6 +396,11 @@ export function blocksOf(nodes: HNode[], o: HtmlOpts = {}): J[] {
     return n.kids.some((k) => isEl(k) && k.tag === 'table' && has(k, c))
   }
   function px(n: HEl): number | null { const m = /width:\s*([\d.]+)px/.exec(n.at.style || ''); return m ? Math.round(+m[1]) : null }
+  /** A paragraph that holds nothing but one of our own tags is that block. */
+  function alone(n: HEl): HEl | null {
+    const k = n.kids.filter((x) => (isEl(x) ? true : x.text.trim()))
+    return k.length === 1 && isEl(k[0]) && OWN.has(k[0].tag) ? k[0] : null
+  }
   function onlyLink(n: HEl): HEl | null {
     const k = n.kids.filter((x) => (isEl(x) ? !SKIP.has(x.tag) : x.text.trim()))
     return k.length === 1 && isEl(k[0]) && k[0].tag === 'a' ? k[0] : null
@@ -365,22 +438,25 @@ export function blocksOf(nodes: HNode[], o: HtmlOpts = {}): J[] {
       if (k.tag === 'ul' || k.tag === 'ol') { const sub = listOf(k); const l = res[res.length - 1]; if (l?.type === 'blk') { const kk = l.content!.find((x) => x.type === 'kids'); if (kk) kk.content!.push(...sub); else l.content!.push({ type: 'kids', content: sub }) } else res.push(...sub); continue }
       if (k.tag !== 'li') { res.push(...blocksOf([k], o)); continue }
       const color = notionColor(cls(k).find((c) => c.startsWith('block-color-')) || cls(n).find((c) => c.startsWith('block-color-')))
-      const ca = color ? { c: color } : {}
+      const ca: Record<string, any> = color ? { c: color } : {}
       if (toggle) { const d = k.kids.find((x) => isEl(x) && x.tag === 'details') as HEl; if (d) { res.push(...one(d).map((b) => ({ ...b, attrs: { ...b.attrs, ...ca } }))); continue } }
       const box = findEl({ ...k, kids: k.kids.filter((x) => !(isEl(x) && (x.tag === 'ul' || x.tag === 'ol'))) }, (e) => has(e, 'checkbox') || (e.tag === 'input' && e.at.type === 'checkbox'))
       const { line, rest } = split({ ...k, kids: k.kids.filter((x) => !(isEl(x) && has(x, 'checkbox'))) })
-      const xs = trimInline(inlineOf(line, o))
+      const got = trimInline(inlineOf(line, o))
+      const { xs, at } = o.rich ? tailOf(got) : { xs: got, at: {} }
+      Object.assign(ca, at)
       const kids = blocksOf(rest.flatMap((r) => (isEl(r) && r.tag === 'div' && has(r, 'indented') ? r.kids : [r])), o)
-      if (todo || box) {
-        const on = !!box && (has(box, 'checkbox-on') || box.at.checked != null)
+      const task = k.at['data-task']
+      if (todo || box || task != null) {
+        const on = task != null ? !!task : !!box && (has(box, 'checkbox-on') || box.at.checked != null)
         res.push(B('todo', xs, kids, { chk: on, ...ca }))
       } else if (n.tag === 'ol') {
         const st = num++ === 0 && +(n.at.start || 1) !== 1 ? { st: +n.at.start } : {}
         res.push(B('number', xs, kids, { ...ca, ...st }))
       } else {
         // Plain Markdown writes tasks as "[ ] text".
-        const f = xs[0]?.type === 'text' ? /^\[( |x|X)\]\s+/.exec(xs[0].text!) : null
-        if (f) { xs[0] = { ...xs[0], text: xs[0].text!.slice(f[0].length) }; res.push(B('todo', xs, kids, { chk: f[1] !== ' ' })) } else res.push(B('bullet', xs, kids, ca))
+        const f = !o.rich && xs[0]?.type === 'text' ? /^\[( |x|X)\](?:\s+|$)/.exec(xs[0].text!) : null
+        if (f) { xs[0] = { ...xs[0], text: xs[0].text!.slice(f[0].length) }; res.push(B('todo', trimInline(xs), kids, { chk: f[1] !== ' ', ...ca })) } else res.push(B('bullet', xs, kids, ca))
       }
     }
     return res
@@ -398,7 +474,9 @@ export function blocksOf(nodes: HNode[], o: HtmlOpts = {}): J[] {
       type: 'table_row',
       content: cellsOf(r).map((c) => {
         const paras = blocksOf(c.kids, o)
-        const lines = paras.length > 1 && paras.every((p) => p.type === 'blk') ? paras.flatMap(flatLines) : [{ type: 'line', content: trimInline(inlineOf(c.kids, o)) }]
+        let lines: J[] = paras.length > 1 && paras.every((p) => p.type === 'blk') ? paras.flatMap(flatLines) : [{ type: 'line', content: trimInline(inlineOf(c.kids, o)) }]
+        // Lines inside a cell are lines of their own here.
+        if (o.rich) lines = lines.flatMap((l) => l.content!.reduce<J[]>((r, x) => { if (x.type === 'br') r.push({ type: 'line', content: [] }); else r[r.length - 1].content!.push(x); return r }, [{ type: 'line', content: [] }]))
         const bg = notionColor(cls(c).concat(cls(r)).find((x) => x.startsWith('block-color-')))
         return { type: 'table_cell', attrs: { colspan: +(c.at.colspan || 1), rowspan: +(c.at.rowspan || 1), ...(bg ? { bg } : {}) }, content: lines }
       }),

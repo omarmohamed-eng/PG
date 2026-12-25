@@ -1,11 +1,15 @@
 // Routes for published pages, forms, exports, imports, other programs and AI.
-import type { Express, Request, Response } from 'express'
+import express, { type Express, type Request, type Response } from 'express'
 import { formRoutes } from './forms.ts'
 import { exportRoutes } from './export/index.ts'
 import { siteRoutes } from './site.ts'
 import './templates.ts'
 import { importBoot, importRoutes } from './import/jobs.ts'
 import { who } from './auth.ts'
+import { oauthRoutes, sweep } from './api/keys.ts'
+import { mcpRoutes } from './api/mcp.ts'
+import { restRoutes } from './api/rest.ts'
+import { onDaily } from './auto.ts'
 
 export interface Kit { wrap: (f: (req: Request, res: Response) => any) => any; own: any; json: any; originOf: (r: any) => string }
 export function extra(app: Express, k: Kit) {
@@ -13,5 +17,10 @@ export function extra(app: Express, k: Kit) {
   importRoutes(app, k, who)
   exportRoutes(app, k)
   siteRoutes(app, k)
+  const form = [express.json({ limit: '100kb' }), express.urlencoded({ extended: false, limit: '100kb' })]
+  oauthRoutes(app, k.originOf, form)
+  mcpRoutes(app, k.originOf, express.json({ limit: '4mb' }))
+  restRoutes(app, k.originOf, express.json({ limit: '8mb' }))
+  onDaily(sweep)
   importBoot()
 }

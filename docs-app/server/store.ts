@@ -7,7 +7,7 @@ export type Role = 'owner' | 'admin' | 'member' | 'guest'
 export interface URec extends User { pass: string | null; prefs: any; ct: number; seen: number | null; off: number }
 export interface Ws { id: string; name: string; icon: Icon; settings: WsSettings; ct: number }
 export interface WsSettings {
-  noPublic?: boolean; noGuests?: boolean; noExport?: boolean; noCopyOut?: boolean; membersInvite?: boolean
+  noPublic?: boolean; noGuests?: boolean; noExport?: boolean; noCopyOut?: boolean; membersInvite?: boolean; noApi?: boolean
   domains?: string[]; home?: string; lang?: string; ai?: { key?: string; model?: string; on?: boolean }
   smtp?: { host: string; port: number; user?: string; pass?: string; from: string }
   trashDays?: number; sso?: { on?: boolean; issuer?: string; id?: string; secret?: string }; site?: { home?: string; name?: string }

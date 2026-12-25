@@ -232,7 +232,10 @@ export function daily(now = Date.now()) {
   run('DELETE FROM sessions WHERE seen<?', now - 90 * 864e5)
   run('DELETE FROM auto_runs WHERE ct<?', now - 90 * 864e5)
   run('DELETE FROM reminders WHERE done<?', now - 30 * 864e5)
+  for (const f of also) f()
 }
+const also: (() => void)[] = []
+export const onDaily = (f: () => void) => { also.push(f) }
 import { wss } from './store.ts'
 const wsDays = (ws: string) => wss.get(ws)?.settings.trashDays
 

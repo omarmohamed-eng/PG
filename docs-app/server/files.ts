@@ -8,6 +8,7 @@ import { Transform } from 'node:stream'
 import { all, FILES, get, newId, run } from './db.ts'
 import { can, Deny, levelFor, roleIn, WEB } from './access.ts'
 import { chain, pages, type PRec } from './store.ts'
+import { fileLinkOk } from './api/shape.ts'
 
 const MAX = +(process.env.MAX_FILE_MB || 512) * 1024 * 1024
 const MIME: Record<string, string> = {
@@ -97,7 +98,7 @@ export function cloneFile(id: string, o: { ws: string; page: string | null; uid:
 }
 export function sendFile(req: Request, res: Response, uid: string | null) {
   const f = get('SELECT * FROM files WHERE id=?', String(req.params.id))
-  if (!mayFile(f, uid, req.headers.cookie) || !fs.existsSync(fileAt(f.id))) throw new Deny('not_found', 404)
+  if (!f || !(mayFile(f, uid, req.headers.cookie) || fileLinkOk(f.id, req.query.k)) || !fs.existsSync(fileAt(f.id))) throw new Deny('not_found', 404)
   const show = /^(image|video|audio)\//.test(f.mime) || f.mime === 'application/pdf' || f.mime === 'text/plain'
   res.setHeader('X-Content-Type-Options', 'nosniff')
   // A picture file can carry scripts; shown on its own it gets no rights at all.

@@ -5,6 +5,8 @@ export interface MdO {
   html?: boolean
   /** Every line end is a line break, the way Notion and Obsidian show text. */
   breaks?: boolean
+  /** Text written by toMd({rich}), with our own tags in it. */
+  rich?: boolean
   /** Where a [[link]] goes. */
   wiki?: (name: string) => string | null
 }
@@ -55,18 +57,44 @@ export function mdHtml(src: string, o: MdO = {}): string {
     st.pos += m[0].length
     return true
   })
+  // What a block's text ends with when it has a colour or a side: {color="blue" align="center"}.
+  if (o.rich) md.inline.ruler.before('escape', 'tail', (st, silent) => {
+    if (st.src[st.pos] !== '{') return false
+    const m = /^\{((?:\s*(?:color|align)="[\w-]*")+)\s*\}\s*$/.exec(st.src.slice(st.pos, st.pos + 120))
+    if (!m) return false
+    if (!silent) st.push('html_inline', '', 0).content = `<tail ${m[1].trim()}></tail>`
+    st.pos += m[0].length
+    return true
+  })
+  // "- [x] done": told apart here, where an escaped bracket can still be seen.
+  md.core.ruler.push('tasks', (st) => {
+    const ts = st.tokens
+    for (let i = 2; i < ts.length; i++) {
+      const m = ts[i].type === 'inline' && ts[i - 2].type === 'list_item_open' ? /^\[( |x|X)\](?:\s+|$)/.exec(ts[i].content) : null
+      const first = ts[i].children?.[0]
+      if (!m || first?.type !== 'text') continue
+      first.content = first.content.replace(/^\[( |x|X)\]\s*/, '')
+      ts[i - 2].attrSet('data-task', m[1] === ' ' ? '' : 'x')
+    }
+  })
   md.renderer.rules.tex = (t, i) => `<span data-math="${esc(t[i].content)}"></span>`
   md.renderer.rules.texblock = (t, i) => `<figure class="equation"><annotation>${esc(t[i].content)}</annotation></figure>\n`
-  return md.render(o.html ? airy(src) : src)
+  return md.render(o.rich ? airy(src, (s) => md.renderInline(s)) : o.html ? airy(src) : src)
 }
+const HOLDS = 'aside|details|div|section|figure', OURS = HOLDS + '|callout|columns|column|tabs|tab|block'
 /** Tags that hold Markdown inside need an empty line around them for it to be read. */
-function airy(src: string): string {
+function airy(src: string, line?: (s: string) => string): string {
   let fence = ''
+  const tag = new RegExp(`^\\s*</?(${line ? OURS : HOLDS})\\b[^>]*>\\s*$`, 'i')
   return src.split('\n').flatMap((l) => {
     const f = /^\s*(`{3,}|~{3,})/.exec(l)?.[1]
     if (f) { if (!fence) fence = f; else if (f[0] === fence[0] && f.length >= fence.length) fence = '' }
-    if (fence || !/^\s*<\/?(aside|details|div|section|figure)\b[^>]*>\s*$/i.test(l) && !/^\s*<summary>.*<\/summary>\s*$/i.test(l)) return [l]
-    return ['', l, '']
+    if (fence) return [l]
+    // <toc/> has no closing tag in HTML: what follows would end up inside it.
+    if (line) l = l.replace(/<(toc|table_of_contents|breadcrumbs|mention|page|database|bookmark|block|file|pdf|callout)\b([^<>]*?)\s*\/>/gi, '<$1$2></$1>')
+    const sum = /^(\s*)<summary>(.*)<\/summary>\s*$/i.exec(l)
+    if (!sum && !tag.test(l)) return [l]
+    return ['', sum && line ? `${sum[1]}<summary>${line(sum[2])}</summary>` : l, '']
   }).join('\n')
 }
 /** The settings some programs keep above a page, between two lines of dashes. */

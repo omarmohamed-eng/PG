@@ -11,6 +11,9 @@ export interface RenderO {
   date?: (d: any) => string
   user?: (id: string, text: string) => string
   heads?: J[]
+  /** Markdown that can be read back into the same blocks: what it has no sign for is written as small tags. */
+  rich?: boolean
+  tags?: boolean
 }
 export const HEX: Record<string, string> = { gray: '#7b746c', brown: '#93603f', orange: '#c4611c', yellow: '#a97a08', green: '#2f7f56', blue: '#2f6bc4', purple: '#7a4ebf', pink: '#b5407c', red: '#c2413a' }
 export const HEXB: Record<string, string> = { gray: '#f1efec', brown: '#f5ece5', orange: '#fcecdf', yellow: '#fbf2d8', green: '#e6f3ec', blue: '#e5eefb', purple: '#f0eafa', pink: '#fbe9f2', red: '#fce9e7' }
@@ -95,33 +98,84 @@ export function toHtml(bs: J[], o: RenderO = {}): string {
 export function headsOf(bs: J[]): J[] { const out: J[] = []; const w = (l: J[]) => l.forEach((b) => { if (b.type === 'blk' && /^h[1-4]$/.test(b.attrs!.t) && plain(lineOf(b)).trim()) out.push(b); if (b.content) w(b.content.flatMap((c) => (['kids', 'col', 'tab'].includes(c.type) ? c.content || [] : []))) }); w(bs); return out }
 
 /* ---------- Markdown ---------- */
-const mdEsc = (s: string) => s.replace(/([\\`*_[\]])/g, '\\$1').replace(/^(\s*)([#>+-]|\d+\.)(\s)/, '$1\\$2$3')
-export function inlineMd(xs: J[], o: RenderO = {}): string {
+const mdEsc = (s: string) => s.replace(/([\\`*_[\]])/g, '\\$1').replace(/^(\s*)([#>+-])(\s)/, '$1\\$2$3').replace(/^(\s*\d+)([.)])(\s)/, '$1\\$2$3')
+/** For text that will be read back: also what would turn into a tag, maths, a highlight or a struck word. */
+const richEsc = (s: string) => {
+  let t = mdEsc(s).replace(/^(\d+)([.)])$/, '$1\\$2').replace(/\{(?=(?:color|align)=")/g, '\\{').replace(/<(?=[a-z/!?])/gi, '\\<').replace(/&(?=#?\w+;)/g, '\\&')
+  if ((t.match(/\$/g)?.length || 0) > 1) t = t.replace(/\$/g, '\\$')
+  if ((t.match(/==/g)?.length || 0) > 1) t = t.replace(/==/g, '\\=\\=')
+  if ((t.match(/~~/g)?.length || 0) > 1) t = t.replace(/~~/g, '\\~\\~')
+  return t.replace(/^([-=|~]|#+$|\+$)(?!\s)/, '\\$1')
+}
+const tick = (s: string) => (s.includes('`') ? '`` ' + s + ' ``' : '`' + s + '`')
+const STRONG = new Set(['b', 'i', 's'])
+const strong = (x?: J) => !!x?.marks?.some((m) => STRONG.has(m.type))
+const EDGE = /[\p{P}\p{S}]/u
+/** Whether the stars around this piece would touch a letter in a way Markdown does not read as bold or slanted. */
+function tight(xs: J[], i: number): boolean {
+  const t = xs[i].text || '', p = xs[i - 1], n = xs[i + 1]
+  const before = p?.type === 'text' ? (p.text || '').slice(-1) : '', after = n?.type === 'text' ? (n.text || '')[0] || '' : ''
+  return (!!before && !/\s/.test(before + t[0]) && (strong(p) || EDGE.test(t[0]))) || (!!after && !/\s/.test(after + t.slice(-1)) && (strong(n) || EDGE.test(t.slice(-1))))
+}
+/** Text written with tags alone, for inside a table that Markdown cannot draw. */
+function inlineTags(xs: J[], o: RenderO): string {
   return xs.map((x) => {
+    if (x.type === 'br') return '<br>'
+    if (x.type === 'imath') return `<span data-math="${esc(x.attrs?.tex)}"></span>`
+    if (x.type === 'emoji' || x.type === 'mention') return inlineMd([x], { ...o, rich: true, tags: true })
+    if (x.type !== 'text' || x.marks?.some((m) => m.type === 'del')) return ''
+    let s = esc(x.text)
+    for (const m of x.marks || []) s = m.type === 'code' ? `<code>${s}</code>` : m.type === 'link' ? `<a href="${esc(safeLink(m.attrs?.href))}">${s}</a>` : m.type === 'fg' ? `<span color="${m.attrs?.c}">${s}</span>` : m.type === 'bg' ? `<span background="${m.attrs?.c}">${s}</span>` : ['b', 'i', 's', 'u'].includes(m.type) ? `<${m.type}>${s}</${m.type}>` : s
+    return s
+  }).join('')
+}
+export function inlineMd(xs: J[], o: RenderO = {}): string {
+  const rich = !!o.rich
+  return xs.map((x, i) => {
     if (x.type === 'br') return '  \n'
     if (x.type === 'imath') return `$${x.attrs?.tex}$`
-    if (x.type === 'emoji') return `:${x.attrs?.name}:`
-    if (x.type === 'mention') { const m = mention(x, o); return m.href ? `[${mdEsc(m.text)}](${m.href})` : m.text }
+    if (x.type === 'emoji') return rich ? `<img class="cemoji" src="${esc(o.file?.(x.attrs?.src) ?? x.attrs?.src)}" alt="${esc(x.attrs?.name)}">` : `:${x.attrs?.name}:`
+    if (x.type === 'mention') {
+      const m = mention(x, o), a = x.attrs || {}
+      if (rich && a.k === 'user') return `<mention user="${esc(a.id)}">${esc(m.text)}</mention>`
+      const d = typeof a.d === 'string' ? { s: a.d, e: '' } : a.d
+      if (rich && a.k === 'date' && d?.s) return `<mention date="${esc([d.s, d.e].filter(Boolean).join('/'))}"${d.rem ? ` remind="${esc(d.rem)}"` : ''}>${esc(m.text || d.s)}</mention>`
+      if (o.tags) return m.href ? `<a href="${esc(m.href)}">${esc(m.text)}</a>` : esc(m.text)
+      return m.href ? `[${mdEsc(m.text)}](${m.href})` : m.text
+    }
     if (x.type !== 'text') return ''
-    const ms = x.marks || []
-    if (ms.some((m) => m.type === 'del')) return ''
+    const ms = x.marks || [], on = (t: string) => ms.find((m) => m.type === t)
+    if (on('del')) return ''
     let s = x.text || ''
-    if (ms.some((m) => m.type === 'code')) s = '`' + s + '`'; else {
+    if (on('code')) s = rich ? tick(s) : '`' + s + '`'; else {
       // Spaces stay outside the marks, otherwise Markdown does not read them.
       const [, a, t, z] = /^(\s*)([\s\S]*?)(\s*)$/.exec(s)!
-      s = mdEsc(t)
-      if (s) { if (ms.some((m) => m.type === 'i')) s = `*${s}*`; if (ms.some((m) => m.type === 'b')) s = `**${s}**`; if (ms.some((m) => m.type === 's')) s = `~~${s}~~`; if (ms.some((m) => m.type === 'u')) s = `<u>${s}</u>` }
+      s = rich ? richEsc(t) : mdEsc(t)
+      const tags = rich && strong(x) && tight(xs, i)
+      if (s) { if (on('i')) s = tags ? `<i>${s}</i>` : `*${s}*`; if (on('b')) s = tags ? `<b>${s}</b>` : `**${s}**`; if (on('s')) s = tags ? `<s>${s}</s>` : `~~${s}~~`; if (on('u')) s = `<u>${s}</u>` }
       s = a + s + z
     }
-    const l = ms.find((m) => m.type === 'link')
+    if (rich) { const f = on('fg'), b = on('bg'); if (f) s = `<span color="${f.attrs?.c}">${s}</span>`; if (b) s = `<span background="${b.attrs?.c}">${s}</span>` }
+    const l = on('link')
     return l ? `[${s}](${l.attrs?.href})` : s
   }).join('')
 }
-export function toMd(bs: J[], o: RenderO = {}, pad = ''): string {
-  const out: string[] = []
-  let n = 0
-  let was = ''
-  const ind = (s: string, by: string) => s.split('\n').map((l) => (l ? by + l : l)).join('\n')
+const ind = (s: string, by: string) => s.split('\n').map((l) => (l ? by + l : l)).join('\n')
+/** What Markdown has no way to say about a block, after its text: {color="blue" align="center"}. */
+const tail = (a: Record<string, any>) => { const t = [a.c ? `color="${a.c}"` : '', a.al ? `align="${a.al}"` : ''].filter(Boolean).join(' '); return t ? ` {${t}}` : '' }
+/** Inside a quote an empty line still carries the sign, or the quote would end there. */
+const quoted = (s: string) => s.split('\n').map((l) => (l ? '> ' + l : '>')).join('\n')
+const iconName = (i: any) => { const c = calloutIcon(i); return !c ? 'none' : c.t === 'icon' ? c.v + (c.c ? ':' + c.c : '') : c.v }
+/** A block that text cannot hold stays as a mark with its id, so it comes back as it was. */
+const held = (b: J, type: string, inner: string) => `<block id="${esc(b.attrs?.id)}" type="${type}">${inner}</block>`
+const FENCE = (s: string) => '`'.repeat(Math.max(3, ...(s.match(/`{3,}/g) || []).map((x) => x.length + 1)))
+
+export interface MdPart { b: J; sep: string; s: string }
+/** Each block with its text and what goes between it and the one before. */
+export function mdParts(bs: J[], o: RenderO = {}): MdPart[] {
+  const out: MdPart[] = []
+  const rich = !!o.rich
+  let n = 0, was = '', any = false, wasList = false, again = false
   o.heads ||= headsOf(bs)
   for (const b of bs) {
     const a = b.attrs || {}
@@ -130,43 +184,78 @@ export function toMd(bs: J[], o: RenderO = {}, pad = ''): string {
       const t = a.t as string
       const text = inlineMd(lineOf(b), o)
       const ks = kidsOf(b)
-      list = LISTY.has(t)
+      const tagged = rich && (t === 'toggle' || t === 'callout' || (/^h[1-4]$/.test(t) && a.tog))
+      list = LISTY.has(t) && !tagged
+      again = rich && t === 'number' && a.st != null && was === 'number'
       n = t === 'number' ? (a.st != null ? +a.st : was === 'number' ? n + 1 : 1) : 0
-      const mark = t === 'bullet' || t === 'toggle' ? '- ' : t === 'number' ? `${n}. ` : t === 'todo' ? `- [${a.chk ? 'x' : ' '}] ` : ''
-      if (list) s = mark + text.replace(/\n/g, '\n' + ' '.repeat(mark.length > 3 ? 4 : mark.length))
-      else if (/^h[1-4]$/.test(t)) s = '#'.repeat(+t[1]) + ' ' + text
-      else if (t === 'quote') s = ind(text || ' ', '> ')
-      else if (t === 'callout') s = ind((iconText(a.icon) ? iconText(a.icon) + ' ' : '') + text, '> ')
-      else s = text
-      if (ks.length) { const k = toMd(ks, o); s += list ? '\n' + ind(k, '    ') : t === 'quote' || t === 'callout' ? '\n>\n' + ind(k, '> ') : '\n\n' + (t === 'p' ? ind(k, '    ') : k) }
+      if (tagged) {
+        const k = ks.length ? toMd(ks, o) + '\n\n' : ''
+        const line = t === 'callout' ? '' : inlineTags(lineOf(b), o)
+        s = t === 'callout' ? `<callout icon="${esc(iconName(a.icon))}"${a.c ? ` color="${a.c}"` : ''}>\n\n${text || k ? (text || '<br>') + '\n\n' : ''}${k}</callout>`
+          : `<details${a.c ? ` color="${a.c}"` : ''}>\n<summary>${t === 'toggle' ? line : `<${t}>${line}</${t}>`}</summary>\n\n${k}</details>`
+      } else {
+        const mark = t === 'bullet' || t === 'toggle' ? '- ' : t === 'number' ? `${n}. ` : t === 'todo' ? `- [${a.chk ? 'x' : ' '}] ` : ''
+        const end = rich && text ? tail(a) : ''
+        // The text under a list item starts where the item's own text does.
+        const pad = ' '.repeat(rich ? Math.max(4, t === 'number' ? mark.length : 0) : 4)
+        if (rich && !text && (ks.length || t === 'p')) s = mark + '<br>'
+        else if (list) s = mark + text.replace(/\n/g, '\n' + ' '.repeat(mark.length > 3 ? 4 : mark.length)) + end
+        else if (/^h[1-4]$/.test(t)) s = '#'.repeat(+t[1]) + ' ' + (rich ? text.replace(/ {2}\n/g, '<br>') : text) + end
+        else if (t === 'quote') s = quoted((text || ' ') + end)
+        else if (t === 'callout') s = quoted((iconText(a.icon) ? iconText(a.icon) + ' ' : '') + text)
+        else s = text + end
+        if (ks.length) {
+          const k = toMd(ks, o)
+          if (list) s += (rich && !(ks[0].type === 'blk' && LISTY.has(ks[0].attrs!.t) && ks[0].attrs!.t !== 'toggle') ? '\n\n' : '\n') + ind(k, pad)
+          else if (t === 'quote' || t === 'callout') s += '\n>\n' + quoted(k)
+          else s += rich ? `\n\n<div class="indented">\n\n${k}\n\n</div>` : '\n\n' + (t === 'p' ? ind(k, '    ') : k)
+        }
+      }
       was = t
     } else {
       was = b.type
+      const link = (id: string) => { const p = id ? o.page?.(id) : null; return p ? (p.href ? `[${rich ? mdEsc(p.title) : p.title}](${p.href})` : p.title) : '' }
+      const named = (tag: string, id: string) => { const p = id ? o.page?.(id) : null; return p ? `<${tag} url="${esc(p.href)}">${esc(p.title)}</${tag}>` : held(b, tag, '') }
       switch (b.type) {
-        case 'pre': s = '```' + (a.lang === 'plain' ? '' : a.lang) + '\n' + (b.content || []).map((x) => x.text || '').join('') + '\n```'; break
+        case 'pre': { const c = (b.content || []).map((x) => x.text || '').join(''), f = rich ? FENCE(c) : '```'; s = f + (a.lang === 'plain' ? '' : a.lang) + '\n' + c + '\n' + f; break }
         case 'divider': s = '---'; break
         case 'math': s = `$$\n${a.tex}\n$$`; break
-        case 'media': if (a.src) { const u = o.file?.(a.src) ?? a.src; s = a.k === 'image' ? `![${a.cap || a.alt || a.name || ''}](${u})` : `[${a.name || a.k}](${u})` } break
-        case 'bookmark': s = a.url ? `[${a.title || a.url}](${a.url})` : ''; break
-        case 'embed': s = a.url ? `[${a.cap || a.url}](${a.url})` : ''; break
-        case 'toc': s = o.heads.map((h) => '  '.repeat(+h.attrs!.t[1] - 1) + '- ' + plain(lineOf(h), o)).join('\n'); break
-        case 'page': { const p = a.pid ? o.page?.(a.pid) : null; s = p ? (p.href ? `[${p.title}](${p.href})` : p.title) : ''; break }
-        case 'db': { const h = o.db?.(a.db, b); const p = h == null && a.db ? o.page?.(a.db) : null; s = h ?? (p ? (p.href ? `[${p.title}](${p.href})` : p.title) : ''); break }
-        case 'synced': { const d = a.sid ? o.sync?.(a.sid) : null; s = d ? toMd(d.content || [], o) : ''; break }
-        case 'cols': s = (b.content || []).map((c) => toMd(c.content || [], o)).join('\n\n'); break
-        case 'tabs': s = (b.content || []).map((t) => `#### ${t.attrs?.label || ''}\n\n${toMd(t.content || [], o)}`).join('\n\n'); break
-        case 'table': { const rows = (b.content || []).map((r) => (r.content || []).map((c) => (c.content || []).map((l) => inlineMd(l.content || [], o)).join('<br>').replace(/\|/g, '\\|').replace(/\s*\n/g, '<br>'))); const w = Math.max(...rows.map((r) => r.length)); s = rows.map((r, i) => '| ' + Array.from({ length: w }, (_, k) => r[k] || ' ').join(' | ') + ' |' + (i ? '' : '\n|' + ' --- |'.repeat(w))).join('\n'); break }
-        case 'button': s = ''; break
+        case 'media': if (a.src) {
+          const u = o.file?.(a.src) ?? a.src
+          if (!rich) s = a.k === 'image' ? `![${a.cap || a.alt || a.name || ''}](${u})` : `[${a.name || a.k}](${u})`
+          else if (a.k !== 'image') s = held(b, a.k, `<a href="${esc(u)}">${esc(a.name || a.k)}</a>`)
+          else s = a.cap || a.w || a.al ? `<figure${a.al ? ` style="text-align:${a.al}"` : ''}><img src="${esc(u)}" alt="${esc(a.alt)}"${a.w ? ` style="width:${a.w}px"` : ''}>${a.cap ? `<figcaption>${esc(a.cap)}</figcaption>` : ''}</figure>` : `![${mdEsc(a.alt || '')}](${u})`
+        } break
+        case 'bookmark': s = !a.url ? '' : rich ? held(b, 'bookmark', `<a href="${esc(a.url)}">${esc(a.title || a.url)}</a>`) : `[${a.title || a.url}](${a.url})`; break
+        case 'embed': s = !a.url ? '' : rich ? held(b, 'embed', `<a href="${esc(a.url)}">${esc(a.cap || a.url)}</a>`) : `[${a.cap || a.url}](${a.url})`; break
+        case 'toc': s = rich ? '<toc></toc>' : o.heads.map((h) => '  '.repeat(+h.attrs!.t[1] - 1) + '- ' + plain(lineOf(h), o)).join('\n'); break
+        case 'crumbs': s = rich ? '<breadcrumbs></breadcrumbs>' : ''; break
+        case 'page': s = rich ? named('page', a.pid) : link(a.pid); break
+        case 'db': { const h = o.db?.(a.db, b); s = h ?? (rich ? named('database', a.db) : link(a.db)); if (rich && s && a.link) s = held(b, 'linked database', s); break }
+        case 'synced': { const d = a.sid ? o.sync?.(a.sid) : null; s = d ? toMd(d.content || [], { ...o, heads: undefined }) : ''; if (rich) s = held(b, 'synced', s ? `\n\n${s}\n\n` : ''); break }
+        case 'cols': s = rich ? `<columns>\n${(b.content || []).map((c) => `<column${+(c.attrs?.w || 1) !== 1 ? ` width="${c.attrs!.w}"` : ''}>\n\n${toMd(c.content || [], o)}\n\n</column>`).join('\n')}\n</columns>` : (b.content || []).map((c) => toMd(c.content || [], o)).join('\n\n'); break
+        case 'tabs': s = rich ? `<tabs>\n${(b.content || []).map((t) => `<tab title="${esc(t.attrs?.label)}">\n\n${toMd(t.content || [], o)}\n\n</tab>`).join('\n')}\n</tabs>` : (b.content || []).map((t) => `#### ${t.attrs?.label || ''}\n\n${toMd(t.content || [], o)}`).join('\n\n'); break
+        case 'table': {
+          const rows = b.content || []
+          if (rich && (!a.head || a.hcol || rows.some((r) => (r.content || []).some((c) => (c.attrs?.colspan || 1) > 1 || (c.attrs?.rowspan || 1) > 1 || c.attrs?.bg)))) {
+            s = '<table>\n' + rows.map((r, i) => '<tr>' + (r.content || []).map((c, k) => { const h = (a.head && !i) || (a.hcol && !k) ? 'th' : 'td', x = c.attrs || {}; return `<${h}${x.colspan > 1 ? ` colspan="${x.colspan}"` : ''}${x.rowspan > 1 ? ` rowspan="${x.rowspan}"` : ''}${x.bg ? ` class="block-color-${x.bg}"` : ''}>${(c.content || []).map((l) => inlineTags(l.content || [], o)).join('<br>')}</${h}>` }).join('') + '</tr>').join('\n') + '\n</table>'
+            break
+          }
+          const cells = rows.map((r) => (r.content || []).map((c) => (c.content || []).map((l) => inlineMd(l.content || [], o)).join('<br>').replace(/\|/g, '\\|').replace(/\s*\n/g, '<br>')))
+          const w = Math.max(...cells.map((r) => r.length))
+          s = cells.map((r, i) => '| ' + Array.from({ length: w }, (_, k) => r[k] || ' ').join(' | ') + ' |' + (i ? '' : '\n|' + ' --- |'.repeat(w))).join('\n')
+          break
+        }
+        case 'button': s = rich ? held(b, 'button', esc(a.label || '')) : ''; break
       }
     }
-    if (!s && b.type !== 'blk') continue
+    if (!s && b.type !== 'blk') { out.push({ b, sep: '', s: '' }); continue }
     // List items sit together; everything else gets a blank line between.
-    const prev = out.length ? out[out.length - 1] : null
-    if (prev != null) out.push(list && lastList ? '\n' : '\n\n')
-    out.push(s)
-    lastList = list
+    out.push({ b, sep: !any ? '' : again ? '\n\n<!-- -->\n\n' : list && wasList ? '\n' : '\n\n', s })
+    any = true
+    again = false
+    wasList = list
   }
-  lastList = false
-  return ind(out.join(''), pad)
+  return out
 }
-let lastList = false
+export const toMd = (bs: J[], o: RenderO = {}): string => mdParts(bs, o).map((p) => p.sep + p.s).join('')

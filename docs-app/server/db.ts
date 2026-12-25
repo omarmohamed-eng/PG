@@ -56,6 +56,12 @@ CREATE TABLE emojis(id TEXT PRIMARY KEY, ws TEXT, name TEXT, src TEXT, by TEXT, 
 CREATE TABLE jobs(id TEXT PRIMARY KEY, ws TEXT, user TEXT, kind TEXT, state TEXT, data TEXT, ct INTEGER, et INTEGER);
 CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT);
 CREATE VIRTUAL TABLE fts USING fts5(id UNINDEXED, title, body, tokenize='unicode61 remove_diacritics 2');
+`, `
+ALTER TABLE tokens ADD COLUMN client TEXT;
+CREATE TABLE apps(id TEXT PRIMARY KEY, name TEXT, uris TEXT NOT NULL, site TEXT, logo TEXT, ct INTEGER, used INTEGER);
+CREATE TABLE app_keys(hash TEXT PRIMARY KEY, token TEXT NOT NULL, kind TEXT NOT NULL, until INTEGER NOT NULL, spent INTEGER, ct INTEGER);
+CREATE INDEX app_keys_token ON app_keys(token);
+ALTER TABLE audit ADD COLUMN via TEXT;
 `]
 const ver = () => (sql.prepare('PRAGMA user_version').get() as any).user_version as number
 for (let v = ver(); v < MIGRATIONS.length; v++) {

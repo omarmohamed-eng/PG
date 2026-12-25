@@ -21,7 +21,7 @@ class Who {
 const e = (v: string) => ({ t: 'emoji', v })
 const day = (n: number, h = '') => { const d = new Date(Date.now() + n * 864e5); return d.toISOString().slice(0, 10) + (h ? 'T' + h : '') }
 const at = (id: string, text: string): J => ({ type: 'mention', attrs: { k: 'user', id, text } })
-const on = (d: string): J => ({ type: 'mention', attrs: { k: 'date', id: null, text: '', d } })
+const on = (s: string): J => ({ type: 'mention', attrs: { k: 'date', id: null, text: '', d: { s } } })
 const panel = { c: 'gray_background', icon: 'none' }
 const link = (id: string): J => ({ type: 'mention', attrs: { k: 'page', id, text: '' } })
 

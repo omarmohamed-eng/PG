@@ -32,7 +32,7 @@ const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
-  if (!req.path.startsWith('/f/')) { res.setHeader('Content-Security-Policy', CSP + (req.path.startsWith('/s/') || req.path.startsWith('/form/') ? '' : "; frame-ancestors 'self'")); if (!req.path.startsWith('/s/') && !req.path.startsWith('/form/')) res.setHeader('X-Frame-Options', 'SAMEORIGIN') }
+  if (!req.path.startsWith('/f/')) { res.setHeader('Content-Security-Policy', CSP + (req.path.startsWith('/s/') || req.path.startsWith('/form/') ? '' : `; frame-ancestors ${req.path.startsWith('/oauth/') ? "'none'" : "'self'"}`)); if (!req.path.startsWith('/s/') && !req.path.startsWith('/form/')) res.setHeader('X-Frame-Options', req.path.startsWith('/oauth/') ? 'DENY' : 'SAMEORIGIN') }
   if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000')
   next()
 })

@@ -1,12 +1,15 @@
 // The list of things the browser can ask for, and small checks on what it sends.
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
-import { lookup } from 'node:dns/promises'
-import { isIP } from 'node:net'
+import { lookup } from 'node:dns'
+import http from 'node:http'
+import https from 'node:https'
+import { isIP, type LookupFunction } from 'node:net'
+import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib'
 import { run } from './db.ts'
 import { Deny } from './access.ts'
 
-export interface Ctx { uid: string; ip: string; ua: string; /** Set when the call comes from the public API, an automation or a public form. */ via?: 'api' | 'auto' | 'form'; origin: string; /** A mark for someone reading a published page, new every day. */ visitor?: string }
+export interface Ctx { uid: string; ip: string; ua: string; /** Set when the call comes from the public API, an automation or a public form. */ via?: 'api' | 'auto' | 'form'; /** The program that asked, such as Claude, for the activity log. */ app?: string; origin: string; /** A mark for someone reading a published page, new every day. */ visitor?: string }
 export const methods: Record<string, (c: Ctx, a: any) => any> = {}
 export const def = (m: Record<string, (c: Ctx, a: any) => any>) => { Object.assign(methods, m) }
 
@@ -18,8 +21,8 @@ export const obj = (v: any, max = 200000): any => { if (!v || typeof v !== 'obje
 export const arr = (v: any, max = 1000): any[] => { if (!Array.isArray(v)) return bad('need_list'); if (v.length > max) return bad('too_many'); return v }
 export const email = (v: any): string => { const s = str(v, 200, 'email').trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) return bad('bad_email'); return s }
 
-export function audit(c: { uid: string | null; ip?: string }, ws: string | null, kind: string, page: string | null = null, data: any = null) {
-  run('INSERT INTO audit(ws,user,kind,page,data,ip,ct) VALUES(?,?,?,?,?,?,?)', ws, c.uid, kind, page, data == null ? null : JSON.stringify(data), c.ip || null, Date.now())
+export function audit(c: { uid: string | null; ip?: string; app?: string }, ws: string | null, kind: string, page: string | null = null, data: any = null) {
+  run('INSERT INTO audit(ws,user,kind,page,data,ip,ct,via) VALUES(?,?,?,?,?,?,?,?)', ws, c.uid, kind, page, data == null ? null : JSON.stringify(data), c.ip || null, Date.now(), c.app || null)
 }
 
 /* ---------- passwords and secrets ---------- */
@@ -54,24 +57,61 @@ export function privateIp(ip: string): boolean {
   const [a, b] = ip.split('.').map(Number)
   return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19))
 }
+/** Looks a name up and refuses it when it leads into our own network. The connection then goes to the very address that was checked. */
+const outside: LookupFunction = (host, opts, done) => {
+  lookup(host, { ...opts, all: true }, (err, list) => {
+    if (err) return done(err, '', 4)
+    if (!list.length || list.some((x) => privateIp(x.address))) return done(Object.assign(new Error('blocked_address'), { code: 'blocked_address' }), '', 4)
+    if (opts.all) (done as any)(null, list); else done(null, list[0].address, list[0].family)
+  })
+}
+type Got = { status: number; headers: Headers; body: Buffer; url: string }
+function once(u: URL, o: { method?: string; headers: Record<string, string>; body?: any; max: number; hard: boolean; ms: number }, safe: boolean): Promise<Got> {
+  return new Promise((ok, no) => {
+    const r = (u.protocol === 'https:' ? https : http).request(u, { method: o.method || 'GET', headers: { 'accept-encoding': 'gzip, br', ...o.headers }, signal: AbortSignal.timeout(o.ms), ...(safe ? { lookup: outside } : {}) }, (res) => {
+      const headers = new Headers()
+      for (const [k, v] of Object.entries(res.headers)) if (v != null) for (const x of [v].flat()) headers.append(k, x)
+      const chunks: Buffer[] = []
+      let n = 0
+      const end = () => {
+        let body = Buffer.concat(chunks)
+        const how = headers.get('content-encoding') || ''
+        const cap = { maxOutputLength: o.max * 4 }
+        try { if (body.length) body = /gzip/.test(how) ? gunzipSync(body, cap) : /br/.test(how) ? brotliDecompressSync(body, cap) : /deflate/.test(how) ? inflateSync(body, cap) : body } catch (e) { if (o.hard) return no(e) }
+        ok({ status: res.statusCode || 0, headers, body, url: u.href })
+      }
+      res.on('data', (c: Buffer) => { n += c.length; if (n > o.max) { if (o.hard) { res.destroy(); no(new Deny('too_big', 400)) } else { res.destroy(); end() } return } chunks.push(c) })
+      res.on('end', end)
+      res.on('error', no)
+    })
+    r.on('error', (e: any) => no(e.code === 'blocked_address' ? new Deny('blocked_address', 400) : e.code === 'ENOTFOUND' ? new Deny('no_such_address', 400) : e))
+    r.end(o.body == null ? undefined : typeof o.body === 'string' || Buffer.isBuffer(o.body) ? o.body : String(o.body))
+  })
+}
 /** Fetch for addresses people type in. Refuses our own network, follows few redirects, and stops at a size. */
-export async function safeFetch(url: string, o: { method?: string; headers?: Record<string, string>; body?: any; max?: number; ms?: number; hops?: number } = {}): Promise<{ status: number; headers: Headers; body: Buffer; url: string }> {
+export async function safeFetch(url: string, o: { method?: string; headers?: Record<string, string>; body?: any; max?: number; ms?: number; hops?: number } = {}): Promise<Got> {
   let u = new URL(url)
+  const free = !!process.env.ALLOW_LOCAL_FETCH
   for (let hop = 0; ; hop++) {
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return bad('bad_url')
     const host = u.hostname.replace(/^\[|\]$/g, '')
-    if (!process.env.ALLOW_LOCAL_FETCH) {
-      const ips = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => [])).map((x) => x.address)
+    if (!free && ((isIP(host) && privateIp(host)) || /^localhost$|\.local$|\.internal$/i.test(host))) return bad('blocked_address')
+    const headers = { 'user-agent': 'Mozilla/5.0 (compatible; DocsBot/1.0)', ...o.headers }
+    let r: Got
+    if (process.env.HTTPS_PROXY && process.env.NODE_USE_ENV_PROXY && !free) {
       // Behind an outgoing proxy, names may only resolve there; the proxy then decides.
-      if (!ips.length && !process.env.HTTPS_PROXY) return bad('no_such_address')
-      if (ips.some(privateIp) || /^localhost$|\.local$|\.internal$/i.test(host)) return bad('blocked_address')
+      const f = await fetch(u, { method: o.method || 'GET', headers, body: o.body, redirect: 'manual', signal: AbortSignal.timeout(o.ms || 15000) })
+      const body = Buffer.from(await f.arrayBuffer())
+      if (o.max && body.length > o.max) return bad('too_big')
+      r = { status: f.status, headers: f.headers, body, url: u.href }
+    } else r = await once(u, { method: o.method, headers, body: o.body, max: o.max || 5e6, hard: !!o.max, ms: o.ms || 15000 }, !free)
+    if ([301, 302, 303, 307, 308].includes(r.status) && r.headers.get('location') && hop < (o.hops ?? 5)) {
+      const to = new URL(r.headers.get('location')!, u)
+      // Keys are meant for the address they were given for, not for wherever it points to.
+      if (to.host !== u.host) o = { ...o, headers: Object.fromEntries(Object.entries(o.headers || {}).filter(([k]) => !/^(authorization|cookie|x-api-key)$/i.test(k))) }
+      u = to
+      continue
     }
-    const r = await fetch(u, { method: o.method || 'GET', headers: { 'user-agent': 'Mozilla/5.0 (compatible; DocsBot/1.0)', ...o.headers }, body: o.body, redirect: 'manual', signal: AbortSignal.timeout(o.ms || 15000) })
-    if ([301, 302, 303, 307, 308].includes(r.status) && r.headers.get('location') && hop < (o.hops ?? 5)) { u = new URL(r.headers.get('location')!, u); continue }
-    const max = o.max || 5e6
-    const chunks: Uint8Array[] = []
-    let n = 0
-    if (r.body) for await (const c of r.body as any) { n += c.length; if (n > max) { if (o.max) return bad('too_big'); break } chunks.push(c) }
-    return { status: r.status, headers: r.headers, body: Buffer.concat(chunks), url: u.href }
+    return r
   }
 }
