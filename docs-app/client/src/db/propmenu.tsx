@@ -10,12 +10,16 @@ import { env, loadDb, refOf, S, tryIt, useT } from '../store.ts'
 import { L, lang } from '../i18n.ts'
 import { ask, cx, Face, Ib, Menu, menu, people, pop, Seg, Sw, Tag, type Anchor, type Item } from '../ui.tsx'
 import { cname, PagePick, pickIcon } from '../pickers.tsx'
+import { aiOn } from '../aistore.ts'
 import { addOpt, addProp, dropProp, setProp, titleOf, toggleShown, type Vw } from './core.tsx'
 import { dragOpt, Num, optPop } from './cells.tsx'
 import { addQuick, addSort, kindFor } from './filter.tsx'
 import { aggName, PropIcon, TypeIcon, typeName, typeRow, TYPES } from './types.tsx'
 
 type Host = { db: string; x?: Vw }
+const AI_TYPES = new Set<PropType>(['text', 'select', 'multi', 'status', 'number', 'checkbox', 'date', 'url', 'email', 'phone'])
+/** Columns that come with something for the assistant to write. */
+const AI_NEW: [string, PropType, string, string, string, string][] = [['summary', 'text', 'ملخص', 'Summary', 'سطر أو اتنين عن كل صف', 'A line or two about each row'], ['keywords', 'multi', 'كلمات مهمة', 'Keywords', 'أهم المواضيع في كل صف', 'The main subjects of each row'], ['translate', 'text', 'ترجمة', 'Translation', 'العنوان والكلام بلغة تانية', 'The title and text in another language'], ['custom', 'text', 'طلب خاص', 'Your own request', 'اكتب إنت عايز إيه من كل صف', 'Say what you want from each row']]
 const propOf = (db: string, id: string) => S.dbs.get(db)?.db.props.find((p) => p.id === id)
 /** Types whose value can turn into another type and keep its meaning. */
 const TURN: PropType[] = ['text', 'number', 'select', 'multi', 'status', 'date', 'person', 'files', 'checkbox', 'url', 'email', 'phone', 'formula', 'relation', 'rollup', 'button', 'uid', 'place', 'created_time', 'created_by', 'edited_time', 'edited_by']
@@ -43,7 +47,7 @@ function ColMenu({ x, id, close, el }: { x: Vw; id: string; close: () => void; e
     ...(x.mayDb ? [
       ...(p.type === 'formula' ? [{ text: L('عدّل المعادلة', 'Edit formula'), icon: <SquareFunction />, f: later((e) => import('./formula.tsx').then((m) => m.formulaPop(e, x.db, p))) } as Item] : []),
       ...(!title ? [{ text: L('إعدادات العمود', 'Edit property'), icon: <Settings2 />, f: later((e) => editProp(e, x, id)) } as Item, turnItem(x, p)] : []),
-      ...(S.ws.settings?.aiOn && ['text', 'select', 'multi', 'status', 'number'].includes(p.type) ? [aiItem(x, p)] : []), { sep: true } as Item] : []),
+      ...(aiOn() && AI_TYPES.has(p.type) ? [{ text: L('مليه بالذكاء الاصطناعي', 'AI autofill'), icon: <Sparkles />, on: !!p.ai, f: later((e) => import('./aifill.tsx').then((m) => m.fillPop(e, x.db, id))) } as Item] : []), { sep: true } as Item] : []),
     ...(sortable ? [
       { text: L('فلتر', 'Filter'), icon: <ListFilter />, f: later((e) => addQuick(x, e, p)) },
       { text: L('ترتيب تصاعدي', 'Sort ascending'), icon: <ArrowUp />, on: cfg.sorts?.some((s) => s.p === id && s.d === 'asc'), f: () => addSort(x, id, 'asc') },
@@ -89,8 +93,8 @@ function Turn({ h, p }: { h: Host; p: Prop }) {
 
 /* ---------- settings of a column ---------- */
 export function editProp(a: Anchor, h: Host, id: string, start = false) { pop(a, (close) => <PropPanel h={{ db: h.db, x: h.x }} id={id} close={close} start={start} />, { w: 300, cls: 'ppanel' }) }
-const Line = ({ t, children, tip }: { t: ReactNode; children?: ReactNode; tip?: string }) => <div className="pl" data-tip={tip}><span>{t}</span><div>{children}</div></div>
-const Pick = ({ now, set, list }: { now: string; set: (v: string) => void; list: [string, string][] }) => <select className="sel" value={now} onChange={(e) => set(e.target.value)}>{list.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
+export const Line = ({ t, children, tip }: { t: ReactNode; children?: ReactNode; tip?: string }) => <div className="pl" data-tip={tip}><span>{t}</span><div>{children}</div></div>
+export const Pick = ({ now, set, list }: { now: string; set: (v: string) => void; list: [string, string][] }) => <select className="sel" value={now} onChange={(e) => set(e.target.value)}>{list.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
 export function PropPanel({ h, id, close, start }: { h: Host; id: string; close: () => void; start?: boolean }) {
   useT('db:' + h.db)
   const p = propOf(h.db, id), d = S.dbs.get(h.db)
@@ -176,25 +180,13 @@ function Access({ h, id }: { h: Host; id: string }) {
   const box = (k: 'view' | 'edit', t: string) => { const l = a[k]; return <section><Line t={t}><Pick now={l ? 'some' : 'all'} set={(v) => put(k, v === 'all' ? undefined : [S.me.id])} list={[['all', L('كل اللي يفتح الجدول', 'Everyone with access')], ['some', L('ناس محددة', 'Specific people')]]} /></Line>{l && <div className="chipsx">{l.map((q) => <span key={q} className="chipx">{q.startsWith('g:') ? S.groups.find((g: any) => g.id === q.slice(2))?.name : <><Face id={q} s={18} tip={false} />{S.people.get(q)?.name}</>}<button aria-label={L('شيل', 'Remove')} onClick={() => put(k, l.filter((x) => x !== q))}>×</button></span>)}<button className="btn sm ghost" onClick={(e) => menu(e.currentTarget, [...S.groups.map((g: any): Item => ({ id: g.id, text: g.name, icon: <Layers />, on: l.includes('g:' + g.id), f: () => put(k, [...new Set([...l, 'g:' + g.id])]) })), ...people().map((u): Item => ({ id: u.id, text: u.name, icon: <Face p={u} s={20} tip={false} />, on: l.includes(u.id), f: () => put(k, [...new Set([...l, u.id])]) }))], { search: true, w: 240 })}><Plus size={14} />{L('ضيف', 'Add')}</button></div>}</section> }
   return <div className="pp">{box('view', L('يشوفه', 'Can see'))}{box('edit', L('يعدله', 'Can edit'))}<p className="dim note">{L('اللي معاه صلاحية كاملة على الجدول بيشوف ويعدل كل الأعمدة.', 'People with full access always see and edit every column.')}</p></div>
 }
-const AI_KINDS: [string, string, string, string, string][] = [['summary', 'ملخص', 'Summary', 'سطر أو اتنين عن الصفحة', 'One or two lines about the page'], ['keywords', 'كلمات مهمة', 'Key info', 'أهم النقط اللي في الصفحة', 'The main points of the page'], ['translate', 'ترجمة', 'Translate', 'ترجمة عمود للغة تانية', 'The page title in another language'], ['custom', 'طلب خاص', 'Custom', 'اكتب إنت عايز إيه من كل صفحة', 'Say what you want from each page']]
-const aiItem = (h: Host, p: Prop): Item => ({ text: L('مليه بالذكاء الاصطناعي', 'AI autofill'), icon: <Sparkles />, on: !!p.ai, sub: () => <AiSets h={h} id={p.id} />, subW: 300 })
-function AiSets({ h, id }: { h: Host; id: string }) {
-  useT('db:' + h.db)
-  const p = propOf(h.db, id)!, a = p.ai
-  const put = (o: any) => setProp(h.db, id, { ai: o as Prop['ai'] })
-  return <div className="pp"><div className="menu"><div className="mlist">{AI_KINDS.map(([k, ar, en, da, de]) => <div key={k} className={cx('mi tall', a?.kind === k && 'at')} onClick={() => put({ ...(a || {}), kind: k })}><span className="mic"><Sparkles /></span><span className="mtx"><span>{L(ar, en)}</span><small>{L(da, de)}</small></span></div>)}</div></div>
-    {a?.kind === 'custom' && <textarea className="inp" rows={3} dir="auto" defaultValue={a.prompt || ''} placeholder={L('مثلا: قول المنتج المناسب لكل عميل في كلمتين', 'For example: name the best product for each customer in two words')} onKeyDown={(e) => e.key !== 'Escape' && e.stopPropagation()} onBlur={(e) => put({ ...a, prompt: e.target.value })} />}
-    {a?.kind === 'translate' && <Line t={L('اللغة', 'Language')}><Pick now={a.lang || 'en'} set={(v) => put({ ...a, lang: v })} list={[['ar', 'العربية'], ['en', 'English'], ['fr', 'Français'], ['ur', 'اردو'], ['tl', 'Filipino']]} /></Line>}
-    {a && <><Line t={L('حدثه لوحده لما الصفحة تتغير', 'Update when the page changes')}><Sw on={!!a.auto} set={(v) => put({ ...a, auto: v })} /></Line><div className="row"><button className="btn sm main sp" onClick={() => { tryIt(call('ai.fill', { db: h.db, prop: id })) }}>{L('املا الكل دلوقتي', 'Fill all now')}</button><button className="btn sm ghost red" onClick={() => put(null)}>{L('وقفه', 'Turn off')}</button></div></>}</div>
-}
-
 /* ---------- a new column ---------- */
 export interface NewP { after?: string; left?: boolean; anchor?: (id: string) => Element | null; done?: (p: Prop) => void; only?: PropType[] }
 export function newProp(a: Anchor, x: Pick<Vw, 'db' | 'v' | 'props'>, o: NewP = {}) { pop(a, (close) => <NewProp x={x} o={o} close={close} el={a} />, { w: 286 }) }
 function NewProp({ x, o, close, el }: { x: Pick<Vw, 'db' | 'v' | 'props'>; o: NewP; close: () => void; el: Anchor }) {
   const [name, setName] = useState('')
   const [rel, setRel] = useState(false)
-  const make = async (type: PropType, more: any = {}) => {
+  const make = async (type: PropType, more: any = {}, ai?: string) => {
     close()
     const p = await addProp(x, type, { name: name.trim() || undefined, after: o.after, left: o.left, ...more })
     if (!p) return
@@ -203,11 +195,11 @@ function NewProp({ x, o, close, el }: { x: Pick<Vw, 'db' | 'v' | 'props'>; o: Ne
     setTimeout(() => {
       const at = o.anchor?.(p.id) || document.querySelector(`[data-vw="${x.v?.id}"] [data-col="${p.id}"]`) || (el instanceof Element && el.isConnected ? el : null)
       at?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-      if (type === 'formula') import('./formula.tsx').then((m) => m.formulaPop(at, x.db, p)); else editProp(at, { db: x.db }, p.id, !name.trim())
+      if (ai) import('./aifill.tsx').then((m) => m.fillPop(at, x.db, p.id, ai as 'custom')); else if (type === 'formula') import('./formula.tsx').then((m) => m.formulaPop(at, x.db, p)); else editProp(at, { db: x.db }, p.id, !name.trim())
     }, 80)
   }
   if (rel) return <RelNew h={{ db: x.db }} title={name} done={(r) => make('relation', { name: name.trim() || r.title, prop: { relation: { db: r.db, ...(r.limit ? { limit: 1 } : {}) } }, two: r.two, backName: r.name })} />
-  return <Menu close={close} search={L('ابحث عن نوع', 'Search types')} top={<div className="phd"><input className="inp sm" dir="auto" autoFocus value={name} placeholder={L('اسم العمود', 'Property name')} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); make('text') } if (e.key !== 'Escape' && !e.key.startsWith('Arrow')) e.stopPropagation() }} /></div>} items={[{ head: L('النوع', 'Type') }, ...TYPES.filter(([t]) => !o.only || o.only.includes(t as PropType)).map(([t, ar, en]): Item => ({ id: t, ...typeRow(t), find: ar + ' ' + en, keep: t === 'relation', f: () => (t === 'relation' ? setRel(true) : make(t)) }))]} />
+  return <Menu close={close} search={L('ابحث عن نوع', 'Search types')} top={<div className="phd"><input className="inp sm" dir="auto" autoFocus value={name} placeholder={L('اسم العمود', 'Property name')} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); make('text') } if (e.key !== 'Escape' && !e.key.startsWith('Arrow')) e.stopPropagation() }} /></div>} items={[{ head: L('النوع', 'Type') }, ...TYPES.filter(([t]) => !o.only || o.only.includes(t as PropType)).map(([t, ar, en]): Item => ({ id: t, ...typeRow(t), find: ar + ' ' + en, keep: t === 'relation', f: () => (t === 'relation' ? setRel(true) : make(t)) })), ...(aiOn() && !o.only ? [{ head: L('بيتملا بالذكاء الاصطناعي', 'Filled by AI') } as Item, ...AI_NEW.map(([k, t, ar, en, da, de]): Item => ({ id: 'ai:' + k, text: L(ar, en), desc: L(da, de), icon: <Sparkles />, find: ar + ' ' + en + ' ai ذكاء', f: () => make(t, { name: name.trim() || L(ar, en) }, k) }))] : [])]} />
 }
 /** Which database to link to, how many pages, and whether it shows on both sides. */
 export function RelNew({ h, done, title }: { h: Host; done: (r: { db: string; title: string; limit: boolean; two: boolean; name: string }) => void; title?: string }) {

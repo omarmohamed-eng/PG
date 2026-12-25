@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { bulk, type AiChat, type AiPart, type AiRef, type AiTurn } from '../../shared/ai.ts'
 import { call } from './api.ts'
 import { bump, local, oops, S, setLocal, toast, useT } from './store.ts'
-import { L } from './i18n.ts'
+import { errText, L } from './i18n.ts'
 import { go } from './route.ts'
 import type { Ed } from './editor/ed.ts'
 
@@ -134,14 +134,38 @@ export function shutWriter() { const v = writer.v; writer.v = null; if (v && !v.
 export const writers = new Map<string, (at: number, add: string) => void>()
 
 /* ---------- columns that are being filled ---------- */
-export interface Fill { db: string; prop: string; of: number; done: number; bad: number; err?: string; end?: boolean }
+export interface Fill { db: string; prop: string; of: number; done: number; bad: number; none: number; err?: string; end?: boolean; row?: string; how?: 'ok' | 'none' | 'bad' }
 export const fills = new Map<string, Fill>()
+/** How the last fill of a column ended. */
+export const ends = new Map<string, Fill>()
+/** Columns whose window is open: it shows the end of a fill itself. */
 export const watched = new Set<string>()
+/** The cells that were asked for one at a time, as `column:row`. */
+export const cells = new Set<string>()
 function takeFill(m: Fill) {
-  const k = m.db + ':' + m.prop
-  if (m.end) fills.delete(k); else fills.set(k, m)
+  const k = m.db + ':' + m.prop, one = m.row ? m.prop + ':' + m.row : ''
+  if (m.end) { fills.delete(k); ends.set(k, m) } else fills.set(k, m)
+  if (one && cells.delete(one)) {
+    bump('aic:' + m.row)
+    if (m.how === 'none') toast(L('الصف مافيهوش المعلومة دي', 'The row does not say this'))
+    if (m.how === 'bad') toast(L('المساعد ماقدرش يكتب الخانة دي', 'The assistant could not write this cell'), { bad: true })
+    alone.set(k, (alone.get(k) || 0) + 1)
+  }
   bump('aif:' + k); bump('aif:' + m.db)
-  if (!m.end || watched.has(k) || document.hidden) return
-  const good = m.done - m.bad
-  toast(m.err ? L(`ملء العمود وقف بعد ${good} من ${m.of}`, `Filling stopped after ${good} of ${m.of}`) : m.bad ? L(`العمود اتملا، و${m.bad} صف ماتكتبوش`, `Column filled; ${m.bad} rows could not be written`) : L('العمود اتملا', 'Column filled'), { bad: !!m.err })
+  if (!m.end) return
+  const own = alone.get(k) || 0
+  alone.delete(k)
+  for (const c of [...cells]) if (c.startsWith(m.prop + ':')) { cells.delete(c); bump('aic:' + c.slice(m.prop.length + 1)) }
+  if (watched.has(k) || document.hidden || (own >= m.of && !m.err)) return
+  const good = m.done - m.bad - m.none
+  if (m.err) toast(own >= m.of - 1 ? errText(m.err) : L(`ملء العمود وقف بعد ${good} من ${m.of}`, `Filling stopped after ${good} of ${m.of}`), { bad: true })
+  else toast(m.bad ? L(`العمود اتملا، و${m.bad} صف ماتكتبوش`, `Column filled; ${m.bad} rows could not be written`) : m.none ? L(`اتملا ${good}، والباقي مافيهوش المعلومة`, `${good} filled; the other rows do not say`) : L('العمود اتملا', 'Column filled'))
+}
+const alone = new Map<string, number>()
+/** Writes one cell again, or for the first time. */
+export async function fillCell(db: string, prop: string, row: string) {
+  const c = prop + ':' + row
+  if (cells.has(c)) return
+  cells.add(c); bump('aic:' + row)
+  try { await call('ai.fill', { db, prop, only: [row] }) } catch (e) { cells.delete(c); bump('aic:' + row); oops(e) }
 }

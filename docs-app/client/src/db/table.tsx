@@ -16,6 +16,8 @@ import { dragColumn } from './board.tsx'
 import { calcPop, newProp, propMenu } from './propmenu.tsx'
 import { viewPop } from './settings.tsx'
 import { aggShort, EDITABLE, PropIcon, PropName, TEXTY } from './types.tsx'
+import { CellFill, FillMark } from './aimark.tsx'
+import { aiOn } from '../aistore.ts'
 
 const W: Partial<Record<PropType, number>> = { title: 290, text: 220, number: 130, select: 150, multi: 200, status: 145, date: 185, person: 175, files: 170, checkbox: 110, url: 200, email: 200, phone: 150, formula: 160, relation: 210, rollup: 170, button: 150, uid: 100, place: 190 }
 export const widthOf = (x: Pick<Vw, 'cfg'>, p: Prop) => Math.max(56, Math.min(1200, x.cfg.widths?.[p.id] ?? W[p.type] ?? 160))
@@ -245,7 +247,7 @@ const RowLine = memo(function RowLine({ g, line, meta, may, nest, picked, tint, 
     {!touch && <div className="gut">{may && <><button className="ib s" tabIndex={-1} data-tip={L('ضيف صف تحته، ومع Alt فوقه', 'Add a row below, or above with Alt')} aria-label={L('ضيف صف', 'Add a row')} onClick={(e) => addNear(g, line.key, e.altKey)}><Plus size={15} /></button><span className="grip" data-tip={L('اسحب للنقل، أو دوس للخيارات', 'Drag to move, click for options')} onPointerDown={(e) => { e.stopPropagation(); startDrag(g, e, line) }} onClick={(e) => rowMenu(e.currentTarget, g.x, g.picked.has(r.id) ? [...g.picked] : [r.id])}><GripVertical size={15} /></span></>}<Box on={picked} s={16} set={(on) => { const n = new Set(g.picked); if (on) n.add(r.id); else n.delete(r.id); g.picked = n; g.set(null); g.redraw(); g.focus() }} /></div>}
     {meta.map((m, i) => <div key={m.p.id} className={cx(m.cls, tints?.[m.p.id] && 'ctint c-' + tints[m.p.id])} style={m.style} data-c={i}>{m.p.type === 'title' ? <span className="ttl" style={line.depth ? { paddingInlineStart: line.depth * 22 } : undefined}>
       {nest && <button className={cx('ib s sub-t', line.open && 'open', !line.kids && 'none')} tabIndex={-1} aria-label={L('المهام الفرعية', 'Sub-items')} aria-expanded={line.open} onClick={() => flip(g, r.id)}><ChevronRight size={15} /></button>}
-      {r.icon && <PIcon icon={r.icon} s={18} />}<span className="ttl-t" dir="auto">{r.title || <i className="dim">{UNTITLED()}</i>}</span>{nest && !line.open && line.kids > 0 && <small className="subn num">{line.kids}</small>}{!touch && <button className="openb" tabIndex={-1} onClick={(e) => g.x.open(r.id, e)}><PanelRight size={13} />{L('افتح', 'Open')}</button>}</span> : <Val p={m.p} r={r} db={g.x.db} may={may} />}</div>)}
+      {r.icon && <PIcon icon={r.icon} s={18} />}<span className="ttl-t" dir="auto">{r.title || <i className="dim">{UNTITLED()}</i>}</span>{nest && !line.open && line.kids > 0 && <small className="subn num">{line.kids}</small>}{!touch && <button className="openb" tabIndex={-1} onClick={(e) => g.x.open(r.id, e)}><PanelRight size={13} />{L('افتح', 'Open')}</button>}</span> : <><Val p={m.p} r={r} db={g.x.db} may={may} />{m.p.ai && !touch && aiOn() && g.can(m.p) && <CellFill db={g.x.db} p={m.p} r={r.id} />}</>}</div>)}
     <div className="td end" /></div>
 })
 /** The rows of a view whose sub-items are showing. Each person has their own. */
@@ -289,7 +291,7 @@ export function Table({ x }: { x: Vw }) {
     t.draw()
   })
   useEffect(() => {
-    const o = new ResizeObserver(() => { setNarrow(t.wrap.clientWidth < 640); t.draw() })
+    const o = new ResizeObserver(() => { setNarrow(t.wrap.clientWidth < 640); t.wrap.style.setProperty('--vw', t.wrap.clientWidth + 'px'); t.draw() })
     o.observe(t.wrap)
     // Pressing anywhere else lets go of the chosen cells.
     const off = (e: PointerEvent) => { const q = e.target as Element; if (!t.wrap.contains(q) && !q.closest('[data-pop],.veil,.toasts') && (t.sel || t.picked.size)) { t.set(null); if (t.picked.size) { t.picked = new Set(); t.redraw() } } }
@@ -347,7 +349,7 @@ function Th({ t, x, m, i }: { t: Grid; x: Vw; m: Meta; i: number }) {
   /** Double-clicking the edge makes the column as wide as its longest value. */
   const fit = () => { const r = document.createRange(); let w = 0; for (const c of [...t.body.querySelectorAll<HTMLElement>(`.tr[data-k] > [data-c="${i}"]`), t.head.querySelector<HTMLElement>(`[data-i="${i}"] .pn`)!]) { r.selectNodeContents(c); const h = c.classList.contains('td') ? c : null; h?.classList.add('fitting'); w = Math.max(w, r.getBoundingClientRect().width + 24); h?.classList.remove('fitting') } x.set({ widths: { ...(x.cfg.widths || {}), [p.id]: Math.round(Math.max(72, Math.min(640, w))) } }) }
   const move = (e: React.PointerEvent) => { if (!x.mayView || touch || e.button !== 0) return; dragColumn(e, t.head, p.id, (to, after) => { const o = t.cols.map((q) => q.id).filter((q) => q !== p.id); o.splice(o.indexOf(to) + (after ? 1 : 0), 0, p.id); const rest = x.props.map((q) => q.id).filter((q) => !o.includes(q)); x.set({ order: [...o, ...rest] }) }, '.th') }
-  return <div className={cx(m.cls, 'th')} style={m.style} data-i={i} data-col={p.id}><button className="th-b" data-tip={p.desc || undefined} onPointerDown={move} onClick={(e) => propMenu(e.currentTarget, x, p)} onContextMenu={(e) => { e.preventDefault(); propMenu(e.currentTarget, x, p) }}><PropName p={p} s={15} /></button>{x.mayView && !touch && <span className="th-r1" onPointerDown={size} onDoubleClick={fit} />}</div>
+  return <div className={cx(m.cls, 'th')} style={m.style} data-i={i} data-col={p.id}><button className="th-b" data-tip={p.desc || undefined} onPointerDown={move} onClick={(e) => propMenu(e.currentTarget, x, p)} onContextMenu={(e) => { e.preventDefault(); propMenu(e.currentTarget, x, p) }}><PropName p={p} s={15} /><FillMark db={x.db} p={p} /></button>{x.mayView && !touch && <span className="th-r1" onPointerDown={size} onDoubleClick={fit} />}</div>
 }
 
 /* ---------- several rows at once ---------- */

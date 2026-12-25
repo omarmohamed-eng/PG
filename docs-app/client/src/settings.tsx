@@ -1,5 +1,5 @@
 // The settings window: a person's own account, and the workspace for its admins.
-import { useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Activity, Bell, Bot, Building2, ChartNoAxesColumn, Copy, Download, Globe, KeyRound, Link2, Mail, Paintbrush, Plug, Plus, Search, Shield, Smile, Trash2, Upload, User, UserPlus, Users, X, Monitor } from 'lucide-react'
 import { ApiError, call, copyText, pickFiles, upload } from './api.ts'
 import { ago, count, L, lang, setLang, size, when } from './i18n.ts'
@@ -14,12 +14,13 @@ import { Links } from './links.tsx'
 
 let shut: (() => void) | null = null
 export function openSettings(tab?: string) { if (shut) shut(); shut = modal((close) => <SettingsWin close={close} first={tab} />, { cls: 'settings tall', onClose: () => { shut = null } }) }
-const Row = ({ t, d, children }: { t: ReactNode; d?: ReactNode; children?: ReactNode }) => <div className="st-row"><div className="sp"><div>{t}</div>{d && <small>{d}</small>}</div>{children}</div>
-const H = ({ children, sub }: { children: ReactNode; sub?: ReactNode }) => <div className="st-h"><h2>{children}</h2>{sub && <p>{sub}</p>}</div>
+export const Row = ({ t, d, children }: { t: ReactNode; d?: ReactNode; children?: ReactNode }) => <div className="st-row"><div className="sp"><div>{t}</div>{d && <small>{d}</small>}</div>{children}</div>
+export const H = ({ children, sub }: { children: ReactNode; sub?: ReactNode }) => <div className="st-h"><h2>{children}</h2>{sub && <p>{sub}</p>}</div>
 const Pick = ({ v, list, set, off }: { v: any; list: [any, string][]; set: (v: any) => void; off?: boolean }) => <select className="sel" disabled={off} value={v} onChange={(e) => set(e.target.value)}>{list.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
-const wsSet = async (p: any) => { const w = await tryIt(call('ws.set', { id: S.ws.id, ...p })); if (w) { S.ws = { ...S.ws, ...w, role: S.ws.role }; bump('me', 'team') } return w }
+export const wsSet = async (p: any) => { const w = await tryIt(call('ws.set', { id: S.ws.id, ...p })); if (w) { S.ws = { ...S.ws, ...w, role: S.ws.role }; bump('me', 'team') } return w }
 export const roleName = (r?: string) => ({ owner: L('مالك', 'Owner'), admin: L('مدير', 'Admin'), member: L('عضو', 'Member'), guest: L('ضيف', 'Guest') } as any)[r || ''] || ''
 
+const AiTab = lazy(() => import('./aitab.tsx'))
 type Tab = [id: string, icon: any, ar: string, en: string, admin?: boolean]
 const MINE: Tab[] = [['me', User, 'حسابي', 'My account'], ['prefs', Paintbrush, 'الشكل والتفضيلات', 'Appearance'], ['notif', Bell, 'الإشعارات', 'Notifications'], ['link', Plug, 'الربط مع البرامج', 'Connections']]
 const WS: Tab[] = [['ws', Building2, 'عام', 'General', true], ['people', Users, 'الناس والمجموعات', 'People and groups'], ['sites', Globe, 'المنشور على الويب', 'Published pages'], ['emoji', Smile, 'إيموجي الفريق', 'Custom emoji'], ['safe', Shield, 'الأمان', 'Security', true], ['sso', KeyRound, 'الدخول الموحد', 'Single sign-on', true], ['mail', Mail, 'الإيميل', 'Email', true], ['ai', Bot, 'المساعد الذكي', 'AI assistant', true], ['stats', ChartNoAxesColumn, 'الإحصائيات', 'Analytics', true], ['audit', Activity, 'سجل النشاط', 'Audit log', true]]
@@ -30,7 +31,7 @@ function SettingsWin({ close, first }: { close: () => void; first?: string }) {
   const cur = [...MINE, ...ws].some((x) => x[0] === t) ? t : 'me'
   const item = ([k, I, ar, en]: Tab) => <button key={k} className={cx('s-nav', cur === k && 'on')} onClick={() => setT(k)}><I /><span>{L(ar, en)}</span></button>
   const V = { me: Me, prefs: Prefs, notif: Notif, link: Links, ws: Ws, people: PeopleTab, sites: Sites, emoji: Emoji, safe: Safe, sso: Sso, mail: MailTab, ai: AiTab, stats: Stats, audit: Audit }[cur] as () => ReactNode
-  return <div className="st"><aside><h6>{L('حسابي', 'Account')}</h6>{MINE.map(item)}{!!ws.length && <h6><bdi>{S.ws.name}</bdi></h6>}{ws.map(item)}</aside><main key={cur}><Ib className="st-x" tip={L('إغلاق', 'Close')} onClick={close}><X size={19} /></Ib><V /></main></div>
+  return <div className="st"><aside><h6>{L('حسابي', 'Account')}</h6>{MINE.map(item)}{!!ws.length && <h6><bdi>{S.ws.name}</bdi></h6>}{ws.map(item)}</aside><main key={cur}><Ib className="st-x" tip={L('إغلاق', 'Close')} onClick={close}><X size={19} /></Ib><Suspense fallback={<Loading />}><V /></Suspense></main></div>
 }
 
 function Me() {
@@ -147,13 +148,6 @@ function Sso() {
 function MailTab() {
   const [v, on] = useForm(S.ws.settings.smtp || { port: 587 })
   return <><H sub={L('عشان الدعوات والأتمتة تتبعت بالإيميل.', 'So invitations and automations can send email.')}>{L('الإيميل', 'Email')}</H><div className="grid2"><F t={L('السيرفر', 'Server')} placeholder="smtp.example.com" value={v.host || ''} onChange={on('host')} /><F t={L('المنفذ', 'Port')} type="number" value={v.port || ''} onChange={on('port')} /><F t={L('اسم المستخدم', 'User name')} autoComplete="off" value={v.user || ''} onChange={on('user')} /><F t={L('الباسورد', 'Password')} type="password" autoComplete="new-password" value={v.pass || ''} onChange={on('pass')} /></div><F t={L('من عنوان', 'From address')} placeholder="docs@example.com" value={v.from || ''} onChange={on('from')} /><div className="row end">{S.ws.settings.smtp && <button className="btn red" onClick={() => wsSet({ settings: { smtp: null } })}>{L('شيله', 'Remove')}</button>}<button className="btn main" disabled={!v.host || !v.from} onClick={async () => { if (await wsSet({ settings: { smtp: { ...v, port: +v.port || 587 } } })) toast(L('اتحفظ', 'Saved')) }}>{L('حفظ', 'Save')}</button></div></>
-}
-function AiTab() {
-  const a = S.ws.settings.ai || {}
-  const [key, setKey] = useState(a.key || '')
-  return <><H sub={L('يكتب ويلخص ويترجم ويملا أعمدة الجداول، ويرد من صفحات الفريق اللي السائل يقدر يشوفها بس. بيشتغل بمفتاح Claude API بتاع الشركة، والتكلفة على حسابكم هناك.', 'Writes, summarises, translates and fills database columns, and answers from pages the person asking can see. It uses your company’s own Claude API key and is billed there.')}>{L('المساعد الذكي', 'AI assistant')}</H>
-    <Row t={L('شغّال', 'On')}><Sw on={!!a.on} set={(v) => wsSet({ settings: { ai: { ...a, on: v } } })} /></Row><F t="Claude API key" type="password" autoComplete="off" placeholder="sk-ant-…" value={key} onChange={(e: any) => setKey(e.target.value)} />
-    <div className="row end"><button className="btn main" disabled={!key || key === a.key} onClick={async () => { if (await wsSet({ settings: { ai: { ...a, key, on: true } } })) toast(L('اتحفظ', 'Saved')) }}>{L('حفظ', 'Save')}</button></div></>
 }
 function Stats() {
   const [days, setDays] = useState(28), [d, setD] = useState<any>(null)

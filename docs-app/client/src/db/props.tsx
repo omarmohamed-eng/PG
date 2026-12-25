@@ -13,6 +13,8 @@ import { editCell, Val } from './cells.tsx'
 import { editProp, newProp } from './propmenu.tsx'
 import { dragLine } from './settings.tsx'
 import { PropIcon } from './types.tsx'
+import { CellFill } from './aimark.tsx'
+import { aiOn } from '../aistore.ts'
 
 export interface RowOf { id: string; db: string; def?: DbData & { fixed?: string[] }; may: boolean }
 /** Columns that every page has. They stay in the list, but are not worth a chip. */
@@ -79,7 +81,7 @@ export function RowProps(o: RowOf) {
       return <div key={p.id} className="rp-r" data-k={p.id}>
         {mayDb && !touch && <span className="gr" onPointerDown={(e) => dragLine(e, '.rp-r', order)}><GripVertical size={14} /></span>}
         <button className="rp-k" disabled={!mayDb} data-tip={p.desc || undefined} onClick={(e) => menu(e.currentTarget, about(p), { w: 230 })}><PropIcon p={p} s={16} /><span className="ell" dir="auto">{p.name}</span></button>
-        <div className={cx('rp-v', 't-' + p.type, blank && 'blank')} role={ok ? 'button' : undefined} tabIndex={ok ? 0 : undefined} aria-label={p.name} onClick={(e) => go(e.currentTarget)} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e.currentTarget) } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step(e.currentTarget, e.key === 'ArrowDown' ? 1 : -1) } }}>{blank && p.type !== 'checkbox' && p.type !== 'button' ? <span className="dim">{L('فاضية', 'Empty')}</span> : <Val p={p} r={r} db={db} may={ok} />}</div>
+        <div className={cx('rp-v', 't-' + p.type, blank && 'blank')} role={ok ? 'button' : undefined} tabIndex={ok ? 0 : undefined} aria-label={p.name} onClick={(e) => go(e.currentTarget)} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e.currentTarget) } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step(e.currentTarget, e.key === 'ArrowDown' ? 1 : -1) } }}>{blank && p.type !== 'checkbox' && p.type !== 'button' ? <span className="dim">{L('فاضية', 'Empty')}</span> : <Val p={p} r={r} db={db} may={ok} />}</div>{p.ai && ok && aiOn() && <CellFill db={db} p={p} r={r.id} />}
       </div>
     })}
     <div className="rp-f">

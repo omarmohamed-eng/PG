@@ -1,14 +1,15 @@
 // The formula window: write it, see the answer on a real row while typing, and look up any function.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { CircleCheck, Sparkles, TriangleAlert } from 'lucide-react'
+import { ArrowUp, CircleCheck, Sparkles, TriangleAlert } from 'lucide-react'
 import type { Prop, PropType } from '../../../shared/types.ts'
 import { FN_NAMES, toShown } from '../../../shared/formula.ts'
 import { fold } from '../../../shared/engine.ts'
 import { GROUPS, type Fn } from '../../../shared/fnwords.ts'
 import { call } from '../api.ts'
-import { S, UNTITLED } from '../store.ts'
+import { oops, S, UNTITLED } from '../store.ts'
 import { errText, L } from '../i18n.ts'
-import { cx, keys, pop, type Anchor } from '../ui.tsx'
+import { cx, keys, pop, Spin, type Anchor } from '../ui.tsx'
+import { aiOn } from '../aistore.ts'
 import { Fv } from './cells.tsx'
 import { rowOf, setProp } from './core.tsx'
 import { PropIcon, typeName } from './types.tsx'
@@ -46,6 +47,18 @@ export function Formula({ db, p, row, close, value, save, vars }: { db: string; 
   }, [src])
   useLayoutEffect(() => { const e = ta.current!; e.style.height = '0'; e.style.height = Math.max(84, Math.min(280, e.scrollHeight)) + 'px'; back.current!.style.height = e.style.height }, [src])
   useEffect(() => { const e = ta.current!; e.focus(); e.setSelectionRange(9e6, 9e6) }, [])
+  const [ask, setAsk] = useState(''), [asking, setAsking] = useState(false), [note, setNote] = useState<{ t: string; was?: string } | null>(null)
+  /** Says it in words, and the assistant writes the formula. What was there can be put back. */
+  const askAi = async () => {
+    const q = ask.trim()
+    if (!q || asking) return
+    setAsking(true); setNote(null)
+    try {
+      const r = await call('ai.formula', { db, id: p?.id, ask: q, now: src.trim() })
+      if (r.formula) { setNote({ t: r.note, was: src }); setSrc(r.formula); setWord(null); setAsk('') } else setNote({ t: r.note || L('الأعمدة الموجودة مش كفاية للحساب ده.', 'The columns here are not enough for this.') })
+    } catch (e) { oops(e) }
+    setAsking(false)
+  }
   const f = fold(word?.q || '')
   const hitP = props.filter((x) => x.id !== p?.id && x.type !== 'button' && (!f || fold(x.name).includes(f)))
   const hitF = GROUPS.map(([ar, en, l]) => [L(ar, en), l.filter((x) => !f || x[0].toLowerCase().startsWith(f) || (f.length > 2 && fold(x[2] + x[3]).includes(f)))] as const).filter((g) => g[1].length)
@@ -88,9 +101,11 @@ export function Formula({ db, p, row, close, value, save, vars }: { db: string; 
   const r = row ? rowOf(db, row) : null
   const same = (x: { fn?: Fn; p?: Prop }) => (x.p ? x.p.id === cur?.p?.id : x.fn === cur?.fn)
   return <div className="fx">
+    {aiOn() && !vars?.length && <div className={cx('fx-ask', asking && 'on')}><Sparkles size={16} /><input dir="auto" value={ask} readOnly={asking} maxLength={2000} aria-label={L('اكتبها بالكلام', 'Say it in words')} placeholder={src.trim() ? L('قول عايز تغيّر إيه في المعادلة', 'Say what to change in the formula') : L('قول عايز تحسب إيه بالكلام العادي، والمساعد يكتب المعادلة', 'Say what you want to work out, and the assistant writes the formula')} onChange={(e) => setAsk(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') return; e.stopPropagation(); if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); askAi() } }} />{asking ? <Spin size={16} /> : <button className="ib s" disabled={!ask.trim()} data-tip={L('اكتب المعادلة', 'Write the formula')} aria-label={L('اكتب المعادلة', 'Write the formula')} onClick={askAi}><ArrowUp size={16} /></button>}</div>}
     <div className="fx-in"><pre ref={back} dir="ltr" aria-hidden dangerouslySetInnerHTML={{ __html: paint(src, bad ? out.at : null, names) }} /><textarea ref={ta} dir="ltr" spellCheck={false} value={src} placeholder={'prop("' + (props.find((x) => x.type === 'number')?.name || 'Price') + '") * 2'} aria-label={L('المعادلة', 'Formula')} onChange={(e) => { setSrc(e.target.value); look(e.target.value, e.target.selectionStart) }} onKeyDown={key} onClick={(e) => look(src, e.currentTarget.selectionStart)} onScroll={(e) => { back.current!.scrollTop = e.currentTarget.scrollTop }} /></div>
     <div className={cx('fx-out', bad && 'bad')}>{!src.trim() ? <span className="dim">{L('اكتب المعادلة، والنتيجة هتظهر هنا على صف حقيقي.', 'Write the formula and the answer shows here on a real row.')}</span> : bad ? <><TriangleAlert size={15} /><span>{errText(out.err)}</span></> : out ? <><CircleCheck size={15} className="okc" /><span className="mut ell" dir="auto">{out.title ?? r?.title ?? UNTITLED()}</span><b>=</b><span className="fx-v" dir="auto">{out.v == null || out.v === '' || (Array.isArray(out.v) && !out.v.length) ? <i className="dim">{L('فاضي', 'Empty')}</i> : <Fv v={out.v} p={p} />}</span></> : null}
       <span className="sp" /><button className="btn sm main" disabled={!!bad} onClick={done} data-tip={L('احفظ', 'Save') + '|Mod+Enter'}>{L('تمام', 'Done')}</button></div>
+    {note && <div className="fx-n"><Sparkles size={14} /><span className="sp" dir="auto">{note.t}</span>{note.was != null && <button className="lnk" onClick={() => { setSrc(note.was!); setNote(null) }}>{note.was.trim() ? L('رجّع القديمة', 'Put the old one back') : L('امسحها', 'Clear it')}</button>}</div>}
     <div className="fx-b"><div className="fx-l" ref={list}>
       {!!vars?.length && <><div className="mhead">{L('قيم من الخطوات', 'Values from steps')}</div>{vars.map((v) => <div key={v} className="mi" onMouseDown={(e) => { e.preventDefault(); const t = ta.current!, at = word?.from ?? t.selectionStart; setSrc(src.slice(0, at) + v + src.slice(word?.to ?? t.selectionEnd)) }}><span className="mtx"><span dir="ltr">{v}</span></span></div>)}</>}
       {!!hitP.length && <div className="mhead">{L('الأعمدة', 'Properties')}</div>}

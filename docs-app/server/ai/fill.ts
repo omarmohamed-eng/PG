@@ -65,9 +65,10 @@ async function fillOne(set: AiSet, p: PRec, d: DbRec, x: Prop, stop?: AbortSigna
 }
 
 /* ---------- a whole column ---------- */
-interface Job { db: string; prop: string; uid: string; of: number; done: number; bad: number; stop: AbortController; err?: string }
+interface Job { db: string; prop: string; uid: string; of: number; done: number; bad: number; none: number; queue: PRec[]; stop: AbortController; err?: string }
 const jobs = new Map<string, Job>()
-const jobOut = (j: Job) => ({ db: j.db, prop: j.prop, of: j.of, done: j.done, bad: j.bad, ...(j.err ? { err: j.err } : {}) })
+/** `bad` rows could not be asked about; `none` rows were read, and do not say what the column needs. */
+const jobOut = (j: Job) => ({ db: j.db, prop: j.prop, of: j.of, done: j.done, bad: j.bad, none: j.none, ...(j.err ? { err: j.err } : {}) })
 const FATAL = new Set(['ai_key', 'ai_credit', 'ai_model', 'ai_cap', 'ai_off', 'ai_net'])
 function open(c: Ctx, a: any): { p: PRec; d: DbRec; x: Prop } {
   const p = need(c.uid, str(a.db, 40), 'content'), d = dbs.get(p.id)
@@ -80,48 +81,53 @@ function open(c: Ctx, a: any): { p: PRec; d: DbRec; x: Prop } {
 }
 const blank = (v: any) => v == null || v === '' || v === false || (Array.isArray(v) && !v.length)
 const rowsOf = (d: DbRec, x: Prop, only: any): PRec[] => (Array.isArray(only) ? only.map((id) => pages.get(String(id))).filter((r): r is PRec => !!r && r.parent === d.id && !r.trashed && !r.tpl) : kids(d.id).filter((r) => only === 'all' || blank(r.props[x.id])))
-async function work(j: Job, set: AiSet, list: PRec[], d: DbRec, x: Prop) {
-  const queue = [...list]
+async function work(j: Job, set: AiSet, d: DbRec, x: Prop) {
   const one = async () => {
-    for (let p; (p = queue.shift()) && !j.stop.signal.aborted; ) {
+    for (let p; (p = j.queue.shift()) && !j.stop.signal.aborted; ) {
+      let how = 'bad'
       try {
         if (set.cap) aiSet(set.uid, set.ws)
-        await fillOne(set, p, d, x, j.stop.signal)
+        how = (await fillOne(set, p, d, x, j.stop.signal)) ? 'ok' : 'none'
       } catch (e: any) {
         if (j.stop.signal.aborted) return
         const code = e instanceof Deny ? e.code : 'ai_failed'
         if (!(e instanceof Deny)) console.error('ai fill', e)
         if (FATAL.has(code)) { j.err = code; j.stop.abort(); return }
-        j.bad++
       }
       j.done++
-      toUser(j.uid, { t: 'aif', ...jobOut(j) })
+      if (how === 'bad') j.bad++
+      if (how === 'none') j.none++
+      toUser(j.uid, { t: 'aif', ...jobOut(j), row: p.id, how })
     }
   }
-  await Promise.all([one(), one(), one(), one()])
+  // Four rows at a time. Rows asked for while it runs join the same queue.
+  do await Promise.all([one(), one(), one(), one()]); while (j.queue.length && !j.stop.signal.aborted)
   jobs.delete(j.db + ':' + j.prop)
   toUser(j.uid, { t: 'aif', ...jobOut(j), end: true })
 }
 
 /* ---------- by itself, when a row changes ---------- */
-const later = new Map<string, NodeJS.Timeout>()
+const later = new Map<string, { t: NodeJS.Timeout; hand: Set<string> }>()
 const QUIET = Number(process.env.AI_QUIET) || 120_000
 /** Two minutes after the last change, so a row is read once when somebody is done with it and not at every letter. */
 export function changed(p: PRec, by: string, keys: string[] | null) {
   const d = isRow(p) ? dbs.get(p.parent!) : null
   if (!d || p.tpl) return
   const list = d.props.filter((x) => x.ai?.auto && FILLABLE.includes(x.type))
-  // A cell somebody filled by hand stays the way they left it.
-  if (!list.length || (keys && keys.every((k) => list.some((x) => x.id === k)))) return
-  clearTimeout(later.get(p.id))
+  if (!list.length) return
+  const was = later.get(p.id), own = (keys || []).filter((k) => list.some((x) => x.id === k))
+  // A cell somebody has just filled by hand stays the way they left it.
+  if (keys && own.length === keys.length) { own.forEach((k) => was?.hand.add(k)); return }
+  const hand = new Set([...(was?.hand || []), ...own])
+  clearTimeout(was?.t)
   const t = setTimeout(async () => {
     later.delete(p.id)
     const set = pages.has(p.id) && !p.trashed ? aiSetAuto(by, p.ws) : null
     if (!set) return
-    for (const x of dbs.get(d.id)?.props.filter((q) => q.ai?.auto && FILLABLE.includes(q.type) && !keys?.includes(q.id)) || []) try { await fillOne(set, p, d, x) } catch (e: any) { if (FATAL.has(e?.code)) return }
+    for (const x of dbs.get(d.id)?.props.filter((q) => q.ai?.auto && FILLABLE.includes(q.type) && !hand.has(q.id)) || []) try { await fillOne(set, p, d, x) } catch (e: any) { if (FATAL.has(e?.code)) return }
   }, QUIET)
   t.unref?.()
-  later.set(p.id, t)
+  later.set(p.id, { t, hand })
 }
 const edited = hooks.edited, added = hooks.added
 hooks.edited = (p, from, c) => { edited(p, from, c); if (c.via !== 'auto' && c.uid) changed(p, c.uid, Object.keys(from)) }
@@ -149,13 +155,21 @@ def({
     if (!x.ai || (x.ai.kind === 'custom' && !x.ai.prompt?.trim())) return bad('ai_no_task')
     const set = aiSet(c.uid, p.ws), k = d.id + ':' + x.id
     aiPace(c.uid)
-    if (jobs.has(k)) throw new Deny('ai_running', 409)
+    const now = jobs.get(k)
+    if (now && (!Array.isArray(a.only) || now.uid !== c.uid)) throw new Deny('ai_running', 409)
     const list = rowsOf(d, x, a.only).slice(0, MAX)
+    if (now) {
+      const more = list.filter((r) => !now.queue.includes(r)).slice(0, MAX - now.queue.length)
+      now.queue.push(...more); now.of += more.length
+      toUser(c.uid, { t: 'aif', ...jobOut(now) })
+      return jobOut(now)
+    }
     if (!list.length) return { of: 0 }
-    const j: Job = { db: d.id, prop: x.id, uid: c.uid, of: list.length, done: 0, bad: 0, stop: new AbortController() }
+    const j: Job = { db: d.id, prop: x.id, uid: c.uid, of: list.length, done: 0, bad: 0, none: 0, queue: list, stop: new AbortController() }
     jobs.set(k, j)
     audit(c, p.ws, 'ai.fill', d.id, { name: x.name, n: list.length })
-    void work(j, set, list, d, x).catch((e) => { console.error('ai fill', e); jobs.delete(k); toUser(c.uid, { t: 'aif', ...jobOut(j), err: 'ai_failed', end: true }) })
+    toUser(c.uid, { t: 'aif', ...jobOut(j) })
+    void work(j, set, d, x).catch((e) => { console.error('ai fill', e); jobs.delete(k); toUser(c.uid, { t: 'aif', ...jobOut(j), err: 'ai_failed', end: true }) })
     return jobOut(j)
   },
   /** How many rows there are to fill, and roughly what it would cost. */
