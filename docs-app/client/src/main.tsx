@@ -11,6 +11,7 @@ import './css/shell.css'
 import './css/page.css'
 import './css/db.css'
 import './css/views.css'
+import './css/wins.css'
 import { createRoot } from 'react-dom/client'
 
 const root = createRoot(document.getElementById('root')!), form = /^\/form\/([\w-]+)/.exec(location.pathname)?.[1]

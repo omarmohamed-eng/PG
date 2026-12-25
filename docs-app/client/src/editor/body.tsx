@@ -1,9 +1,13 @@
 // A page body wherever it is shown: the page itself, a page opened at the side, a synced block, an old version, a template.
 import { useEffect, useRef, useState } from 'react'
-import type { J } from '../../../shared/schema.ts'
+import * as Y from 'yjs'
+import { Awareness } from 'y-protocols/awareness'
+import { prosemirrorToYXmlFragment } from 'y-prosemirror'
+import { schema, type J } from '../../../shared/schema.ts'
 import { closeDoc, openDoc, type Doc } from '../live.ts'
 import { S, useT } from '../store.ts'
 import { Ed } from './ed.ts'
+import { newBlk } from './pm.ts'
 import { Portals } from './blocks.tsx'
 import { Bar, dupBlocks, LinkTip, Suggest } from './menus.tsx'
 import { Handle } from './handle.tsx'
@@ -37,4 +41,19 @@ export function Body({ id, edit, comment, nested, dir, json, tint, onEd }: BodyP
     <div ref={host} />
     {ed && <><Portals ed={ed} />{!json && <><Bar ed={ed} />{S.me?.id && <Handle ed={ed} wrap={wrap} />}{edit && <><Suggest ed={ed} /><Phone ed={ed} /></>}<LinkTip ed={ed} /></>}</>}
   </div>
+}
+/** A small body of its own that is not a page: what a button puts in, for example. Files still belong to the page it is for. */
+export function LocalBody({ page, blocks, set }: { page: string; blocks: J[]; set: (b: J[]) => void }) {
+  const host = useRef<HTMLDivElement>(null), wrap = useRef<HTMLDivElement>(null), [ed, setEd] = useState<Ed | null>(null), put = useRef(set)
+  put.current = set
+  useEffect(() => {
+    const doc = new Y.Doc(), first = blocks.length ? blocks.map((b) => schema.nodeFromJSON(b)) : [newBlk()]
+    prosemirrorToYXmlFragment(schema.nodes.doc.create(null, first), doc.getXmlFragment('body'))
+    const e = new Ed(host.current!, { id: page, d: { id: page, doc, aw: new Awareness(doc), synced: true, denied: false } as unknown as Doc, edit: true, local: true })
+    e.dup = (ids) => dupBlocks(e, ids)
+    const off = e.on('doc', () => { const l = (e.json().content || []) as J[]; put.current(e.state.doc.textContent || l.length > 1 || l[0]?.type !== 'blk' || l[0]?.attrs?.t !== 'p' ? l : []) })
+    setEd(e)
+    return () => { off(); e.destroy(); doc.destroy() }
+  }, [])
+  return <div ref={wrap} className="body-w local"><div ref={host} />{ed && <><Portals ed={ed} /><Bar ed={ed} /><Suggest ed={ed} /><LinkTip ed={ed} /></>}</div>
 }

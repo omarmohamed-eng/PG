@@ -23,7 +23,7 @@ import { dirOf, type Ed } from './editor/ed.ts'
 import { marquee } from './editor/handle.tsx'
 import { mdBlocks, texts } from './editor/clip.ts'
 import { DbFull, freshDb } from './db/index.tsx'
-import { RowProps } from './db/props.tsx'
+import { RowChips, RowProps, type RowOf } from './db/props.tsx'
 import { peekList } from './db/open.ts'
 
 interface Open { page: PageMeta; crumbs: any[]; space: string | null; mine: boolean; binned: boolean; follow: string | null; loose: PageMeta[]; back: number; row?: Row; db?: any }
@@ -66,7 +66,7 @@ function View({ id, peek, thread, hash, view, bar }: { id: string; peek?: boolea
   const [ed, setEd] = useState<Ed | null>(null), [panel, setP] = useState<Panel>(() => (peek || touch ? '' : local<Panel>('panel', ''))), [talk, setTalk] = useState(false)
   const sc = useRef<HTMLDivElement>(null)
   const setPanel = (x: Panel) => { setP(x); if (!peek) setLocal('panel', x || null) }
-  const db = p && !p.tpl && o?.db ? p.parent! : null
+  const db = p && o?.db ? p.parent! : null
   useEffect(() => { if (!db) return; watch(db); loadDb(db).catch(() => {}); return () => unwatch(db) }, [db])
   // Coming back to a page puts it where it was.
   const key = (peek ? 'k' : '') + id
@@ -107,8 +107,8 @@ function View({ id, peek, thread, hash, view, bar }: { id: string; peek?: boolea
       <div className="scroller" ref={sc} onPointerDown={(e) => marquee(e, isDb ? null : ed, tail)}>
         <article className={cx('pg', 'f-' + (p.opt.font || 'sans'), p.opt.small && 'small', (p.opt.full || isDb) && 'full', p.opt.numHeads && 'nums', isDb && 'is-db', p.cover && 'has-cover', p.icon && 'has-icon')} dir={dir}>
           {p.cover && <CoverBox p={p} may={head} />}
-          <Head p={p} o={o} ed={ed} may={head} talkOk={talkOk} onTalk={() => setTalk(true)} isRow={!!db} />
-          {db && <Safe><RowProps id={id} db={db} def={o.db} may={may} peek={peek} /></Safe>}
+          <Head p={p} o={o} ed={ed} may={head} talkOk={talkOk} onTalk={() => setTalk(true)} row={db ? { id, db, def: o.db, may } : undefined} />
+          {db && <Safe><RowProps id={id} db={db} def={o.db} may={may} /></Safe>}
           {p.opt.comments !== 'off' && <Safe><PageTalk key={String(talk)} page={id} may={talkOk} force={talk} /></Safe>}
           {isDb ? <Safe><DbPage id={id} view={view} /></Safe> : <div className="body-a">
             <Body id={id} edit={may} comment={talkOk} dir={dir} onEd={setEd} />
@@ -233,7 +233,7 @@ function CoverBox({ p, may }: { p: PageMeta; may: boolean }) {
       : may && <div className="cov-b"><button onClick={(e) => pop(e.currentTarget, (close) => <CoverPick page={p.id} set={set} close={close} />, { side: 'bottom-end' })}><Pic size={14} />{L('غيّر الغلاف', 'Change cover')}</button>{img && <button onClick={() => setY((c as any).y ?? 50)}><MoveVertical size={14} />{L('اظبط المكان', 'Reposition')}</button>}<button aria-label={L('شيل الغلاف', 'Remove cover')} data-tip={L('شيل الغلاف', 'Remove cover')} onClick={() => set(null)}><X size={14} /></button></div>}
   </div>
 }
-function Head({ p, o, ed, may, talkOk, onTalk, isRow }: { p: PageMeta; o: Open; ed: Ed | null; may: boolean; talkOk: boolean; onTalk: () => void; isRow: boolean }) {
+function Head({ p, o, ed, may, talkOk, onTalk, row }: { p: PageMeta; o: Open; ed: Ed | null; may: boolean; talkOk: boolean; onTalk: () => void; row?: RowOf }) {
   const icon = (e: any) => pickIcon(e.currentTarget, (i) => { setPage(p.id, { icon: i }) }, { page: p.id })
   const acts = <div className="p-acts">
     {may && !p.icon && <button onClick={() => { const l = ['📄', '📝', '📌', '🚀', '🎯', '💡', '📚', '🗂️', '✨', '🌿', '🧭', '📊']; setPage(p.id, { icon: { t: 'emoji', v: l[Math.floor(Math.random() * l.length)] } }) }}><SmilePlus size={16} />{L('أيقونة', 'Add icon')}</button>}
@@ -244,7 +244,7 @@ function Head({ p, o, ed, may, talkOk, onTalk, isRow }: { p: PageMeta; o: Open; 
     {acts}
     <div className="p-t">
       {p.icon && <button className="p-icon" disabled={!may} aria-label={L('غيّر الأيقونة', 'Change icon')} onClick={icon}><PIcon icon={p.icon} s={look.v === 'classic' ? 62 : 36} /></button>}
-      <div className="sp"><Title p={p} may={may} ed={ed} />{p.kind === 'db' ? <Descr id={p.id} may={may} /> : !isRow && <Chips p={p} o={o} />}</div>
+      <div className="sp"><Title p={p} may={may} ed={ed} />{p.kind === 'db' ? <Descr id={p.id} may={may} /> : row ? <Safe small><RowChips {...row} /></Safe> : <Chips p={p} o={o} />}</div>
     </div>
   </header>
 }

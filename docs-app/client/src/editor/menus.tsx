@@ -206,13 +206,13 @@ function SugBox({ ed }: { ed: Ed }) {
 }
 function slashRows(ed: Ed, q: string): Row[] {
   const f = fold(q.trim())
-  const all = cmds()
+  const all = ed.o.local ? cmds().filter((c) => c.sec !== 'db' && !['page', 'button', 'synced', 'crumbs', 'html', 'task'].includes(c.id)) : cmds()
   const inCellNow = (() => { const $p = ed.state.selection.$from; for (let d = $p.depth; d; d--) if ($p.node(d).type.name === 'table_cell') return true; return false })()
   let l: Cmd[] = inCellNow ? all.filter((c) => c.sec === 'inline') : all
   if (f) {
     const tq = /^(turn ?|حول ?ل?|تحويل ?)(.*)$/.exec(f)
     const turnInto = TURN.map(([t, icon, ar, en, k]): Cmd => ({ id: 't' + t, ar, en, k, icon, sec: 'turn', run: () => { const b = blockAt(ed.state.selection.$from); if (b) ed.turn([b.node.attrs.id], t) } }))
-    const pool = tq ? turnInto.filter((c) => !tq[2] || hay(c).includes(tq[2])) : [...l, ...(inCellNow ? [] : [...acts(ed), ...colors(ed)])]
+    const pool = tq ? turnInto.filter((c) => !tq[2] || hay(c).includes(tq[2])) : [...l, ...(inCellNow ? [] : [...(ed.o.local ? acts(ed).slice(0, 2) : acts(ed)), ...colors(ed)])]
     l = tq ? pool : pool.map((c) => ({ c, s: score(c, f) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 14).map((x) => x.c)
   }
   let sec = ''

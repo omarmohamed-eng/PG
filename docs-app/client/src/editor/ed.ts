@@ -19,7 +19,7 @@ import { hljsPlugin } from './code.ts'
 export interface BP { ed: Ed; node: Node; id: string; pos: () => number; set: (a: Record<string, any>) => void; sel: boolean }
 export interface Portal { key: string; dom: HTMLElement; C: ComponentType<BP>; node: Node; pos: () => number; sel: boolean; v: number }
 export interface Sug { k: '/' | '@' | '[' | ':'; from: number; q: string; to: number }
-export interface EdO { id: string; d?: Doc | null; json?: J; edit: boolean; comment?: boolean; dir?: 'rtl' | 'ltr' | 'auto'; nested?: Ed | null; placeholder?: string; /** Blocks to tint as added or removed, when comparing versions. */ tint?: { ins: string[]; del: string[] } }
+export interface EdO { id: string; d?: Doc | null; json?: J; edit: boolean; comment?: boolean; dir?: 'rtl' | 'ltr' | 'auto'; nested?: Ed | null; placeholder?: string; /** Not a page of its own, so nothing that makes pages is offered. */ local?: boolean; /** Blocks to tint as added or removed, when comparing versions. */ tint?: { ins: string[]; del: string[] } }
 type Topic = 'ports' | 'state' | 'doc' | 'sug' | 'edit' | 'focus' | 'ups'
 
 /** React parts for blocks that are more than text. Filled in by blocks.tsx, so this file stays free of React. */

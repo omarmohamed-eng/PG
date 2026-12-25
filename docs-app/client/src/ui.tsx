@@ -165,7 +165,7 @@ export const winOpen = () => wins.length > 0
 export function WinLayer() {
   useT('wins')
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && wins.length && !pops.length) { const w = wins[wins.length - 1]; if (!w.hold) { e.stopPropagation(); shutWin(w.n) } } }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && wins.length && !pops.length) { const w = wins[wins.length - 1]; if (!w.hold) { e.stopPropagation(); shutWin(w.n) } } }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [])
