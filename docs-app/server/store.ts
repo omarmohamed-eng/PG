@@ -155,6 +155,7 @@ export function dropView(id: string) {
   del(viewsOf, v.owner, id)
   views.delete(id)
   run('DELETE FROM views WHERE id=?', id)
+  run('DELETE FROM cals WHERE view=?', id)
 }
 export function setGrant(g: Grant, by: string | null) {
   const a = (grants.get(g.page) || []).filter((x) => !(x.kind === g.kind && x.sid === g.sid))

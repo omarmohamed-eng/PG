@@ -2,7 +2,7 @@
 // and the assistant inside the app uses it too. Each one goes through the same calls the browser makes, so a program
 // can never do more than the person who connected it.
 import type { AggFn, Prop, Row, ViewType } from '../../shared/types.ts'
-import { AGGS, aggregate, cellText, columnKind, filterOk, fold, groupRows, sortRows } from '../../shared/engine.ts'
+import { AGGS, aggregate, cellText, columnKind, filterOk, fold, groupRows, rowsIn, sortRows } from '../../shared/engine.ts'
 import type { J } from '../../shared/schema.ts'
 import { can, canSeeSpace, hiddenProps, levelFor, spaceLevel } from '../access.ts'
 import { all as rowsOf, get, newId } from '../db.ts'
@@ -82,7 +82,7 @@ function query(c: Api, a: any): any {
   const { props } = o
   let rows = o.rows
   const v = a.view ? viewBy(o.p.id, a.view) : null
-  if (v) { rows = rows.filter((r) => filterOk(v.cfg.filter, props, r, c.env)); if (v.cfg.quick?.length) rows = rows.filter((r) => filterOk({ op: 'and', items: v.cfg.quick!.filter((q) => q.v != null || /empty|checked/.test(q.c)) }, props, r, c.env)) }
+  if (v) rows = rowsIn({ filter: v.cfg.filter, quick: v.cfg.quick }, props, rows, c.env)
   const f = filterIn(c, a.filter, props, o.rows)
   if (f) rows = rows.filter((r) => filterOk(f, props, r, c.env))
   if (a.search) { const ws = fold(a.search).split(/\s+/).filter(Boolean); rows = rows.filter((r) => { const t = fold(seenProps(props).map((x) => cellText(x, r, c.env)).join(' ')); return ws.every((w) => t.includes(w)) }) }

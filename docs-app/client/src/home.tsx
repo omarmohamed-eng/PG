@@ -1,6 +1,6 @@
 // The first screen: where people left off, what is due, and quick ways to start something.
 import { useEffect, useState } from 'react'
-import { CalendarClock, Download, FileText, LayoutTemplate, ListChecks, RotateCcw, Search, Table2, Trash2, X } from 'lucide-react'
+import { CalendarClock, CalendarSync, Download, FileText, LayoutTemplate, ListChecks, RotateCcw, Search, Table2, Trash2, X } from 'lucide-react'
 import { call } from './api.ts'
 import { ago, L, lang } from './i18n.ts'
 import { env, isGuest, nameOf, oops, S, tryIt, UNTITLED, useT, putPage, toast } from './store.ts'
@@ -25,7 +25,7 @@ export function HomePage() {
     {!isGuest() && <div className="quick">{quick.map(([i, t, f]) => <button key={t} onClick={f}>{i}<span>{t}</span></button>)}</div>}
     <h2>{L('آخر حاجات فتحتها', 'Recently opened')}</h2>
     {S.recents.length ? <div className="recs">{S.recents.slice(0, 8).map((r) => <button key={r.id} className="rec" onClick={(ev) => openPage(r.id, ev)} onAuxClick={(ev) => openPage(r.id, ev)}><span className="rec-c" style={r.cover ? coverStyle(r.cover) : r.img ? { backgroundImage: `url("${r.img}")`, backgroundPosition: 'center' } : undefined} /><span className="rec-i"><PIcon icon={r.icon} kind={r.kind} s={26} /></span><b className="hug" dir="auto">{r.title || UNTITLED()}</b><small className="dim">{ago(r.at)}</small></button>)}</div> : <p className="mut">{L('أول ما تفتح صفحات هتلاقيها هنا.', 'Pages you open will show up here.')}</p>}
-    <div className="h-two"><section><h2><ListChecks size={18} />{L('اللي عليك', 'On your plate')}</h2>
+    <div className="h-two"><section><h2><ListChecks size={18} />{L('اللي عليك', 'On your plate')}{!!mine?.some((r) => r.due) && <Ib className="h-cal" tip={L('المواعيد في تقويمك', 'Dates in your calendar')} onClick={() => { import('./callink.tsx').then((m) => m.calWin()) }}><CalendarSync size={17} /></Ib>}</h2>
       {!mine ? <Loading /> : !mine.length ? <p className="mut">{L('مفيش حاجة باسمك دلوقتي في الجداول.', 'No rows are assigned to you right now.')}</p> : <div className="mine">{mine.map((r) => <button key={r.id} onClick={(ev) => openPage(r.id, ev)}><PIcon icon={r.icon} s={18} /><span className="sp ell" dir="auto">{r.title || UNTITLED()}</span>{r.status && <Tag c={r.status.color} dot>{r.status.name}</Tag>}{r.due && <small className={cx('num', late(r.due.e || r.due.s) ? 'late' : 'dim')}>{fmtDate(r.due, e.now, lang, { fmt: 'relative' })}</small>}<small className="dim ell db" dir="auto">{r.dbTitle}</small></button>)}</div>}
     </section><section><h2><CalendarClock size={18} />{L('فرق العمل', 'Teamspaces')}</h2><div className="mine">{S.spaces.filter((s) => s.role).slice(0, 8).map((s) => { const ids = S.kids.get('s:' + s.id) || []; return <div key={s.id} className="h-sp"><b className="hug" dir="auto">{s.name}</b>{ids.slice(0, 4).map((i) => { const p = S.pages.get(i); return p && <button key={i} onClick={(ev) => openPage(i, ev)}><PIcon icon={p.icon} kind={p.kind} s={16} /><span className="ell" dir="auto">{p.title || UNTITLED()}</span></button> })}{!ids.length && <small className="dim">{L('لسه فاضي', 'Nothing here yet')}</small>}</div> })}</div></section></div>
   </div>

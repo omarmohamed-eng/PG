@@ -1,13 +1,13 @@
 // The calendar: a month of days, or a week or one day by the hour. Pages move by dragging, and their edges change how long they last.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, Plus } from 'lucide-react'
+import { CalendarSync, ChevronRight, Plus } from 'lucide-react'
 import type { Color, Prop, Row } from '../../../shared/types.ts'
 import { addMonths, clock, DAY, dayName, fmtDate, hijri, startOfDay, startOfMonth, startOfWeek, wallDay, wallTime } from '../../../shared/dates.ts'
 import { UNTITLED, useT } from '../store.ts'
 import { L, lang } from '../i18n.ts'
 import { cx, drag, Ib, PIcon, pop, Seg, touch, useSize } from '../ui.tsx'
 import { ghost } from '../shell.tsx'
-import { setVals, useNow, type Vw } from './core.tsx'
+import { datesOut, outCal, setVals, useNow, type Vw } from './core.tsx'
 import { lookKey } from './board.tsx'
 import { CardProps, rowMenu, toneOf } from './groups.tsx'
 import { canMove, datedRows, monthYear, NeedDate, NoDate, spanVals, type Ev } from './span.tsx'
@@ -57,7 +57,7 @@ export function Calendar({ x }: { x: Vw }) {
   return <div className={cx('cal', 'm-' + mode, small && 'small')} ref={box}>
     <div className="cal-h"><h3 aria-live="polite"><bdi>{title}</bdi></h3><NoDate x={x} p={p} rows={none} /><span className="sp" />
       <Seg value={mode} set={(m) => x.set({ calMode: m })} list={[['month', L('شهر', 'Month')], ['week', L('أسبوع', 'Week')], ['day', L('يوم', 'Day')]]} />
-      <span className="cal-n"><Ib tip={L('اللي قبله', 'Previous')} onClick={() => go(-1)}><ChevronRight size={18} className="flip" /></Ib><button className="btn sm ghost" onClick={() => { setAt(today); setPick(today) }}>{L('النهارده', 'Today')}</button><Ib tip={L('اللي بعده', 'Next')} onClick={() => go(1)}><ChevronRight size={18} className="flip2" /></Ib></span></div>
+      <span className="cal-n"><Ib tip={L('اللي قبله', 'Previous')} onClick={() => go(-1)}><ChevronRight size={18} className="flip" /></Ib><button className="btn sm ghost" onClick={() => { setAt(today); setPick(today) }}>{L('النهارده', 'Today')}</button><Ib tip={L('اللي بعده', 'Next')} onClick={() => go(1)}><ChevronRight size={18} className="flip2" /></Ib>{datesOut(x, x.v) && <Ib className="cal-o" tip={L('المواعيد في تقويمك', 'Dates in your calendar')} onClick={() => outCal(x, x.v)}><CalendarSync size={17} /></Ib>}</span></div>
     {w > 0 && (mode === 'month' ? small
       ? <><div className="mm" style={{ gridTemplateColumns: `repeat(${weeks[0].length}, 1fr)` }}>{weeks[0].map((d) => <span key={'h' + d} className="mm-h">{dayName(dow(d), lang, true).slice(0, 3)}</span>)}{weeks.flat().map((d) => { const l = evs.filter((v) => v.a <= d && v.b >= d); return <button key={d} data-day={d} className={cx(d === pick && 'on', d === today && 'now', startOfMonth(d) !== m0 && 'out')} onClick={() => setPick(d)}><b className="num">{dnum(d)}</b><span>{l.slice(0, 3).map((v) => <i key={v.r.id} className={'c-' + (toneOf(x, v.r) || 'orange')} />)}</span></button> })}</div>
         <div className="agd"><h4>{dayName(dow(pick), lang)} {fmtDate({ s: wallDay(pick) }, x.env.now, lang)}</h4><DayList x={now} d={pick} evs={evs} p={p} look={look} add={x.mayAdd ? () => add(wallDay(pick)) : undefined} /></div></>

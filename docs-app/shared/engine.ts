@@ -1,5 +1,5 @@
 // Reading, filtering, sorting, grouping and adding up database rows. Runs in the browser and on the server.
-import type { AggFn, DateVal, FilterGroup, FilterLeaf, GroupBy, Opt, Prop, Row, Sort, User } from './types.ts'
+import type { AggFn, DateVal, FilterGroup, FilterLeaf, GroupBy, Opt, Prop, Row, Sort, User, ViewCfg } from './types.ts'
 import { DAY, addMonths, addUnit, dayName, fmtDate, fmtDay, monthName, parseWall, startOfDay, startOfMonth, startOfQuarter, startOfWeek, startOfYear, toWall, wallDay, wallTime } from './dates.ts'
 import { fmtNumber, showNumber } from './numbers.ts'
 
@@ -244,6 +244,12 @@ export function filterOk(f: FilterGroup | undefined | null, props: Prop[], r: Ro
   if (!f || !f.items?.length) return true
   const t = (x: FilterLeaf | FilterGroup) => (isGroup(x) ? filterOk(x, props, r, env) : leafOk(x, props, r, env))
   return f.op === 'or' ? f.items.some(t) : f.items.every(t)
+}
+
+/** The rows a view shows, in its order: those that pass its filter and the chips above it. */
+export function rowsIn(cfg: Pick<ViewCfg, 'filter' | 'quick' | 'sorts'>, props: Prop[], rows: Row[], env: Env): Row[] {
+  const l = rows.filter((r) => filterOk(cfg.filter, props, r, env) && (cfg.quick || []).every((q) => leafOk(q, props, r, env)))
+  return cfg.sorts?.length ? sortRows(l, cfg.sorts, props, env) : l
 }
 
 /* ---------- sorting ---------- */

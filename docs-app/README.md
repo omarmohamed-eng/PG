@@ -1,6 +1,6 @@
 # DigiTell Docs
 
-Pages, databases, templates and a company wiki in one place, on our own server: a block editor people write in together, databases with eleven kinds of view, formulas, automations, forms, published sites, imports from Notion, Excel and Word, exports to PDF and Word, twenty ready templates, meeting notes, tables that follow outside sources, an API, and an assistant. Arabic and English, light and dark, computer and phone.
+Pages, databases, templates and a company wiki in one place, on our own server: a block editor people write in together, databases with eleven kinds of view, formulas, automations, forms, published sites, imports from Notion, Excel and Word, exports to PDF and Word, twenty ready templates, meeting notes, tables that follow outside sources, calendar links, pages shown as slides, an API, and an assistant. Arabic and English, light and dark, computer and phone.
 
 One Node 22 process with one SQLite file. No outside service is needed. The assistant needs a Claude API key, the map view asks OpenStreetMap for pictures.
 
@@ -106,7 +106,7 @@ docker run --rm -v digitell-docs-data:/d:ro -v "$PWD":/out node:22-slim sh -c 'c
 
 | Folder | What is in it |
 | --- | --- |
-| `server/` | The engine. `access.ts` who may do what, `pages.ts` pages and sharing, `data.ts` databases, `docs.ts` writing together, `compute.ts` formulas, `auto.ts` automations, `site.ts` published pages, `backup.ts` copies |
+| `server/` | The engine. `access.ts` who may do what, `pages.ts` pages and sharing, `data.ts` databases, `docs.ts` writing together, `compute.ts` formulas, `auto.ts` automations, `site.ts` published pages, `cals.ts` calendar links, `backup.ts` copies |
 | `server/import`, `server/export` | Notion, Excel, Word and Markdown in; HTML, PDF, Word, Markdown and CSV out |
 | `server/feeds` | Tables that follow Google Sheets, calendars, GitHub, Jira, Notion, Sprint, Tasks, or any list on the web |
 | `server/ai` | The assistant, column filling and meeting notes |

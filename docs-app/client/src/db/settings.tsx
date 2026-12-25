@@ -1,7 +1,7 @@
 // Everything about a view in one small window: layout, columns, filter, sort, groups, colours, and the database's own settings.
 import { csvText, writeCsv } from '../../../shared/csv.ts'
 import { lazy, Suspense, useState, type ReactNode } from 'react'
-import { ArrowDownUp, ArrowLeft, ArrowRight, CalendarDays, ChartColumn, Copy, Eye, EyeOff, FileSpreadsheet, GalleryVerticalEnd, GanttChart, GitBranch, GripVertical, Kanban, Layers, LayoutDashboard, LayoutGrid, Link2, List, ListFilter, ListTree, Lock, MapPinned, MoreHorizontal, Newspaper, Paintbrush, Plus, RefreshCw, Rows3, ShieldCheck, SquarePen, Table2, Trash2, Unlock, X, Zap } from 'lucide-react'
+import { ArrowDownUp, ArrowLeft, ArrowRight, CalendarDays, CalendarSync, ChartColumn, Copy, Eye, EyeOff, FileSpreadsheet, GalleryVerticalEnd, GanttChart, GitBranch, GripVertical, Kanban, Layers, LayoutDashboard, LayoutGrid, Link2, List, ListFilter, ListTree, Lock, MapPinned, MoreHorizontal, Newspaper, Paintbrush, Plus, RefreshCw, Rows3, ShieldCheck, SquarePen, Table2, Trash2, Unlock, X, Zap } from 'lucide-react'
 import { COLORS, LEVELS, type Color, type GroupBy, type Level, type Prop, type Row, type View, type ViewType } from '../../../shared/types.ts'
 import { CONDS, groupRows, type Kind } from '../../../shared/engine.ts'
 import { call } from '../api.ts'
@@ -10,7 +10,7 @@ import { count, L, lang } from '../i18n.ts'
 import { copyLink } from '../actions.tsx'
 import { ask, cx, drag, edgeScroll, Fwd, Ib, menu, PIcon, pop, Seg, Sw, type Anchor, type Item } from '../ui.tsx'
 import { cname, pickIcon } from '../pickers.tsx'
-import { addView, dropView, feature, orderProps, putView, setDb, srcOf, toggleShown, useSrc, type Src, type Vw } from './core.tsx'
+import { addView, datesOut, dropView, feature, orderProps, outCal, putView, setDb, srcOf, toggleShown, useSrc, type Src, type Vw } from './core.tsx'
 import { addSort, advPop, condName, filterMenu, firstCond, kindFor, LeafValue, pickProp, sortPop } from './filter.tsx'
 import { GroupName } from './groups.tsx'
 import { editProp, newProp } from './propmenu.tsx'
@@ -74,6 +74,7 @@ function ViewSets({ src, start, close }: { src: Src; start: Tab; close: () => vo
       {x.mayView && v.type === 'board' && <Line icon={<GalleryVerticalEnd />} t={L('تجميع فرعي', 'Sub-group')} v={by(cfg.sub) || L('مفيش', 'None')} go={() => setTab('sub')} />}
       {x.mayView && !isChart && v.type !== 'map' && <Line icon={<Paintbrush />} t={L('تلوين بشروط', 'Conditional colour')} v={cfg.colors?.length || L('مفيش', 'None')} go={() => setTab('colors')} />}
       <Line icon={<Link2 />} t={L('انسخ لينك العرض', 'Copy link to view')} go={() => { copyLink(x.owner === x.db ? x.db : x.page, x.owner === x.db ? { view: v.id } : { block: x.owner }); close() }} />
+      {datesOut(x, v) && <Line icon={<CalendarSync />} t={L('المواعيد في تقويمك', 'Dates in your calendar')} go={() => { close(); outCal(x, v) }} />}
       <div className="msep" />
       <Line icon={<Table2 />} t={L('إعدادات الجدول', 'Database settings')} v={x.title || UNTITLED()} go={() => setTab('data')} />
       {x.mayView && <><div className="msep" /><Line icon={<Copy />} t={L('كرر العرض', 'Duplicate view')} go={async () => { close(); const n = await tryIt(call('view.dup', { id: v.id })); if (n) { putView(n); pickView.f?.(x.owner, n.id) } }} />

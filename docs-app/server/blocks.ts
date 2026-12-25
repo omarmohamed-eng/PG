@@ -4,7 +4,8 @@ import type { DateVal } from '../shared/types.ts'
 import { walkDoc, type J } from '../shared/schema.ts'
 import { all } from './db.ts'
 import { can, levelFor, need, needRole } from './access.ts'
-import { dbs, inTrash, kids, pages } from './store.ts'
+import { given } from './data.ts'
+import { inTrash, pages } from './store.ts'
 import { appendBlocks, readDoc } from './docs.ts'
 import { lite, makePage } from './pages.ts'
 import { arr, bad, def, limit, safeFetch, str } from './rpc.ts'
@@ -70,20 +71,13 @@ def({
     const ws = str(a.ws, 40)
     needRole(c.uid, ws)
     const out: { id: string; icon: any; title: string; status: any; due: DateVal | null; dbTitle: string; et: number }[] = []
-    for (const [id, d] of dbs) {
-      const db = pages.get(id)
-      if (!db || db.ws !== ws || inTrash(id)) continue
-      const who = d.props.filter((p) => p.type === 'person')
-      if (!who.length) continue
-      const st = d.props.find((p) => p.type === 'status'), box = st ? null : d.props.find((p) => p.type === 'checkbox'), due = d.props.find((p) => p.type === 'date')
+    for (const t of given(c.uid, ws)) {
+      const st = t.props.find((p) => p.type === 'status'), box = st ? null : t.props.find((p) => p.type === 'checkbox'), due = t.props.find((p) => p.type === 'date')
       if (!st && !box && !due) continue
-      if (!can(levelFor(c.uid, id), 'view') && !d.settings.rowAccess?.length) continue
-      for (const r of kids(id)) {
-        if (r.tpl || r.trashed || !who.some((p) => (r.props[p.id] as string[] | undefined)?.includes?.(c.uid))) continue
+      for (const r of t.rows) {
         const o = st?.opts?.find((x) => x.id === r.props[st.id])
         if (o?.group === 'done' || (box && r.props[box.id])) continue
-        if (!can(levelFor(c.uid, r.id), 'view')) continue
-        out.push({ id: r.id, icon: r.icon, title: r.title, status: o ? { name: o.name, color: o.color } : null, due: due ? (r.props[due.id] as DateVal) || null : null, dbTitle: db.title, et: r.et })
+        out.push({ id: r.id, icon: r.icon, title: r.title, status: o ? { name: o.name, color: o.color } : null, due: due ? (r.props[due.id] as DateVal) || null : null, dbTitle: t.page.title, et: r.et })
       }
     }
     return out.sort((x, y) => (x.due?.s || '9').localeCompare(y.due?.s || '9') || y.et - x.et).slice(0, 25)

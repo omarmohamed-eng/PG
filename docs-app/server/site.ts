@@ -251,6 +251,6 @@ export function siteHosts(app: Express, k: Kit) {
     if (req.path !== '/' && f.startsWith(DIST + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile()) return next()
     serve(req, res, root, req.path, '', k).catch(next)
   })
-  app.get('/robots.txt', (_req, res) => { res.type('text/plain').send('User-agent: *\nAllow: /s/\nAllow: /form/\nAllow: /assets/\nAllow: /covers/\nDisallow: /\n') })
+  app.get('/robots.txt', (_req, res) => { res.type('text/plain').send('User-agent: *\nAllow: /s/\nAllow: /form/\nAllow: /cal/\nAllow: /assets/\nAllow: /covers/\nDisallow: /\n') })
 }
 export const siteOf = (req: Request, page: string): string | null => { for (let p = pages.get(page); p; p = p.parent ? pages.get(p.parent) : undefined) if (p.pub?.on && unlocked(req.headers.cookie, p) && !inTrash(p.id) && can(levelFor(WEB + p.id, page), 'view')) return WEB + p.id; return null }

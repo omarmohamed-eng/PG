@@ -93,6 +93,9 @@ CREATE INDEX autos_db ON autos(db);
 CREATE INDEX files_page ON files(page);
 CREATE INDEX sessions_user ON sessions(user);
 ALTER TABLE jobs ADD COLUMN undo TEXT;
+`, `
+CREATE TABLE cals(id TEXT PRIMARY KEY, ws TEXT NOT NULL, view TEXT NOT NULL DEFAULT '', by TEXT NOT NULL, mine INTEGER, ct INTEGER, seen INTEGER, UNIQUE(by, ws, view));
+CREATE INDEX cals_view ON cals(view);
 `]
 const ver = () => (sql.prepare('PRAGMA user_version').get() as any).user_version as number
 for (let v = ver(); v < MIGRATIONS.length; v++) {

@@ -15,6 +15,7 @@ import './feeds/index.ts'
 import './hello.ts'
 import { feedBoot } from './feeds/run.ts'
 import { backupRoutes, nightly } from './backup.ts'
+import { calRoutes } from './cals.ts'
 
 export interface Kit { wrap: (f: (req: Request, res: Response) => any) => any; own: any; json: any; originOf: (r: any) => string }
 export function extra(app: Express, k: Kit) {
@@ -22,6 +23,7 @@ export function extra(app: Express, k: Kit) {
   importRoutes(app, k, who)
   exportRoutes(app, k)
   siteRoutes(app, k)
+  calRoutes(app, k)
   const form = [express.json({ limit: '100kb' }), express.urlencoded({ extended: false, limit: '100kb' })]
   oauthRoutes(app, k.originOf, form)
   mcpRoutes(app, k.originOf, express.json({ limit: '4mb' }))

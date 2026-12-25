@@ -1,6 +1,6 @@
 // The bar above a database: its views, the tools, and the button that adds a page.
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpDown, ChevronDown, Copy, FileText, LayoutPanelTop, Link2, ListFilter, MoreHorizontal, PencilLine, Plus, Search, SlidersHorizontal, Trash2, X, Zap } from 'lucide-react'
+import { ArrowUpDown, CalendarSync, ChevronDown, Copy, FileText, LayoutPanelTop, Link2, ListFilter, MoreHorizontal, PencilLine, Plus, Search, SlidersHorizontal, Trash2, X, Zap } from 'lucide-react'
 import type { View } from '../../../shared/types.ts'
 import { call } from '../api.ts'
 import { S, tryIt, UNTITLED } from '../store.ts'
@@ -8,7 +8,7 @@ import { L } from '../i18n.ts'
 import { copyLink } from '../actions.tsx'
 import { askText, cx, drag, Ib, menu, MenuOf, PIcon, touch, usePhone, useSize, type Anchor, type Item } from '../ui.tsx'
 import { openPage } from '../route.ts'
-import { dropView, putView, setDb, tplName, unsaved, type Vw } from './core.tsx'
+import { datesOut, dropView, outCal, putView, setDb, tplName, unsaved, type Vw } from './core.tsx'
 import { FilterBar, filterMenu, hasRules, sortMenu } from './filter.tsx'
 import { newView, pickView, ViewIcon, viewName, viewPop } from './settings.tsx'
 import { SyncMark } from '../feedkinds.tsx'
@@ -38,6 +38,7 @@ export function Tabs({ x, views, pick, tight }: { x: Vw; views: View[]; pick: (i
   const items = (v: View, el: Anchor): Item[] => [
     ...(x.mayView ? [{ text: L('غيّر الاسم', 'Rename'), icon: <PencilLine />, f: async () => { const t = await askText({ title: L('اسم العرض', 'View name'), value: v.name, place: viewName({ type: v.type, name: '' }) }); if (t !== null) tryIt(call('view.set', { id: v.id, name: t.trim() })).then((n) => n && putView(n)) } }, { text: L('إعدادات العرض', 'Edit view'), icon: <SlidersHorizontal />, f: () => { pick(v.id); setTimeout(() => viewPop(setsAt(v, el), { ...x, v }), 60) } }] as Item[] : []),
     { text: L('انسخ لينك العرض', 'Copy link to view'), icon: <Link2 />, f: () => { copyLink(x.owner === x.db ? x.db : x.page, x.owner === x.db ? { view: v.id } : { block: x.owner }) } },
+    ...(['calendar', 'timeline'].includes(v.type) && datesOut(x, v) ? [{ text: L('المواعيد في تقويمك', 'Dates in your calendar'), icon: <CalendarSync />, f: () => outCal(x, v) }] : []),
     ...(x.mayView ? [{ text: L('كرر العرض', 'Duplicate view'), icon: <Copy />, f: async () => { const n = await tryIt(call('view.dup', { id: v.id })); if (n) { putView(n); pick(n.id) } } }, ...(views.length > 1 ? [{ text: L('امسح العرض', 'Delete view'), icon: <Trash2 />, danger: true, f: () => { dropView(v) } }] : [])] as Item[] : []),
   ]
   const move = (e: React.PointerEvent, v: View) => {

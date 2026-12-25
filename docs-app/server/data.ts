@@ -6,7 +6,7 @@ import { parseWall, wallDay, wallTime, DAY } from '../shared/dates.ts'
 import { parseNumber } from '../shared/numbers.ts'
 import { newId, run, tx } from './db.ts'
 import { can, Deny, hiddenProps, holders, levelFor, need, reaches, seesViews } from './access.ts'
-import { dbs, dropView, isRow, kids, pages, propNew, relIn, saveDb, savePage, saveView, users, viewList, views, type DbRec, type PRec, wss } from './store.ts'
+import { dbs, dropView, inTrash, isRow, kids, pages, propNew, relIn, saveDb, savePage, saveView, users, viewList, views, type DbRec, type PRec, wss } from './store.ts'
 import { copyTree, dbOut, hooks, makePage, metaOutOf, onNewDb, relRefs, slot, titleFed } from './pages.ts'
 import { audit, bad, def, obj, oneOf, str, arr, type Ctx } from './rpc.ts'
 import { dbChanged, rowOut, rowsStale, touch, viewsChanged } from './rt.ts'
@@ -280,6 +280,19 @@ export function openDb(id: string, uid: string | null) {
   const seen = kids(id).filter((r) => { if (can(l, 'view') && !r.restricted) return true; return can(levelFor(uid, r.id, { link: true }), 'view') })
   const rows = seen.map((r) => { const rl = mixed || r.restricted ? levelFor(uid, r.id, { link: true }) : undefined; return rowOut(r, calc, hide, rl && rl !== l ? rl : undefined) })
   return { db: dbOut(id, uid, l), page: metaOutOf(p, uid, l), rows, tpls: kids(id, { tpl: true }).map((r) => rowOut(r, calc, hide)), refs: relRefs(seen, id, uid), level: l }
+}
+
+/** The rows of a workspace that carry this person's name, table by table, with only the columns they see. */
+export function* given(uid: string, ws: string): Generator<{ page: PRec; props: Prop[]; hide: Set<string>; rows: PRec[] }> {
+  for (const [id, d] of dbs) {
+    const page = pages.get(id)
+    if (!page || page.ws !== ws || inTrash(id) || !d.props.some((p) => p.type === 'person')) continue
+    const l = levelFor(uid, id)
+    if (!can(l, 'view') && !d.settings.rowAccess?.length) continue
+    const { hide } = hiddenProps(uid, id, l), props = d.props.filter((p) => !hide.has(p.id)), who = props.filter((p) => p.type === 'person')
+    const rows = who.length ? kids(id).filter((r) => !r.tpl && !r.trashed && who.some((p) => (r.props[p.id] as string[] | undefined)?.includes?.(uid)) && can(levelFor(uid, r.id), 'view')) : []
+    if (rows.length) yield { page, props, hide, rows }
+  }
 }
 
 def({

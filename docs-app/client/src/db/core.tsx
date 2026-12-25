@@ -11,6 +11,7 @@ import { count, errText, L } from '../i18n.ts'
 import { setTitle } from '../actions.tsx'
 import { touch } from '../ui.tsx'
 import { openRow, peekList, type OpenMode } from './open.ts'
+import { SITE } from '../sitecfg.ts'
 
 /* ---------- a view's settings ---------- */
 /** Filters and sorts stay with the person who changed them until they are saved for everyone. */
@@ -65,6 +66,11 @@ export function toggleShown(x: Vw, id: string, on: boolean) {
   if (x.v.type === 'table') x.set({ hidden: on ? (x.cfg.hidden || []).filter((q) => q !== id) : [...(x.cfg.hidden || []), id], shown: undefined })
   else { const now = x.shown.map((p) => p.id); x.set({ shown: on ? [...now, id] : now.filter((q) => q !== id) }) }
 }
+
+/* ---------- its dates in another calendar ---------- */
+/** Whether the dates of this view can be followed from the calendar someone uses elsewhere. */
+export const datesOut = (x: Pick<Vw, 'props'>, v: View) => !SITE && !!S.me?.id && !['chart', 'form', 'dashboard'].includes(v.type) && x.props.some((p) => p.type === 'date' || p.id === v.cfg.dateProp)
+export const outCal = (x: Pick<Vw, 'd' | 'title'>, v: View) => { import('../callink.tsx').then((m) => m.calWin({ view: v.id, name: [v.name, x.title || UNTITLED()].filter(Boolean).join(' · '), icon: x.d.page?.icon, kind: 'db' })) }
 
 /* ---------- one view, ready to draw ---------- */
 export interface NewRow { props?: Record<string, any>; title?: string; tpl?: string | null; before?: string; after?: string; top?: boolean; open?: boolean; parentRow?: string; icon?: any; blocks?: any[] }

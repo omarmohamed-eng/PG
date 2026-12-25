@@ -32,6 +32,8 @@ const F = (ar: boolean): Field[] => [
   { key: 'cal', name: ['التقويم', 'Calendar'], type: 'select' }, { key: 'link', name: ['لينك الميعاد', 'Event link'], type: 'url', off: true },
 ]
 
+/** The library hands the names of calendars over as they are written in the file, with a mark before each comma. */
+const unmark = (s: string) => s.replace(/\\([nN,;\\])/g, (_, c) => (/n/i.test(c) ? ' ' : c)).trim()
 export async function readIcs(text: string, a: Pick<Ask, 'tz' | 'ar' | 'conf' | 'stopped'>, now = Date.now(), given = ''): Promise<{ name: string; rows: Rec[]; from: number; cut: boolean }> {
   const { tz } = a, from = now - (a.conf.back ?? 30) * DAY, to = now + (a.conf.ahead ?? 180) * DAY
   let jcal: any
@@ -50,7 +52,7 @@ export async function readIcs(text: string, a: Pick<Ask, 'tz' | 'ar' | 'conf' | 
   const rows: Rec[] = []
   let name = '', turns = 0, cut = false
   for (const root of roots) {
-    const cal = new ICAL.Component(root), title = String(cal.getFirstPropertyValue('x-wr-calname') || given || '')
+    const cal = new ICAL.Component(root), title = unmark(String(cal.getFirstPropertyValue('x-wr-calname') || '')) || given
     name ||= title
     const groups = new Map<string, { main: ICAL.Component | null; more: ICAL.Component[] }>()
     for (const e of cal.getAllSubcomponents('vevent')) {

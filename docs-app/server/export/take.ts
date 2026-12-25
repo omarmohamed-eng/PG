@@ -1,6 +1,6 @@
 // What an export holds: the pages this person may see, in their places, with the rows and columns open to them.
 import type { AggFn, DbData, Prop, Row, View } from '../../shared/types.ts'
-import { aggregate, filterOk, groupRows, sortRows, type Env } from '../../shared/engine.ts'
+import { aggregate, groupRows, rowsIn, type Env } from '../../shared/engine.ts'
 import { AGG_NAMES, AGG_SHORT } from '../../shared/words.ts'
 import { dirOf, walkDoc, type J } from '../../shared/schema.ts'
 import { can, levelFor } from '../access.ts'
@@ -62,8 +62,7 @@ export class Take {
     if (!d) return null
     const v = viewList(owner).filter((x) => !x.dash && x.db === id && !['dashboard', 'form', 'chart'].includes(x.type))[0] || viewList(id).find((x) => x.type === 'table')
     const cfg = v?.cfg || {}
-    let rows = d.rows.filter((r) => filterOk(cfg.filter, d.db.props, r, this.env))
-    if (cfg.sorts?.length) rows = sortRows(rows, cfg.sorts, d.db.props, this.env)
+    let rows = rowsIn(cfg, d.db.props, d.rows, this.env)
     const more = Math.max(0, rows.length - max)
     if (more) rows = rows.slice(0, max)
     const hid = new Set(cfg.hidden || []), all = order(d.db, v).filter((p) => p.type !== 'button')

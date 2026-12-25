@@ -1,5 +1,5 @@
 // Keys to other programs are kept sealed, so a copy of the data file alone gives none of them away.
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { DATA } from './db.ts'
@@ -26,3 +26,5 @@ export function unseal<T>(s: string | null | undefined): T | null {
     return JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8')) as T
   } catch { return null }
 }
+/** A long word that only this server can work out from "s". */
+export const sign = (s: string) => createHmac('sha256', own()).update(s).digest('base64url')
