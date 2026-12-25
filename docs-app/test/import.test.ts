@@ -233,8 +233,20 @@ test('a CSV from Arabic Windows, then more rows into the same database', async (
   assert.deepEqual(rows.map((r) => r.title), ['أحمد', 'منى', 'سالم'])
   assert.equal(city.opts!.find((o) => o.id === rows[1].props[city.id])!.name, 'الدمام')
   assert.equal(rows[2].props[note.id], 'جديد')
+  // Taking it back also puts back what it changed, and the columns it brought, but not what somebody has written since.
+  const j3 = await send([{ name: 'again.csv', data: Buffer.from('الاسم,المدينة,رقم الجوال,الفرع\nأحمد,تبوك,0500000000,شمال\nمنى,حائل,0511111111,غرب\n') }])
+  assert.equal((await run(j3.id, { into: id, key: true })).added, 0)
+  const now = await kidsBy(id), phone = D.props.find((p) => p.name === 'رقم الجوال')!, name = (r: any) => city.opts!.find((o) => o.id === r.props[city.id])?.name
+  assert.deepEqual([name(now[0]), now[0].props[phone.id], name(now[1])], ['تبوك', '0500000000', 'حائل'])
+  await me.call('row.set', { id: now[0].id, props: { [phone.id]: '0509999999' } })
+  await me.call('import.undo', { id: j3.id })
+  const after = await kidsBy(id)
+  assert.deepEqual([name(after[0]), after[0].props[phone.id], name(after[1]), after[1].props[phone.id]], ['الرياض', '0509999999', 'الدمام', '0559876543'])
+  assert.equal(D.props.some((p) => p.name === 'الفرع'), false)
   await me.call('import.undo', { id: j2.id })
-  assert.deepEqual((await kidsBy(id)).map((r) => r.title), ['أحمد', 'منى'])
+  const end = await kidsBy(id)
+  assert.deepEqual(end.map((r) => [r.title, name(r)]), [['أحمد', 'الرياض'], ['منى', 'جدة']])
+  assert.equal(D.props.some((p) => p.name === 'ملاحظات'), false)
 })
 test('a folder of notes with links between them, and a Word file', async () => {
   await zipOf({ 'Vault/Start.md': '---\ntags: [a, b]\n---\nSee [[Alpha|the plan]] and [Beta](Projects/Beta.md).\n\n![[pic.png|200]]\n\n- [ ] call\n- [x] write\n\n```js\nlet a = 1\n```\n', 'Vault/Projects/Alpha.md': '# Alpha plan\n\n==Important== line one\nline two\n', 'Vault/Projects/Beta.md': 'Only text', 'Vault/pic.png': PNG, 'Vault/.obsidian/app.json': '{}' }, at('v.zip'))

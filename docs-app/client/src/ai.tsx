@@ -4,7 +4,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } fr
 import { ArrowDown, ArrowUp, Brain, ChevronDown, Copy, CornerUpRight, Eye, FilePlus2, FileText, Folder, Globe, History, Key, ListChecks, Maximize2, MessageSquare, Mic, MicOff, MoreHorizontal, PanelRight, Paperclip, PencilLine, Plus, RefreshCw, RotateCcw, Search, Sparkles, SquarePen, Table2, TextQuote, Trash2, TriangleAlert, Undo2, Users, X } from 'lucide-react'
 import type { AiChat, AiPart, AiRef, AiSrc, AiStep, AiTurn } from '../../shared/ai.ts'
 import { call, pickFiles, upload } from './api.ts'
-import { ago, count, errText, L, size } from './i18n.ts'
+import { ago, count, errText, fname, L, size } from './i18n.ts'
 import { bump, did, isAdmin, oops, putPage, refOf, S, toast, tryIt, UNTITLED, useT } from './store.ts'
 import { ask, askText, cx, Grow, Ib, Loading, menu, PIcon, pop, Safe, Spin, touch, useSize, type Item } from './ui.tsx'
 import { go, openPage, pagePath, queryOf, setQuery, useRoute } from './route.ts'
@@ -175,7 +175,7 @@ const Question = memo(function Question({ t, was }: { t: AiTurn; /** What the qu
   const files = t.parts.filter((p) => p.k === 'file'), sel = t.parts.find((p) => p.k === 'sel'), on = aboutOf(t) === was ? undefined : t.parts.find((p) => p.k === 'about')
   return <article className="ai-q">
     {on && <div className="ai-on">{on.on.map((r) => <RefB key={r.id} r={r} />)}</div>}
-    {!!files.length && <div className="ai-files">{files.map((f) => f.mime.startsWith('image/') ? <a key={f.url} href={f.url} target="_blank" rel="noopener"><img src={f.url} alt={f.name} /></a> : <a key={f.url} className="chip" href={f.url} target="_blank" rel="noopener"><Paperclip size={13} /><bdi className="ell">{f.name}</bdi></a>)}</div>}
+    {!!files.length && <div className="ai-files">{files.map((f) => f.mime.startsWith('image/') ? <a key={f.url} href={f.url} target="_blank" rel="noopener"><img src={f.url} alt={f.name} /></a> : <a key={f.url} className="chip" href={f.url} target="_blank" rel="noopener"><Paperclip size={13} /><bdi className="ell">{fname(f.name)}</bdi></a>)}</div>}
     {sel && <blockquote dir={lean(sel.s)} className="ell2">{sel.s}</blockquote>}
     {text && <div className={cx('ai-qt', long && !all && 'is-cut')} dir={lean(text)}>{text}</div>}
     {long && <button className="lnk" onClick={() => setAll(!all)}>{all ? L('اعرض أقل', 'Show less') : L('اعرض الكل', 'Show all')}</button>}
@@ -231,7 +231,7 @@ function Box({ k, id, page, ed, live, open, auto }: { k: string; id: string; pag
       {d.sel && <span className="chip"><TextQuote size={14} /><bdi className="ell">{d.sel.slice(0, 60)}</bdi><button type="button" className="x" aria-label={L('شيل', 'Remove')} onClick={() => { set({ sel: '' }) }}><X size={13} /></button></span>}
       {d.about.map((r) => <span key={r.id} className="chip"><PIcon icon={r.icon} kind={r.kind} s={15} /><bdi className="ell">{r.title || UNTITLED()}</bdi><button type="button" className="x" aria-label={L('شيل', 'Remove')} onClick={() => set({ about: d.about.filter((x) => x.id !== r.id) })}><X size={13} /></button></span>)}
       {d.files.map((f) => f.pic ? <span key={f.id} className={cx('ai-pic', !f.url && 'is-wait')} title={f.name}><img src={f.pic} alt={f.name} />{!f.url && <Spin size={16} />}<button type="button" aria-label={L('شيل', 'Remove')} onClick={() => set({ files: d.files.filter((x) => x.id !== f.id) })}><X size={12} /></button></span>
-        : <span key={f.id} className="chip">{f.url ? <Paperclip size={13} /> : <Spin size={13} />}<bdi className="ell">{f.name}</bdi><small className="dim">{size(f.size)}</small><button type="button" className="x" aria-label={L('شيل', 'Remove')} onClick={() => set({ files: d.files.filter((x) => x.id !== f.id) })}><X size={13} /></button></span>)}
+        : <span key={f.id} className="chip">{f.url ? <Paperclip size={13} /> : <Spin size={13} />}<bdi className="ell">{fname(f.name)}</bdi><small className="dim">{size(f.size)}</small><button type="button" className="x" aria-label={L('شيل', 'Remove')} onClick={() => set({ files: d.files.filter((x) => x.id !== f.id) })}><X size={13} /></button></span>)}
     </div>}
     <Grow value={d.text} dir={lean(d.text) || (d.text ? 'auto' : undefined)} rows={1} placeholder={live ? L('استنى الرد، أو اكتب السؤال الجاي', 'Wait for the answer, or write the next question') : L('اسأل أو اطلب أي حاجة، و@ لاختيار صفحة', 'Ask or request anything, @ for a page')} onFocus={grab} onChange={(e: any) => { set({ text: e.target.value }); look(e.target.value, e.target.selectionStart) }} onBlur={() => setTimeout(() => setQ(null), 160)} onKeyDown={(e: any) => {
       if (q && found.length) { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setN((n + (e.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length); return } if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(found[n]); return } if (e.key === 'Escape') { e.stopPropagation(); setQ(null); return } }

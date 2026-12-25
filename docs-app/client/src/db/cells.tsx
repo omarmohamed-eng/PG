@@ -9,7 +9,7 @@ import { parseNumber, showNumber } from '../../../shared/numbers.ts'
 import { safeLink } from '../../../shared/schema.ts'
 import { call, pickFiles, upload } from '../api.ts'
 import { env, loadDb, nameOf, oops, putRow, refOf, S, toast, tryIt, UNTITLED, useT, type Ref } from '../store.ts'
-import { errText, L, lang, size, when } from '../i18n.ts'
+import { errText, fname, L, lang, size, when } from '../i18n.ts'
 import { ask, cx, drag, Face, Ib, menu, onPhone, PIcon, pop, Spin, Tag, touch, type Anchor, type Item } from '../ui.tsx'
 import { cname, DatePick, PeoplePick, readDate } from '../pickers.tsx'
 import { openPage } from '../route.ts'
@@ -39,7 +39,7 @@ export function PageTag({ id, link = true }: { id: string; link?: boolean }) {
   return <span className={cx('vr', off && 'gone')} onClick={link && !off ? (e) => { e.stopPropagation(); openPage(id, e) } : undefined}><PIcon icon={p?.icon} s={16} /><span className="ell" dir="auto">{!p ? '…' : off ? L('صفحة مش متاحة', 'Not available') : p.title || UNTITLED()}</span></span>
 }
 const isPic = (f: FileVal) => /^image\//.test(f.mime || '') || /\.(png|jpe?g|gif|webp|svg|avif)(\?|$)/i.test(f.url)
-const FileTag = ({ f, big }: { f: FileVal; big?: boolean }) => <a className={cx('vf1', isPic(f) && 'pic', big && 'big')} href={f.url} target="_blank" rel="noopener" data-tip={f.name} onClick={(e) => e.stopPropagation()}>{isPic(f) ? <img src={f.url} alt={f.name} loading="lazy" /> : <><FileText size={14} /><span className="ell" dir="auto">{f.name}</span></>}</a>
+const FileTag = ({ f, big }: { f: FileVal; big?: boolean }) => <a className={cx('vf1', isPic(f) && 'pic', big && 'big')} href={f.url} target="_blank" rel="noopener" data-tip={fname(f.name)} onClick={(e) => e.stopPropagation()}>{isPic(f) ? <img src={f.url} alt={f.name} loading="lazy" /> : <><FileText size={14} /><span className="ell" dir="auto">{fname(f.name)}</span></>}</a>
 /** A worked-out value: text, number, date, person, page, styled text, or a list of them. */
 export function Fv({ v, p }: { v: any; p?: Partial<Prop> }): ReactNode {
   const e = env()
@@ -253,7 +253,7 @@ export function FilesPick({ db, p, id, put }: { db: string; p: Prop; id: string;
     { text: L('امسح', 'Delete'), icon: <Trash2 />, danger: true, f: () => { put(l.filter((_, k) => k !== i)) } },
   ], { w: 190 })
   return <div className="fpick" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add([...e.dataTransfer.files]) }} onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); add(f) } }}>
-    <div className="fl">{l.map((f, i) => <div key={i} className="mi">{isPic(f) ? <img src={f.url} alt="" /> : <span className="fi"><FileText size={17} /></span>}<span className="mtx"><span dir="auto">{f.name}</span>{!!f.size && <small>{size(f.size)}</small>}</span><Ib tip={L('خيارات', 'Options')} onClick={(e: any) => more(e.currentTarget, i)}><MoreHorizontal size={16} /></Ib></div>)}</div>
+    <div className="fl">{l.map((f, i) => <div key={i} className="mi">{isPic(f) ? <img src={f.url} alt="" /> : <span className="fi"><FileText size={17} /></span>}<span className="mtx"><span dir="auto">{fname(f.name)}</span>{!!f.size && <small>{size(f.size)}</small>}</span><Ib tip={L('خيارات', 'Options')} onClick={(e: any) => more(e.currentTarget, i)}><MoreHorizontal size={16} /></Ib></div>)}</div>
     <button className="btn wide" disabled={busy != null} onClick={async () => add(await pickFiles('', true))}>{busy != null ? <><Spin size={15} />{Math.round(busy * 100)}%</> : <><Upload size={15} />{L('ارفع ملفات', 'Upload files')}</>}</button>
     <form className="row" onSubmit={(e) => { e.preventDefault(); const x = u.trim(); if (x) { put([...l, { url: safeLink(x), name: x.split('/').filter(Boolean).pop() || x }]); setU('') } }}><input className="inp sm" dir="ltr" value={u} placeholder={L('أو الزق لينك', 'Or paste a link')} onChange={(e) => setU(e.target.value)} /><button className="btn sm">{L('ضيف', 'Add')}</button></form>
   </div>

@@ -12,7 +12,7 @@ import { B, N, cleanDoc, docText, emptyDoc, schema, walkDoc, type J } from '../s
 import { all, get, js, newId, run, tx } from './db.ts'
 import { can, levelFor } from './access.ts'
 import { wsTz } from './compute.ts'
-import { chain, dbs, isRow, kids, kidsOf, pages, savePage, users, type PRec } from './store.ts'
+import { chain, dbs, isRow, kids, kidsOf, pages, savePage, unindex, users, type PRec } from './store.ts'
 import { touch, type Conn } from './rt.ts'
 import { notify } from './notify.ts'
 
@@ -176,10 +176,13 @@ export function appendBlocks(id: string, blocks: J[], uid: string | null, where:
 }
 
 /* ---------- after an edit ---------- */
+/** What search knows about a page. The index can only be reached by number, so "seek" keeps the number of each page's line in it: looking for the page inside the index would read all of it on every edit. */
 export function indexTitle(p: PRec) {
-  const body = get('SELECT txt FROM docs WHERE id=?', p.id)?.txt || ''
-  run('DELETE FROM fts WHERE id=?', p.id)
-  if (!p.trashed && !p.tpl && p.kind !== 'sync') run('INSERT INTO fts(id,title,body) VALUES(?,?,?)', p.id, fold(p.title), fold(propText(p) + '\n' + body))
+  if (p.trashed || p.tpl || p.kind === 'sync') return unindex(p.id)
+  const n = get('SELECT n FROM seek WHERE id=?', p.id)?.n
+  const title = fold(p.title), body = fold(propText(p) + '\n' + (get('SELECT txt FROM docs WHERE id=?', p.id)?.txt || ''))
+  if (n != null) run('UPDATE fts SET title=?,body=? WHERE rowid=?', title, body, n)
+  else run('INSERT INTO fts(rowid,id,title,body) VALUES(?,?,?,?)', run('INSERT INTO seek(id) VALUES(?)', p.id).lastInsertRowid, p.id, title, body)
 }
 /** What a row's columns say, for search. Columns only some people may see are left out, or searching would give them away. */
 export function propText(p: PRec): string {

@@ -5,7 +5,7 @@ import type { Icon, Prop, PropType } from '../../shared/types.ts'
 import type { FeedKind } from '../../shared/feeds.ts'
 import { fold } from '../../shared/engine.ts'
 import { ApiError, call, pickFiles, send } from './api.ts'
-import { ago, count, errText, L, lang, rtl } from './i18n.ts'
+import { ago, count, errText, fname, iso, L, lang, rtl } from './i18n.ts'
 import { bump, isAdmin, isGuest, oops, person, refOf, S, toast, tryIt, UNTITLED, useT } from './store.ts'
 import { ask, cx, Face, Ib, Loading, menu, modal, people, PIcon, pop, Spin, Sw, type Item } from './ui.tsx'
 import { PeoplePick } from './pickers.tsx'
@@ -31,6 +31,8 @@ const nRows = (n: number) => count(n, ['صف واحد', 'صفين', 'صفوف', 
 const nPeople = (n: number) => count(n, ['شخص واحد', 'شخصين', 'أشخاص', 'شخص'], ['person', 'people'])
 const nFiles = (n: number) => count(n, ['ملف واحد', 'ملفين', 'ملفات', 'ملف'], ['file', 'files'])
 const and = (l: string[]) => (l.length < 2 ? l.join('') : lang === 'ar' ? l.join(' و') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1])
+/** What a file did to a table that was already there. */
+const rowsIn = (j: { n: number; added?: number }) => and([j.added ? L(`اتضاف ${nRows(j.added)}`, `${nRows(j.added)} added`) : '', j.n > (j.added || 0) ? L(`اتحدّث ${nRows(j.n - (j.added || 0))}`, `${nRows(j.n - (j.added || 0))} updated`) : ''].filter(Boolean)) || L('مفيش صفوف اتغيرت', 'No rows changed')
 const sum = (c?: Job['count']) => (c ? and([c.pages ? nPages(c.pages) : '', c.dbs ? nDbs(c.dbs) : '', c.rows ? nRows(c.rows) : ''].filter(Boolean)) : '')
 /** What did not come as it was, and what to do about it. */
 const NOTES: Record<string, [string, string, string, string]> = {
@@ -120,7 +122,7 @@ const at = () => new URL(R.path, location.origin).searchParams.get('job')
 /** Said to someone who went on to other pages while it worked. */
 export function jobNews(j: Job) {
   if (at() === j.id || j.into || (j.state !== 'done' && j.state !== 'fail')) return
-  toast(j.state === 'done' ? L(`خلص استيراد "${j.name}"`, `"${j.name}" is imported`) : L(`استيراد "${j.name}" ماكملش`, `"${j.name}" was not imported`), { bad: j.state === 'fail', ms: 9000, act: { label: L('شوفه', 'View'), f: () => go('/import?job=' + j.id) } })
+  toast(j.state === 'done' ? L(`خلص استيراد "${iso(fname(j.name))}"`, `"${iso(fname(j.name))}" is imported`) : L(`استيراد "${iso(fname(j.name))}" ماكملش`, `"${iso(fname(j.name))}" was not imported`), { bad: j.state === 'fail', ms: 9000, act: { label: L('شوفه', 'View'), f: () => go('/import?job=' + j.id) } })
 }
 const run = async (j: Job, o: any) => { const r = await tryIt(call('import.run', { id: j.id, ...o })); if (r && BUSY.includes(r.state) && BUSY.concat('ready').includes(S.jobs.get(j.id)?.state)) { S.jobs.set(j.id, r); bump('job:' + j.id) } return !!r }
 
@@ -212,9 +214,10 @@ function ByKey() {
 }
 
 /* ---------- while it works ---------- */
+const outOf = (j: Job) => (j.of ? L(`${j.n.toLocaleString('en')} من ${j.of.toLocaleString('en')}`, `${j.n.toLocaleString('en')} of ${j.of.toLocaleString('en')}`) : undefined)
 export const Bar = ({ p }: { p: number | null }) => <div className={cx('im-bar', p == null && 'any')} role="progressbar" aria-valuenow={p == null ? undefined : Math.round(p * 100)}><i style={p == null ? undefined : { width: `${Math.max(2, p * 100)}%` }} /></div>
 function Working({ title, name, p, sub, note, stop }: { title: string; name: string; p: number | null; sub?: string; note?: string; stop?: () => void }) {
-  return <div className="im-mid"><span className="im-up"><Spin size={24} /></span><h1>{title}</h1><p className="mut ell" dir="auto">{name}</p><Bar p={p} /><p className="dim num">{sub || (p != null ? `${Math.round(p * 100)}%` : ' ')}</p>{note && <p className="mut">{note}</p>}{stop && <button className="btn" onClick={stop}>{L('وقّف', 'Stop')}</button>}</div>
+  return <div className="im-mid"><span className="im-up"><Spin size={24} /></span><h1>{title}</h1><p className="mut ell" dir="auto">{fname(name)}</p><Bar p={p} /><p className="dim num">{sub || (p != null ? `${Math.round(p * 100)}%` : ' ')}</p>{note && <p className="mut">{note}</p>}{stop && <button className="btn" onClick={stop}>{L('وقّف', 'Stop')}</button>}</div>
 }
 function JobView({ id, to }: { id: string; to: string | null }) {
   const { j, err } = useJob(id)
@@ -224,7 +227,7 @@ function JobView({ id, to }: { id: string; to: string | null }) {
   if (BUSY.includes(j.state)) {
     const notion = j.kind === 'notion', look = notion && !j.count?.pages && !j.count?.dbs && j.state === 'read' && !j.of
     return <Working name={j.name} title={j.state === 'write' ? L('بنضيف الصفحات', 'Adding the pages') : look ? L('بنشوف إيه المتاح في Notion', 'Looking at what is in Notion') : notion ? L('بنقرا من Notion', 'Reading from Notion') : L('بنقرا الملف', 'Reading your file')}
-      p={j.of && !(notion && j.state === 'read') ? j.n / j.of : null} sub={notion && j.state === 'read' && j.n ? L(`قرينا ${j.n.toLocaleString('en')} لحد دلوقتي`, `${j.n.toLocaleString('en')} read so far`) : j.of ? `${j.n.toLocaleString('en')} / ${j.of.toLocaleString('en')}` : undefined}
+      p={j.of && !(notion && j.state === 'read') ? j.n / j.of : null} sub={notion && j.state === 'read' && j.n ? L(`قرينا ${j.n.toLocaleString('en')} لحد دلوقتي`, `${j.n.toLocaleString('en')} read so far`) : outOf(j)}
       note={L('تقدر تسيب الصفحة وترجع، الشغل هيكمل لوحده.', 'You can leave this page and come back. It keeps going.')} stop={() => tryIt(call('import.stop', { id }))} />
   }
   if (j.state === 'ready') return j.tree ? <Choose j={j} to={to} again={again} /> : <Look j={j} to={to} again={again} />
@@ -258,7 +261,7 @@ function Look({ j, to, again }: { j: Job; to: string | null; again: () => void }
   const name = j.name.replace(/\.\w{2,5}$/, '')
   const cancel = () => { call('import.stop', { id: j.id }).catch(() => {}); again() }
   return <div className="plainpage im"><Back f={cancel} />
-    <header><h1>{L('راجع قبل ما نضيف', 'Check before it is added')}</h1><p className="mut"><span dir="auto">{j.name}</span> · {L('لقينا ', '')}{sum(total)}{L('', ' found')}</p></header>
+    <header><h1>{L('راجع قبل ما نضيف', 'Check before it is added')}</h1><p className="mut"><span dir="auto">{fname(j.name)}</span> · {L('لقينا ', '')}{sum(total)}{L('', ' found')}</p></header>
     {!!roots.length && <section className="im-box"><h3>{L('الصفحات', 'Pages')}</h3><div className="im-roots">{roots.slice(0, more ? 100 : 9).map((r, i) => <span key={i}><PIcon icon={r.icon} kind={r.kind} s={18} /><span className="ell" dir="auto">{r.title || UNTITLED()}</span></span>)}</div>{roots.length > 9 && <button className="lnk" onClick={() => setMore(!more)}>{more ? L('اعرض أقل', 'Show fewer') : L(`اعرض الباقي (${roots.length - 9})`, `Show ${roots.length - 9} more`)}</button>}</section>}
     {tabs.map((t, i) => <Sheet key={t.key} t={t} open={i < 2} cols={cols[t.key]} set={(c) => setCols((x) => ({ ...x, [t.key]: c }))} name={names[t.key]} setName={(n) => setNames((x) => ({ ...x, [t.key]: n }))} />)}
     {!!j.people?.length && <Match list={j.people} who={who} set={(k, u) => setWho((x) => ({ ...x, [k]: u }))} />}
@@ -339,13 +342,14 @@ function Notes({ l }: { l: { k: string; n: number; of: string[] }[] }) {
   if (!list.length) return null
   return <section className="im-box"><h3>{L('محتاج نظرة منك', 'Worth a look')}</h3><div className="im-notes">{list.map((n) => { const w = NOTES[n.k], why = L(w[2], w[3]); return <div key={n.k}><button onClick={() => setOn(on === n.k ? null : n.k)} aria-expanded={on === n.k}><span className="sp"><b>{L(w[0], w[1])}</b>{why && <small>{why}</small>}</span><span className="im-num num">{n.n}</span><ChevronDown size={15} className={cx('dim', on !== n.k && 'flip')} /></button>{on === n.k && <ul>{n.of.map((o, i) => <li key={i} dir="auto">{o}</li>)}{n.n > n.of.length && !!n.of.length && <li className="dim">{L(`و${n.n - n.of.length} كمان`, `and ${n.n - n.of.length} more`)}</li>}</ul>}</div> })}</div></section>
 }
-async function undoJob(id: string, name: string, then: () => void) {
-  if (!(await ask({ title: L('نرجّع الاستيراد ده؟', 'Take this import back?'), text: L(`كل اللي جه من "${name}" هينتقل للمهملات، وتقدر ترجّعه من هناك.`, `Everything that came from "${name}" moves to the trash. You can restore it from there.`), yes: L('رجّعه', 'Take it back'), danger: true }))) return
+async function undoJob({ id, name, into }: { id: string; name: string; into?: string }, then: () => void) {
+  const of = iso(fname(name))
+  if (!(await ask({ title: L('نرجّع الاستيراد ده؟', 'Take this import back?'), text: into ? L(`الصفوف اللي اتضافت من "${of}" هتنتقل للمهملات، واللي اتحدّث هيرجع زي ما كان. اللي حد عدّله بعدها هيفضل زي ما هو.`, `Rows added from "${of}" move to the trash, and rows it updated go back to what they were. Anything changed since then stays.`) : L(`كل اللي جه من "${of}" هينتقل للمهملات، وتقدر ترجّعه من هناك.`, `Everything that came from "${of}" moves to the trash. You can restore it from there.`), yes: L('رجّعه', 'Take it back'), danger: true }))) return
   const r = await tryIt(call('import.undo', { id }))
   if (!r) return
   const j = S.jobs.get(id)
   if (j) { S.jobs.set(id, { ...j, state: 'back' }); bump('job:' + id) }
-  toast(L('اتنقل للمهملات', 'Moved to trash'))
+  toast(into ? L('الجدول رجع زي ما كان', 'The database is back to how it was') : L('اتنقل للمهملات', 'Moved to trash'))
   then()
 }
 function Done({ j, again }: { j: Job; again: () => void }) {
@@ -354,11 +358,11 @@ function Done({ j, again }: { j: Job; again: () => void }) {
   const back = j.state === 'back', cut = !!j.into && j.n < j.of
   const made = (j.made || []).map((id) => S.pages.get(id) || refOf(id)).filter((p): p is NonNullable<typeof p> => !!p && !('none' in p && p.none))
   const first = made[0] || (j.into ? refOf(j.into) : null)
-  if (back) return <div className="im-mid"><span className="im-up"><RotateCcw size={24} /></span><h1>{L('الاستيراد اترجع', 'This import was taken back')}</h1><p className="mut">{L('كل اللي جه منه في المهملات.', 'Everything it brought is in the trash.')}</p><div className="row"><button className="btn" onClick={() => go('/trash')}>{L('افتح المهملات', 'Open trash')}</button><button className="btn main" onClick={again}>{L('استورد من جديد', 'Import again')}</button></div></div>
+  if (back) return <div className="im-mid"><span className="im-up"><RotateCcw size={24} /></span><h1>{L('الاستيراد اترجع', 'This import was taken back')}</h1><p className="mut">{j.into ? L('الصفوف اللي ضافها في المهملات، واللي غيّره رجع زي ما كان.', 'The rows it added are in the trash, and what it changed is back.') : L('كل اللي جه منه في المهملات.', 'Everything it brought is in the trash.')}</p><div className="row"><button className="btn" onClick={() => go('/trash')}>{L('افتح المهملات', 'Open trash')}</button><button className="btn main" onClick={again}>{L('استورد من جديد', 'Import again')}</button></div></div>
   return <div className="plainpage narrow im"><Back f={again} />
-    <div className="im-done"><span className="im-up ok"><Check size={26} /></span><h1>{cut ? L('الاستيراد وقف في النص', 'Stopped part of the way') : L('كله وصل', 'Everything is in')}</h1><p className="mut">{j.into ? L(`اتضاف ${nRows(j.added || 0)}`, `${nRows(j.added || 0)} added`) + (j.n - (j.added || 0) > 0 ? L(`، واتحدّث ${nRows(j.n - (j.added || 0))}`, `, ${nRows(j.n - (j.added || 0))} updated`) : '') : sum(j.count)}</p></div>
+    <div className="im-done"><span className="im-up ok"><Check size={26} /></span><h1>{cut ? L('الاستيراد وقف في النص', 'Stopped part of the way') : L('كله وصل', 'Everything is in')}</h1><p className="mut">{j.into ? rowsIn(j) : sum(j.count)}</p></div>
     {!!made.length && <div className="im-made">{made.slice(0, 8).map((p) => <button key={p.id} onClick={(e) => openPage(p.id, e)}><PIcon icon={p.icon} kind={p.kind} s={20} /><span className="sp ell" dir="auto">{p.title || UNTITLED()}</span></button>)}{made.length > 8 && <small className="dim">{L(`و${nPages(made.length - 8)} كمان في القايمة`, `and ${nPages(made.length - 8)} more in the sidebar`)}</small>}</div>}
-    <div className="row wrap im-acts">{first && <button className="btn main" onClick={() => openPage(first.id)}>{L('افتح', 'Open')}</button>}{made.length === 1 && !j.into && !(S.pages.get(made[0].id)?.opt.template) && <button className="btn" onClick={() => keepWin(made[0].id)}><LayoutTemplate size={15} />{L('احفظه كقالب للفريق', 'Keep as a team template')}</button>}<button className="btn" onClick={again}>{L('استورد حاجة تانية', 'Import something else')}</button><span className="sp" /><button className="btn ghost red" onClick={() => undoJob(j.id, j.name, () => {})}><RotateCcw size={15} />{L('رجّع الاستيراد', 'Undo import')}</button></div>
+    <div className="row wrap im-acts">{first && <button className="btn main" onClick={() => openPage(first.id)}>{L('افتح', 'Open')}</button>}{made.length === 1 && !j.into && !(S.pages.get(made[0].id)?.opt.template) && <button className="btn" onClick={() => keepWin(made[0].id)}><LayoutTemplate size={15} />{L('احفظه كقالب للفريق', 'Keep as a team template')}</button>}<button className="btn" onClick={again}>{L('استورد حاجة تانية', 'Import something else')}</button><span className="sp" /><button className="btn ghost red" onClick={() => undoJob(j, () => {})}><RotateCcw size={15} />{L('رجّع الاستيراد', 'Undo import')}</button></div>
     <Notes l={j.notes || []} />
     {!!lost.length && <Later id={j.id} list={lost} />}
   </div>
@@ -372,7 +376,7 @@ function Later({ id, list, done }: { id: string; list: Who[]; done?: () => void 
   const mails = left.filter((p) => p.email && !who[p.key]).map((p) => p.email!)
   if (!left.length) return null
   return <div className="im-later"><Match key={left.length} list={left} who={who} set={(k, u) => setWho((x) => ({ ...x, [k]: u }))} title={L('أشخاص مالهمش حساب هنا', 'People without an account here')} text={L('أماكنهم فاضية دلوقتي. اختار حساب كل واحد، ولو لسه ماعندوش حساب ادعوه ووصّله بعدين.', 'Their places are empty for now. Pick an account for each, or invite them and match them later.')} />
-    <div className="row wrap"><button className="btn main" disabled={!n || busy} onClick={async () => { setBusy(true); const r = await tryIt(call('import.people', { id, map: Object.fromEntries(Object.entries(who).filter(([, u]) => u)) })); setBusy(false); if (r) { toast(L(`${nRows(r.n)} اتوصلت بأصحابها`, `${nRows(r.n)} matched to people`)); const rest = left.filter((p) => !who[p.key]); setLeft(rest); if (!rest.length) done?.() } }}>{busy && <Spin size={16} />}{L('وصّلهم', 'Match them')}</button>
+    <div className="row wrap"><button className="btn main" disabled={!n || busy} onClick={async () => { setBusy(true); const r = await tryIt(call('import.people', { id, map: Object.fromEntries(Object.entries(who).filter(([, u]) => u)) })); setBusy(false); if (r) { toast(r.n ? L(`الأشخاص اتحطوا في ${nRows(r.n)}`, `People filled in on ${nRows(r.n)}`) : L('اتوصلوا بحساباتهم', 'Matched to their accounts')); const rest = left.filter((p) => !who[p.key]); setLeft(rest); if (!rest.length) done?.() } }}>{busy && <Spin size={16} />}{L('وصّلهم', 'Match them')}</button>
       {!!mails.length && (isAdmin() || S.ws.settings.membersInvite !== false) && <button className="btn" onClick={async () => { if (!(await ask({ title: L(`ندعو ${nPeople(mails.length)} لمساحة العمل؟`, `Invite ${nPeople(mails.length)} to the workspace?`), text: <span className="ltr">{mails.join(', ')}</span>, yes: L('ابعت الدعوات', 'Send invitations') }))) return; const r = await tryIt(call('member.invite', { ws: S.ws.id, emails: mails, role: 'member' })); if (r) toast(r.sent.some((x: any) => x.sent || x.ok) ? L('الدعوات اتبعتت. أول ما يدخلوا وصّلهم من صفحة الاستيراد.', 'Invitations sent. Match them from the import page once they join.') : L('الدعوات جاهزة في إعدادات الأعضاء. الإيميل مش متظبط لسه.', 'Invitations are ready under member settings. Email is not set up yet.')) }}><Users size={16} />{L('ادعوهم', 'Invite them')}</button>}</div></div>
 }
 function Past() {
@@ -382,10 +386,10 @@ function Past() {
   if (!l.length) return null
   const match = async (id: string) => { const j: Job | undefined = await tryIt(call('import.get', { id })); const lost = (j?.people || []).filter((p) => !p.uid); if (lost.length) modal((close) => <><header className="wh"><b className="sp">{L('وصّل الأشخاص', 'Match people')}</b><Ib tip={L('إغلاق', 'Close')} onClick={close}><X size={18} /></Ib></header><div className="wb im"><Later id={id} list={lost} done={() => { close(); load() }} /></div></>, { cls: 'mid' }); else load() }
   return <><h2>{L('استوردتها قبل كده', 'Your imports')}</h2><div className="im-past">{l.map((j) => { const p = j.pages[0], busy = BUSY.concat('ready').includes(j.state)
-    return <div key={j.id}><span className={cx('im-t s', j.state === 'done' ? 'c-green' : j.state === 'fail' ? 'c-red' : 'c-gray')}>{busy ? <Spin size={16} /> : j.state === 'done' ? <Check size={16} /> : j.state === 'back' ? <RotateCcw size={15} /> : <X size={16} />}</span>
-      <div className="sp"><b className="ell" dir="auto">{j.name}</b><small className="dim">{busy ? (j.state === 'ready' ? L('مستني مراجعتك', 'Waiting for your check') : L('شغال دلوقتي', 'Working now')) : j.state === 'fail' ? L('ماكملش', 'Did not finish') : j.state === 'back' ? L('اترجع', 'Taken back') : j.into ? L(`اتضاف ${nRows(j.added || 0)}`, `${nRows(j.added || 0)} added`) : sum(j.count)} · {ago(j.ct)}</small></div>
+    return <div key={j.id}><span className={cx('im-t s', j.state === 'done' ? 'c-green' : j.state === 'fail' ? 'c-red' : 'c-gray')}>{j.state === 'ready' ? <Eye size={16} /> : busy ? <Spin size={16} /> : j.state === 'done' ? <Check size={16} /> : j.state === 'back' ? <RotateCcw size={15} /> : <X size={16} />}</span>
+      <div className="sp"><b className="ell" dir="auto">{fname(j.name)}</b><small className="dim">{busy ? (j.state === 'ready' ? L('مستني مراجعتك', 'Waiting for your check') : L('شغال دلوقتي', 'Working now')) : j.state === 'fail' ? L('ماكملش', 'Did not finish') : j.state === 'back' ? L('اترجع', 'Taken back') : j.into ? rowsIn(j) : sum(j.count)} · {ago(j.ct)}</small></div>
       {busy && <button className="btn sm main" onClick={() => setQuery({ job: j.id })}>{L('كمّل', 'Continue')}</button>}
-      {j.state === 'done' && <>{!!j.left && <button className="btn sm" onClick={() => match(j.id)}><Users size={14} />{L(`وصّل ${nPeople(j.left)}`, `Match ${nPeople(j.left)}`)}</button>}{p && <button className="btn sm ghost" onClick={(e) => openPage(p.id, e)}>{L('افتح', 'Open')}</button>}<Ib tip={L('رجّع الاستيراد', 'Undo import')} onClick={() => undoJob(j.id, j.name, load)}><RotateCcw size={15} /></Ib></>}</div> })}</div></>
+      {j.state === 'done' && <>{!!j.left && <button className="btn sm" onClick={() => match(j.id)}><Users size={14} />{L(`وصّل ${nPeople(j.left)}`, `Match ${nPeople(j.left)}`)}</button>}{p && <button className="btn sm ghost" onClick={(e) => openPage(p.id, e)}>{L('افتح', 'Open')}</button>}<Ib tip={L('رجّع الاستيراد', 'Undo import')} onClick={() => undoJob(j, load)}><RotateCcw size={15} /></Ib></>}</div> })}</div></>
 }
 
 /* ---------- rows into a database that is already there ---------- */
@@ -403,8 +407,8 @@ function Into({ db, close }: { db: string; close: () => void }) {
   const take = async (l: Some[]) => { if (l[0]) { const x = await sendFiles(l.slice(0, 1)); if (x) setId(x.id) } }
   const quit = () => { if (id && j && ['up', 'read', 'ready'].includes(j.state)) call('import.stop', { id }).catch(() => {}); close() }
   const body = (() => {
-    if (sending.now || (j && BUSY.includes(j.state))) return <Working name={j?.name || sending.now?.name || ''} title={sending.now ? L('الملف بيترفع', 'Uploading your file') : j!.state === 'write' ? L('بنضيف الصفوف', 'Adding rows') : L('بنقرا الملف', 'Reading your file')} p={sending.now ? sending.now.p : j!.of ? j!.n / j!.of : null} sub={j?.of ? `${j.n.toLocaleString('en')} / ${j.of.toLocaleString('en')}` : undefined} stop={() => (sending.now ? sending.now.stop() : call('import.stop', { id }).catch(oops))} />
-    if (j?.state === 'done') return <div className="im-mid"><span className="im-up ok"><Check size={26} /></span><h1>{j.n < j.of ? L('وقفنا في النص', 'Stopped part of the way') : L('الصفوف اتضافت', 'Rows added')}</h1><p className="mut">{and([L(`${nRows(j.added || 0)} جديدة`, `${nRows(j.added || 0)} new`), ...(j.n > (j.added || 0) ? [L(`${nRows(j.n - (j.added || 0))} اتحدّثت`, `${nRows(j.n - (j.added || 0))} updated`)] : [])])}</p><div className="row">{!!j.added && <button className="btn ghost red" onClick={() => undoJob(j.id, j.name, close)}><RotateCcw size={15} />{L('رجّع', 'Undo')}</button>}<button className="btn main" onClick={close}>{L('تمام', 'Done')}</button></div></div>
+    if (sending.now || (j && BUSY.includes(j.state))) return <Working name={j?.name || sending.now?.name || ''} title={sending.now ? L('الملف بيترفع', 'Uploading your file') : j!.state === 'write' ? L('بنضيف الصفوف', 'Adding rows') : L('بنقرا الملف', 'Reading your file')} p={sending.now ? sending.now.p : j!.of ? j!.n / j!.of : null} sub={j ? outOf(j) : undefined} stop={() => (sending.now ? sending.now.stop() : call('import.stop', { id }).catch(oops))} />
+    if (j?.state === 'done') return <div className="im-mid"><span className="im-up ok"><Check size={26} /></span><h1>{j.n < j.of ? L('وقفنا في النص', 'Stopped part of the way') : j.added ? L('الصفوف اتضافت', 'Rows added') : L('الصفوف اتحدّثت', 'Rows updated')}</h1><p className="mut">{rowsIn(j)}</p><div className="row">{j.n > 0 && <button className="btn ghost red" onClick={() => undoJob(j, close)}><RotateCcw size={15} />{L('رجّع', 'Undo')}</button>}<button className="btn main" onClick={close}>{L('تمام', 'Done')}</button></div></div>
     if (j?.state === 'back') return <div className="im-mid"><span className="im-up"><RotateCcw size={24} /></span><h1>{L('الاستيراد اترجع', 'Import taken back')}</h1></div>
     if (j && (j.state !== 'ready' || !t)) return <Failed code={j.state === 'ready' ? 'need_table' : j.err || 'stopped'} again={() => setId(null)} />
     if (j && t) return <><div className="wb im">{j.tables!.length > 1 && <div className="row"><span className="mut">{L('الورقة', 'Sheet')}</span><button className="btn sm line" onClick={(e) => menu(e.currentTarget, j.tables!.map((x): Item => ({ text: x.title, hint: String(x.rows), on: x.key === t.key, f: () => setKey(x.key) })))}><span dir="auto">{t.title}</span><ChevronDown size={14} /></button></div>}
@@ -416,5 +420,5 @@ function Into({ db, close }: { db: string; close: () => void }) {
       <footer className="wf"><small className="dim sp">{nRows(t.rows)}</small><button className="btn" onClick={quit}>{L('إلغاء', 'Cancel')}</button><button className="btn main" disabled={!map.some((m) => m !== 'skip')} onClick={() => run(j, { into: db, sheet: t.key, map, key: same })}>{L('ضيف الصفوف', 'Add the rows')}</button></footer></>
     return <div className="wb im" onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); dropped(e.dataTransfer).then(take).catch(oops) }}><div className={cx('im-drop big', over && 'on')} onClick={async () => take(some(await pickFiles('.csv,.tsv,.xlsx,.xlsm')))}><span className="im-up"><FileSpreadsheet size={22} /></span><b>{over ? L('سيبه هنا', 'Drop it here') : L('اسحب ملف Excel أو CSV هنا', 'Drag an Excel or CSV file here')}</b><p>{L('هنوصل أعمدته بأعمدة الجدول، وتراجعها قبل ما نضيف حاجة.', 'Its columns are matched to this database, and you check them before anything is added.')}</p><button className="btn main">{L('اختار ملف', 'Choose a file')}</button></div></div>
   })()
-  return <><header className="wh"><b className="sp">{L('ضيف صفوف من ملف', 'Add rows from a file')}{t && <small className="mut"><bdi>{j!.name}</bdi></small>}</b><Ib tip={L('إغلاق', 'Close')} onClick={quit}><X size={18} /></Ib></header>{body}</>
+  return <><header className="wh"><b className="sp">{L('ضيف صفوف من ملف', 'Add rows from a file')}{t && <small className="mut"><bdi>{fname(j!.name)}</bdi></small>}</b><Ib tip={L('إغلاق', 'Close')} onClick={quit}><X size={18} /></Ib></header>{body}</>
 }

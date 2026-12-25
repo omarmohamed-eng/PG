@@ -83,6 +83,8 @@ const FERR: Record<string, [string, string]> = {
 }
 /** A name, date or amount inside a sentence of the other language keeps its own direction and does not pull its neighbours along. */
 export const iso = (s: string) => (s ? `\u2068${s}\u2069` : s)
+/** An Arabic file name keeps its last part in one piece: "تقرير 2027.pdf" would otherwise show as "pdf.2027". Only for showing, never for saving. */
+export const fname = (s: string) => s.replace(/[\w(][\w().,@+ -]*\.\w+$/, '\u200e$&')
 export function errText(code: string): string {
   const e = ERR[code] || FERR[code]
   if (e) return L(e[0], e[1])

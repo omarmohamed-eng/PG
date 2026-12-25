@@ -5,7 +5,7 @@ import { fold } from '../../shared/engine.ts'
 import { fmtDate } from '../../shared/dates.ts'
 import type { FileVal } from '../../shared/types.ts'
 import { call, copyText, pickFiles, upload } from './api.ts'
-import { ago, L, lang, size, when } from './i18n.ts'
+import { ago, fname, L, lang, size, when } from './i18n.ts'
 import { bump, env, nameOf, oops, person, S, toast, tryIt, UNTITLED, useT } from './store.ts'
 import { ask, cx, Face, Grow, Ib, menu, people, PIcon, pop, Seg, Spin, touch, type Anchor } from './ui.tsx'
 import { news } from './live.ts'
@@ -75,7 +75,7 @@ export function Composer({ send, place, auto, value, files: f0, cancel, page, sm
       if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !touch) { e.preventDefault(); go() }
       if (e.key === 'Escape' && cancel) { e.stopPropagation(); cancel() }
     }} />
-    {!!files.length && <div className="cmp-f">{files.map((f, i) => <span key={f.url} className="chip"><Paperclip size={13} /><span className="ell" dir="auto">{f.name}</span><button type="button" className="x" aria-label={L('شيل', 'Remove')} onClick={() => setFiles(files.filter((_, k) => k !== i))}><X size={13} /></button></span>)}</div>}
+    {!!files.length && <div className="cmp-f">{files.map((f, i) => <span key={f.url} className="chip"><Paperclip size={13} /><span className="ell" dir="auto">{fname(f.name)}</span><button type="button" className="x" aria-label={L('شيل', 'Remove')} onClick={() => setFiles(files.filter((_, k) => k !== i))}><X size={13} /></button></span>)}</div>}
     <div className="cmp-b">{up > 0 && <Spin size={15} />}<Ib className="s" tip={L('ملف', 'Attach')} onClick={async () => add(await pickFiles('', true))}><Paperclip size={15} /></Ib><Ib className="s" tip={L('منشن', 'Mention')} onClick={() => { const e = ta(); const c = e.selectionStart; const v = t.slice(0, c) + (c && !/\s$/.test(t.slice(0, c)) ? ' @' : '@') + t.slice(c); setT(v); setTimeout(() => { e.focus(); const p = v.length - (t.length - c); e.setSelectionRange(p, p); look(v, p) }) }}><AtSign size={15} /></Ib>{cancel && <button type="button" className="btn sm ghost" onClick={cancel}>{L('إلغاء', 'Cancel')}</button>}<button className="cmp-go" disabled={(!t.trim() && !files.length) || busy || up > 0} aria-label={L('ابعت', 'Send')}>{busy ? <Spin size={15} /> : <ArrowUp size={16} />}</button></div>
     {q && !!list.length && <div className="cmp-l" onMouseDown={(e) => e.preventDefault()}>{list.map((x, i) => <div key={x.id} className={cx('mi', i === n && 'at')} onPointerMove={() => setN(i)} onClick={() => pick(x)}><span className="mic">{x.icon}</span><span className="mtx"><span dir="auto">{x.n}</span></span></div>)}</div>}
   </form>
@@ -103,7 +103,7 @@ function One({ m, t, first, may }: { m: Cmt; t: Thread; first: boolean; may: boo
       {S.me?.id && !ed && <span className="cm-b"><Ib className="s" tip={L('تفاعل', 'React')} onClick={(e: any) => { const el = e.currentTarget; pop(el, (close) => <div className="quick-r">{QUICK.map((x) => <button key={x} onClick={() => { react(x); close() }}>{x}</button>)}<Ib tip={L('إيموجي تاني', 'More')} onClick={() => { close(); setTimeout(() => pickIcon(el, (i) => i?.t === 'emoji' && react(i.v), { none: false, emojiOnly: true })) }}><SmilePlus size={17} /></Ib></div>, { cls: 'mini' }) }}><SmilePlus size={15} /></Ib><Ib className="s" tip={L('خيارات', 'More')} onClick={(e: any) => more(e.currentTarget)}><MoreHorizontal size={15} /></Ib></span>}</div>
       {ed ? <Composer page={t.page} value={m.body} files={m.files} auto cancel={() => setEd(false)} small send={async (body) => { put(await call('comment.set', { id: m.id, body })); setEd(false) }} /> : <>{!!m.body.length && <BodyV b={m.body} />}
         {!!pics.length && <div className="cm-p">{pics.map((f, i) => <img key={f.url} src={f.url} alt={f.name} loading="lazy" onClick={() => lightbox(pics.map((x) => ({ src: x.url, cap: x.name })), i)} />)}</div>}
-        {m.files.filter((f) => !f.mime?.startsWith('image/')).map((f) => <a key={f.url} className="chip" href={f.url + '?dl'}><Paperclip size={13} /><span className="ell" dir="auto">{f.name}</span>{f.size ? <small className="dim">{size(f.size)}</small> : null}</a>)}
+        {m.files.filter((f) => !f.mime?.startsWith('image/')).map((f) => <a key={f.url} className="chip" href={f.url + '?dl'}><Paperclip size={13} /><span className="ell" dir="auto">{fname(f.name)}</span>{f.size ? <small className="dim">{size(f.size)}</small> : null}</a>)}
         {!!Object.keys(m.reacts).length && <div className="cm-r">{Object.entries(m.reacts).map(([e, l]) => <button key={e} className={cx(l.includes(S.me?.id) && 'on')} data-tip={l.map(nameOf).join('\n')} onClick={() => react(e)}>{e} <span className="num">{l.length}</span></button>)}</div>}</>}
     </div></div>
 }

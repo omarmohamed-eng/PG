@@ -8,13 +8,13 @@ import type { Prop } from '../../shared/types.ts'
 import { fold } from '../../shared/engine.ts'
 import { all, get, newId, run, tx } from '../db.ts'
 import { can, Deny, levelFor, need, roleIn } from '../access.ts'
-import { dbs, dropPage, inTrash, pages, saveDb, savePage } from '../store.ts'
+import { dbs, dropPage, inTrash, kids, pages, saveDb, savePage } from '../store.ts'
 import { arr, audit, bad, def, limit, obj, optStr, str, type Ctx } from '../rpc.ts'
-import { dbChanged, touch, toUser } from '../rt.ts'
+import { dbChanged, rowsStale, touch, toUser } from '../rt.ts'
 import { purge, target } from '../pages.ts'
 import { filePath } from '../files.ts'
 import { TMP, ZipIn, type Entry } from '../zip.ts'
-import { addRow, setVals } from '../data.ts'
+import { addRow, dropProps, setVals } from '../data.ts'
 import { Book, putText, sheetToDb, type ColPlan, type Dest } from './book.ts'
 import { extOf, Files } from './files.ts'
 import { readHtml } from './html.ts'
@@ -30,9 +30,11 @@ interface Job {
   parts: { name: string; path: string; size: number }[]
   n: number; of: number; err?: string
   zips: ZipIn[]; book?: Book; tables?: Table[]; api?: Api; tree?: any
-  sum?: { pages: number; dbs: number; rows: number }; stop?: boolean; busy?: boolean; made?: string[]; into?: string; added?: string[]; back?: { row: string; prop: string; key: string }[]
+  sum?: { pages: number; dbs: number; rows: number }; stop?: boolean; busy?: boolean; made?: string[]; into?: string; added?: string[]; more?: More; back?: { row: string; prop: string; key: string }[]
   last: number
 }
+/** What a file did to a table that was already there, apart from the rows it added: cells it changed and columns it brought. */
+interface More { cells: { id: string; was: Record<string, any>; now: Record<string, any> }[]; cols: string[] }
 const jobs = new Map<string, Job>()
 
 /* ---------- what the person sees ---------- */
@@ -58,7 +60,7 @@ function set(j: Job, state: State, err?: string) {
   if (['done', 'fail', 'stop'].includes(state)) { j.sum ||= j.book?.count(); free(j) }
   const o: any = out(j)
   delete o.tables; delete o.tree
-  run('INSERT INTO jobs(id,ws,user,kind,state,data,ct,et) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state, data=excluded.data, et=excluded.et', j.id, j.ws, j.uid, j.kind, state, JSON.stringify({ ...o, back: j.back }), j.ct, Date.now())
+  run('INSERT INTO jobs(id,ws,user,kind,state,data,undo,ct,et) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state, data=excluded.data, undo=excluded.undo, et=excluded.et', j.id, j.ws, j.uid, j.kind, state, JSON.stringify({ ...o, back: j.back }), j.into ? JSON.stringify({ added: j.added, ...j.more }) : null, j.ct, Date.now())
   tell(j, true)
 }
 /** Lets go of the files. What was saved for pages that never came is removed too. */
@@ -154,7 +156,7 @@ async function merge(j: Job, c: Ctx, a: any) {
   const t = a.sheet ? j.tables?.find((x) => x.key === a.sheet) : j.tables?.[0]
   if (!t) { set(j, 'fail', 'need_table'); return }
   const map = (a.map ? arr(a.map, 600) : t.sheet.head.map((h) => { const p = d.props.find((x) => fold(x.name) === fold(h)); return p ? p.id : 'new' })) as string[]
-  j.state = 'write'; j.of = t.sheet.rows.length; j.into = id; j.added = []
+  j.state = 'write'; j.of = t.sheet.rows.length; j.into = id; j.added = []; j.more = { cells: [], cols: [] }
   tell(j, true)
   const b = j.book!
   const plan = t.plan
@@ -164,7 +166,7 @@ async function merge(j: Job, c: Ctx, a: any) {
     if (had) return ['formula', 'rollup', 'relation', 'created_time', 'created_by', 'edited_time', 'edited_by', 'uid', 'button', 'verification', 'place'].includes(had.type) ? null : had
     const type = plan[i].type === 'title' || plan[i].type === 'skip' ? 'text' : plan[i].type
     const p: Prop = { id: newId(6), name: plan[i].name, type, ...(['select', 'multi', 'status'].includes(type) ? { opts: [] } : {}), ...(type === 'number' && plan[i].fmt ? { num: { fmt: plan[i].fmt } } : {}) } as Prop
-    d.props.push(p)
+    d.props.push(p); j.more!.cols.push(p.id)
     return p
   })
   void (async () => {
@@ -180,8 +182,10 @@ async function merge(j: Job, c: Ctx, a: any) {
             ps.forEach((p, i) => { if (p) putText(b, it, p, r[i] ?? '', { order: plan[i].order }) })
             for (const k in it.who) { const l = it.who[k].map((x: string) => b.uidOf(x)).filter(Boolean); if (l.length) it.vals[k] = l }
             const old = byTitle.get(fold(it.title).trim())
-            if (old && it.title) setVals(pages.get(old)!, it.vals, c, { quiet: true, make: true })
-            else j.added!.push(addRow(id, { title: it.title, props: it.vals, make: true } as any, { ...c, via: 'auto' }).id)
+            if (old && it.title) {
+              const p = pages.get(old)!, now = () => Object.fromEntries(Object.keys(it.vals).map((k) => [k, p.props[k] ?? null])), was = now()
+              if (setVals(p, it.vals, c, { quiet: true, make: true })) j.more!.cells.push({ id: old, was, now: now() })
+            } else j.added!.push(addRow(id, { title: it.title, props: it.vals, make: true } as any, { ...c, via: 'auto' }).id)
           }
           saveDb(d)
         })
@@ -196,7 +200,7 @@ async function merge(j: Job, c: Ctx, a: any) {
 
 def({
   'import.get': (c, a) => { const j = jobs.get(str(a.id, 40)); if (j && j.uid === c.uid) return out(j); const r = get('SELECT * FROM jobs WHERE id=? AND user=?', a.id, c.uid); if (!r) throw new Deny('not_found', 404); return { ...JSON.parse(r.data), back: undefined, state: r.state } },
-  'import.jobs': (c, a) => [...jobs.values()].filter((j) => j.uid === c.uid && j.ws === a.ws && ['up', 'read', 'ready', 'write'].includes(j.state)).map((j) => ({ id: j.id, state: j.state, name: j.name, kind: j.kind, ct: j.ct, count: j.book?.count(), left: 0, pages: [] as any[] })).concat(all("SELECT * FROM jobs WHERE user=? AND ws=? AND state IN('done','back','fail') ORDER BY ct DESC LIMIT 20", c.uid, str(a.ws, 40)).map((r) => { const d = JSON.parse(r.data); return { id: r.id, state: r.state, name: d.name, kind: r.kind, ct: r.ct, count: d.count, into: d.into, added: d.added, left: new Set((d.back || []).map((x: any) => x.key)).size, pages: [...(d.made || []), ...(d.into ? [d.into] : [])].filter((x: string) => pages.has(x) && !inTrash(x)).map((x: string) => ({ id: x, title: pages.get(x)!.title, icon: pages.get(x)!.icon, kind: pages.get(x)!.kind })) } }) as any),
+  'import.jobs': (c, a) => [...jobs.values()].filter((j) => j.uid === c.uid && j.ws === a.ws && ['up', 'read', 'ready', 'write'].includes(j.state)).map((j) => ({ id: j.id, state: j.state, name: j.name, kind: j.kind, ct: j.ct, count: j.book?.count(), left: 0, pages: [] as any[] })).concat(all("SELECT * FROM jobs WHERE user=? AND ws=? AND state IN('done','back','fail') ORDER BY ct DESC LIMIT 20", c.uid, str(a.ws, 40)).map((r) => { const d = JSON.parse(r.data); return { id: r.id, state: r.state, name: d.name, kind: r.kind, ct: r.ct, count: d.count, into: d.into, added: d.added, n: d.n, left: new Set((d.back || []).map((x: any) => x.key)).size, pages: [...(d.made || []), ...(d.into ? [d.into] : [])].filter((x: string) => pages.has(x) && !inTrash(x)).map((x: string) => ({ id: x, title: pages.get(x)!.title, icon: pages.get(x)!.icon, kind: pages.get(x)!.kind })) } }) as any),
   /** Opens a Notion workspace with a key and lists what is in it. The key stays in memory until the import ends. */
   'import.notion': async (c, a) => {
     const ws = str(a.ws, 40), token = str(a.token, 500, 'token').trim()
@@ -220,14 +224,27 @@ def({
     return out(j)
   },
   'import.stop': (c, a) => { const j = mine(c, a.id); j.stop = true; if (['up', 'ready'].includes(j.state)) set(j, 'stop', 'stopped'); return { ok: true } },
-  /** Takes an import back: its pages go to the trash, or the rows it added do. */
+  /** Takes an import back: its pages go to the trash. In a table that was already there the rows it added do, and what it changed is put back, except where somebody has written since. */
   'import.undo': (c, a) => {
     const r = get('SELECT * FROM jobs WHERE id=? AND user=?', str(a.id, 40), c.uid)
     if (!r || r.state !== 'done') return bad('not_found')
-    const d = JSON.parse(r.data), j = jobs.get(r.id)
+    const d = JSON.parse(r.data), u: { added?: string[] } & Partial<More> = JSON.parse(r.undo || '{}'), db = d.into ? dbs.get(d.into) : null
+    if (d.into) { if (!db) return bad('not_found'); need(c.uid, d.into, 'edit') }
     const now = Date.now()
     let n = 0
-    for (const id of [...(d.made || []), ...(j?.added || [])]) { const p = pages.get(id); if (p && !p.trashed && can(levelFor(c.uid, id), 'edit')) { p.trashed = now; p.tby = c.uid; savePage(p); touch(id); n++ } }
+    tx(() => {
+      for (const x of u.cells || []) {
+        const p = pages.get(x.id)
+        if (!p || p.trashed || p.parent !== d.into) continue
+        const set = Object.fromEntries(Object.keys(x.was).filter((k) => JSON.stringify(p.props[k] ?? null) === JSON.stringify(x.now[k])).map((k) => [k, x.was[k]]))
+        if (setVals(p, set, c, { quiet: true, noShift: true })) n++
+      }
+    })
+    for (const id of [...(d.made || []), ...(u.added || [])]) { const p = pages.get(id); if (p && !p.trashed && can(levelFor(c.uid, id), 'edit')) { p.trashed = now; p.tby = c.uid; savePage(p); touch(id); n++ } }
+    // A column that came with the file goes too, once nothing is left in it.
+    const gone = db ? (u.cols || []).filter((k) => !kids(db.id).some((p) => p.props[k] != null)) : []
+    if (gone.length) dropProps(db!, gone)
+    if (db) { dbChanged(db.id); rowsStale(db.id) }
     run("UPDATE jobs SET state='back', et=? WHERE id=?", now, r.id)
     return { ok: true, n }
   },

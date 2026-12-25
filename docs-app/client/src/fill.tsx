@@ -6,7 +6,7 @@ import { shown, wrong, type Answers, type AskOut, type FormOut } from '../../sha
 import { fmtDate } from '../../shared/dates.ts'
 import { fold } from '../../shared/engine.ts'
 import { ApiError, call, getJson, pickFiles } from './api.ts'
-import { errText, L, lang, setLang, size } from './i18n.ts'
+import { errText, fname, L, lang, setLang, size } from './i18n.ts'
 import { env, local, setLocal, UNTITLED } from './store.ts'
 import { isDark, setLook } from './look.ts'
 import { cx, FG, Grow, Loading, PIcon, pop, Spin } from './ui.tsx'
@@ -103,7 +103,7 @@ function Files({ v, set, put, id }: { v?: F1[]; set: (v: F1[] | null) => void; p
       try { const r = put ? await put(f, (n) => setBusy((b) => b.map((x) => (x.k === k ? { ...x, n } : x)))) : { url: '#', name: f.name, size: f.size }; now.current = [...now.current, { url: r.url, name: r.name, size: r.size, mime: r.mime }]; set(now.current); setBusy((b) => b.filter((x) => x.k !== k)) } catch (e: any) { setBusy((b) => b.map((x) => (x.k === k ? { ...x, bad: e?.message || errText('') } : x))) }
     }
   }
-  return <div className="fm-files">{(v || []).map((f, i) => <div key={f.url + i} className="fm-file"><Paperclip size={15} /><span className="ell sp" dir="auto">{f.name}</span><small>{f.size ? size(f.size) : ''}</small><button type="button" aria-label={L('شيل', 'Remove')} onClick={() => { const n = v!.filter((_, k) => k !== i); set(n.length ? n : null) }}><X size={15} /></button></div>)}
+  return <div className="fm-files">{(v || []).map((f, i) => <div key={f.url + i} className="fm-file"><Paperclip size={15} /><span className="ell sp" dir="auto">{fname(f.name)}</span><small>{f.size ? size(f.size) : ''}</small><button type="button" aria-label={L('شيل', 'Remove')} onClick={() => { const n = v!.filter((_, k) => k !== i); set(n.length ? n : null) }}><X size={15} /></button></div>)}
     {busy.map((b) => <div key={b.k} className={cx('fm-file', b.bad && 'bad')}>{b.bad ? <X size={15} /> : <Spin size={15} />}<span className="ell sp" dir="auto">{b.name}</span><small>{b.bad || Math.round(b.n * 100) + '%'}</small>{b.bad && <button type="button" aria-label={L('شيل', 'Remove')} onClick={() => setBusy((l) => l.filter((x) => x.k !== b.k))}><X size={15} /></button>}</div>)}
     <button type="button" id={id} className={cx('fm-drop', over && 'over')} onClick={async () => add(await pickFiles('', true))} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); add([...e.dataTransfer.files]) }}><Upload size={18} />{L('اختار ملفات أو اسحبها هنا', 'Choose files or drop them here')}</button></div>
 }

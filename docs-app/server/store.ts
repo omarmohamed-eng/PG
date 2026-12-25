@@ -1,7 +1,7 @@
 // Everything except page bodies lives in memory and is written through to the database, so trees,
 // permissions, relations and formulas never wait for a query.
 import type { DbData, DbSettings, Icon, Level, PageMeta, Prop, User, Val, View } from '../shared/types.ts'
-import { all, js, newId, run } from './db.ts'
+import { all, get, js, newId, run } from './db.ts'
 
 export type Role = 'owner' | 'admin' | 'member' | 'guest'
 export interface URec extends User { pass: string | null; prefs: any; ct: number; seen: number | null; off: number }
@@ -126,9 +126,15 @@ export function dropPage(id: string) {
   grants.delete(id)
   if (dbs.delete(id)) run('DELETE FROM dbs WHERE id=?', id)
   for (const v of [...(viewsOf.get(id) || [])]) dropView(v)
-  for (const q of ['DELETE FROM pages WHERE id=?', 'DELETE FROM docs WHERE id=?', 'DELETE FROM doc_log WHERE id=?', 'DELETE FROM grants WHERE page=?', 'DELETE FROM favs WHERE page=?', 'DELETE FROM recents WHERE page=?', 'DELETE FROM snaps WHERE page=?', 'DELETE FROM links WHERE src=?', 'DELETE FROM fts WHERE id=?', 'DELETE FROM reminders WHERE page=?', 'DELETE FROM notifs WHERE page=?', 'DELETE FROM follows WHERE page=?', 'DELETE FROM visits WHERE page=?']) run(q, id)
+  for (const q of ['DELETE FROM pages WHERE id=?', 'DELETE FROM docs WHERE id=?', 'DELETE FROM doc_log WHERE id=?', 'DELETE FROM grants WHERE page=?', 'DELETE FROM favs WHERE page=?', 'DELETE FROM recents WHERE page=?', 'DELETE FROM snaps WHERE page=?', 'DELETE FROM links WHERE src=?', 'DELETE FROM reminders WHERE page=?', 'DELETE FROM notifs WHERE page=?', 'DELETE FROM follows WHERE page=?', 'DELETE FROM visits WHERE page=?']) run(q, id)
+  unindex(id)
   run('DELETE FROM comments WHERE thread IN (SELECT id FROM threads WHERE page=?)', id)
   run('DELETE FROM threads WHERE page=?', id)
+}
+/** Takes a page out of search. */
+export function unindex(id: string) {
+  const n = get('SELECT n FROM seek WHERE id=?', id)?.n
+  if (n != null) { run('DELETE FROM fts WHERE rowid=?', n); run('DELETE FROM seek WHERE n=?', n) }
 }
 export function saveDb(d: DbRec) {
   dbs.set(d.id, d)

@@ -79,6 +79,20 @@ CREATE INDEX feed_rows_page ON feed_rows(page);
 CREATE TABLE pass_links(id TEXT PRIMARY KEY, user TEXT NOT NULL, by TEXT, ct INTEGER, until INTEGER);
 `, `
 CREATE TABLE hooks(id TEXT PRIMARY KEY, page TEXT NOT NULL, by TEXT, ct INTEGER, data TEXT);
+`, `
+CREATE TABLE seek(n INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE);
+INSERT OR IGNORE INTO seek(n,id) SELECT rowid,id FROM fts;
+DELETE FROM fts WHERE rowid NOT IN (SELECT n FROM seek);
+CREATE INDEX links_block ON links(block);
+CREATE INDEX reminders_page ON reminders(page);
+CREATE INDEX notifs_page ON notifs(page);
+CREATE INDEX follows_page ON follows(page);
+CREATE INDEX favs_page ON favs(page);
+CREATE INDEX recents_page ON recents(page);
+CREATE INDEX autos_db ON autos(db);
+CREATE INDEX files_page ON files(page);
+CREATE INDEX sessions_user ON sessions(user);
+ALTER TABLE jobs ADD COLUMN undo TEXT;
 `]
 const ver = () => (sql.prepare('PRAGMA user_version').get() as any).user_version as number
 for (let v = ver(); v < MIGRATIONS.length; v++) {

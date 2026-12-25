@@ -8,7 +8,7 @@ import { fmtDate, parseWall, startOfDay } from '../../../shared/dates.ts'
 import { plain } from '../../../shared/render.ts'
 import type { DateVal } from '../../../shared/types.ts'
 import { call, copyText, pickFiles } from '../api.ts'
-import { L, lang, rtl, size } from '../i18n.ts'
+import { fname, L, lang, rtl, size } from '../i18n.ts'
 import { env, oops, person, refOf, S, toast, tryIt, UNTITLED, useT } from '../store.ts'
 import { cx, drag, Face, Grow, Ib, menu, modal, PIcon, pop, Safe, Spin, touch, type Item } from '../ui.tsx'
 import { DatePick, pickIcon, colorItems, cname } from '../pickers.tsx'
@@ -110,7 +110,7 @@ function Media({ ed, node, id, set, sel }: BP) {
     </figure>)
   if (a.k === 'audio') return <figure ref={box} className="md au"><div className="au-in"><audio src={src} controls preload="metadata" />{bar}{tools}</div><Caption v={a.cap || a.name} set={(c) => set({ cap: c })} edit={edit} show={cap} /></figure>
   if (a.k === 'pdf' && a.src) return <figure ref={box} className="md pdf"><Framed src={a.src} h={a.w && a.w > 200 ? a.w : 620} setH={edit ? (h) => set({ w: h }) : undefined} />{tools}<Caption v={a.cap} set={(c) => set({ cap: c })} edit={edit} show={cap} /></figure>
-  return <figure ref={box} className="md fl"><a className="filerow" href={a.src ? a.src + '?dl' : undefined} onClick={(e) => { if (!a.src) e.preventDefault() }}><FileText size={20} /><b className="ell" dir="auto">{a.name || L('ملف', 'File')}</b><small>{a.size ? size(a.size) : ''}</small>{bar}</a>{tools}<Caption v={a.cap} set={(c) => set({ cap: c })} edit={edit} show={cap} /></figure>
+  return <figure ref={box} className="md fl"><a className="filerow" href={a.src ? a.src + '?dl' : undefined} onClick={(e) => { if (!a.src) e.preventDefault() }}><FileText size={20} /><b className="ell" dir="auto">{a.name ? fname(a.name) : L('ملف', 'File')}</b><small>{a.size ? size(a.size) : ''}</small>{bar}</a>{tools}<Caption v={a.cap} set={(c) => set({ cap: c })} edit={edit} show={cap} /></figure>
 }
 export const dl = (src: string) => { const a = document.createElement('a'); a.href = src.startsWith('/f/') ? src + '?dl' : src; a.download = ''; a.target = '_blank'; a.rel = 'noopener'; a.click() }
 /** A frame people can make taller or shorter by pulling its lower edge. */
@@ -118,7 +118,7 @@ function Framed({ src, r, h, setH, sandbox = true, title }: { src: string; r?: n
   const [now, setNow] = useState<number | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const hh = now ?? h
-  return <div ref={box} className="framed" style={hh ? { height: hh } : { aspectRatio: String(r || 16 / 9) }}><iframe src={src} title={title || 'embed'} loading="lazy" allowFullScreen allow="fullscreen; clipboard-write; encrypted-media; picture-in-picture; autoplay" referrerPolicy="strict-origin-when-cross-origin" {...(sandbox && !src.startsWith('/f/') ? { sandbox: 'allow-scripts allow-same-origin allow-popups allow-forms allow-presentation allow-popups-to-escape-sandbox' } : {})} style={now != null ? { pointerEvents: 'none' } : undefined} />
+  return <div ref={box} className="framed" style={hh ? { height: hh } : { aspectRatio: String(r || 16 / 9) }}><iframe src={src} title={title || 'embed'} loading="lazy" allow="fullscreen; clipboard-write; encrypted-media; picture-in-picture; autoplay" referrerPolicy="strict-origin-when-cross-origin" {...(sandbox && !src.startsWith('/f/') ? { sandbox: 'allow-scripts allow-same-origin allow-popups allow-forms allow-presentation allow-popups-to-escape-sandbox' } : {})} style={now != null ? { pointerEvents: 'none' } : undefined} />
     {setH && <i className="rs b" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); const h0 = box.current!.offsetHeight; let v = h0; drag(e, (_x, dy) => { v = Math.round(Math.max(100, h0 + dy)); setNow(v) }, (m) => { if (m) setH(v); setNow(null) }, 1) }} />}</div>
 }
 /** Pictures of the page one after the other, full screen. */
