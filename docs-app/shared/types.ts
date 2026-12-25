@@ -192,6 +192,8 @@ export interface PageOpt {
   numHeads?: boolean
   backlinks?: 'open' | 'pop' | 'off'
   comments?: 'open' | 'min' | 'off'
+  /** The form view this row came from. */
+  form?: string
 }
 
 export interface PageMeta {

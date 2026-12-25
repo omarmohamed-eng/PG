@@ -6,7 +6,7 @@ import { parseWall, wallDay, wallTime, DAY } from '../shared/dates.ts'
 import { parseNumber } from '../shared/numbers.ts'
 import { all, newId, run, tx } from './db.ts'
 import { can, Deny, hiddenProps, levelFor, need } from './access.ts'
-import { dbs, dropView, isRow, kids, pages, propNew, relIn, saveDb, savePage, saveView, users, viewList, views, type DbRec, type PRec } from './store.ts'
+import { dbs, dropView, isRow, kids, pages, propNew, relIn, saveDb, savePage, saveView, users, viewList, views, type DbRec, type PRec, wss } from './store.ts'
 import { copyTree, dbOut, hooks, makePage, metaOutOf, onNewDb, relRefs, slot } from './pages.ts'
 import { audit, bad, def, obj, oneOf, str, arr, type Ctx } from './rpc.ts'
 import { dbChanged, rowOut, rowsStale, touch, viewsChanged } from './rt.ts'
@@ -183,7 +183,7 @@ function shift(p: PRec, d: DbRec, k: string, was: any, now: any, c: Ctx, seen = 
 }
 
 /* ---------- rows ---------- */
-export interface NewRow { title?: string; props?: Record<string, any>; tpl?: string | null; before?: string; after?: string; top?: boolean; icon?: any; cover?: any; blocks?: any[]; isTpl?: boolean; make?: boolean; quiet?: boolean; parentRow?: string; ct?: number; et?: number; cb?: string | null }
+export interface NewRow { title?: string; props?: Record<string, any>; tpl?: string | null; before?: string; after?: string; top?: boolean; icon?: any; cover?: any; blocks?: any[]; isTpl?: boolean; make?: boolean; quiet?: boolean; parentRow?: string; ct?: number; et?: number; /** The form view it came from. */ form?: string; cb?: string | null }
 export function addRow(db: string, r: NewRow, c: Ctx | null): PRec {
   const d = dbs.get(db)!
   const host = pages.get(db)!
@@ -200,8 +200,10 @@ export function addRow(db: string, r: NewRow, c: Ctx | null): PRec {
       for (const [k, v] of Object.entries((t.opt as any).auto || {})) if (v === 'today') p.props[k] = { s: wallDay(envFor(host.ws, uid).now) }; else if (v === 'now') p.props[k] = { s: wallTime(envFor(host.ws, uid).now) }; else if (v === 'me' && uid) p.props[k] = [uid]
       if (r.icon) p.icon = r.icon
       const o: any = { ...p.opt }; delete o.auto; delete o.repeat; p.opt = o
+      if (r.cb !== undefined) p.cb = p.eb = r.cb
     } else p = makePage(uid, { ws: host.ws, parent: db, owner: uid, title: r.title, icon: r.icon, cover: r.cover, tpl: r.isTpl, before: r.before, after: r.after, top: r.top, blocks: r.blocks, ct: r.ct, et: r.et, ...(r.cb !== undefined ? { cb: r.cb, eb: r.cb } : {}) })
     p.tpl = !!r.isTpl
+    if (r.form) p.opt = { ...p.opt, form: r.form }
     p.num = r.isTpl ? null : d.next++
     if (!r.isTpl) {
       for (const x of d.props) {
@@ -466,6 +468,10 @@ def({
     if (a.icon !== undefined) v.icon = a.icon
     if (a.type && a.type !== v.type) { v.type = oneOf(a.type, VIEW_TYPES); const t = newView('tmp', v.db, v.type, { cfg: v.cfg }); v.cfg = t.cfg; dropView(t.id) }
     if (a.db && dbs.has(a.db)) { need(c.uid, a.db, 'view'); v.db = a.db }
+    if (a.cfg?.form && (a.cfg.form.who || 'none') !== (v.cfg.form?.who || 'none')) {
+      if (a.cfg.form.who === 'web' && wss.get(pages.get(v.db)!.ws)?.settings.noPublic) throw new Deny('not_allowed')
+      audit(c, pages.get(v.db)!.ws, 'form.share', v.db, { form: a.cfg.form.title, who: a.cfg.form.who || 'none' })
+    }
     if (a.cfg) { v.cfg = { ...v.cfg, ...cleanCfg(a.cfg) }; for (const k in v.cfg) if ((v.cfg as any)[k] === null) delete (v.cfg as any)[k] }
     if (a.before || a.after) v.pos = slot(viewList(v.owner), a, v.id)
     saveView(v); viewsChanged(v.owner, v.db)

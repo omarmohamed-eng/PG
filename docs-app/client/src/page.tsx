@@ -6,7 +6,7 @@ import { B, docText } from '../../shared/schema.ts'
 import { call, copyText } from './api.ts'
 import { ago, count, L, rtl, when } from './i18n.ts'
 import { addRefs, bump, loadDb, local, nameOf, on, oops, putPage, S, setLocal, toast, tryIt, UNTITLED, useT } from './store.ts'
-import { ask, closePops, cx, drag, Face, Faces, Grow, Ib, Loading, Menu, menu, PIcon, pop, popOpen, Safe, Seg, Sw, touch, useSize, winOpen, type Item } from './ui.tsx'
+import { ask, cx, drag, Face, Faces, Grow, Ib, Loading, menu, PIcon, pop, popOpen, Safe, Seg, Sw, touch, useSize, winOpen, type Item, MenuOf } from './ui.tsx'
 import { closeDoc, openDoc, presence, unwatch, watch } from './live.ts'
 import { go, leaving, openPage, pagePath, setQuery, useRoute } from './route.ts'
 import { copyLink, dup, fresh, mayEdit, mayFull, movePop, newPage, setPage, setTitle, spaceIcon, star, trash } from './actions.tsx'
@@ -205,7 +205,6 @@ function pageMenu(a: Element, id: string, x: { ed: Ed | null; o: Open; setPanel:
     ]
   }, { w: 264, side: 'bottom-end', search: false })
 }
-const MenuOf = ({ items }: { items: Item[] }) => <Menu items={items} close={closePops} />
 const DAYS: [number, string, string][] = [[7, 'أسبوع', '7 days'], [30, 'شهر', '30 days'], [90, '3 شهور', '90 days'], [365, 'سنة', '1 year'], [0, 'من غير نهاية', 'No end date']]
 const verifyItems = (p: PageMeta): Item[] => [{ head: L('صالحة لمدة', 'Valid for') }, ...DAYS.map(([d, ar, en]): Item => ({ text: L(ar, en), f: async () => { const r = await tryIt(call('page.verify', { id: p.id, days: d || undefined })); if (r) { putPage(r); toast(L('الصفحة بقت موثقة', 'Page verified')) } } })), ...(p.verify ? [{ sep: true } as Item, { text: L('شيل التوثيق', 'Remove verification'), icon: <X />, danger: true, f: async () => { const r = await tryIt(call('page.verify', { id: p.id, on: false })); if (r) putPage(r) } } as Item] : [])]
 function Custom({ id }: { id: string }) {

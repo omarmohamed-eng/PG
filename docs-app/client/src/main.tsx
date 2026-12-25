@@ -1,4 +1,4 @@
-// Starts the app in the browser.
+// Starts in the browser. A form's link opens only what it needs, not the whole app.
 import '@fontsource-variable/alexandria'
 import '@fontsource-variable/inter'
 import '@fontsource/ibm-plex-sans-arabic/400.css'
@@ -12,77 +12,7 @@ import './css/page.css'
 import './css/db.css'
 import './css/views.css'
 import { createRoot } from 'react-dom/client'
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { boot, oops, redo, S, undo, useT } from './store.ts'
-import { getJson } from './api.ts'
-import { L, lang, setLang } from './i18n.ts'
-import { Join, Login, Setup } from './auth.tsx'
-import { R, useRoute } from './route.ts'
-import { isDark, lookFromPrefs, setLook } from './look.ts'
-import { connect } from './live.ts'
-import { Loading, PopLayer, Safe, TipLayer, ToastLayer, WinLayer, winOpen } from './ui.tsx'
-import { PhoneBar, Side, side, TabRow } from './shell.tsx'
-import { HomePage, TrashPage } from './home.tsx'
-import { InboxPage } from './inbox.tsx'
-import { SpacesPage } from './spaces.tsx'
-import { openSearch } from './search.tsx'
-import { PageScreen, signIn } from './page.tsx'
-import { quickNew } from './actions.tsx'
 
-const Templates = lazy(() => import('./templates.tsx').then((m) => ({ default: m.TemplatesPage })))
-const Import = lazy(() => import('./import.tsx').then((m) => ({ default: m.ImportPage })))
-const Ai = lazy(() => import('./ai.tsx').then((m) => ({ default: m.AiPage })))
-
-function Screen() {
-  const r = useRoute()
-  const top = <div className="topbar thin" />
-  switch (r.name) {
-    case 'page': return <PageScreen key={r.id} id={r.id} />
-    case 'inbox': return <>{top}<div className="scroller"><InboxPage /></div></>
-    case 'trash': return <>{top}<div className="scroller"><TrashPage /></div></>
-    case 'spaces': return <>{top}<div className="scroller"><SpacesPage /></div></>
-    case 'templates': return <>{top}<div className="scroller"><Templates /></div></>
-    case 'import': return <>{top}<div className="scroller"><Import /></div></>
-    case 'ai': return <Ai />
-    default: return <>{top}<div className="scroller"><HomePage /></div></>
-  }
-}
-function App() {
-  const [st, setSt] = useState<'wait' | 'login' | 'setup' | 'in' | 'open' | 'none'>('wait')
-  useT('me'); useT('side')
-  const r = useRoute()
-  const enter = async () => {
-    try {
-      S.pub = await getJson('/api/public')
-      if (S.pub.setup) { setSt('setup'); return }
-      if (!S.pub.me) { setSt(r.name === 'page' ? 'open' : 'login'); return }
-      const b = await boot()
-      if (b.me?.prefs?.lang && b.me.prefs.lang !== lang && !localStorage.getItem('lang')) { setLang(b.me.prefs.lang); return }
-      lookFromPrefs()
-      if (!b.ws) { setSt('none'); return }
-      connect(); setSt('in')
-    } catch (e: any) { if (e?.code === 'sign_in') setSt('login'); else { oops(e); setTimeout(enter, 3000) } }
-  }
-  useEffect(() => { if (r.name !== 'join') enter() }, [])
-  if (r.name === 'join') return <Join token={r.token} />
-  if (st === 'wait') return <Loading />
-  if (st === 'setup') return <Setup pub={S.pub} done={enter} />
-  if (st === 'login') return <Login pub={S.pub} done={enter} />
-  if (st === 'none') return <div className="empty" style={{ paddingTop: '20vh' }}><h3>{L('حسابك مش في أي مساحة عمل', 'Your account is not in any workspace')}</h3><p>{L('اطلب من مدير مساحة العمل يبعتلك دعوة.', 'Ask a workspace admin to invite you.')}</p></div>
-  // Someone with only a link: the page by itself, and a way to sign in.
-  if (st === 'open') return <Guest login={() => setSt('login')} />
-  return <div className={'app' + (side.open ? '' : ' noside')}><Side /><div className="main"><TabRow /><div className="sheet"><Safe key={R.at + ':' + r.name + ((r as any).id || '')}><Suspense fallback={<Loading />}><Screen /></Suspense></Safe></div></div><PhoneBar /></div>
-}
-function Guest({ login }: { login: () => void }) {
-  signIn.f = login
-  useEffect(() => { S.me = { id: '', name: '', email: '', prefs: {} }; connect() }, [])
-  return <div className="app noside guest"><div className="main"><div className="tabrow"><span className="logo"><img src="/logo.png" alt="DigiTell" /></span><b>Docs</b><span className="sp" /><button className="btn main sm" onClick={login}>{L('ادخل', 'Sign in')}</button></div><div className="sheet"><Safe><Screen /></Safe></div></div></div>
-}
-addEventListener('keydown', (e) => {
-  if (!S.ws) return
-  const mod = e.ctrlKey || e.metaKey
-  const typing = (e.target as Element)?.closest?.('input,textarea,select,.ProseMirror')
-  const k = e.key.toLowerCase()
-  if (mod && (k === 'k' || k === 'p') && !e.shiftKey && !e.altKey) { if (k === 'k' && (e.target as Element)?.closest?.('.ProseMirror') && !getSelection()?.isCollapsed) return; e.preventDefault(); openSearch() } else if (mod && e.key === '\\') { e.preventDefault(); side.set(!side.open) } else if (mod && e.shiftKey && k === 'l') { e.preventDefault(); setLook({ mode: isDark() ? 'light' : 'dark' }) } else if (e.altKey && !mod && e.code === 'KeyN') { e.preventDefault(); quickNew() } else if (mod && !typing && !winOpen() && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() } else if (mod && !typing && k === 'y') { e.preventDefault(); redo() }
-})
-createRoot(document.getElementById('root')!).render(<Safe><App /><PopLayer /><WinLayer /><ToastLayer /><TipLayer /></Safe>)
+const root = createRoot(document.getElementById('root')!), form = /^\/form\/([\w-]+)/.exec(location.pathname)?.[1]
+if (form) Promise.all([import('./fill.tsx'), import('./ui.tsx')]).then(([{ FillPage }, { PopLayer, Safe, TipLayer, ToastLayer }]) => root.render(<Safe><FillPage id={form} /><PopLayer /><ToastLayer /><TipLayer /></Safe>))
+else import('./app.tsx').then(({ Root }) => root.render(<Root />))

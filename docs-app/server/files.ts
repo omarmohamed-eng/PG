@@ -21,7 +21,7 @@ const fileAt = (id: string) => path.join(FILES, id.slice(0, 2), id)
 export const cleanName = (n: string) => String(n || 'file').replace(/[\\/\u0000-\u001f]/g, '_').slice(-200) || 'file'
 export const fileUrl = (id: string, name: string) => `/f/${id}/${encodeURIComponent(name)}`
 
-export async function takeUpload(req: Request, uid: string | null, ws: string, page: string | null) {
+export async function takeUpload(req: Request, uid: string | null, ws: string, page: string | null, max = MAX) {
   const name = cleanName(String(req.query.name || 'file'))
   const id = newId()
   const to = fileAt(id)
@@ -29,7 +29,7 @@ export async function takeUpload(req: Request, uid: string | null, ws: string, p
   const h = createHash('sha256')
   let size = 0
   try {
-    await pipeline(req, new Transform({ transform(b, _e, cb) { size += b.length; if (size > MAX) cb(new Deny('file_too_big', 413)); else { h.update(b); cb(null, b) } } }), fs.createWriteStream(to))
+    await pipeline(req, new Transform({ transform(b, _e, cb) { size += b.length; if (size > max) cb(new Deny('file_too_big', 413)); else { h.update(b); cb(null, b) } } }), fs.createWriteStream(to))
   } catch (e) { fs.rmSync(to, { force: true }); throw e }
   return record(id, ws, page, name, size, uid, h.digest('hex'))
 }
@@ -71,7 +71,7 @@ function publicFile(f: any): boolean {
 export function sendFile(req: Request, res: Response, uid: string | null) {
   const f = get('SELECT * FROM files WHERE id=?', String(req.params.id))
   const role = f && uid ? roleIn(uid, f.ws) : null
-  const ok = f && ((role && role !== 'guest') || f.by === uid || (uid && f.page && can(levelFor(uid, f.page, { link: true }), 'view')) || !!role || publicFile(f))
+  const ok = f && ((role && role !== 'guest') || (uid && f.by === uid) || (uid && f.page && can(levelFor(uid, f.page, { link: true }), 'view')) || !!role || publicFile(f))
   if (!ok || !fs.existsSync(fileAt(f.id))) throw new Deny('not_found', 404)
   const show = /^(image|video|audio)\//.test(f.mime) || f.mime === 'application/pdf' || f.mime === 'text/plain'
   res.setHeader('X-Content-Type-Options', 'nosniff')

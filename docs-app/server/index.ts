@@ -68,7 +68,7 @@ app.post('/api/m/:name', own, json, wrap(async (req) => {
   const c: Ctx = { uid: w?.uid || (null as any), ip: req.ip || '', ua: String(req.headers['user-agent'] || ''), origin: originOf(req) }
   return (await f(c, req.body || {})) ?? { ok: true }
 }))
-const OPEN = new Set(['page.open', 'page.kids', 'page.meta', 'db.open', 'thread.list', 'row.list'])
+const OPEN = new Set(['page.open', 'page.kids', 'page.meta', 'db.open', 'thread.list', 'row.list', 'form.open', 'form.send'])
 app.post('/api/upload', own, wrap(async (req) => {
   const w = who(req.headers.cookie)
   const page = String(req.query.page || '') || null

@@ -189,7 +189,7 @@ function AiSets({ h, id }: { h: Host; id: string }) {
 }
 
 /* ---------- a new column ---------- */
-export interface NewP { after?: string; left?: boolean; anchor?: (id: string) => Element | null; done?: (p: Prop) => void }
+export interface NewP { after?: string; left?: boolean; anchor?: (id: string) => Element | null; done?: (p: Prop) => void; only?: PropType[] }
 export function newProp(a: Anchor, x: Pick<Vw, 'db' | 'v' | 'props'>, o: NewP = {}) { pop(a, (close) => <NewProp x={x} o={o} close={close} el={a} />, { w: 286 }) }
 function NewProp({ x, o, close, el }: { x: Pick<Vw, 'db' | 'v' | 'props'>; o: NewP; close: () => void; el: Anchor }) {
   const [name, setName] = useState('')
@@ -207,7 +207,7 @@ function NewProp({ x, o, close, el }: { x: Pick<Vw, 'db' | 'v' | 'props'>; o: Ne
     }, 80)
   }
   if (rel) return <RelNew h={{ db: x.db }} title={name} done={(r) => make('relation', { name: name.trim() || r.title, prop: { relation: { db: r.db, ...(r.limit ? { limit: 1 } : {}) } }, two: r.two, backName: r.name })} />
-  return <Menu close={close} search={L('ابحث عن نوع', 'Search types')} top={<div className="phd"><input className="inp sm" dir="auto" autoFocus value={name} placeholder={L('اسم العمود', 'Property name')} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); make('text') } if (e.key !== 'Escape' && !e.key.startsWith('Arrow')) e.stopPropagation() }} /></div>} items={[{ head: L('النوع', 'Type') }, ...TYPES.map(([t, ar, en]): Item => ({ id: t, ...typeRow(t), find: ar + ' ' + en, keep: t === 'relation', f: () => (t === 'relation' ? setRel(true) : make(t)) }))]} />
+  return <Menu close={close} search={L('ابحث عن نوع', 'Search types')} top={<div className="phd"><input className="inp sm" dir="auto" autoFocus value={name} placeholder={L('اسم العمود', 'Property name')} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); make('text') } if (e.key !== 'Escape' && !e.key.startsWith('Arrow')) e.stopPropagation() }} /></div>} items={[{ head: L('النوع', 'Type') }, ...TYPES.filter(([t]) => !o.only || o.only.includes(t as PropType)).map(([t, ar, en]): Item => ({ id: t, ...typeRow(t), find: ar + ' ' + en, keep: t === 'relation', f: () => (t === 'relation' ? setRel(true) : make(t)) }))]} />
 }
 /** Which database to link to, how many pages, and whether it shows on both sides. */
 export function RelNew({ h, done, title }: { h: Host; done: (r: { db: string; title: string; limit: boolean; two: boolean; name: string }) => void; title?: string }) {

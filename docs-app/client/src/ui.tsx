@@ -1,5 +1,5 @@
 // The building blocks of every screen: menus, windows, switches, faces, icons.
-import { Component, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as KE, type ReactNode, type RefObject } from 'react'
+import { Component, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as KE, type ReactNode, type RefObject, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { autoUpdate, computePosition, flip, offset, shift, size, type Placement } from '@floating-ui/react'
 import { Check, ChevronLeft, ChevronRight, FileText, Loader2, Search, Table2, X } from 'lucide-react'
@@ -12,6 +12,9 @@ import { PICONS } from './picons.ts'
 export const cx = (...a: (string | false | null | undefined | 0)[]) => a.filter(Boolean).join(' ')
 export const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 export const touch = matchMedia('(pointer: coarse)').matches
+const phone = matchMedia('(max-width: 640px)')
+/** True on a phone-sized window, and again when the window changes size. */
+export const usePhone = () => useSyncExternalStore((f) => { phone.addEventListener('change', f); return () => phone.removeEventListener('change', f) }, () => phone.matches)
 /** "Mod+K" as people on this computer know it. */
 export const keys = (k: string) => (isMac ? k.replace('Mod', '⌘').replace('Shift', '⇧').replace('Alt', '⌥').replace(/\+/g, '') : k.replace('Mod', 'Ctrl'))
 export const Fwd = (p: { size?: number }) => (rtl() ? <ChevronLeft {...p} size={p.size || 16} /> : <ChevronRight {...p} size={p.size || 16} />)
@@ -86,6 +89,8 @@ export interface Item {
   id?: string; icon?: ReactNode; text?: string; desc?: string; hint?: string; right?: ReactNode; on?: boolean; danger?: boolean; off?: boolean
   f?: (e?: any) => void; sub?: () => ReactNode; subW?: number; keep?: boolean; sw?: boolean; head?: string; sep?: boolean; find?: string; node?: ReactNode; drag?: ReactNode
 }
+/** A menu inside a menu: choosing something closes them all. */
+export const MenuOf = ({ items }: { items: Item[] }) => <Menu items={items} close={closePops} />
 export function Menu({ items, search, close, empty, foot, top, onPick }: { items: Item[]; search?: string | boolean; close: () => void; empty?: string; foot?: ReactNode; top?: ReactNode; onPick?: () => void }) {
   const [q, setQ] = useState('')
   const list = useMemo(() => {

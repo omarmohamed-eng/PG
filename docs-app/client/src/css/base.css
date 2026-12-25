@@ -49,6 +49,8 @@ html[data-mode=dark] { --vo: #e8683a; --vu: #4a92ea; --v3: #1fa58a; --v4: #c9931
 html[data-look=classic] { --v1: var(--vu); --v2: var(--vo) }
 
 * { box-sizing: border-box }
+/* An empty box follows the language of the page, and what is typed in it decides after that. */
+input[dir=auto]:placeholder-shown, textarea[dir=auto]:placeholder-shown { direction: inherit }
 html, body, #root { height: 100%; margin: 0 }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100% }
 body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--body); -webkit-font-smoothing: antialiased; overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent }
