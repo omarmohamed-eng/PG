@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: fakkarni-ios-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   ios:
     # GitHub ساعات مابيوفرش نوع من أجهزة Mac، فبنطلب أكتر من نوع وأي واحد يخلص بينشر
