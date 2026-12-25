@@ -4,13 +4,13 @@ import { LEVELS } from '../shared/types.ts'
 import { schema } from '../shared/schema.ts'
 import { all, get, js, newId, run, tx } from './db.ts'
 import { can, canSeeSpace, Deny, isAdmin, levelFor, need, needRole, roleIn, spaceRole } from './access.ts'
-import { dbs, dropGroup, groups, isRow, kids, pages, roles, saveGroup, saveSpace, saveWs, setRole, spaces, users, wss, type Role, type Space } from './store.ts'
+import { dbs, dropGroup, groups, isRow, kids, pages, roles, saveGroup, saveSpace, saveWs, setRole, spaces, users, wss, type PRec, type Role, type Space } from './store.ts'
 import { lite, peopleOf, safeWs, slot, spaceOut } from './pages.ts'
 import { cleanAi } from './ai/client.ts'
 import { cleanBrand, cleanFirst } from './brand.ts'
-import { arr, audit, bad, def, email, limit, obj, oneOf, optStr, secret, sha, str } from './rpc.ts'
+import { arr, audit, bad, def, email, limit, methods, obj, oneOf, optStr, secret, sha, str } from './rpc.ts'
 import { conns, endSignIns, send, toUser, toWs } from './rt.ts'
-import { editDoc } from './docs.ts'
+import { editDoc, upToDate } from './docs.ts'
 import { search } from './find.ts'
 import { hears, noteOut, notify, unread } from './notify.ts'
 import { byEmail, join, mainWs, newWs, wsOf } from './auth.ts'
@@ -25,26 +25,37 @@ const bodyOf = (b: any): any[] => arr(b, 400).map((x) => (typeof x === 'string' 
 export const bodyText = (b: any[]) => b.map((x) => (typeof x === 'string' ? x : x.u ? '@' + x.n : x.p ? x.n : x.d || '')).join('')
 /** Called when somebody has said something on a page. */
 export const onSaid: ((page: string, thread: string, by: string, body: any[]) => void)[] = []
+/** Those who hear what happens on a page: whoever made it, the people a row names, and everybody who asked to. */
+export function circle(p: PRec): Set<string> {
+  const near = new Set<string>()
+  if (p.cb) near.add(p.cb)
+  if (isRow(p)) for (const x of dbs.get(p.parent!)!.props) if (x.type === 'person') for (const u of (p.props[x.id] as string[]) || []) near.add(u)
+  for (const f of all("SELECT user FROM follows WHERE page=? AND lvl='all'", p.id)) near.add(f.user)
+  return near
+}
 function ping(page: string, thread: string, by: string, body: any[], isNew: boolean) {
   const p = pages.get(page)!
   const text = bodyText(body).slice(0, 300)
   const told = new Set([by])
   for (const x of body) if (x.u && !told.has(x.u) && hears(x.u, page)) { told.add(x.u); notify(x.u, { kind: 'mention', page, by, data: { thread, text } }) }
-  for (const r of all('SELECT DISTINCT by FROM comments WHERE thread=?', thread)) if (r.by && !told.has(r.by) && hears(r.by, page)) { told.add(r.by); notify(r.by, { kind: 'reply', page, by, data: { thread, text } }) }
-  const near = new Set<string>()
-  if (isNew) { if (p.cb) near.add(p.cb); if (isRow(p)) for (const x of dbs.get(p.parent!)!.props) if (x.type === 'person') for (const u of (p.props[x.id] as string[]) || []) near.add(u) }
-  for (const f of all("SELECT user FROM follows WHERE page=? AND lvl='all'", page)) near.add(f.user)
+  // What is said about a suggestion is said to whoever made it.
+  const about = get('SELECT sug FROM threads WHERE id=?', thread)?.sug?.split(':')[0]
+  for (const r of [...(about ? [{ by: about }] : []), ...all('SELECT DISTINCT by FROM comments WHERE thread=?', thread)]) if (r.by && !told.has(r.by) && hears(r.by, page)) { told.add(r.by); notify(r.by, { kind: 'reply', page, by, data: { thread, text } }) }
+  const near = isNew ? circle(p) : all("SELECT user FROM follows WHERE page=? AND lvl='all'", page).map((f) => f.user as string)
   for (const u of near) if (!told.has(u) && can(levelFor(u, page), 'view')) { told.add(u); notify(u, { kind: 'comment', page, by, data: { thread, text } }) }
   for (const f of onSaid) f(page, thread, by, body)
 }
-function openThread(page: string, by: string, body: any[], o: { block?: string | null; quote?: string | null; prop?: string | null; files?: any[] } = {}): string {
+function openThread(page: string, by: string, body: any[], o: { block?: string | null; quote?: string | null; prop?: string | null; sug?: string | null; files?: any[] } = {}): string {
   const id = newId(), now = Date.now()
   tx(() => {
-    run('INSERT INTO threads(id,page,block,quote,prop,by,ct) VALUES(?,?,?,?,?,?,?)', id, page, o.block || null, o.quote || null, o.prop || null, by, now)
+    run('INSERT INTO threads(id,page,block,quote,prop,sug,by,ct) VALUES(?,?,?,?,?,?,?,?)', id, page, o.block || null, o.quote || null, o.prop || null, o.sug || null, by, now)
     run('INSERT INTO comments(id,thread,by,ct,body,files) VALUES(?,?,?,?,?,?)', newId(), id, by, now, JSON.stringify(body), JSON.stringify((o.files || []).slice(0, 20)))
   })
   return id
 }
+/** What is said about a suggestion is settled once it is answered, and open again when the answer is taken back. */
+export const closeTalk = (page: string, sug: string, by: string | null) => { for (const t of all('SELECT id FROM threads WHERE page=? AND sug=?', page, sug)) { run('UPDATE threads SET done=?,dby=? WHERE id=?', Date.now(), by, t.id); tell(page, t.id) } }
+export const openTalk = (page: string, sug: string) => { for (const t of all('SELECT id FROM threads WHERE page=? AND sug=? AND done IS NOT NULL', page, sug)) { run('UPDATE threads SET done=NULL,dby=NULL WHERE id=?', t.id); tell(page, t.id) } }
 /** An agent's answer to somebody who asked it on a page: under their comment, or in a thread of its own. It has the right to answer where it was asked. */
 export function reply(page: string, by: string, body: any[], o: { thread?: string | null; block?: string | null; quote?: string | null }) {
   let id = o.thread && get('SELECT id FROM threads WHERE id=? AND page=?', o.thread, page)?.id
@@ -59,10 +70,18 @@ def({
     const p = need(c.uid, str(a.page, 40), 'comment', { link: true })
     const body = bodyOf(a.body)
     if (!body.length && !a.files?.length) return bad('empty')
+    // Everything about one suggestion is said in one place.
+    let s: any = null
+    if (a.sug) {
+      upToDate(p.id)
+      s = get('SELECT by,id,was,now,block FROM sugs WHERE page=? AND by=? AND id=? AND gone IS NULL', p.id, str(a.sug.by, 40), str(a.sug.id, 60)) || bad('not_found')
+      const t = get('SELECT id FROM threads WHERE page=? AND sug=?', p.id, s.by + ':' + s.id)
+      if (t) return methods['comment.add'](c, { thread: t.id, body: a.body, files: a.files })
+    }
     limit('cm:' + c.uid, 200, 600000)
-    const id = openThread(p.id, c.uid, body, { block: optStr(a.block, 40), quote: optStr(a.quote, 1000), prop: optStr(a.prop, 40), files: a.files })
+    const id = openThread(p.id, c.uid, body, s ? { block: s.block, quote: s.now.trim() ? s.now : s.was, sug: s.by + ':' + s.id, files: a.files } : { block: optStr(a.block, 40), quote: optStr(a.quote, 1000), prop: optStr(a.prop, 40), files: a.files })
     // Marks the words the comment is about, on the server, so people who may only comment can do it too.
-    if (a.block && a.from != null && a.to > a.from) editDoc(p.id, c.uid, (tr) => {
+    if (!s && a.block && a.from != null && a.to > a.from) editDoc(p.id, c.uid, (tr) => {
       let at = -1, len = 0
       tr.doc.descendants((n, pos) => { if (at < 0 && n.attrs.id === a.block) { const l = n.type.name === 'blk' ? n.firstChild : null; if (l) { at = pos + 2; len = l.content.size } } return at < 0 })
       if (at >= 0 && a.to <= len) tr.addMark(at + +a.from, at + +a.to, schema.marks.cm.create({ id }))

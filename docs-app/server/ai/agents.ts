@@ -9,7 +9,7 @@ import { all, get, js, kvGet, kvSet, run as sql } from '../db.ts'
 import { can, Deny, isAdmin, levelFor } from '../access.ts'
 import { agents, dbs, isRow, pages, saveAgent, users, type AgentRec, type PRec } from '../store.ts'
 import { Calc, envFor, wsLang, wsTz } from '../compute.ts'
-import { readDoc } from '../docs.ts'
+import { agreedDoc } from '../docs.ts'
 import { hooks } from '../pages.ts'
 import { bodyText, onSaid, reply } from '../social.ts'
 import { calls, notify } from '../notify.ts'
@@ -197,7 +197,7 @@ function busy(j: Job, on: boolean) {
 }
 
 /* ---------- what it is told about this start ---------- */
-const blockIn = (page: string, block: string) => { let s: string | null = null, named = new Set<string>(); walkDoc(readDoc(page), (n, b) => { const at = b?.attrs?.id === block ? b : n.attrs?.id === block ? n : null; if (at && s === null) s = docText(at); if (n.type === 'mention' && n.attrs?.id && b?.attrs?.id === block) named.add(n.attrs.id) }); return s === null ? null : { text: s as string, named } }
+const blockIn = (page: string, block: string) => { let s: string | null = null, named = new Set<string>(); walkDoc(agreedDoc(page), (n, b) => { const at = b?.attrs?.id === block ? b : n.attrs?.id === block ? n : null; if (at && s === null) s = docText(at); if (n.type === 'mention' && n.attrs?.id && b?.attrs?.id === block) named.add(n.attrs.id) }); return s === null ? null : { text: s as string, named } }
 const talk = (c: Api, thread: string) => {
   const t = get('SELECT * FROM threads WHERE id=?', thread)
   return t && { ...(t.quote ? { about_the_words: t.quote } : {}), thread, comments: all('SELECT by,ct,body FROM comments WHERE thread=? ORDER BY ct DESC,rowid DESC LIMIT 30', thread).reverse().map((m) => ({ by: m.by === c.uid ? 'you' : (agents.get(m.by) || users.get(m.by))?.name || 'someone', at: new Date(m.ct).toISOString(), text: bodyText(js(m.body, [])).slice(0, 5000) })) }

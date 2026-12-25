@@ -4,10 +4,11 @@ import type { DbSettings, Level, PageMeta, Prop, View } from '../shared/types.ts
 import { LEVELS } from '../shared/types.ts'
 import { accentOf } from '../shared/custom.ts'
 import { emptyDoc, walkDoc, type J } from '../shared/schema.ts'
+import { agreed } from '../shared/suggest.ts'
 import { all, get, js, newId, run, tx } from './db.ts'
 import { can, canSeeSpace, Deny, hiddenProps, isAdmin, levelFor, need, needRole, roleIn, spaceLevel, spaceRole, WEB } from './access.ts'
 import { below, byPos, chain, dbs, dropGrant, dropPage, grants, groups, inTrash, isRow, kids, pages, roles, saveDb, savePage, saveView, setGrant, spaces, users, viewsOf, views, wss, type DbRec, type PRec } from './store.ts'
-import { addChildBlock, indexTitle, keep, loose, putDoc, readDoc, removeChildBlock, snapRead, writeDoc } from './docs.ts'
+import { addChildBlock, agreedDoc, indexTitle, keep, loose, putDoc, removeChildBlock, snapRead, writeDoc } from './docs.ts'
 import { arr, audit, bad, def, email, hashPass, limit, obj, oneOf, optStr, secret, sha, str, type Ctx } from './rpc.ts'
 import { metaOut, rowOut, settingsOut, touch } from './rt.ts'
 import { Calc, envFor } from './compute.ts'
@@ -61,7 +62,7 @@ export function copyTree(root: string, to: { ws: string; parent?: string | null;
   const safe = (acts: any) => (o.as && Array.isArray(acts) ? acts.filter((x: any) => !REACHES.has(x?.k)) : acts)
   const bodies = new Map<string, J>()
   for (const p of src) {
-    const d = readDoc(p.id)
+    const d = agreedDoc(p.id)
     bodies.set(p.id, d)
     walkDoc(d, (n) => {
       if (n.attrs?.id && n.type !== 'mention') map.set(n.attrs.id, newId())
@@ -400,7 +401,7 @@ def({
   /* ---------- versions ---------- */
   // The newest one is the page as it stands.
   'page.history': (c, a) => { const p = need(c.uid, str(a.id, 40), 'content'); if (!p.empty || isRow(p)) keep(p, p.eb || p.cb); return all('SELECT id,ct,by,title,note FROM snaps WHERE page=? ORDER BY ct DESC,rowid DESC LIMIT 500', p.id) },
-  'page.version': (c, a) => { const s = snapRead(str(a.id, 40)); if (!s) throw new Deny('not_found', 404); const p = need(c.uid, s.page, 'content'); return { id: s.id, ct: s.ct, by: s.by, ...s.data, ...(isRow(p) ? { props: seenOf(c.uid, p, s.data.props) } : {}) } },
+  'page.version': (c, a) => { const s = snapRead(str(a.id, 40)); if (!s) throw new Deny('not_found', 404); const p = need(c.uid, s.page, 'content'); return { id: s.id, ct: s.ct, by: s.by, ...s.data, doc: agreed(s.data.doc), ...(isRow(p) ? { props: seenOf(c.uid, p, s.data.props) } : {}) } },
   'page.revert': (c, a) => {
     const s = snapRead(str(a.id, 40))
     if (!s) throw new Deny('not_found', 404)
@@ -411,7 +412,8 @@ def({
     // Columns this person may not see or change stay as they are.
     if (isRow(p)) { const now = p.props, { hide, fixed } = hiddenProps(c.uid, p.parent!, levelFor(c.uid, p.id)); p.props = { ...now, ...s.data.props }; for (const k of [...hide, ...fixed]) { if (now[k] === undefined) delete p.props[k]; else p.props[k] = now[k] } }
     savePage(p)
-    writeDoc(p.id, s.data.doc, c.uid)
+    // What was only suggested then does not come back with it.
+    writeDoc(p.id, agreed(s.data.doc), c.uid)
     audit(c, p.ws, 'page.revert', p.id, { to: s.ct })
     touch(p.id)
     return { ok: true }

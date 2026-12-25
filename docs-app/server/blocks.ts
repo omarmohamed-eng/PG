@@ -6,7 +6,7 @@ import { all } from './db.ts'
 import { can, Deny, levelFor, need, roleIn } from './access.ts'
 import { given } from './data.ts'
 import { inTrash, pages } from './store.ts'
-import { appendBlocks, readDoc } from './docs.ts'
+import { agreedDoc, appendBlocks } from './docs.ts'
 import { lite, makePage } from './pages.ts'
 import { arr, bad, def, limit, safeFetch, str } from './rpc.ts'
 
@@ -57,7 +57,7 @@ def({
     const p = makePage(c.uid, { ws: host.ws, kind: 'sync', parent: host.id, blocks: arr(a.blocks, 3000) as J[] })
     return { id: p.id }
   },
-  'page.body': (c, a) => { const p = need(c.uid, str(a.id, 40), 'view', { link: true }); return readDoc(p.id) },
+  'page.body': (c, a) => { const p = need(c.uid, str(a.id, 40), 'view', { link: true }); return agreedDoc(p.id) },
   'page.places': (c, a) => { const p = need(c.uid, str(a.id, 40), 'view', { link: true }); return [...new Set(placesOf(p.id))].filter((x) => can(levelFor(c.uid, x.id, { link: true }), 'view')).map(lite) },
   /** Blocks dropped on another page land at its end. Sub-pages among them move with them. */
   'page.append': (c, a) => {
@@ -110,7 +110,7 @@ def({
 export function htmlBlock(uid: string | null, page: string, block: string): string | null {
   const p = need(uid, page, 'view', { link: true })
   let code: string | null = null
-  walkDoc(readDoc(p.id), (n) => { if (n.type === 'pre' && n.attrs?.id === block && n.attrs?.lang === 'html') code = (n.content || []).map((x) => x.text || '').join('') })
+  walkDoc(agreedDoc(p.id), (n) => { if (n.type === 'pre' && n.attrs?.id === block && n.attrs?.lang === 'html') code = (n.content || []).map((x) => x.text || '').join('') })
   return code
 }
 export const HTML_CSP = "sandbox allow-scripts allow-popups allow-forms allow-modals allow-popups-to-escape-sandbox; default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors 'self'"

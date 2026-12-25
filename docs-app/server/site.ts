@@ -11,7 +11,7 @@ import { fits, wordsOf } from '../shared/seek.ts'
 import { esc } from '../shared/render.ts'
 import { can, Deny, levelFor, need, siteLive, WEB } from './access.ts'
 import { all } from './db.ts'
-import { addChildBlock, propText, readDoc } from './docs.ts'
+import { addChildBlock, agreedDoc, propText } from './docs.ts'
 import { webBody } from './export/pack.ts'
 import { Take } from './export/take.ts'
 import { passMark, unlocked } from './files.ts'
@@ -69,7 +69,7 @@ function clean(n: J, sees: (id: string) => boolean): J {
   return x
 }
 const shut = (n: J, sees: (id: string) => boolean) => (n.type === 'page' || n.type === 'db' ? !sees(n.type === 'page' ? n.attrs?.pid : n.attrs?.db) : n.type === 'synced' ? !sees(n.attrs?.sid) : false)
-const docFor = (id: string, uid: string) => clean(readDoc(id), (x) => can(levelFor(uid, x), 'view'))
+const docFor = (id: string, uid: string) => clean(agreedDoc(id), (x) => can(levelFor(uid, x), 'view'))
 const bodyFor = (id: string, uid: string) => Buffer.from(Y.encodeStateAsUpdate(prosemirrorJSONToYDoc(schema, docFor(id, uid), 'body'))).toString('base64')
 /** Names of the people an answer speaks of. */
 function named(ids: Iterable<string>) {

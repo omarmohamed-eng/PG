@@ -1,6 +1,7 @@
 // A page's body as text for other programs and AI, and back. Text goes out as Markdown with a few small tags, and
 // comes back into the same blocks: what was not touched keeps its id, its comments and everything text cannot say.
-import { bid, cleanDoc, walkDoc, type J } from '../../shared/schema.ts'
+import { bid, cleanDoc, schema, walkDoc, type J } from '../../shared/schema.ts'
+import { agreed, onto, waiting } from '../../shared/suggest.ts'
 import { mdParts, type MdPart, type RenderO } from '../../shared/render.ts'
 import { mdHtml } from '../../shared/md.ts'
 import { blocksOf } from '../../shared/html2blocks.ts'
@@ -8,7 +9,7 @@ import { treeOf } from '../import/html.ts'
 import { can, levelFor } from '../access.ts'
 import { get } from '../db.ts'
 import { pages, roles, someone, users } from '../store.ts'
-import { readDoc, snap, writeDoc } from '../docs.ts'
+import { agreedDoc, readDoc, snap, writeDoc } from '../docs.ts'
 import { fileIn, fileOut, find, personIn, say, titleOf, urlOf, type Api } from './shape.ts'
 
 const MAX = 400_000
@@ -22,14 +23,14 @@ function outO(c: Api): RenderO {
     file: (src) => fileOut(c, src),
     user: (id, text) => someone(id)?.name || text,
     date: (d) => (d?.s ? d.s + (d.e ? ' → ' + d.e : '') : ''),
-    sync: (id) => (pages.has(id) && sees(c, id) ? readDoc(id) : null),
+    sync: (id) => (pages.has(id) && sees(c, id) ? agreedDoc(id) : null),
   }
 }
 export const partsOf = (c: Api, bs: J[]): MdPart[] => mdParts(bs, outO(c))
 export const joined = (ps: MdPart[]) => ps.map((p) => p.sep + p.s).join('')
 /** The page's text, cut into pieces when it is long. */
 export function pageText(c: Api, id: string, from = 0, max = 60_000): { text: string; next?: number; length: number } {
-  const all = joined(partsOf(c, readDoc(id).content || [])).trim()
+  const all = joined(partsOf(c, agreedDoc(id).content || [])).trim()
   if (all.length <= max && !from) return { text: all, length: all.length }
   let to = Math.min(all.length, from + max)
   // Between two blocks rather than in the middle of a word.
@@ -210,12 +211,14 @@ export function changeText(c: Api, v: any, a: TextChange): { changed: boolean; k
   const p = find(c, v, 'page', 'content')
   if (p.trashed) return say('in_trash', `"${titleOf(p)}" is in the trash. Restore it first.`)
   if (p.opt?.lock) return say('locked', `"${titleOf(p)}" is locked, so its content cannot be changed.`, 403)
-  const old = readDoc(p.id).content || []
+  // Programs read and change what was agreed. What only waits is not theirs to touch.
+  const all = readDoc(p.id), old = agreed(all).content || [], asked = new Set<string>()
+  if (waiting(all)) walkDoc(all, (n, b) => { if (b && waiting(n)) asked.add(b.attrs!.id) })
   let now = old
   const has = heldOf(old)
   if (a.content !== undefined) now = pair(old, readBlocks(c, a.content, p.id, has))
   ;(a.edits || []).forEach((e, i) => { now = edit(c, p.id, now, e, i + 1) })
-  const bare = (bs: J[]) => bs.filter((b, i) => !(blank(b) && (bs.length === 1 || i === bs.length - 1)))
+  const bare = (bs: J[]) => bs.filter((b, i) => !(blank(b) && !asked.has(b.attrs!.id) && (bs.length === 1 || i === bs.length - 1)))
   if (a.prepend !== undefined) now = [...readBlocks(c, a.prepend, p.id, has), ...bare(now)]
   if (a.append !== undefined) now = [...bare(now), ...readBlocks(c, a.append, p.id, has)]
   const keep = lost(old, now)
@@ -225,6 +228,6 @@ export function changeText(c: Api, v: any, a: TextChange): { changed: boolean; k
   walkDoc({ type: 'doc', content: now }, (n) => { if (n.attrs?.id && !['mention', 'text'].includes(n.type)) { if (ids.has(n.attrs.id)) n.attrs = { ...n.attrs, id: bid() }; ids.add(n.attrs!.id) } })
   if (JSON.stringify(now) === JSON.stringify(old)) return { changed: false, kept: [] }
   snap(p, p.eb, null)
-  writeDoc(p.id, { type: 'doc', content: now }, c.uid)
+  writeDoc(p.id, onto(schema.nodeFromJSON(all), schema.nodeFromJSON({ type: 'doc', content: now })).toJSON() as J, c.uid)
   return { changed: true, kept: keep.map((k) => k.attrs!.pid || k.attrs!.db) }
 }

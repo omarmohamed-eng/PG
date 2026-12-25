@@ -55,8 +55,8 @@ function each(n: Node, f: (c: Node) => Node): Node {
   const out = partsOf(n).map((c) => { const r = f(c); if (r !== c) same = false; return r })
   return same ? n : n.copy(Fragment.fromArray(out))
 }
-/** The page after answering suggestions. What nobody answered keeps waiting, and what did not change stays the same object. */
-export function resolve(doc: Node, pick: Pick): Node {
+/** What is left of lines and blocks once suggestions are answered. */
+function answering(pick: Pick) {
   const moved: [copy: string, from: string][] = []
   /** What is left of something that says itself what is suggested about it: its attributes, or null when it goes. */
   const attrsOf = (n: Node): Record<string, any> | null => {
@@ -113,7 +113,11 @@ export function resolve(doc: Node, pick: Pick): Node {
     const in_ = n.type === tableT ? each(n, (r) => each(r, (c) => each(c, line))) : n
     return attrs === n.attrs ? [in_] : [n.type.create(attrs, in_.content)]
   }
-  const was = partsOf(doc), now = list(was)
+  return { line, list, block, moved }
+}
+/** The page after answering suggestions. What nobody answered keeps waiting, and what did not change stays the same object. */
+export function resolve(doc: Node, pick: Pick): Node {
+  const { list, moved } = answering(pick), was = partsOf(doc), now = list(was)
   if (now === was) return doc
   const next = doc.copy(Fragment.fromArray(now.length ? (now as Node[]) : [blank()]))
   return moved.length ? named(next, moved) : next
@@ -593,6 +597,62 @@ export function onlySuggests(was: Node, now: Node, by: string): boolean {
   }
   const [x, before] = without(a), [y, after] = without(b)
   return x.eq(y) && [...before].every(([id, n]) => after.get(id)?.eq(n))
+}
+
+/* ---------- a page that is written again ---------- */
+/**
+ * A page that a program has written again, knowing only what was agreed, together with what still waits on it.
+ * Suggestions stay with the words and blocks that are as they were. One about something that has changed since is gone.
+ */
+export function onto(was: Node, now: Node): Node {
+  if (resolve(was, () => 'no').eq(now)) return was
+  const { line: plain, block } = answering(() => 'no'), here = byName(now), key = (w: Who) => w.by + ' ' + w.id
+  const old = new Map<string, { n: Node; said: Node }>(), behind = new Map<string, Node[]>(), adds = new Set<string>(), lost = new Set<string>()
+  was.descendants((n) => { const g = n.isText || n.type.isInline || n.type.spec.group === 'block' ? said(n) : {}; if (g.ins) adds.add(key(g.ins)) })
+  /** Blocks that are there already, and behind which of them, or at the start of what, those stand that are only suggested. */
+  const gather = (ns: readonly Node[], at: string): string => {
+    for (const n of ns) {
+      const id: string = n.attrs.id, r = block(n), own = r.length === 1 && r[0].type === n.type && r[0].attrs.id === id
+      if (!r.length) { behind.set(at, [...(behind.get(at) || []), n]); continue }
+      if (own) old.set(id, { n, said: r[0] })
+      if (n.type === blk) { const x = gather(inside(n), own ? id + '>0' : at); if (!own) at = x } else if (n.type === colsT || n.type === tabsT) n.forEach((c, _o, i) => { const x = gather(partsOf(c), own ? `${id}>${i}` : at); if (!own) at = x })
+      if (own && here.has(id)) at = id
+    }
+    return at
+  }
+  gather(partsOf(was), '')
+  const asIt = (id: string, x = here.get(id), o = old.get(id)) => !!o && !!x && x.type === o.said.type && eq(o.said.attrs, x.attrs) && (x.type === blk ? o.said.firstChild!.eq(x.firstChild!) : x.type === colsT || x.type === tabsT || o.said.content.eq(x.content))
+  const gone = (w?: Who) => { if (w && adds.has(key(w))) lost.add(key(w)) }
+  for (const [id, { n }] of old) if (!asIt(id)) gone(sugOf(n)?.del)
+  for (const n of [...behind.values()].flat()) { const look = (x: Node): void => { const g = x.type.spec.group === 'block' ? sugOf(x)?.ins : null; if (g?.from && !asIt(g.from)) lost.add(key(g)); if (!x.isTextblock) x.forEach(look) }; look(n) }
+  const line = (a: Node, b: Node): Node => {
+    const l = plain(a)
+    if (l.eq(b)) return a
+    const all = toks(a), x = toks(l), y = toks(b), out: Node[] = []
+    // A letter whose signs somebody wrote between cannot be found again.
+    if (!eq(all.filter((t) => !said(t.n).ins).map((t) => t.s), x.map((t) => t.s))) return b
+    let s = 0, e = 0, at = 0, i = 0
+    while (s < x.length && s < y.length && same(x[s], y[s])) s++
+    while (e < x.length - s && e < y.length - s && same(x[x.length - 1 - e], y[y.length - 1 - e])) e++
+    const upTo = (to: number, f: (t: Tok) => void) => { for (; at < all.length && (i < to || said(all[at].n).ins); at++) { f(all[at]); if (!said(all[at].n).ins) i++ } }
+    for (const [from, to, k, m] of hunks(x.slice(s, x.length - e), y.slice(s, y.length - e))) {
+      upTo(s + from, (t) => out.push(nodeOf(t)))
+      out.push(...y.slice(s + k, s + m).map(nodeOf))
+      for (; i < s + to; at++) { const g = said(all[at].n); gone(g.del); if (!g.ins) i++ }
+    }
+    upTo(x.length, (t) => out.push(nodeOf(t)))
+    return b.copy(Fragment.fromArray(out))
+  }
+  const again = (n: Node): Node => {
+    const id: string = n.attrs.id, o = old.get(id), like = o?.n.type === n.type ? o!.n : null, attrs = like && asIt(id, n) ? like.attrs : n.attrs
+    if (n.type === blk) { const k = build(inside(n), id + '>0'); return blk.create(attrs, [like ? line(like.firstChild!, n.firstChild!) : n.firstChild!, ...(k.length ? [kidsT.create(null, k)] : [])]) }
+    if (n.type === colsT || n.type === tabsT) return n.type.create(attrs, partsOf(n).map((c, i) => c.copy(Fragment.fromArray(build(partsOf(c), `${id}>${i}`)))))
+    const rows = like && n.type === tableT && like.childCount === n.childCount ? partsOf(like) : null
+    return n.type.create(attrs, !rows ? n.content : partsOf(n).map((r, y) => r.copy(Fragment.fromArray(partsOf(r).map((c, x) => { const w = rows[y].maybeChild(x); return w && rows[y].childCount === r.childCount && w.childCount === c.childCount ? c.copy(Fragment.fromArray(partsOf(c).map((l, i) => line(w.child(i), l)))) : c })))))
+  }
+  const build = (ns: readonly Node[], at: string): Node[] => [...(behind.get(at) || []), ...ns.flatMap((n) => [again(n), ...(behind.get(n.attrs.id) || [])])]
+  const both = now.copy(Fragment.fromArray(build(partsOf(now), '')))
+  return lost.size ? resolve(both, (w) => (lost.has(key(w)) ? 'no' : null)) : both
 }
 
 /* ---------- the list of suggestions ---------- */

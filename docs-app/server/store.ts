@@ -150,7 +150,7 @@ export function dropPage(id: string) {
   grants.delete(id)
   if (dbs.delete(id)) run('DELETE FROM dbs WHERE id=?', id)
   for (const v of [...(viewsOf.get(id) || [])]) dropView(v)
-  for (const q of ['DELETE FROM pages WHERE id=?', 'DELETE FROM docs WHERE id=?', 'DELETE FROM doc_log WHERE id=?', 'DELETE FROM grants WHERE page=?', 'DELETE FROM favs WHERE page=?', 'DELETE FROM recents WHERE page=?', 'DELETE FROM snaps WHERE page=?', 'DELETE FROM links WHERE src=?', 'DELETE FROM reminders WHERE page=?', 'DELETE FROM notifs WHERE page=?', 'DELETE FROM follows WHERE page=?', 'DELETE FROM visits WHERE page=?']) run(q, id)
+  for (const q of ['DELETE FROM pages WHERE id=?', 'DELETE FROM docs WHERE id=?', 'DELETE FROM doc_log WHERE id=?', 'DELETE FROM grants WHERE page=?', 'DELETE FROM favs WHERE page=?', 'DELETE FROM recents WHERE page=?', 'DELETE FROM snaps WHERE page=?', 'DELETE FROM links WHERE src=?', 'DELETE FROM reminders WHERE page=?', 'DELETE FROM notifs WHERE page=?', 'DELETE FROM follows WHERE page=?', 'DELETE FROM sugs WHERE page=?', 'DELETE FROM visits WHERE page=?']) run(q, id)
   unindex(id)
   run('DELETE FROM comments WHERE thread IN (SELECT id FROM threads WHERE page=?)', id)
   run('DELETE FROM threads WHERE page=?', id)

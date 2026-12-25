@@ -107,6 +107,11 @@ ALTER TABLE ai_chats ADD COLUMN done TEXT;
 ALTER TABLE ai_chats ADD COLUMN usd REAL NOT NULL DEFAULT 0;
 CREATE INDEX ai_chats_agent ON ai_chats(agent, ct);
 CREATE INDEX ai_use_user ON ai_use(user, ct);
+`,
+// 10: suggested edits. The page itself holds them; this is who has heard of them and what became of each.
+`
+CREATE TABLE sugs(page TEXT NOT NULL, by TEXT NOT NULL, id TEXT NOT NULL, at INTEGER, kind TEXT, was TEXT, now TEXT, block TEXT, seen INTEGER, told INTEGER, gone INTEGER, done INTEGER, ok INTEGER, dby TEXT, heard INTEGER, PRIMARY KEY(page, by, id)) WITHOUT ROWID;
+ALTER TABLE threads ADD COLUMN sug TEXT;
 `]
 const ver = () => (sql.prepare('PRAGMA user_version').get() as any).user_version as number
 for (let v = ver(); v < MIGRATIONS.length; v++) {

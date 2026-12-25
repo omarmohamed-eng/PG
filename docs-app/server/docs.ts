@@ -10,7 +10,7 @@ import { fold } from '../shared/engine.ts'
 import { withStems } from '../shared/seek.ts'
 import { parseWall, fromWall } from '../shared/dates.ts'
 import { B, N, cleanDoc, docText, emptyDoc, schema, walkDoc, type J } from '../shared/schema.ts'
-import { onlySuggests } from '../shared/suggest.ts'
+import { agreed, onlySuggests } from '../shared/suggest.ts'
 import { all, get, js, newId, run, tx } from './db.ts'
 import { can, levelFor } from './access.ts'
 import { wsTz } from './compute.ts'
@@ -131,7 +131,8 @@ export function readDoc(id: string): J {
   if (d?.json && !get('SELECT 1 x FROM doc_log WHERE id=? LIMIT 1', id)) return js(d.json)
   return use(id, (x) => nodeOf(x).toJSON())
 }
-export const readText = (id: string): string => get('SELECT txt FROM docs WHERE id=?', id)?.txt ?? docText(readDoc(id))
+/** The body as it was agreed, without what is only suggested: what everybody gets who does not have the page itself open. */
+export const agreedDoc = (id: string): J => agreed(readDoc(id))
 
 /** Body of a page that was just made: no history, no notifications. */
 export function putDoc(id: string, json: J, by: string | null) {
@@ -203,9 +204,20 @@ export function propText(p: PRec): string {
 }
 /** Called when somebody has changed a page's text. */
 export const onText: ((p: PRec, by: string) => void)[] = []
-export function index(id: string, json: J, by: string | null, fresh: boolean) {
+/** Called with everything on a page when there are suggestions on it, or were a moment ago. */
+export const onAsked: ((p: PRec, body: J) => void)[] = []
+const WAITS = `(instr(json,'"sug":"')>0 OR instr(json,'"type":"ins"')>0 OR instr(json,'"type":"del"')>0)`
+export function index(id: string, body: J, by: string | null, fresh: boolean) {
   const p = pages.get(id)
   if (!p) return
+  // What waits for an answer is not part of what the page says yet.
+  const json = agreed(body), was = get(`SELECT json FROM docs WHERE id=? AND (? OR ${WAITS})`, id, json !== body)?.json, asked = json !== body || !!was
+  if (was && JSON.stringify(agreed(js(was))) === JSON.stringify(json)) {
+    // Suggesting something changes nothing of all that, and neither does turning it down.
+    run('UPDATE docs SET json=? WHERE id=?', JSON.stringify(body), id)
+    for (const f of onAsked) f(p, body)
+    return
+  }
   const txt = docText(json)
   const now = Date.now()
   let img: string | null = null
@@ -225,7 +237,7 @@ export function index(id: string, json: J, by: string | null, fresh: boolean) {
   const old = all('SELECT dst,kind,block FROM links WHERE src=?', id)
   if (fresh && by) snapBefore(p, txt)
   tx(() => {
-    run('INSERT INTO docs(id,json,txt,et) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json,txt=excluded.txt,et=excluded.et', id, JSON.stringify(json), txt, now)
+    run('INSERT INTO docs(id,json,txt,et) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json,txt=excluded.txt,et=excluded.et', id, JSON.stringify(body), txt, now)
     run('DELETE FROM links WHERE src=?', id)
     for (const l of links) run('INSERT INTO links(src,dst,kind,block,txt) VALUES(?,?,?,?,?)', id, l.dst, l.kind, l.uid || l.block, l.txt)
     p.img = img
@@ -236,7 +248,7 @@ export function index(id: string, json: J, by: string | null, fresh: boolean) {
   })
   reminders(p, links.filter((l) => l.kind === 'date'), by)
   if (fresh && by) {
-    snapMaybe(p, json, by)
+    snapMaybe(p, body, by)
     const had = new Set(old.filter((o) => o.kind === 'user').map((o) => o.dst + ':' + o.block))
     for (const l of links) if (l.kind === 'user' && l.dst !== by && !had.has(l.dst + ':' + (l.uid || l.block)) && hears(l.dst, id)) notify(l.dst, { kind: 'mention', page: id, by, data: { block: l.block, text: l.txt } })
     place(p, placed, new Set(old.filter((o) => o.kind === 'child').map((o) => o.dst)), by)
@@ -244,6 +256,7 @@ export function index(id: string, json: J, by: string | null, fresh: boolean) {
   }
   // A synced block's changes show as changes to the page that holds it.
   if (p.kind === 'sync' && fresh && p.parent) { const h = pages.get(p.parent); if (h) { h.et = now; h.eb = by; savePage(h); touch(h.id, false) } }
+  if (asked) for (const f of onAsked) f(p, body)
   touch(id)
 }
 /** Sub-pages are blocks in their parent: removing the block bins the page, pasting it elsewhere moves the page. */
@@ -398,7 +411,11 @@ function weigh(r: Room, c: Conn) {
   clearTimeout(h.t)
   r.held.delete(c)
   const u = h.ups.length === 1 ? h.ups[0] : Y.mergeUpdates(h.ups), may = hand(c, r.id)
-  if (may === 'write' || (may && fits(r, u, c.uid!))) Y.applyUpdate(r.doc, u, c); else refuse(r, c)
+  if (!may || (may === 'suggest' && !fits(r, u, c.uid!))) return refuse(r, c)
+  // Whoever only suggests is not the one who edited the page.
+  const { by, fresh } = r
+  Y.applyUpdate(r.doc, u, c)
+  if (may === 'suggest') { r.by = by; r.fresh = fresh }
 }
 export function onBinary(c: Conn, data: Uint8Array) {
   const n = data[0]

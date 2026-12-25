@@ -6,7 +6,7 @@ import { dirOf, walkDoc, type J } from '../../shared/schema.ts'
 import { can, levelFor } from '../access.ts'
 import { envFor } from '../compute.ts'
 import { openDb } from '../data.ts'
-import { readDoc } from '../docs.ts'
+import { agreedDoc } from '../docs.ts'
 import { dbs, kids, pages, someone, spaces, viewList, wss, type PRec } from '../store.ts'
 import { bad } from '../rpc.ts'
 
@@ -77,7 +77,7 @@ export class Take {
     return d && r ? { props: order(d.db, viewList(p.parent!).find((x) => x.type === 'table')).filter((x) => x.type !== 'title' && x.type !== 'button'), row: r } : null
   }
   /** Where the text of a page comes from. A published page has some of it taken out first. */
-  read: (id: string) => J = readDoc
+  read: (id: string) => J = agreedDoc
   body(id: string): J[] { return this.read(id).content || [] }
   synced(id: string): J | null { const p = pages.get(id); return p && !p.trashed && this.sees(id) ? this.read(id) : null }
   user(id: string, text: string) { return someone(id)?.name || text }

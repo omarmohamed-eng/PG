@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { Fragment, type Node } from 'prosemirror-model'
 import type { Command, EditorState } from 'prosemirror-state'
 import { B, schema, type J } from '../shared/schema.ts'
-import { agreed, listSugs, onlySuggests, resolve, taken, type Pick } from '../shared/suggest.ts'
+import { agreed, listSugs, onlySuggests, onto, resolve, taken, type Pick } from '../shared/suggest.ts'
 import { backspace, cutLines, del, duplicate, enter, find, fromJ, indentCmd, insertBlocks, move, outdentCmd, pickBlocks, removeIds, swap, toggleMark, turn } from '../client/src/editor/pm.ts'
 import { flat, lines, page, pickedTexts, rub, rubNext, suggest, times, type, writing } from './suggested.ts'
 
@@ -626,7 +626,8 @@ const plain = (d: Node): string => {
   }
   return JSON.stringify(walk(d))
 }
-test('whatever people do, their suggestions can be told from the page and turned into it', () => {
+/** Random pages, and random things to do to them. */
+function chance() {
   let seed = 7
   const r = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x7fffffff) * n) % n }
   const one = <T,>(l: T[]): T => l[r(l.length)]
@@ -637,31 +638,44 @@ test('whatever people do, their suggestions can be told from the page and turned
     return list(0) + (r(3) === 0 ? `cols#i${n++}:\n  col:\n${list(2)}  col:\n${list(2)}` : '') + (r(3) === 0 ? `table#i${n++}:a,b;c,d\n` : '') + (r(3) === 0 ? `divider#i${n++}\n` : '') + (r(4) === 0 ? `pre#i${n++}:code\n` : '') + list(0)
   }
   const ids = (s: EditorState) => { const o: string[] = []; s.doc.descendants((n) => { if (n.type.spec.group === 'block') o.push(n.attrs.id); return !n.isTextblock }); return o }
+  /** A place or a selection somewhere in the text. */
+  const place = (s: EditorState) => {
+    const places: number[] = []
+    s.doc.descendants((n, p) => { if (n.isTextblock) { for (let i = 0; i <= n.content.size; i++) places.push(p + 1 + i); return false } return true })
+    const a = one(places), b = r(3) ? a : one(places)
+    return s.apply(s.tr.setSelection((s.selection.constructor as any).between ? (s.selection.constructor as any).between(s.doc.resolve(Math.min(a, b)), s.doc.resolve(Math.max(a, b))) : s.selection))
+  }
+  /** Something to do there: its name, the command, and what somebody means by it. */
+  const act = (s: EditorState) => {
+    const some = [one(ids(s))], other = one(ids(s)), w1 = word(), w2 = word(), w3 = word(), join = !r(2), up = !r(2), how = one(['before', 'after', 'inside', 'left', 'right'] as const), into = one(['p', 'h1', 'h2', 'todo', 'bullet', 'quote', 'pre'] as const)
+    // Letters typed inside struck words take their style on, but nobody means them to be struck.
+    const typed = (t: string): [Command, Command] => [ed((tr) => tr.insertText(t)), ed((tr) => { const at = tr.selection.from; tr.insertText(t).removeMark(at, at + t.length, schema.marks.del) })]
+    const [what, c, meant = c] = one<[string, Command, Command?]>([
+      ['type', ...typed(one(['a', 'b', 'و']))], ['type word', ...typed(w1)],
+      ['rub', (st, d) => (st.selection.empty && !st.selection.$from.parentOffset ? false : !st.selection.empty && !st.selection.$from.sameParent(st.selection.$to) ? false : rub(st, d))],
+      ['bold', toggleMark('b')], ['enter', enter], ['enter', enter], ['backspace', backspace], ['backspace', backspace], ['del', del], ['indent', indentCmd], ['outdent', outdentCmd],
+      ['insert', ed((tr) => { insertBlocks(tr, fromJ([B('p', w1), B('todo', w2, [B('p', w3)])]), { join }) })],
+      ['remove', ed((tr) => { removeIds(tr, some) })], ['remove two', ed((tr) => { removeIds(tr, [...some, other]) })], ['swap', ed((tr) => swap(tr, some, up))],
+      ['move', ed((tr) => move(tr, some, { id: other, how }))],
+      ['turn', ed((tr) => { turn(tr, some, into) })],
+      ['cut', (st, d) => { d?.(cutLines(st.tr)); return true }],
+    ])
+    return { what, c, meant, some, other }
+  }
+  return { r, one, start, ids, place, act }
+}
+const across = (s: EditorState, what: string) => !s.selection.$from.sameParent(s.selection.$to) && /^(type|rub|enter|back|del|insert)/.test(what)
+const cutFirst: Command = (st, d) => { d?.(cutLines(st.tr)); return true }
+test('whatever people do, their suggestions can be told from the page and turned into it', () => {
+  const { one, start, ids, place, act } = chance()
   let refusals = 0, done = 0
   for (let round = 0; round < 120; round++) {
-    const src = start()
-    let s = writing(src)
+    let s = writing(start())
     const first = s.doc
     for (let step = 0; step < 14; step++) {
       const by = one(['me', 'me', 'ali'])
-      // A place or a selection somewhere in the text.
-      const places: number[] = []
-      s.doc.descendants((n, p) => { if (n.isTextblock) { for (let i = 0; i <= n.content.size; i++) places.push(p + 1 + i); return false } return true })
-      const a = one(places), b = r(3) ? a : one(places)
-      s = s.apply(s.tr.setSelection((s.selection.constructor as any).between ? (s.selection.constructor as any).between(s.doc.resolve(Math.min(a, b)), s.doc.resolve(Math.max(a, b))) : s.selection))
-      const some = [one(ids(s))], other = one(ids(s)), w1 = word(), w2 = word(), w3 = word(), join = !r(2), up = !r(2), how = one(['before', 'after', 'inside', 'left', 'right'] as const), into = one(['p', 'h1', 'h2', 'todo', 'bullet', 'quote', 'pre'] as const)
-      // Letters typed inside struck words take their style on, but nobody means them to be struck.
-      const typed = (t: string): [Command, Command] => [ed((tr) => tr.insertText(t)), ed((tr) => { const at = tr.selection.from; tr.insertText(t).removeMark(at, at + t.length, schema.marks.del) })]
-      const [what, c, meant = c] = one<[string, Command, Command?]>([
-        ['type', ...typed(one(['a', 'b', 'و']))], ['type word', ...typed(w1)],
-        ['rub', (st, d) => (st.selection.empty && !st.selection.$from.parentOffset ? false : !st.selection.empty && !st.selection.$from.sameParent(st.selection.$to) ? false : rub(st, d))],
-        ['bold', toggleMark('b')], ['enter', enter], ['enter', enter], ['backspace', backspace], ['backspace', backspace], ['del', del], ['indent', indentCmd], ['outdent', outdentCmd],
-        ['insert', ed((tr) => { insertBlocks(tr, fromJ([B('p', w1), B('todo', w2, [B('p', w3)])]), { join }) })],
-        ['remove', ed((tr) => { removeIds(tr, some) })], ['remove two', ed((tr) => { removeIds(tr, [...some, other]) })], ['swap', ed((tr) => swap(tr, some, up))],
-        ['move', ed((tr) => move(tr, some, { id: other, how }))],
-        ['turn', ed((tr) => { turn(tr, some, into) })],
-        ['cut', (st, d) => { d?.(cutLines(st.tr)); return true }],
-      ])
+      s = place(s)
+      const { what, c, meant, some, other } = act(s)
       const run = (what: string, c: Command, meant = c) => {
         let now: Node | null = null
         const was = s
@@ -677,11 +691,102 @@ test('whatever people do, their suggestions can be told from the page and turned
         assert.equal(plain(resolve(s.doc, yes)), plain(resolve(now, yes)), 'not what was meant\n' + full + '\n--- accepted\n' + lines(resolve(s.doc, yes)))
       }
       // The editor takes a selection of several lines out first, line by line, and then does the rest.
-      if (!s.selection.$from.sameParent(s.selection.$to) && /^(type|rub|enter|back|del|insert)/.test(what)) { run('cut first', (st, d) => { d?.(cutLines(st.tr)); return true }); if (/^(rub|back|del)/.test(what)) continue }
+      if (across(s, what)) { run('cut first', cutFirst); if (/^(rub|back|del)/.test(what)) continue }
       run(what, c, meant)
     }
     // With everything turned down the page is what it was at the start.
     assert.ok(resolve(s.doc, no).eq(first), `round ${round}`)
   }
   assert.ok(done > 900 && refusals < done / 50, `${done} done, ${refusals} refused`)
+})
+
+/* ---------- a page that is written again while suggestions wait ---------- */
+test('a page written again by a program keeps the suggestions about everything it left as it was', () => {
+  const was = page(`
+    p#one:he{-llo-}{+y+} you
+    +p#new:put behind it
+    p#two:old text {+here +}of two{+ali/!+}
+    -p#three:to go
+      p#under:{-gone-} here
+      +p#deep:deep
+    h1#four(t=p):Title
+    table#grid:a{+1+},b;c,d
+    cols#side:
+      col:
+        p#left:left{+ly+}
+      col:
+        p#right:right`)
+  is(onto(was, page(`
+    p#zero:from the program
+    p#one:hello you
+    p#two:new text of two
+    p#three:to go
+      p#under:gone here
+    p#four:Title
+    table#grid:a,b;c,x
+    cols#side:
+      col:
+        p#left:left
+        p#more:more
+      col:
+        p#right:right`)), `
+    p:from the program
+    p:he{-llo-}{+y+} you
+    +p:put behind it
+    p:new text {+here +}of two{+ali/!+}
+    -p:to go
+      p:{-gone-} here
+      +p:deep
+    h1(t=p):Title
+    table:a{+1+},b;c,x
+    cols
+      col
+        p:left{+ly+}
+        p:more
+      col
+        p:right`)
+})
+test('what is suggested about words or blocks that are gone goes with them', () => {
+  is(onto(page(`
+    +me2/p#top:first of all
+    p#one:one {-two-}{+2+} three
+    +me3/p#after:after one
+    h2#two(t=p@me4):two
+    p#three:three`), page(`
+    p#one:one and three
+    todo#two:two`)), `
+    +p:first of all
+    p:one and three
+    +p:after one
+    todo:two`)
+  // A block that is not there any more leaves those behind it where they were.
+  is(onto(page('p#one:one\n+p#x:x\np#two:two\n+me2/p#y:y\np#three:three'), page('p#one:one\np#three:three')), 'p:one\n+p:x\n+p:y\np:three')
+})
+test('whatever is written again, the page then says that and nothing else', () => {
+  const { r, one, start, ids, place, act } = chance()
+  let kept = 0, all = 0
+  for (let round = 0; round < 120; round++) {
+    const first = writing(start())
+    let s = first, n = first
+    for (let step = 0; step < 6; step++) {
+      s = place(s)
+      const { what, c } = act(s), by = one(['me', 'ali'])
+      if (across(s, what)) s = suggest(s, by, cutFirst)
+      try { s = suggest(s, by, c) } catch (e: any) { if (!/^refused/.test(e.message)) throw e }
+    }
+    for (let step = r(3); step >= 0; step--) { n = place(n); act(n).c(n, (tr) => { n = n.apply(tr) }) }
+    // Nobody sends a page with columns that are only one.
+    let single = false
+    n.doc.descendants((x) => { if (x.type.name === 'cols' && x.childCount < 2) single = true })
+    if (single) continue
+    const say = () => `round ${round}\n${lines(s.doc)}\n--- written again\n${lines(n.doc)}\n--- together\n${lines(both)}`, both = onto(s.doc, n.doc)
+    both.check()
+    assert.ok(resolve(both, no).eq(n.doc), say())
+    const names = ids({ doc: both } as EditorState)
+    assert.equal(new Set(names).size, names.length, say())
+    assert.equal(onto(s.doc, first.doc), s.doc)
+    all += listSugs(s.doc).length; kept += listSugs(both).length
+  }
+  // A change in one place is no reason to lose what waits in the others.
+  assert.ok(kept > all * 0.6, `${kept} of ${all} kept`)
 })
