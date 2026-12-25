@@ -48,7 +48,7 @@ export function TemplatesPage() {
   if (!all) return <Loading />
   const chips: [string, string][] = [['all', L('الكل', 'All')], ['ours', L('قوالب فريقنا', 'Our team’s')], ...Object.entries(all.cats).map(([k, t]): [string, string] => [k, L(...t)])]
   return <div className="plainpage tp">
-    <header className="tp-top"><div><h1>{L('القوالب', 'Templates')}</h1><p className="mut">{target ? <>{L('القالب هيتحط في ', 'The template goes into ')}<b dir="auto">{target.title || UNTITLED()}</b></> : L('ابدأ من صفحة جاهزة بدل صفحة فاضية. كل حاجة فيها تتغير.', 'Start from a ready page instead of an empty one. Everything in it can change.')}</p></div>
+    <header className="tp-top"><div><h1>{L('القوالب', 'Templates')}</h1><p className="mut">{target ? target.title ? <>{L('القالب هيتحط في ', 'The template goes into ')}<b dir="auto">{target.title}</b></> : L('القالب هيتحط في الصفحة الفاضية اللي كنت فيها.', 'The template goes into the empty page you were on.') : L('ابدأ من صفحة جاهزة بدل صفحة فاضية. كل حاجة فيها تتغير.', 'Start from a ready page instead of an empty one. Everything in it can change.')}</p></div>
       <label className="inp tp-q"><Search size={16} /><input value={q} dir="auto" placeholder={L('ابحث في القوالب', 'Search templates')} onChange={(e) => setQ(e.target.value)} />{q && <button className="ib s" aria-label={L('امسح', 'Clear')} onClick={() => setQ('')}><X size={14} /></button>}</label>
       <Seg value={ln} set={(x) => { setLn(x as Ln); setLocal('tpl-lang', x) }} list={[['ar', 'عربي'], ['en', 'English']]} /></header>
     <nav className="tp-cats" aria-label={L('الأقسام', 'Categories')}>{chips.map(([k, t]) => <button key={k} className={cx(!w && cat === k && 'on')} aria-pressed={!w && cat === k} onClick={() => { setQ(''); setQuery({ c: k === 'all' ? null : k }, true) }}>{t}{k === 'ours' && !!all.team.length && <small>{all.team.length}</small>}</button>)}</nav>
@@ -90,7 +90,7 @@ function Look({ t, own, to, ln: first, close, changed }: { t?: Ready; own?: Own;
       <div className="tp-opts" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
         {t && <div className="set-row"><span>{L('لغة القالب', 'Template language')}</span><Seg value={ln} set={(x) => setLn(x as Ln)} list={[['ar', 'عربي'], ['en', 'English']]} /></div>}
         {!!(own ? own.kind === 'db' : t!.n.tables) && <div className="set-row"><span>{L('بالأمثلة اللي جواه', 'Keep the sample rows')}</span><Sw on={samples} set={setSamples} /></div>}
-        <div className="set-row"><span>{L('مكانه', 'Goes into')}</span>{into ? <b className="ell" dir="auto">{into.title || UNTITLED()}</b> : <button className="btn line sm tp-where" onClick={(e) => wherePop(e.currentTarget, setSpot, { place: L('يتحط فين؟', 'Where should it go?'), skip: (p) => p.kind === 'db' })}>{spot.icon}<span className="ell" dir="auto">{spot.text}</span><ChevronDown size={14} /></button>}</div>
+        <div className="set-row"><span>{L('مكانه', 'Goes into')}</span>{into ? <b className="ell" dir="auto">{into.title || L('الصفحة الفاضية', 'The empty page')}</b> : <button className="btn line sm tp-where" onClick={(e) => wherePop(e.currentTarget, setSpot, { place: L('يتحط فين؟', 'Where should it go?'), skip: (p) => p.kind === 'db' })}>{spot.icon}<span className="ell" dir="auto">{spot.text}</span><ChevronDown size={14} /></button>}</div>
       </div>
       {go2}
       {own && <div className="row tp-own"><button className="btn ghost sm" onClick={(e) => { close(); openPage(own.id, e) }}><ArrowUpRight size={15} />{L('افتح الصفحة نفسها', 'Open the page itself')}</button>{own.may && <button className="btn ghost sm red" onClick={async () => { await dropKept(own.id); close(); changed() }}>{L('شيله من القوالب', 'Remove')}</button>}</div>}
@@ -111,14 +111,14 @@ function Take({ slug, close }: { slug: string; close: () => void }) {
   useEffect(() => { call('site.info', { slug }).then(setX).catch(() => setX(null)) }, [slug])
   const mine = x && S.pages.get(x.id)
   if (x === undefined) return <Loading />
-  if (!x) return <><header className="wh"><h2>{L('الصفحة دي مش متاحة للنسخ', 'This page cannot be copied')}</h2></header><div className="wb"><p className="mut">{L('صاحبها وقف النشر أو قفل النسخ منها.', 'Its owner stopped publishing it or turned copying off.')}</p></div><footer className="wf"><button className="btn main" onClick={close}>{L('تمام', 'OK')}</button></footer></>
+  if (!x) return <><header className="wh"><b className="sp">{L('الصفحة دي مش متاحة للنسخ', 'This page cannot be copied')}</b><Ib tip={L('إغلاق', 'Close')} onClick={close}><X size={18} /></Ib></header><div className="wb"><p className="mut">{L('صاحبها وقف النشر أو قفل النسخ منها.', 'Its owner stopped publishing it or turned copying off.')}</p></div><footer className="wf"><button className="btn main" onClick={close}>{L('تمام', 'OK')}</button></footer></>
   const use = async () => {
     setBusy(true)
     const p = await tryIt(call('site.take', { slug, to: spot.parent ? { parent: spot.parent } : spot.space ? { space: spot.space } : { ws: S.ws.id } }))
     setBusy(false)
     if (p) { putPage(p); close(); go('/p/' + p.id, { replace: true }); toast(L('النسخة بقت عندك.', 'The copy is yours now.')) }
   }
-  return <><header className="wh"><h2>{L('تاخد نسخة من الصفحة دي؟', 'Take a copy of this page?')}</h2></header>
+  return <><header className="wh"><b className="sp">{L('تاخد نسخة من الصفحة دي؟', 'Take a copy of this page?')}</b><Ib tip={L('إغلاق', 'Close')} onClick={close}><X size={18} /></Ib></header>
     <div className="wb"><div className="tp-mine"><PIcon icon={x.icon} kind={x.kind} s={24} /><span className="sp"><b className="ell" dir="auto">{x.title || UNTITLED()}</b>{x.desc && <small className="dim" dir="auto">{x.desc}</small>}</span></div>
       <p className="mut">{mine ? L('دي صفحة من مساحة العمل بتاعتك أصلًا. النسخة هتبقى منفصلة عنها.', 'This page is already in your workspace. The copy will be separate from it.') : L('هتاخدها بصفحاتها وجداولها المنشورة، وتعديلك مش هيوصل لصاحبها.', 'You get its published pages and databases. Your changes never reach the owner.')}</p>
       <div className="set-row"><span>{L('مكانها', 'Goes into')}</span><button className="btn line sm tp-where" onClick={(e) => wherePop(e.currentTarget, setSpot, { place: L('تتحط فين؟', 'Where should it go?'), skip: (p) => p.kind === 'db' })}>{spot.icon}<span className="ell" dir="auto">{spot.text}</span><ChevronDown size={14} /></button></div></div>

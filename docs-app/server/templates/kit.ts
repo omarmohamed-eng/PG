@@ -167,7 +167,10 @@ export class Kit {
 
 /* ---------- blocks said shortly ---------- */
 export const tip = (i: string, s: string | J[], c: Color = 'gray', kids: J[] = []): J => B('callout', s, kids, { icon: icon(i), c: `${c}_background` })
-export const card = (kids: J[], c: Color = 'gray', head = ''): J => B('callout', head, kids, { icon: 'none', c: `${c}_background` })
+/** A quiet coloured box. Its first line of text is the box's own, so it has no empty line on top. */
+export const card = (kids: J[], c: Color = 'gray', head = ''): J => { const [one, ...rest] = kids, own = !head && ['p', 'h3'].includes(one?.attrs?.t) && one.content?.length === 1
+  const text = own ? (one.content![0].content || []).map((x) => (one.attrs!.t === 'h3' && x.type === 'text' ? T(x.text!, 'b') : x)) : head
+  return B('callout', text, own ? rest : kids, { icon: 'none', c: `${c}_background` }) }
 export const todo = (s: string | J[], on = false, kids: J[] = []): J => B('todo', s, kids, on ? { chk: true } : {})
 export const li = (s: string | J[], kids: J[] = []): J => B('bullet', s, kids)
 export const h2 = (s: string): J => B('h2', s)

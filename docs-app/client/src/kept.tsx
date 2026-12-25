@@ -1,12 +1,12 @@
 // Pages a team keeps as templates of its own: keeping one, letting it go, and the note on top of it.
 import { useState } from 'react'
-import { LayoutTemplate } from 'lucide-react'
+import { LayoutTemplate, X } from 'lucide-react'
 import type { PageMeta } from '../../shared/types.ts'
 import { call } from './api.ts'
 import { L } from './i18n.ts'
 import { go } from './route.ts'
 import { putPage, S, toast, tryIt, UNTITLED } from './store.ts'
-import { Grow, modal, PIcon, Spin } from './ui.tsx'
+import { Grow, Ib, modal, PIcon, Spin } from './ui.tsx'
 
 export function keepWin(id: string) { modal((close) => <Keep id={id} close={close} />, { cls: 'small' }) }
 export async function dropKept(id: string) {
@@ -17,7 +17,7 @@ function Keep({ id, close }: { id: string; close: () => void }) {
   const p = S.pages.get(id), [text, setText] = useState(p?.opt.template?.text || ''), [busy, setBusy] = useState(false)
   if (!p) return null
   const save = async () => { setBusy(true); const r = await tryIt(call('tpl.keep', { id, text: text.trim() })); setBusy(false); if (r) { putPage(r); close(); toast(L('اتحفظت في قوالب الفريق.', 'Saved to team templates.'), { act: { label: L('افتح القوالب', 'Open templates'), f: () => go('/templates?c=ours') } }) } }
-  return <><header className="wh"><h2>{L('احفظها كقالب للفريق', 'Save as a team template')}</h2></header>
+  return <><header className="wh"><b className="sp">{L('احفظها كقالب للفريق', 'Save as a team template')}</b><Ib tip={L('إغلاق', 'Close')} onClick={close}><X size={18} /></Ib></header>
     <div className="wb"><p className="mut">{L('أي حد يقدر يفتح الصفحة دي هيلاقيها في القوالب وياخد نسخة منها. الصفحة نفسها بتفضل مكانها.', 'Anyone who can open this page finds it in Templates and can copy it. The page itself stays where it is.')}</p>
       <div className="tp-mine"><PIcon icon={p.icon} kind={p.kind} s={22} /><b className="ell" dir="auto">{p.title || UNTITLED()}</b></div>
       <label className="fld"><span>{L('بيتستخدم في إيه؟', 'What is it for?')}</span><Grow className="inp" value={text} onChange={(e: any) => setText(e.target.value)} maxLength={300} autoFocus placeholder={L('مثال: خطة إطلاق أي منتج جديد', 'For example: the plan for launching any new product')} /></label></div>
