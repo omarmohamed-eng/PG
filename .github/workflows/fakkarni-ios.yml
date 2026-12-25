@@ -6,10 +6,19 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: fakkarni-ios-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   ios:
-    # النوع ده هو اللي GitHub وفره فعلا، أجهزة arm64 فضلت في الطابور
-    runs-on: macos-15-intel
+    # GitHub ساعات مابيوفرش نوع من أجهزة Mac، فبنطلب أكتر من نوع وأي واحد يخلص بينشر
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26-intel, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     timeout-minutes: 40
     defaults:
       run:
@@ -33,7 +42,7 @@ jobs:
           cd "$RUNNER_TEMP/ipa" && zip -qry ../fakkarni-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: fakkarni-ipa
+          name: fakkarni-ipa-${{ matrix.os }}
           path: ${{ runner.temp }}/fakkarni-unsigned.ipa
       - name: Open it on a simulator
         working-directory: fakkarni/mobile/ios/App
@@ -55,22 +64,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: iphone-screen
+          name: iphone-screen-${{ matrix.os }}
           path: ${{ runner.temp }}/shots
-  publish:
-    runs-on: ubuntu-latest
-    needs: ios
-    if: ${{ !cancelled() }}
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          merge-multiple: true
       - name: Publish to release fakkarni-ios
+        if: always()
+        working-directory: ${{ runner.temp }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           gh release view fakkarni-ios >/dev/null 2>&1 || gh release create fakkarni-ios --target "$GITHUB_SHA" --prerelease --title "Fakkarni iPhone app (unsigned)" --notes "Latest iPhone build of Fakkarni. It must be signed with an Apple account before it installs."
-          gh release upload fakkarni-ios $(ls *.ipa *.png app.log 2>/dev/null) --clobber
+          gh release upload fakkarni-ios $(ls fakkarni-unsigned.ipa shots/* 2>/dev/null) --clobber
