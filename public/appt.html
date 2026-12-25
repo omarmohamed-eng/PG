@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>موعدك</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { background: var(--bg); }
+  .wrap { max-width: 520px; margin: 0 auto; padding: 28px 16px 60px; }
+  .pub-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 10px; }
+  .big-no { font-size: 64px; font-weight: 700; line-height: 1; color: var(--brand); }
+  .sig { width: 100%; height: 150px; border: 1.5px dashed var(--line); border-radius: 14px; background: #fff; display: block; }
+  .w100 { width: 100%; justify-content: center; }
+
+</style>
+<script src="/js/en.js"></script>
+<script src="/js/i18n.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="pub-head"><div class="brand"><div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><span id="cname"></span></div><div id="lang"></div></div>
+  <div class="card mb" id="box"><div class="empty">جاري التحميل...</div></div>
+  <div class="card" id="intake" style="display:none"></div>
+</div>
+<script>
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+document.getElementById('lang').innerHTML = langSwitch();
+const $ = (s) => document.querySelector(s);
+const EN = window.LANG === 'en';
+const fmt = (d) => new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString(EN ? 'en-GB' : 'ar-SA-u-ca-gregory-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
+const post = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'حدث خطأ'); return d; };
+const token = location.pathname.split('/').pop();
+const box = $('#box'), intake = $('#intake');
+async function load() {
+  const r = await fetch('/api/public/appt/' + token); const d = await r.json();
+  if (!r.ok) { box.innerHTML = `<div class="empty">${esc(d.error)}</div>`; return; }
+  $('#cname').textContent = EN && d.clinic_en ? d.clinic_en : d.clinic;
+  const arrived = ['arrived', 'in_visit'].includes(d.status);
+  box.innerHTML = `<h2 style="margin-bottom:4px">مرحباً ${esc(d.patient)}</h2><div class="muted"><span>الموعد</span>: ${fmt(d.start_at)} · <span class="num">${d.start_at.slice(11, 16)}</span></div><div class="muted">${esc(d.doctor)}${d.service ? ' · ' + esc(d.service) : ''}</div>
+    ${arrived ? `<div style="text-align:center;margin-top:18px"><div class="muted">رقمك في الانتظار</div><div class="big-no num">${d.queue_no}</div>${d.room ? `<div class="muted">${esc(d.room)}</div>` : ''}<p class="small muted">تفضل بالجلوس، سيظهر رقمك على الشاشة عند النداء.</p></div>`
+      : d.can_checkin ? `<button class="btn primary w100" id="ci" style="margin-top:16px">وصلت للعيادة</button>` : `<div class="note brand" style="margin-top:14px"><div>تسجيل الوصول يفتح يوم الموعد قبل الوقت بساعتين.</div></div>`}`;
+  if ($('#ci')) $('#ci').onclick = async () => { try { await post(`/api/public/appt/${token}/checkin`); load(); } catch (e) { alert(e.message); } };
+  if (['done', 'cancelled', 'no_show'].includes(d.status)) { intake.style.display = 'none'; return; }
+  intake.style.display = '';
+  if (d.intake_done) { intake.innerHTML = '<h2>الاستبيان الطبي</h2><p class="muted">شكراً، وصلت إجاباتك للعيادة.</p>'; return; }
+  const f = (name, label, ph = '', rows = 2) => `<div class="field"><label>${label}</label><textarea name="${name}" rows="${rows}" placeholder="${ph}"></textarea></div>`;
+  intake.innerHTML = `<h2>الاستبيان الطبي قبل الزيارة</h2><p class="muted small" style="margin-top:-4px">يوفر وقتك في العيادة، ويطلع عليه الطبيب فقط.</p><form id="qf">
+    ${f('complaint', 'سبب الزيارة', 'مثال: ألم في الركبة منذ أسبوع')}${f('allergies', 'هل لديك حساسية من أدوية أو أطعمة؟', 'اكتب لا يوجد إن لم تكن لديك', 1)}
+    ${f('chronic', 'أمراض مزمنة', 'مثل السكري أو الضغط', 1)}${f('medications', 'الأدوية التي تتناولها حالياً', '', 2)}${f('surgeries', 'عمليات سابقة', '', 1)}
+    <div class="grid g2" style="gap:10px"><div class="field"><label>هل تدخن؟</label><select name="smoker"><option value="">اختر</option><option>لا</option><option>نعم</option></select></div>
+    <div class="field"><label>هل يوجد حمل؟</label><select name="pregnant"><option value="">اختر</option><option>لا</option><option>نعم</option><option>لا ينطبق</option></select></div></div>
+    <label class="check"><input type="checkbox" name="confirm" required> أقر بأن المعلومات صحيحة</label>
+    <button class="btn primary w100" style="margin-top:12px">إرسال</button></form>`;
+  $('#qf').onsubmit = async (e) => { e.preventDefault(); const body = Object.fromEntries(new FormData(e.target)); body.confirm = !!e.target.confirm.checked; try { await post(`/api/public/appt/${token}/intake`, body); load(); } catch (err) { alert(err.message); } };
+}
+load();
+</script>
+</body>
+</html>

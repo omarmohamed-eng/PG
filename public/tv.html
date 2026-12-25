@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>شاشة الانتظار</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: "IBM Plex Sans Arabic", sans-serif; background: radial-gradient(circle at 20% 0%, #134e4a, #0b1f3a 60%); color: #fff; min-height: 100vh; overflow: hidden; }
+  .top { display: flex; justify-content: space-between; align-items: center; padding: 3vh 4vw; }
+  .top h1 { font-size: 3.4vw; font-weight: 700; } .clock { font-size: 3vw; font-variant-numeric: tabular-nums; opacity: .9; }
+  .main { display: grid; grid-template-columns: 1.6fr 1fr; gap: 3vw; padding: 0 4vw 4vh; height: 80vh; }
+  .now { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.15); border-radius: 3vw; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .now .lbl { font-size: 2.4vw; opacity: .8; } .now .no { font-size: 17vw; font-weight: 700; line-height: 1.05; color: #5eead4; font-variant-numeric: tabular-nums; }
+  .now .room { font-size: 4vw; font-weight: 600; } .now.flash { animation: flash 1s 3; }
+  @keyframes flash { 50% { background: rgba(94,234,212,.35); } }
+  .side { display: grid; grid-template-rows: auto 1fr auto 1fr; gap: 1.5vh; }
+  .side h2 { font-size: 2vw; opacity: .8; font-weight: 600; }
+  .list { display: flex; flex-direction: column; gap: 1vh; overflow: hidden; }
+  .row { display: flex; justify-content: space-between; background: rgba(255,255,255,.07); border-radius: 1.4vw; padding: 1.4vh 1.6vw; font-size: 2.4vw; }
+  .row b { font-variant-numeric: tabular-nums; color: #5eead4; }
+  .chips { display: flex; flex-wrap: wrap; gap: 1vw; align-content: flex-start; }
+  .chips span { background: rgba(255,255,255,.12); border-radius: 1vw; padding: .8vh 1.4vw; font-size: 2.6vw; font-variant-numeric: tabular-nums; }
+  .start { position: fixed; inset: 0; background: rgba(11,31,58,.92); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 2vh; font-size: 2vw; cursor: pointer; }
+  .start button { font: inherit; font-size: 2.2vw; padding: 1.5vh 3vw; border-radius: 1.4vw; border: 0; background: #5eead4; color: #0b1f3a; font-weight: 700; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="top"><h1 id="cname"></h1><div class="clock" id="clock"></div></div>
+<div class="main">
+  <div class="now" id="now"><div class="lbl">الرقم الحالي · Now serving</div><div class="no" id="no">-</div><div class="room" id="room"></div></div>
+  <div class="side"><h2>نداءات سابقة · Called</h2><div class="list" id="prev"></div><h2>في الانتظار · Waiting</h2><div class="chips" id="wait"></div></div>
+</div>
+<div class="start" id="start"><div>اضغط لتشغيل الصوت على هذه الشاشة</div><div style="opacity:.7">Tap to turn on sound</div><button>تشغيل · Start</button></div>
+<script>
+const token = location.pathname.split('/').pop();
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let lastId = null, lastAt = null, sound = false;
+const voice = () => (speechSynthesis.getVoices() || []).find((v) => v.lang && v.lang.startsWith('ar'));
+function announce(c) {
+  const box = $('#now'); box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash');
+  if (!sound || !window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(`رقم ${c.queue_no}، تفضل إلى ${c.room || c.doctor}`);
+  u.lang = 'ar-SA'; u.rate = 0.9; const v = voice(); if (v) u.voice = v;
+  speechSynthesis.cancel(); speechSynthesis.speak(u); setTimeout(() => speechSynthesis.speak(u), 3500);
+}
+let tvTz = 'Asia/Riyadh';
+async function tick() {
+  try {
+    const r = await fetch('/api/public/tv/' + token, { cache: 'no-store' });
+    const d = await r.json();
+    if (!r.ok) { $('#cname').textContent = d.error; return; }
+    $('#cname').textContent = d.clinic; tvTz = d.country === 'EG' ? 'Africa/Cairo' : 'Asia/Riyadh';
+    const cur = d.called[0];
+    $('#no').textContent = cur ? cur.queue_no : '-';
+    $('#room').textContent = cur ? (cur.room || cur.doctor) : '';
+    $('#prev').innerHTML = d.called.slice(1, 5).map((c) => `<div class="row"><b>${c.queue_no}</b><span>${esc(c.room || c.doctor)}</span></div>`).join('');
+    $('#wait').innerHTML = d.waiting.map((n) => `<span>${n}</span>`).join('') || '<span style="opacity:.6">-</span>';
+    if (cur && (cur.id !== lastId || cur.called_at !== lastAt)) { if (lastId !== null) announce(cur); lastId = cur.id; lastAt = cur.called_at; }
+  } catch (e) { /* keep showing the last state */ }
+}
+setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tvTz }); }, 1000);
+$('#start').onclick = () => { sound = true; $('#start').remove(); if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); document.documentElement.requestFullscreen?.().catch(() => {}); };
+tick(); setInterval(tick, 3000);
+</script>
+</body>
+</html>

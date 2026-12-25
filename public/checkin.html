@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تسجيل الوصول</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { background: var(--bg); }
+  .wrap { max-width: 520px; margin: 0 auto; padding: 28px 16px 60px; }
+  .pub-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 10px; }
+  .big-no { font-size: 64px; font-weight: 700; line-height: 1; color: var(--brand); }
+  .sig { width: 100%; height: 150px; border: 1.5px dashed var(--line); border-radius: 14px; background: #fff; display: block; }
+  .w100 { width: 100%; justify-content: center; }
+
+</style>
+<script src="/js/en.js"></script>
+<script src="/js/i18n.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="pub-head"><div class="brand"><div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><span id="cname"></span></div><div id="lang"></div></div>
+  <div class="card" id="box" style="text-align:center"><h2>تسجيل الوصول</h2><p class="muted">اكتب رقم الجوال المسجل في موعدك</p>
+    <form id="f"><input name="phone" dir="ltr" inputmode="tel" placeholder="05xxxxxxxx" style="text-align:center;font-size:20px;letter-spacing:1px" required>
+    <button class="btn primary w100" style="margin-top:12px">وصلت</button></form></div>
+</div>
+<script>
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+document.getElementById('lang').innerHTML = langSwitch();
+const $ = (s) => document.querySelector(s);
+const EN = window.LANG === 'en';
+const fmt = (d) => new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString(EN ? 'en-GB' : 'ar-SA-u-ca-gregory-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
+const post = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'حدث خطأ'); return d; };
+const slug = location.pathname.split('/').pop();
+fetch('/api/public/clinic/' + slug).then((r) => r.json()).then((c) => { $('#cname').textContent = EN && c.name_en ? c.name_en : (c.name || ''); });
+$('#f').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const d = await post('/api/public/checkin/' + slug, { phone: e.target.phone.value });
+    $('#box').innerHTML = `<h2>أهلاً ${esc(d.patient)}</h2><div class="muted">رقمك في الانتظار</div><div class="big-no num" style="margin:8px 0">${d.queue_no}</div><div class="muted">${esc(d.doctor)}${d.room ? ' · ' + esc(d.room) : ''}</div>
+      ${d.intake_done ? '' : `<a class="btn w100" style="margin-top:16px" href="/a/${d.token}">املأ الاستبيان الطبي أثناء الانتظار</a>`}`;
+  } catch (err) { alert(err.message); }
+};
+</script>
+</body>
+</html>
