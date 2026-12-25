@@ -105,6 +105,8 @@ export function cleanVal(x: Prop, v: any, d: DbRec, o: { make?: boolean } = {}):
 export interface SetOpts { quiet?: boolean; make?: boolean; title?: string; noShift?: boolean; /** The outside source of the table is the one writing, so its own columns are open. */ sync?: boolean; /** Leaves the activity log alone, when very many rows change at once. */ mute?: boolean; /** Gathers the tasks that move along, so that the change can be taken back whole. */ moved?: Moved[] }
 /** A row that changed because another one did. */
 export interface Moved { id: string; was: Record<string, any>; now: Record<string, any> }
+/** A value as it is told apart from another. A box that is not ticked is kept as nothing at all. */
+const kept = (v: unknown) => JSON.stringify(v === false ? null : v ?? null)
 /** Changes values on a row and does everything that follows from it. */
 export function setVals(p: PRec, vals: Record<string, any>, c: Ctx, o: SetOpts = {}): boolean {
   const d = dbs.get(p.parent!)
@@ -119,7 +121,7 @@ export function setVals(p: PRec, vals: Record<string, any>, c: Ctx, o: SetOpts =
     if (!x || (x.sync && !o.sync)) continue
     const v = cleanVal(x, vals[k], d, o)
     if (v === undefined) continue
-    if (JSON.stringify(v ?? null) === JSON.stringify(next[k] ?? null)) continue
+    if (kept(v) === kept(next[k])) continue
     if (x.type === 'relation' && d.settings.sub?.parent === k && Array.isArray(v) && v.some((q) => q === p.id || upOf(q, k).includes(p.id))) continue
     old[k] = next[k] ?? null
     if (v == null || v === false) delete next[k]; else next[k] = v

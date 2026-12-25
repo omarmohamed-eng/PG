@@ -12,7 +12,7 @@ import { wsLang, wsTz } from '../compute.ts'
 import { seal, unseal } from '../seal.ts'
 import { FeedErr, textOf, whenOf, type Ask, type Field, type Haul, type Raw } from './kit.ts'
 import { have } from './apps.ts'
-import { colFor, drop, feedOf, halt, readSoon, saveMap, SOURCES, type Feed, type FeedMap } from './run.ts'
+import { colFor, drop, feedOf, halt, readSoon, saveMap, seat, SOURCES, type Feed, type FeedMap } from './run.ts'
 
 const askOf = (c: Ctx, ws: string, conf: FeedConf, key: FeedKey): Ask => ({ ws, uid: c.uid, tz: wsTz(ws), ar: wsLang(ws) !== 'en', conf, key })
 const keyIn = (k: any): FeedKey => ({ ...(k?.token ? { token: str(k.token, 4000).trim() } : {}), ...(Array.isArray(k?.urls) ? { urls: arr(k.urls, 10).map((u) => String(u || '').slice(0, 3000)) } : {}) })
@@ -162,7 +162,7 @@ def({
       for (const [k, on] of Object.entries(obj(a.cols))) {
         const s = m.seen.find((x) => x.key === k), p = d.props.find((q) => q.id === m.cols[k])
         if (!s || p?.type === 'title') continue
-        if (on && !p) { const n = colFor(d, { ...s, type: natural(s as Field) }, s.name[ar ? 0 : 1]); d.props.push(n); m.cols[k] = n.id; force = true } else if (!on && p) { gone.push(p.id); m.cols[k] = null }
+        if (on && !p) { seat(d, m, m.seen.map((x) => x.key), k, colFor(d, { ...s, type: natural(s as Field) }, s.name[ar ? 0 : 1])); force = true } else if (!on && p) { gone.push(p.id); m.cols[k] = null }
       }
       if (gone.length) dropProps(d, gone)
       saveDb(d); saveMap(f); dbChanged(f.db); if (gone.length) rowsStale(f.db)

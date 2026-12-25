@@ -6,7 +6,7 @@ import { issue, jiraIssue, KEYS, outside, world } from './outside.ts'
 const PORT = 4401, OUT = 4402, NOTION = 4403, away = `http://127.0.0.1:${OUT}`
 Object.assign(process.env, { TZ_NAME: 'Asia/Riyadh', GITHUB_API_URL: away + '/gh', SPRINT_URL: away + '/sprint', SPRINT_PUBLIC_URL: 'https://sprint.example', TASKS_URL: away + '/tasks', TASKS_PUBLIC_URL: 'https://tasks.example', NOTION_URL: `http://127.0.0.1:${NOTION}/v1`, NOTION_GAP: '1', FEED_TICK: '100' })
 const app = await boot(PORT), far = await outside(OUT)
-const { dbs, kids, pages } = await import('../server/store.ts'), { all, get, run } = await import('../server/db.ts')
+const { dbs, kids, pages, views } = await import('../server/store.ts'), { all, get, run } = await import('../server/db.ts')
 const { sheetUrl } = await import('../server/feeds/table.ts'), { calUrl, readIcs } = await import('../server/feeds/cal.ts'), { pair } = await import('../server/feeds/pair.ts'), { fit, human } = await import('../server/feeds/kit.ts')
 let me: Person, dana: Person
 before(async () => { me = new Person(app.base); await me.post('/api/setup', { name: 'Omar', email: 'omar@example.com', password: 'password1', ws: 'DigiTell' }); await me.start(); dana = await invited(me, 'Dana') })
@@ -138,6 +138,39 @@ test('headers renamed, added and removed at the source', async () => {
   assert.equal(dbs.get(S)!.props.some((p) => p.name === 'Account'), false)
   put(DATA)
   await again(S)
+})
+test('a column stands here where it stands at the source', async () => {
+  const say = (head: string[], l: string[][]) => { world.files['/seats.csv'] = csv([head, ...l]) }
+  say(['Name', 'Alpha', 'Gamma'], [['one', '1', '3'], ['two', '4', '6']])
+  const { id } = await make('sheet', { url: away + '/seats.csv' }), names = () => dbs.get(id)!.props.map((p) => p.name)
+  const ours = (await me.call('prop.add', { db: id, type: 'text', name: 'Ours', after: prop(id, 'Alpha').id })).prop.id
+  const v = (await me.call('db.open', { id })).views[0], by = () => views.get(v.id)!.cfg.order!.map((i) => dbs.get(id)!.props.find((p) => p.id === i)?.name)
+  await me.call('view.set', { id: v.id, cfg: { ...v.cfg, order: [prop(id, 'Gamma').id, prop(id, 'Name').id, prop(id, 'Alpha').id, ours] } })
+
+  say(['Zero', 'Name', 'Alpha', 'Beta', 'Gamma', 'Delta'], [['0', 'one', '1', '2', '3', '4'], ['0', 'two', '4', '5', '6', '7']])
+  await again(id)
+  assert.deepEqual(names(), ['Name', 'Zero', 'Alpha', 'Beta', 'Ours', 'Gamma', 'Delta'])
+  assert.deepEqual(by(), ['Gamma', 'Delta', 'Name', 'Zero', 'Alpha', 'Beta', 'Ours'], 'and in a view that has an order of its own')
+
+  // Left out for a while, then wanted again.
+  await me.call('feed.set', { db: id, cols: { Beta: false } }); await idle(id)
+  assert.deepEqual(names(), ['Name', 'Zero', 'Alpha', 'Ours', 'Gamma', 'Delta'])
+  await me.call('feed.set', { db: id, cols: { Beta: true } }); await idle(id)
+  assert.deepEqual(names(), ['Name', 'Zero', 'Alpha', 'Beta', 'Ours', 'Gamma', 'Delta']); assert.equal(cell(id, 'two', 'Beta'), 5)
+  assert.deepEqual(by().filter(Boolean), ['Gamma', 'Delta', 'Name', 'Zero', 'Alpha', 'Beta', 'Ours'])
+})
+test('pointed at another sheet, a column with another name is another column', async () => {
+  world.files['/jan.csv'] = csv([['No', 'Item', 'Cost', 'Supplier'], ['1', 'Rent', '18000', 'Nile Co'], ['2', 'Ads', '9400', 'Delta Co']])
+  world.files['/dec.csv'] = csv([['No', 'Item', 'Cost', 'Paid'], ['1', 'Rent', '18000', 'Yes'], ['2', 'Photos', '4200', 'No'], ['3', 'Canva', '650', 'Yes']])
+  const { id } = await make('sheet', { url: away + '/jan.csv' }), old = prop(id, 'Supplier').id
+  await me.call('feed.set', { db: id, conf: { url: away + '/dec.csv' } }); await idle(id)
+  assert.equal(prop(id, 'Supplier').id, old); assert.equal(prop(id, 'Supplier').sync, undefined, 'what the other sheet does not have stays, and is ours now')
+  assert.equal(prop(id, 'Paid').type, 'checkbox'); assert.ok(!cell(id, 'Photos', 'Paid')); assert.equal(cell(id, 'Canva', 'Paid'), true)
+  // The same sheet with a header written differently is still the same column.
+  world.files['/dec.csv'] = csv([['No', 'Item', 'Cost', 'Settled'], ['1', 'Rent', '18000', 'Yes'], ['2', 'Photos', '4200', 'Yes'], ['3', 'Canva', '650', 'Yes']])
+  const paid = prop(id, 'Paid').id
+  await again(id)
+  assert.equal(prop(id, 'Settled').id, paid); assert.equal(cell(id, 'Photos', 'Settled'), true)
 })
 test('trouble at the source changes nothing here, and is said out loud', async () => {
   const had = rows(S).map((r) => r.id)

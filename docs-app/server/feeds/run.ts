@@ -8,11 +8,11 @@ import { fold } from '../../shared/engine.ts'
 import { statusGroup } from '../../shared/guess.ts'
 import { all, get, js, newId, run, tx } from '../db.ts'
 import { can, Deny, levelFor } from '../access.ts'
-import { dbs, inTrash, kids, pages, propNew, roles, saveDb, savePage, users, type DbRec, type PRec } from '../store.ts'
+import { dbs, inTrash, kids, pages, propNew, roles, saveDb, savePage, saveView, users, views, type DbRec, type PRec } from '../store.ts'
 import { hooks, makePage } from '../pages.ts'
 import { cleanVal, fromFeed, nextColor, setVals } from '../data.ts'
 import type { Ctx } from '../rpc.ts'
-import { conns, dbChanged, filling, send, touch } from '../rt.ts'
+import { conns, dbChanged, filling, send, touch, viewsChanged } from '../rt.ts'
 import { wsLang, wsTz } from '../compute.ts'
 import { indexTitle } from '../docs.ts'
 import { notify } from '../notify.ts'
@@ -35,7 +35,10 @@ export interface FeedMap {
   opts: Record<string, Record<string, string>>
   /** The fields the source had the last time, in its own order. */
   seen: Seen[]
+  /** Which sheet they were read from. */
+  from?: string
 }
+export const sheetOf = (c: FeedConf) => JSON.stringify([c.url, c.tab])
 export interface Feed { id: string; db: string; ws: string; kind: FeedKind; conf: FeedConf; secret: string | null; by: string | null; every: number; next: number | null; last: number | null; whole: number | null; err: string | null; detail: string | null; fails: number; map: FeedMap; mark: string | null; log: FeedRun[]; ct: number; et: number }
 const out = (r: any): Feed => ({ ...r, conf: js(r.conf, {}), map: { cols: {}, opts: {}, seen: [], ...js(r.map, {}) }, log: js(r.log, []) })
 export const feedOf = (db: string): Feed | null => { const r = get('SELECT * FROM feeds WHERE db=?', db); return r ? out(r) : null }
@@ -132,10 +135,18 @@ export function colFor(d: Pick<DbRec, 'props'>, x: Pick<Seen, 'key' | 'type' | '
   for (let i = 1, base = n; d.props.some((p) => p.name === n); i++) n = `${base} ${i}`
   return propNew(x.type, n, { ...(['select', 'multi', 'status'].includes(x.type) ? { opts: [] } : {}), ...(x.type === 'number' && x.fmt ? { num: { fmt: x.fmt } } : {}), sync: x.key })
 }
-/** Headers written differently since last time, new name first. It is the same column when everything around it stayed in place. */
+/** A column that joins later stands where it stands at the source: after the nearest one before it that is here too, or else right after the row's name. */
+export function seat(d: DbRec, m: FeedMap, keys: string[], key: string, n: Prop) {
+  const has = (id?: string | null) => !!id && d.props.some((p) => p.id === id)
+  const mate = keys.slice(0, Math.max(0, keys.indexOf(key))).reverse().map((k) => m.cols[k]).find(has) || d.props.find((p) => p.type === 'title')!.id
+  d.props.splice(d.props.findIndex((p) => p.id === mate) + 1, 0, n)
+  m.cols[key] = n.id
+  for (const v of views.values()) if (v.db === d.id && v.cfg.order?.includes(mate)) { const o = [...v.cfg.order]; o.splice(o.indexOf(mate) + 1, 0, n.id); v.cfg.order = o; saveView(v); viewsChanged(v.owner, v.db) }
+}
+/** Headers written differently since last time, new name first. It is the same column when everything around it stayed in place, on the same sheet. */
 function renamed(f: Feed, h: Haul): Map<string, string> {
   const old = f.map.seen.map((s) => s.key), now = h.fields.map((x) => x.key), have = new Set(now), out = new Map<string, string>()
-  if (h.ordered && !h.sparse && old.length === now.length) now.forEach((k, i) => { const was = old[i]; if (k !== was && !have.has(was) && !old.includes(k) && was in f.map.cols) out.set(k, was) })
+  if (h.ordered && !h.sparse && old.length === now.length && (f.map.from ?? sheetOf(f.conf)) === sheetOf(f.conf)) now.forEach((k, i) => { const was = old[i]; if (k !== was && !have.has(was) && !old.includes(k) && was in f.map.cols) out.set(k, was) })
   return out
 }
 function columns(f: Feed, d: DbRec, h: Haul, ar: boolean, moved: Map<string, string>): boolean {
@@ -153,13 +164,14 @@ function columns(f: Feed, d: DbRec, h: Haul, ar: boolean, moved: Map<string, str
     const id = m.cols[x.key], p = prop(id)
     if (p) { if (p.sync !== x.key) { p.sync = x.key; dirty = true } }
     else if (id !== undefined || x.off || x.type === 'title' || f.conf.grow === false || d.props.length >= 500) m.cols[x.key] = null
-    else { const n = colFor(d, x, x.name[ar ? 0 : 1]); d.props.push(n); m.cols[x.key] = n.id; dirty = true }
+    else { seat(d, m, h.fields.map((q) => q.key), x.key, colFor(d, x, x.name[ar ? 0 : 1])); dirty = true }
   }
   // What the source no longer has stays here as it was, and can be changed by hand from now on.
   if (!h.sparse) for (const k in m.cols) if (!have.has(k)) { const p = prop(m.cols[k]); if (p?.sync) { delete p.sync; dirty = true } }
   const was = new Map(m.seen.map((s) => [s.key, s]))
   // Which of day and month comes first was settled at the start, and one odd day later does not turn it around.
   m.seen = [...h.fields.map(({ opts: _o, ...x }): Seen => { const w = was.get(x.key); return w && m.cols[x.key] ? { ...x, type: w.type, ...(w.order ? { order: w.order } : {}) } : x }), ...(h.sparse ? m.seen.filter((s) => !have.has(s.key)) : [])]
+  m.from = sheetOf(f.conf)
   return dirty
 }
 

@@ -145,6 +145,15 @@ test('changing a column type keeps what it can', async () => {
   await boss.call('prop.back', { db: db.id, undo: drop.undo })
   assert.equal((await boss.call('db.open', { id: db.id })).rows.find((q: any) => q.id === r.id).props[x.id], 'Web, App')
 })
+test('saying again what a cell already says is no change', async () => {
+  const db = await boss.call('page.create', { ws: boss.ws, kind: 'db', title: 'Boxes', props: [{ id: 'ok', type: 'checkbox', name: 'Paid' }, { id: 'n', type: 'number', name: 'N' }] })
+  const r = await boss.call('row.add', { db: db.id, title: 'one', props: { n: 4 } }), et = async () => (await boss.call('db.open', { id: db.id })).rows[0].et, was = await et()
+  await nap(5)
+  await boss.call('row.set', { id: r.id, props: { ok: false, n: 4 } })
+  assert.equal(await et(), was, 'an empty box left empty')
+  await boss.call('row.set', { id: r.id, props: { ok: true } })
+  assert.notEqual(await et(), was)
+})
 test('paid rules: columns and rows only some people see', async () => {
   const cost = (await boss.call('prop.add', { db: db.id, type: 'number', name: 'Cost' })).prop
   const who = (await boss.call('prop.add', { db: db.id, type: 'person', name: 'Owner' })).prop

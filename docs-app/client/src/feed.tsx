@@ -235,12 +235,13 @@ function Manage({ db, close }: { db: string; close: () => void }) {
   const [f, setF] = useState<Feed | null>(null), [bad, setBad] = useState(''), [edit, setEdit] = useState(false), [all, setAll] = useState(false), [wait, setWait] = useState(false)
   const load = () => call('feed.get', { db }).then((r) => { setF(r); setBad('') }).catch((e) => setBad(e.code || 'server'))
   const live = S.dbs.get(db)?.db.settings.sync, sign = [live?.at, live?.err, live?.busy === undefined, live?.every].join()
-  useEffect(() => { load() }, [sign])
+  // Once the tie is cut there is nothing left to ask about.
+  useEffect(() => { if (live || !f) load() }, [sign])
   // The table may not be open behind this window, so while it is being read its state is asked for.
   useEffect(() => { if (f?.busy === undefined) return; const t = setInterval(load, 1200); return () => clearInterval(t) }, [f?.busy === undefined])
   const set = async (p: any) => { setWait(true); const r = await tryIt(call('feed.set', { db, ...p })); setWait(false); if (r?.err) toast(errText(r.err), { bad: true }); else if (r) setF(r) }
   const page = S.pages.get(db), title = page?.title || S.dbs.get(db)?.page.title || UNTITLED()
-  const head = (t: string, small?: ReactNode, back?: () => void) => { const B = rtl() ? ArrowRight : ArrowLeft; return <header className="wh">{back && <Ib tip={L('رجوع', 'Back')} onClick={back}><B size={18} /></Ib>}<b className="sp">{t}{small && <small><bdi>{small}</bdi></small>}</b><Ib tip={L('إغلاق', 'Close')} onClick={close}><X size={18} /></Ib></header> }
+  const head = (t: string, small?: ReactNode, back?: () => void) => { const B = rtl() ? ArrowRight : ArrowLeft; return <header className="wh">{back && <Ib tip={L('رجوع', 'Back')} onClick={back}><B size={18} /></Ib>}<b className="sp">{t}{small && <small>{small}</small>}</b><Ib tip={L('إغلاق', 'Close')} onClick={close}><X size={18} /></Ib></header> }
   if (bad) return <>{head(L('المزامنة', 'Sync'))}<div className="wb"><Oops e={{ err: bad }} /></div></>
   if (!f || !info) return <>{head(L('المزامنة', 'Sync'))}<div className="wb"><Loading /></div></>
   if (edit) return <Change f={f} info={info} head={head(f.mine ? L('المصدر', 'Source') : L('اربطه بمفتاحك', 'Connect with your key'), feedName(f.kind), () => setEdit(false))} done={(r) => { setF(r); setEdit(false); toast(L('اتحفظ، والجدول بيتقرا من جديد', 'Saved. The table is being read again')) }} back={() => setEdit(false)} />
@@ -250,7 +251,7 @@ function Manage({ db, close }: { db: string; close: () => void }) {
     if (!(await ask({ title: L('توقف المزامنة؟', 'Stop syncing?'), text: L('الجدول هيفضل بكل صفوفه، وأعمدته كلها هتتفتح للتعديل. بس مش هيتحدّث من المصدر تاني.', 'The table keeps all its rows, and every column opens for editing. It will no longer follow the source.'), yes: L('وقّفها', 'Stop'), danger: true }))) return
     if (await tryIt(call('feed.stop', { db }))) { close(); toast(L('الجدول بقى جدول عادي', 'It is an ordinary table now')); bump('feeds') }
   }
-  return <>{head(L('المزامنة', 'Sync'), title)}<div className={cx('wb', wait && 'dimmed')}>
+  return <>{head(L('المزامنة', 'Sync'), <bdi>{title}</bdi>)}<div className={cx('wb', wait && 'dimmed')}>
     <section className={cx('fd-now', !busy && f.err && 'bad')}><FeedTile k={f.kind} bad={!busy && !!f.err} /><div className="sp"><b>{feedName(f.kind)}{where && <small className="dim"> · <bdi>{where}</bdi></small>}</b>
       <p>{busy ? (f.busy ? L(`بيتحدّث دلوقتي، قرا ${rowsText(f.busy)}`, `Updating now, ${rowsText(f.busy)} so far`) : L('بيتحدّث دلوقتي', 'Updating now')) : f.err ? errText(f.err) : L(`${rowsText(f.n)}، اتحدّثت ${ago(f.at || Date.now())}`, `${rowsText(f.n)}, updated ${ago(f.at || Date.now())}`)}</p>
       {!busy && f.err && <small dir="auto">{f.detail && <>{f.detail} </>}{f.next ? L(`هنجرب تاني لوحدنا ${soon(f.next)}.`, `It will be tried again ${soon(f.next)}.`) : L('وقفنا المحاولات. دوس حدّثه دلوقتي بعد ما تصلّح المشكلة.', 'We stopped trying. Press Update now once it is fixed.')}</small>}</div>
