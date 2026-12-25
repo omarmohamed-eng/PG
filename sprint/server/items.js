@@ -44,7 +44,7 @@ export function search(user, jql, { limit = 100, offset = 0, idsOnly = false } =
 export const byIds = (user, ids) => light(all(`SELECT i.* FROM items i WHERE ${inIds('i.id')} AND ${visibleSql(user)}`, JSON.stringify(ids)));
 /** What a project's pages keep in memory: open work, and anything finished lately or in a running sprint. */
 export const projectItems = (user, projectId) => light(all(`SELECT i.* FROM items i JOIN statuses s ON s.id=i.status_id LEFT JOIN sprints sp ON sp.id=i.sprint_id JOIN types t ON t.id=i.type_id
-  WHERE i.project_id=? AND i.archived_at IS NULL AND ${visibleSql(user)} AND (s.cat<>'done' OR t.level>0 OR sp.state='active' OR i.resolved_at>? OR i.parent_id IN (SELECT id FROM items p WHERE p.project_id=i.project_id AND p.resolved_at IS NULL)) ORDER BY i.rank, i.id`, projectId, new Date(Date.now() - 60 * 864e5).toISOString()));
+  WHERE i.project_id=? AND i.archived_at IS NULL AND ${visibleSql(user)} AND (s.cat<>'done' OR t.level>0 OR sp.state='active' OR i.resolved_at>? OR i.parent_id IN (SELECT id FROM items WHERE project_id=? AND resolved_at IS NULL)) ORDER BY i.rank, i.id`, projectId, new Date(Date.now() - 60 * 864e5).toISOString(), projectId));
 
 export function full(user, key) {
   const i = seeItem(user, key), base = light([i])[0], p = project(i.project_id);

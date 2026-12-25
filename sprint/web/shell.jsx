@@ -4,9 +4,10 @@ import logo from './img/logo.png';
 import logoDark from './img/logo-dark.png';
 import { L, S, T, api, attempt, bump, cx, fmtMin, go, itemByKey, mayAdd, num, openItem, opens, project, projects, setQ, st, t, toast, use, useLocal, usePhone, view } from './lib.js';
 import { Avatar, Btn, Drop, Ib, Icon, MenuList, Menu, Seg } from './ui.jsx';
-import { Line, Square, can, save } from './bits.jsx';
+import { Line, Square, can, openList, save } from './bits.jsx';
 import { create } from './create.jsx';
 import { Notes, TABS, help, palette, setLang, setView } from './panels.jsx';
+import { pickItem } from './bulk.jsx';
 
 export const Logo = ({ h = 29 }) => <span class="logo" style={{ '--h': `${h}px` }}><img class="lt" src={logo} alt="DigiTell" height={h} /><img class="dk" src={logoDark} alt="DigiTell" height={h} /><b>Sprint</b></span>;
 const MAIN = [['/', T('For you'), 'circle-user-round'], ['/reviews', T('Reviews'), 'git-pull-request'], ['/plans', T('Plans'), 'chart-gantt'], ['/filters', T('Filters'), 'filter'], ['/dashboards', T('Dashboards'), 'layout-dashboard'], ['/goals', T('Goals'), 'goal'], ['/teams', T('Teams'), 'users']];
@@ -62,6 +63,8 @@ export function Shell({ children }) {
 
 // ---- keyboard: letters work when nothing is being written. The chosen item is the one under .cursor, or the open one.
 export const cursor = { id: null };
+/** Keys that open a list for the chosen item, with the button on the page that the list should sit under. */
+const LIST = { a: ['assignee', '[data-key=assignee],.facebtn'], s: ['status', '.pill.act'], p: ['priority', '[data-key=priority],.pribtn'] };
 const chosen = () => { const q = S.route.q.item || (S.route.parts[0] === 'i' && S.route.parts[1]); return q ? itemByKey(q) : S.items.get(cursor.id); };
 export function setCursor(id, scroll = true) { cursor.id = id; document.querySelectorAll('[data-id].cursor').forEach((x) => x.classList.remove('cursor')); const el = id && document.querySelector(`.main [data-id="${id}"]`); if (el) { el.classList.add('cursor'); if (scroll) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } }
 function useShortcuts(side) {
@@ -72,7 +75,7 @@ function useShortcuts(side) {
       if (lead && Date.now() - lead < 1200) { lead = 0; const to = { h: '/', b: p && `/p/${p.key}/board`, l: p && `/p/${p.key}/backlog`, t: p && `/p/${p.key}/timeline`, r: p && `/p/${p.key}/reports`, s: '/search', p: '/plans', d: '/dashboards' }[k]; if (to && opens(to)) { did(); go(to); } return; }
       if (k === 'g') { lead = Date.now(); return; } if (e.key === '?') { did(); help(); return; } if (e.key === '/') { const s = document.querySelector('.main [data-find]'); did(); if (s) s.focus(); else palette(); return; } if (e.key === '[') { did(); f.current(); return; } if (k === 'c' && !inItem) { if (!mayAdd()) return; did(); create(p ? { projectId: p.can.create ? p.id : undefined } : {}); return; }
       if ((k === 'j' || k === 'k') && !dlg) { const l = [...document.querySelectorAll('.main [data-id]')].filter((x) => x.offsetParent); if (!l.length) return; did(); const n = l.findIndex((x) => Number(x.dataset.id) === cursor.id); setCursor(Number(l[n < 0 ? 0 : Math.max(0, Math.min(l.length - 1, n + (k === 'j' ? 1 : -1)))].dataset.id)); return; }
-      if (!i) return; const scope = inItem ? '.itemdlg' : S.route.parts[0] === 'i' ? '.itempage' : `.main [data-id="${i.id}"]`; if (e.key === 'Enter' && !dlg && document.activeElement?.closest('button,a') === null) { did(); openItem(i.key); } else if (k === 'i' && can(i, 'assign')) { did(); save(i, { assigneeId: S.me.id }); toast(t('{key} is yours', { key: i.key })); } else if (k === 'a') click(`${scope} .facebtn, ${scope} [data-key=assignee]`); else if (k === 's') click(`${scope} .pill.act`); else if (k === 'p') click(`${scope} .pribtn`); else if (k === 'x') click(`${scope} input.box`); else if (k === 'm') { if (inItem || S.route.parts[0] === 'i') click('[data-key=comment]'); else { did(); setQ({ item: i.key, write: '1' }, false); } }
+      if (!i) return; const scope = inItem ? '.itemdlg' : S.route.parts[0] === 'i' ? '.itempage' : `.main [data-id="${i.id}"]`; if (e.key === 'Enter' && !dlg && document.activeElement?.closest('button,a') === null) { did(); openItem(i.key); } else if (k === 'i' && can(i, 'assign')) { did(); save(i, { assigneeId: S.me.id }); toast(t('{key} is yours', { key: i.key })); } else if (LIST[k]) { did(); const [kind, sel] = LIST[k]; openList(kind, i, document.querySelector(sel.split(',').map((y) => `${scope} ${y}`).join()) || document.querySelector(scope)); } else if (k === 'x' && !inItem && S.projects.get(i.projectId)?.can.bulk && document.querySelector('.main :is(.board,.backlog,.tablebox)')) { did(); pickItem(i.id, e, [...document.querySelectorAll('.main [data-id]')].map((x) => Number(x.dataset.id))); } else if (k === 'm') { if (inItem || S.route.parts[0] === 'i') click('[data-key=comment]'); else { did(); setQ({ item: i.key, write: '1' }, false); } }
     }; addEventListener('keydown', key); return () => removeEventListener('keydown', key);
   }, []);
 }
