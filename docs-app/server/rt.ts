@@ -1,6 +1,6 @@
 // Live connections, and telling each person only about what they may see.
 import type { WebSocket } from 'ws'
-import type { Level, PageMeta, Row } from '../shared/types.ts'
+import type { DbSettings, Level, PageMeta, Row } from '../shared/types.ts'
 import { can, hiddenProps, levelFor, roleIn } from './access.ts'
 import { Calc, envFor, readersOf } from './compute.ts'
 import { dbs, grants, isRow, kidsOf, pages, viewList, type PRec } from './store.ts'
@@ -95,10 +95,12 @@ export function dbChanged(id: string) {
   for (const c of conns) if (c.watch.has(id)) {
     const l = levelFor(c.uid, id, { link: true })
     const { hide, fixed } = hiddenProps(c.uid, id, l)
-    send(c, { t: 'db', db: { id, props: d.props.filter((p) => !hide.has(p.id)), settings: safeSettings(d.settings), fixed: [...fixed] } })
+    send(c, { t: 'db', db: { id, props: d.props.filter((p) => !hide.has(p.id)), settings: settingsOut(id), fixed: [...fixed] } })
   }
 }
-export const safeSettings = (s: any) => (s?.sync?.token ? { ...s, sync: { ...s.sync, token: '•' } } : s)
+/** Tables being filled from outside at this moment, with the number of rows read so far. */
+export const filling = new Map<string, number>()
+export const settingsOut = (id: string): DbSettings => { const s = dbs.get(id)!.settings; return s.sync && filling.has(id) ? { ...s, sync: { ...s.sync, busy: filling.get(id) } } : s }
 /** Values need working out again for the whole database: a formula, option or related column changed. */
 export const rowsStale = (id: string) => { for (const c of conns) if (c.watch.has(id)) send(c, { t: 'stale', db: id }) }
 export function viewsChanged(owner: string, db: string) {

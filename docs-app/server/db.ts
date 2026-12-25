@@ -70,6 +70,11 @@ CREATE INDEX ai_turns_chat ON ai_turns(chat, n);
 CREATE TABLE ai_setups(hash TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE ai_use(id INTEGER PRIMARY KEY AUTOINCREMENT, ws TEXT, user TEXT, kind TEXT, model TEXT, tin INTEGER, tout INTEGER, tread INTEGER, twrite INTEGER, web INTEGER, usd REAL, ct INTEGER);
 CREATE INDEX ai_use_ws ON ai_use(ws, ct);
+`, `
+CREATE TABLE feeds(id TEXT PRIMARY KEY, db TEXT NOT NULL UNIQUE, ws TEXT NOT NULL, kind TEXT NOT NULL, conf TEXT NOT NULL DEFAULT '{}', secret TEXT, by TEXT, every INTEGER NOT NULL, next INTEGER, last INTEGER, whole INTEGER, err TEXT, detail TEXT, fails INTEGER NOT NULL DEFAULT 0, map TEXT NOT NULL DEFAULT '{}', mark TEXT, log TEXT NOT NULL DEFAULT '[]', ct INTEGER, et INTEGER);
+CREATE INDEX feeds_next ON feeds(next);
+CREATE TABLE feed_rows(feed TEXT NOT NULL, key TEXT NOT NULL, page TEXT NOT NULL, n INTEGER, sig TEXT, cells TEXT, at INTEGER, gone INTEGER, PRIMARY KEY(feed, key));
+CREATE INDEX feed_rows_page ON feed_rows(page);
 `]
 const ver = () => (sql.prepare('PRAGMA user_version').get() as any).user_version as number
 for (let v = ver(); v < MIGRATIONS.length; v++) {

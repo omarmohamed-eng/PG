@@ -8,7 +8,7 @@ import { can, canSeeSpace, Deny, hiddenProps, isAdmin, levelFor, need, needRole,
 import { below, byPos, chain, dbs, dropGrant, dropPage, grants, groups, inTrash, isRow, kids, pages, roles, saveDb, savePage, saveView, setGrant, spaces, users, viewsOf, views, wss, type DbRec, type PRec } from './store.ts'
 import { addChildBlock, indexTitle, loose, putDoc, readDoc, removeChildBlock, snap, snapRead, writeDoc } from './docs.ts'
 import { arr, audit, bad, def, email, hashPass, limit, obj, oneOf, optStr, secret, sha, str, type Ctx } from './rpc.ts'
-import { metaOut, rowOut, safeSettings, touch } from './rt.ts'
+import { metaOut, rowOut, settingsOut, touch } from './rt.ts'
 import { Calc, envFor } from './compute.ts'
 import { notify, unread } from './notify.ts'
 import { byEmail, prefsOut, userOut, wsOf } from './auth.ts'
@@ -87,6 +87,8 @@ export function copyTree(root: string, to: { ws: string; parent?: string | null;
         if (x.type === 'relation' && x.relation && !map.has(d.props.find((q) => q.id === x.id)!.relation!.db)) x = { ...x, relation: { ...x.relation, back: undefined } }
         if (x.button) x = { ...x, button: { ...x.button, actions: safe(x.button.actions) } }
         if (moved && x.access) { const { access: _a, ...rest } = x; x = rest }
+        // The copy stands on its own, so everything in it can be changed.
+        if (x.sync) { const { sync: _s, ...rest } = x; x = rest }
         return x
       })
       const st: DbSettings = re(d.settings)
@@ -149,7 +151,7 @@ export function recent(uid: string, ws: string, n = 20) {
 export function favsOf(uid: string, ws: string): PageMeta[] {
   return all('SELECT page,pos FROM favs WHERE user=? ORDER BY pos', uid).map((f) => pages.get(f.page)).filter((p): p is PRec => !!p && p.ws === ws && !inTrash(p.id) && can(levelFor(uid, p.id, { link: true }), 'view')).map((p) => metaOut(p, uid))
 }
-export const dbOut = (id: string, uid: string | null, l: Level) => { const d = dbs.get(id)!; const { hide, fixed } = hiddenProps(uid, id, l); return { id, props: d.props.filter((p) => !hide.has(p.id)).map((p) => (p.type === 'rollup' ? { ...p, far: farOf(d, p) } : p)), settings: safeSettings(d.settings), fixed: [...fixed] } }
+export const dbOut = (id: string, uid: string | null, l: Level) => { const d = dbs.get(id)!; const { hide, fixed } = hiddenProps(uid, id, l); return { id, props: d.props.filter((p) => !hide.has(p.id)).map((p) => (p.type === 'rollup' ? { ...p, far: farOf(d, p) } : p)), settings: settingsOut(id), fixed: [...fixed] } }
 /** The column a rollup reads on the other side, so its values can be drawn the way that column draws them. */
 const farOf = (d: DbRec, p: Prop) => { const rel = d.props.find((q) => q.id === p.rollup?.rel); const t = rel?.relation ? dbs.get(rel.relation.db)?.props.find((q) => q.id === p.rollup?.prop) : null; return t ? { type: t.type, opts: t.opts, num: t.num, date: t.date, name: t.name } : undefined }
 
@@ -236,6 +238,7 @@ def({
     if (p.opt.lock && only.some((k) => k !== 'opt')) throw new Deny('locked')
     if (p.kind === 'db' && !can(lvl, 'edit') && only.some((k) => k !== 'title')) throw new Deny('need_edit')
     const old = p.title
+    if (a.title !== undefined && titleFed(p)) throw new Deny('fixed_column')
     if (a.title !== undefined) p.title = str(a.title, 2000, 'title').replace(/[\r\n]+/g, ' ')
     if (a.icon !== undefined) p.icon = a.icon ? cleanIcon(a.icon) : null
     if (a.cover !== undefined) p.cover = a.cover ? cleanCover(a.cover) : null
@@ -250,6 +253,7 @@ def({
   'page.move': (c, a) => {
     const p = need(c.uid, str(a.id, 40), 'full')
     if (p.kind === 'sync') return bad('bad_value')
+    if (fed(p)) throw new Deny('synced_rows')
     const to = target(c, a)
     if (to.parent && (to.parent === p.id || chain(to.parent).some((x) => x.id === p.id))) return bad('inside_itself')
     if (to.ws !== p.ws) return bad('other_ws')
@@ -275,8 +279,8 @@ def({
   'page.dup': (c, a) => {
     const p = need(c.uid, str(a.id, 40), 'view')
     const same = !a.to
-    const host = p.parent
-    const here = same && (host ? can(levelFor(c.uid, host), 'content') : p.space ? can(spaceLevel(c.uid, spaces.get(p.space)!), 'edit') : p.owner === c.uid)
+    const host = p.parent && !(isRow(p) && dbs.get(p.parent)?.settings.sync && !p.tpl) ? p.parent : null
+    const here = same && !(p.parent && !host) && (host ? can(levelFor(c.uid, host), 'content') : p.space ? can(spaceLevel(c.uid, spaces.get(p.space)!), 'edit') : p.owner === c.uid)
     const to = same ? (here ? { ws: p.ws, parent: p.parent, space: p.space } : { ws: p.ws, parent: null, space: null }) : target(c, a.to)
     const w = wss.get(p.ws)!
     if (to.ws !== p.ws && w.settings.noCopyOut) throw new Deny('not_allowed')
@@ -294,6 +298,7 @@ def({
       if (!p || p.trashed) continue
       const l = levelFor(c.uid, id)
       if (!can(l, isRow(p) ? 'content' : 'edit')) throw new Deny('need_edit')
+      if (fed(p)) throw new Deny('synced_rows')
       p.trashed = Date.now(); p.tby = c.uid
       savePage(p); indexTitle(p)
       if (p.parent && !dbs.has(p.parent)) removeChildBlock(p.parent, id, c.uid)
@@ -392,8 +397,9 @@ def({
     if (!s) throw new Deny('not_found', 404)
     const p = need(c.uid, s.page, 'edit')
     snap(p, c.uid, 'before_restore')
-    p.title = s.data.title; p.icon = s.data.icon; p.cover = s.data.cover
-    if (isRow(p)) p.props = { ...p.props, ...s.data.props }
+    if (!titleFed(p)) p.title = s.data.title
+    p.icon = s.data.icon; p.cover = s.data.cover
+    if (isRow(p)) { const now = p.props; p.props = { ...now, ...s.data.props }; for (const x of dbs.get(p.parent!)!.props) if (x.sync) { if (now[x.id] === undefined) delete p.props[x.id]; else p.props[x.id] = now[x.id] } }
     savePage(p)
     writeDoc(p.id, s.data.doc, c.uid)
     audit(c, p.ws, 'page.revert', p.id, { to: s.ct })
@@ -519,7 +525,7 @@ export function relRefs(rows: PRec[], db: string, uid: string | null) {
 }
 export function purge(id: string) {
   const list = [id, ...below(id).map((x) => x.id)].reverse()
-  tx(() => { for (const x of list) { run('DELETE FROM autos WHERE db=?', x); dropPage(x) } })
+  tx(() => { for (const x of list) { run('DELETE FROM autos WHERE db=?', x); run('DELETE FROM feed_rows WHERE page=? OR feed IN (SELECT id FROM feeds WHERE db=?)', x, x); run('DELETE FROM feeds WHERE db=?', x); dropPage(x) } })
   for (const x of list) touch(x, false)
 }
 /** Everyone's view of what is under a page can change when its sharing changes. */
@@ -527,13 +533,17 @@ export function touchTree(id: string) { touch(id, false); let n = 0; for (const 
 
 /** Where a new or moved page goes, after checking the person may put it there. */
 export function target(c: Ctx, a: any): { ws: string; parent: string | null; space: string | null } {
-  if (a.parent) { const h = need(c.uid, str(a.parent, 40), 'content'); if (inTrash(h.id)) return bad('in_trash'); return { ws: h.ws, parent: h.id, space: null } }
+  if (a.parent) { const h = need(c.uid, str(a.parent, 40), 'content'); if (inTrash(h.id)) return bad('in_trash'); if (dbs.get(h.id)?.settings.sync) throw new Deny('synced_rows'); return { ws: h.ws, parent: h.id, space: null } }
   if (a.space) { const s = spaces.get(str(a.space, 40)); if (!s || !can(spaceLevel(c.uid, s), 'content')) throw new Deny('no_access'); if (s.settings.ownersEdit && spaceRole(c.uid, s) !== 'owner') throw new Deny('need_full'); return { ws: s.ws, parent: null, space: s.id } }
   const ws = str(a.ws, 40)
   needRoleAny(c, ws)
   if (roleIn(c.uid, ws) === 'guest') throw new Deny('need_member')
   return { ws, parent: null, space: null }
 }
+/** A row whose life is decided where it comes from. One that has left the source belongs to the people here again. */
+export const fed = (p: PRec) => isRow(p) && !p.tpl && !!dbs.get(p.parent!)?.settings.sync && !!get('SELECT 1 x FROM feed_rows WHERE page=? AND gone IS NULL', p.id)
+/** The name of the row is written by the source. */
+export const titleFed = (p: PRec) => isRow(p) && !p.tpl && !!dbs.get(p.parent!)?.props.some((x) => x.type === 'title' && x.sync)
 const copyName = (t: string, lang = 'ar') => { const m = /^(.*) \((\d+)\)$/.exec(t); return m ? `${m[1]} (${+m[2] + 1})` : t ? `${t} (1)` : t }
 export const cleanIcon = (i: any) => (i?.t === 'emoji' ? { t: 'emoji', v: String(i.v).slice(0, 32) } : i?.t === 'icon' ? { t: 'icon', v: String(i.v).replace(/[^\w-]/g, '').slice(0, 60), c: i.c } : i?.t === 'img' && /^(\/|https?:)/.test(i.v) ? { t: 'img', v: String(i.v).slice(0, 2000) } : null) as any
 export const cleanCover = (i: any) => (i?.t === 'grad' ? { t: 'grad', v: String(i.v).replace(/[^\w-]/g, '').slice(0, 40) } : i?.t === 'img' && /^(\/|https?:)/.test(i.v) ? { t: 'img', v: String(i.v).slice(0, 2000), ...(i.y != null ? { y: Math.max(0, Math.min(100, +i.y)) } : {}) } : null) as any

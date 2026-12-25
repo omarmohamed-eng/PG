@@ -1,4 +1,5 @@
 // Types shared by the server and the browser.
+import type { FeedNow } from './feeds.ts'
 
 export type Color = 'default' | 'gray' | 'brown' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'pink' | 'red'
 export const COLORS: Color[] = ['default', 'gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red']
@@ -41,6 +42,8 @@ export interface Prop {
   /** Who may see or change this column. Missing means everyone who can open the database. */
   access?: { view?: string[]; edit?: string[] }
   hideIn?: 'never' | 'empty' | 'always'
+  /** Filled by the table's outside source, under this name there. Nobody can type in it here. */
+  sync?: string
 }
 
 export interface DateVal { s: string; e?: string; rem?: string }
@@ -174,7 +177,8 @@ export interface DbSettings {
   rowAccess?: { prop: string; level: Level }[]
   defTpl?: string | null
   layout?: { hideEmpty?: boolean; pinned?: string[]; tabs?: boolean }
-  sync?: { kind: string; url?: string; at?: number; every?: number; err?: string; key?: string; token?: string }
+  /** The table fills itself from another program. Written by the server only. */
+  sync?: FeedNow
   tasks?: boolean
 }
 

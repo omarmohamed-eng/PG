@@ -132,8 +132,8 @@ export function changed(p: PRec, by: string, keys: string[] | null) {
   later.set(p.id, { t, hand })
 }
 const edited = hooks.edited, added = hooks.added
-hooks.edited = (p, from, c) => { edited(p, from, c); if (c.via !== 'auto' && c.uid) changed(p, c.uid, Object.keys(from)) }
-hooks.added = (p, c) => { added(p, c); if (c.via !== 'auto' && c.uid) changed(p, c.uid, null) }
+hooks.edited = (p, from, c) => { edited(p, from, c); if (c.via !== 'auto' && (c.uid || c.host)) changed(p, c.uid || c.host!, Object.keys(from)) }
+hooks.added = (p, c) => { added(p, c); if (c.via !== 'auto' && (c.uid || c.host)) changed(p, c.uid || c.host!, null) }
 onText.push((p, by) => changed(p, by, null))
 
 /* ---------- formulas from words ---------- */

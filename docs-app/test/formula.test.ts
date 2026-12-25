@@ -36,7 +36,8 @@ test('dot notation, lists and current', () => {
 })
 test('text joins and Arabic names', () => {
   eq('"السعر: " + prop("سعر") + " ريال"', 'السعر: 10 ريال'); eq('prop("Name") + "!"', 'Campaign!'); eq('prop("Empty") + 1', 1); eq('prop("Empty") * 2', null)
-  eq('formatNumber(1234.5, "sar", 2)', '1,234.50 ر.س'); eq('formatNumber(0.25, "percent")', '25%')
+  eq('formatNumber(1234.5, "sar", 2)', 'SAR 1,234.50'); eq('formatNumber(0.25, "percent")', '25%')
+  assert.equal(runFormula(compile('formatNumber(1234.5, "sar", 2)'), { ...ctx, lang: 'ar' }), '1,234.50 ر.س')
 })
 test('dates', () => {
   assert.equal(toText(run('dateAdd(prop("Due"), 1, "months")'), ctx), 'October 7, 2023')

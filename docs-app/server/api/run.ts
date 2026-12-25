@@ -7,7 +7,7 @@ import { Say, type Api } from './shape.ts'
 /** Refusals that come from inside the app, in words for a program. */
 const WORDS: Record<string, string> = {
   not_found: 'There is no such page here, or this account cannot see it.', no_access: 'This account is not allowed to do that here.', need_edit: 'This account may change the content here but not its structure.', need_full: 'Only somebody with full access can do that.', need_member: 'Guests cannot do that.',
-  locked: 'This page or database is locked.', fixed_column: 'This account may not change that column.', bad_value: 'One of the values is not allowed here.', too_long: 'That is too long.', too_many: 'That is too much for one call. Send it in parts.', slow_down: 'Too many calls. Wait a minute and go on.',
+  locked: 'This page or database is locked.', fixed_column: 'This account may not change that column.', synced_rows: 'The rows of this database come from another program, so they are added, moved and removed there.', bad_value: 'One of the values is not allowed here.', too_long: 'That is too long.', too_many: 'That is too much for one call. Send it in parts.', slow_down: 'Too many calls. Wait a minute and go on.',
   inside_itself: 'A page cannot be moved inside itself.', other_ws: 'That place is in another workspace.', in_trash: 'That place is in the trash.', last_view: 'A database needs at least one view.', same_name: 'There is already a column with that name.', circle: 'The formula refers to itself.', need_db: 'A relation needs an existing database.', use_row_create: 'Use add_rows for a row of a database.', empty: 'There is nothing to save.', too_big: 'The file is too big.',
 }
 export function explain(e: any): { code: string; text: string; status: number } {

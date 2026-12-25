@@ -8,7 +8,7 @@ import { all, get, js, newId, run } from './db.ts'
 import { can, Deny, levelFor, need } from './access.ts'
 import { dbs, isRow, kids, pages, savePage, users, views, type PRec } from './store.ts'
 import { addRow, cleanVal, setVals } from './data.ts'
-import { hooks, purge } from './pages.ts'
+import { fed, hooks, purge } from './pages.ts'
 import { appendBlocks, indexTitle, readDoc, setReminder } from './docs.ts'
 import { audit, arr, bad, def, limit, oneOf, safeFetch, str, type Ctx } from './rpc.ts'
 import { Calc, envFor, wsTz } from './compute.ts'
@@ -156,7 +156,7 @@ export async function runActions(acts: Action[], r: Run): Promise<Out> {
       case 'editPages': { need(r.c.uid, a.db, 'content'); const l = pick(a.db, a.filter); if (l.length > 2000) throw new Deny('too_many'); for (const q of l) setVals(q, valsFor(q, a.db, a.vals), r.c, { make: true }); break }
       case 'archive': {
         const l = a.db ? (need(r.c.uid, a.db, 'content'), pick(a.db, a.filter)) : r.page ? [r.page] : []
-        for (const q of l) { if (!can(levelFor(r.c.uid, q.id), 'content')) throw new Deny('no_access'); q.trashed = Date.now(); q.tby = r.c.uid; savePage(q); indexTitle(q); touch(q.id) }
+        for (const q of l) { if (!can(levelFor(r.c.uid, q.id), 'content')) throw new Deny('no_access'); if (fed(q)) throw new Deny('synced_rows'); q.trashed = Date.now(); q.tby = r.c.uid; savePage(q); indexTitle(q); touch(q.id) }
         break
       }
       case 'notify': {
@@ -223,7 +223,7 @@ export async function tick(now = Date.now()) {
     if (!rep?.on || !rep.next || rep.next > now || inTrash(d)) continue
     ;(t.opt as any).repeat = { ...rep, next: nextRun({ k: 'every', ...rep }, now, wsTz(t.ws)) }
     savePage(t)
-    addRow(d, { tpl: t.id }, { uid: rep.by || t.cb || '', ip: '', ua: '', origin: '' })
+    if (!dbs.get(d)!.settings.sync) addRow(d, { tpl: t.id }, { uid: rep.by || t.cb || '', ip: '', ua: '', origin: '' })
   }
 }
 /** Once a day: empties old things out of the bin, as each workspace set it. */

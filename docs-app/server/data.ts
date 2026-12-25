@@ -7,7 +7,7 @@ import { parseNumber } from '../shared/numbers.ts'
 import { all, newId, run, tx } from './db.ts'
 import { can, Deny, hiddenProps, levelFor, need } from './access.ts'
 import { dbs, dropView, isRow, kids, pages, propNew, relIn, saveDb, savePage, saveView, users, viewList, views, type DbRec, type PRec, wss } from './store.ts'
-import { copyTree, dbOut, hooks, makePage, metaOutOf, onNewDb, relRefs, slot } from './pages.ts'
+import { copyTree, dbOut, hooks, makePage, metaOutOf, onNewDb, relRefs, slot, titleFed } from './pages.ts'
 import { audit, bad, def, obj, oneOf, str, arr, type Ctx } from './rpc.ts'
 import { dbChanged, rowOut, rowsStale, touch, viewsChanged } from './rt.ts'
 import { Calc, envFor, wsTz } from './compute.ts'
@@ -24,9 +24,9 @@ export const nextColor = (opts: { color: string }[] = []) => { const n = COLORS.
 onNewDb((p, a) => {
   const ar = envFor(p.ws).lang !== 'en'
   const given: Prop[] | null = Array.isArray(a.props) ? a.props : null
-  const props = given ? given.map((x) => ({ ...x, id: x.id || (x.type === 'title' ? 'title' : newId(6)) })) : [propNew('title', ar ? 'الاسم' : 'Name'), propNew('multi', ar ? 'وسوم' : 'Tags', { opts: [] })]
+  const props = given ? given.map(({ sync: _s, ...x }) => ({ ...x, id: x.id || (x.type === 'title' ? 'title' : newId(6)) }) as Prop) : [propNew('title', ar ? 'الاسم' : 'Name'), propNew('multi', ar ? 'وسوم' : 'Tags', { opts: [] })]
   if (!props.some((x) => x.type === 'title')) props.unshift(propNew('title', ar ? 'الاسم' : 'Name'))
-  saveDb({ id: p.id, props, settings: { inline: !!a.inline, ...(a.settings || {}) }, next: 1 })
+  saveDb({ id: p.id, props, settings: { inline: !!a.inline, ...(a.settings || {}), sync: undefined }, next: 1 })
   const list = Array.isArray(a.views) && a.views.length ? a.views : [{ type: a.view || 'table' }]
   let pos: string | null = null
   for (const v of list) { const x = newView(p.id, p.id, v.type, { name: v.name, cfg: v.cfg, icon: v.icon, by: p.cb || undefined, pos: slot(pos ? [{ id: '', pos }] : []) }); pos = x.pos }
@@ -97,19 +97,19 @@ export function cleanVal(x: Prop, v: any, d: DbRec, o: { make?: boolean } = {}):
     default: return undefined
   }
 }
-export interface SetOpts { quiet?: boolean; make?: boolean; title?: string; noShift?: boolean }
+export interface SetOpts { quiet?: boolean; make?: boolean; title?: string; noShift?: boolean; /** The outside source of the table is the one writing, so its own columns are open. */ sync?: boolean; /** Leaves the activity log alone, when very many rows change at once. */ mute?: boolean }
 /** Changes values on a row and does everything that follows from it. */
 export function setVals(p: PRec, vals: Record<string, any>, c: Ctx, o: SetOpts = {}): boolean {
   const d = dbs.get(p.parent!)
   if (!d) return bad('not_a_row')
   const old: Record<string, any> = {}
   let any = false
-  if (vals.title !== undefined) { const t = String(vals.title ?? '').replace(/[\r\n]+/g, ' ').slice(0, 2000); if (t !== p.title) { old.title = p.title; p.title = t; any = true } }
+  if (vals.title !== undefined && (o.sync || p.tpl || !d.props.some((x) => x.type === 'title' && x.sync))) { const t = String(vals.title ?? '').replace(/[\r\n]+/g, ' ').slice(0, 2000); if (t !== p.title) { old.title = p.title; p.title = t; any = true } }
   const next = { ...p.props }
   for (const k in vals) {
     if (k === 'title') continue
     const x = d.props.find((q) => q.id === k)
-    if (!x) continue
+    if (!x || (x.sync && !o.sync)) continue
     const v = cleanVal(x, vals[k], d, o)
     if (v === undefined) continue
     if (JSON.stringify(v ?? null) === JSON.stringify(next[k] ?? null)) continue
@@ -125,13 +125,13 @@ export function setVals(p: PRec, vals: Record<string, any>, c: Ctx, o: SetOpts =
     savePage(p)
     for (const k in old) { const x = d.props.find((q) => q.id === k); if (x?.type === 'relation') mirror(p, x, (old[k] as string[]) || [], (next[k] as string[]) || []) }
     if ('title' in old || Object.keys(old).some((k) => d.props.find((q) => q.id === k)?.type !== 'number')) indexTitle(p)
-    if (!o.quiet && !p.tpl) audit(c, p.ws, 'row.set', p.id, { from: old, to: Object.fromEntries(Object.keys(old).map((k) => [k, k === 'title' ? p.title : next[k] ?? null])) })
+    if (!o.quiet && !o.mute && !p.tpl) audit(c, p.ws, 'row.set', p.id, { from: old, to: Object.fromEntries(Object.keys(old).map((k) => [k, k === 'title' ? p.title : next[k] ?? null])) })
   })
   touch(p.id)
   if (o.quiet || p.tpl) return true
   for (const k in old) {
     const x = d.props.find((q) => q.id === k)
-    if (x?.type === 'person') { const had = (old[k] as string[]) || []; for (const u of (next[k] as string[]) || []) if (!had.includes(u) && u !== c.uid && x.person?.notify !== false && can(levelFor(u, p.id), 'view')) notify(u, { kind: 'assign', page: p.id, by: c.uid, data: { prop: x.name } }) }
+    if (x?.type === 'person' && !o.sync) { const had = (old[k] as string[]) || []; for (const u of (next[k] as string[]) || []) if (!had.includes(u) && u !== c.uid && x.person?.notify !== false && can(levelFor(u, p.id), 'view')) notify(u, { kind: 'assign', page: p.id, by: c.uid, data: { prop: x.name } }) }
     if (x?.type === 'date') { const v: any = next[k]; const who = d.props.filter((q) => q.type === 'person').flatMap((q) => (p.props[q.id] as string[]) || []); for (const u of new Set(who.length ? who : [c.uid])) setReminder(p.id, `p:${k}:${u}`, u, v ? remindAt(v, wsTz(p.ws)) : null, x.name); if (!o.noShift) shift(p, d, k, old[k], v, c) }
   }
   hooks.edited(p, old, c)
@@ -187,6 +187,7 @@ export interface NewRow { title?: string; props?: Record<string, any>; tpl?: str
 export function addRow(db: string, r: NewRow, c: Ctx | null): PRec {
   const d = dbs.get(db)!
   const host = pages.get(db)!
+  if (d.settings.sync && !r.isTpl) throw new Deny('synced_rows')
   const uid = c?.uid || null
   let p!: PRec
   tx(() => {
@@ -251,6 +252,9 @@ function convert(from: Prop, to: Prop, r: PRec, d: DbRec, ws: string): any {
   return null
 }
 
+/** Filled by feeds/run.ts: what else a column written by an outside source can be, and reading that source again. */
+export const fromFeed = { can: (_db: string, _prop: string): PropType[] => [], again: (_db: string) => {} }
+
 /* ---------- what the browser can ask for ---------- */
 const dbNeed = (c: Ctx, id: string, l: 'view' | 'content' | 'edit' | 'full') => { const p = need(c.uid, id, l, { link: l === 'view' }); const d = dbs.get(id); if (!d) return bad('not_a_db'); if (l === 'edit' && (d.settings.locked || p.opt.lock)) throw new Deny('locked'); return { p, d } }
 const cleanCfg = (cfg: any): ViewCfg => obj(cfg, 100000)
@@ -286,9 +290,8 @@ def({
     const s = obj(a.settings, 30000) as Partial<DbSettings>
     if (d.settings.locked && !('locked' in s)) throw new Deny('locked')
     if ('rowAccess' in s && !can(levelFor(c.uid, id), 'full')) throw new Deny('need_full')
-    const token = d.settings.sync?.token
+    delete s.sync
     d.settings = { ...d.settings, ...s }
-    if (d.settings.sync?.token === '•') d.settings.sync.token = token
     for (const k of Object.keys(d.settings) as (keyof DbSettings)[]) if (d.settings[k] === null) delete d.settings[k]
     saveDb(d); audit(c, p.ws, 'db.set', id, Object.keys(s)); dbChanged(id); touch(id, false)
     if ('rowAccess' in s) rowsStale(id)
@@ -340,12 +343,14 @@ def({
     const patch = checkProp(c, d, { ...obj(a.patch, 200000), type: a.patch.type || x.type })
     if (optsOnly && (x.opts || []).some((o) => !patch.opts?.some((q) => q.id === o.id))) throw new Deny('need_edit')
     if ('access' in patch && !can(levelFor(c.uid, id), 'full')) throw new Deny('need_full')
+    if (x.sync && patch.opts && x.opts?.some((o) => !patch.opts!.some((q) => q.id === o.id) && kids(id).some((r) => { const v = r.props[x.id]; return Array.isArray(v) ? (v as string[]).includes(o.id) : v === o.id }))) throw new Deny('fixed_column')
     let stale = false
     if (patch.name !== undefined) { patch.name = String(patch.name).trim().slice(0, 200) || x.name; if (d.props.some((q) => q.id !== x.id && q.name === patch.name)) return bad('same_name') }
     const next: Prop = { ...x, ...patch, id: x.id, type: x.type }
     if (a.patch.type && a.patch.type !== x.type) {
       const type = oneOf(a.patch.type as PropType, PROP_TYPES)
       if (x.type === 'title' || type === 'title') return bad('bad_value')
+      if (x.sync && !fromFeed.can(d.id, x.id).includes(type)) throw new Deny('fixed_column')
       next.type = type
       const ar = envFor(p.ws, c.uid).lang !== 'en'
       if (type === 'status') next.opts = x.opts?.length ? x.opts.map((o) => ({ ...o, group: o.group || 'todo' })) : statusOpts(ar)
@@ -369,6 +374,8 @@ def({
     const names = (o?: Opt[]) => (o || []).map((q) => q.id + q.name).join('|')
     if ('access' in patch || next.type !== x.type || names(next.opts) !== names(x.opts)) tx(() => kids(id).forEach(indexTitle))
     saveDb(d); audit(c, p.ws, 'prop.set', id, { name: next.name, keys: Object.keys(patch) }); dbChanged(id); if (stale) rowsStale(id)
+    // The source is read again, because its own words say more than what the old type kept of them.
+    if (x.sync && next.type !== x.type) fromFeed.again(id)
     for (const r of new Set(kids(id).flatMap((q) => [...(relIn.get(q.id) || [])]).map((q) => pages.get(q)?.parent))) if (r && r !== id && stale) rowsStale(r)
     return { prop: next, db: dbOut(id, c.uid, levelFor(c.uid, id)) }
   },
@@ -398,6 +405,7 @@ def({
     const x = d.props.find((q) => q.id === a.id)
     if (!x || x.type === 'title') return bad('bad_value')
     const n: Prop = { ...structuredClone(x), id: newId(6), name: uniq(d, x.name) }
+    delete n.sync
     if (n.relation) delete n.relation.back
     d.props.splice(d.props.indexOf(x) + 1, 0, n)
     tx(() => { saveDb(d); for (const r of kids(d.id)) if (r.props[x.id] != null) { r.props[n.id] = structuredClone(r.props[x.id]); savePage(r) } })
@@ -514,7 +522,7 @@ def({
     const n = pages.get(tmp)!
     for (const k of kids(tmp)) { k.parent = p.id; savePage(k) }
     writeDoc(p.id, readDoc(tmp), c.uid)
-    if (!p.title) p.title = fillTitle(t.title, c.uid, p.ws)
+    if (!p.title && !titleFed(p)) p.title = fillTitle(t.title, c.uid, p.ws)
     if (!p.icon) p.icon = n.icon
     if (!p.cover) p.cover = n.cover
     savePage(p)

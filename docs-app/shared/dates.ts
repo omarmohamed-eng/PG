@@ -21,17 +21,24 @@ export function wallTime(ms: number): string {
 }
 export const hasTime = (s?: string | null) => !!s && s.length > 10
 
+/** Making a clock for a zone is slow, so each one is kept. */
+const CLOCKS = new Map<string, Intl.DateTimeFormat | null>()
+function clockOf(tz: string): Intl.DateTimeFormat | null {
+  let f = CLOCKS.get(tz)
+  if (f !== undefined) return f
+  try { f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }) } catch { f = null }
+  if (CLOCKS.size > 700) CLOCKS.clear()
+  CLOCKS.set(tz, f)
+  return f
+}
+export const isZone = (tz: string) => !!clockOf(tz)
 /** The wall clock of a real moment in a time zone. */
 export function toWall(ts: number, tz: string): number {
-  try {
-    const f = new Intl.DateTimeFormat('en-US', {
-      timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-    }).formatToParts(new Date(ts))
-    const g = (t: string) => +(f.find((x) => x.type === t)?.value || 0)
-    return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second'))
-  } catch {
-    return ts
-  }
+  const f = clockOf(tz)
+  if (!f || !Number.isFinite(ts)) return ts
+  const p: Record<string, number> = {}
+  for (const x of f.formatToParts(ts)) p[x.type] = +x.value
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
 }
 /** The real moment of a wall clock in a time zone. */
 export function fromWall(wall: number, tz: string): number {

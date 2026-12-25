@@ -11,6 +11,8 @@ import { mcpRoutes } from './api/mcp.ts'
 import { restRoutes } from './api/rest.ts'
 import { onDaily } from './auto.ts'
 import { aiBoot } from './ai/index.ts'
+import './feeds/index.ts'
+import { feedBoot } from './feeds/run.ts'
 
 export interface Kit { wrap: (f: (req: Request, res: Response) => any) => any; own: any; json: any; originOf: (r: any) => string }
 export function extra(app: Express, k: Kit) {
@@ -25,4 +27,5 @@ export function extra(app: Express, k: Kit) {
   onDaily(sweep)
   importBoot()
   aiBoot()
+  feedBoot()
 }

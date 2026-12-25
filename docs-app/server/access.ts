@@ -97,10 +97,12 @@ export function needRole(uid: string | null, ws: string, min: 'member' | 'admin'
 }
 /** Columns this person may not see or change. */
 export function hiddenProps(uid: string | null, db: string, lvl: Level): { hide: Set<string>; fixed: Set<string> } {
-  const hide = new Set<string>(), fixed = new Set<string>()
-  if (lvl === 'full') return { hide, fixed }
+  const hide = new Set<string>(), fixed = new Set<string>(), full = lvl === 'full'
   const match = (a: string[]) => a.some((x) => x === uid || (uid && x.startsWith('g:') && inGroup(uid, x.slice(2))))
   for (const p of dbs.get(db)?.props || []) {
+    // What an outside source fills is changed there, whoever is asking.
+    if (p.sync) fixed.add(p.id)
+    if (full) continue
     const v = p.access?.view, e = p.access?.edit
     if (v && !match(v) && !(e && match(e))) hide.add(p.id)
     if (e && !match(e)) fixed.add(p.id)

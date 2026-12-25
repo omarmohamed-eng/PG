@@ -209,8 +209,11 @@ export function planSheet(s: Sheet, names: Set<string> = new Set(), order: Order
   const full = vals.map((v) => v.filter((x) => x.trim()).length)
   const want = head.findIndex((h, i) => /^(name|title|task( name)?|item|subject|الاسم|اسم.*|العنوان|عنوان.*|المهمة|البند)$/i.test(h) && full[i] > s.rows.length / 2)
   const guess = head.map((h, i) => guessColumn(h, vals[i], { order }))
-  const text = guess.findIndex((g, i) => ['text', 'select'].includes(g.type) && full[i] > s.rows.length * 0.6)
-  const t = want >= 0 ? want : text >= 0 ? text : 0
+  // A code names a row too, but a person looks for its name, so the first column of words that hardly repeats comes before it.
+  const texts = guess.flatMap((g, i) => (['text', 'select'].includes(g.type) && full[i] > s.rows.length * 0.6 ? [i] : []))
+  const code = (i: number) => /^(id|key|code|ref|reference|no\.?|number|sku|#|م|(ال)?(كود|رقم|معرف)( .*)?)$/i.test(head[i]) || vals[i].filter((x) => x.trim()).slice(0, 100).every((x) => /^[\p{L}#]{0,8}[-_/ ]?\d[\d_/-]*$/u.test(x.trim()))
+  const words = texts.filter((i) => !code(i)), text = words.find((i) => new Set(vals[i].filter((x) => x.trim())).size > full[i] * 0.7) ?? words[0] ?? texts[0]
+  const t = want >= 0 ? want : text ?? 0
   return head.map((name, i) => {
     let type: PropType = guess[i].type
     if (names.size && ['text', 'select', 'multi'].includes(type)) { const f = vals[i].flatMap((v) => v.split(/\s*[,،]\s*/)).filter(Boolean); if (f.length && f.every((x) => names.has(fold(x).trim()))) type = 'person' }

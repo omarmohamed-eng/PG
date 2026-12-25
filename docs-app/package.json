@@ -20,6 +20,7 @@
     "fflate": "^0.8.4",
     "fractional-indexing": "^4.0.0",
     "highlight.js": "^11.13.0",
+    "ical.js": "^2.2.1",
     "katex": "^0.19.1",
     "mammoth": "^1.13.1",
     "markdown-it": "^15.2.1",

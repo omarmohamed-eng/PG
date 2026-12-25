@@ -9,7 +9,7 @@ import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib'
 import { run } from './db.ts'
 import { Deny } from './access.ts'
 
-export interface Ctx { uid: string; ip: string; ua: string; /** Set when the call comes from the public API, an automation or a public form. */ via?: 'api' | 'auto' | 'form'; /** The program that asked, such as Claude, for the activity log. */ app?: string; origin: string; /** A mark for someone reading a published page, new every day. */ visitor?: string }
+export interface Ctx { uid: string; ip: string; ua: string; /** Set when the call comes from the public API, an automation, a public form or the outside source of a table. */ via?: 'api' | 'auto' | 'form' | 'feed'; /** With "feed": the person who connected the source, whom its columns filled by the assistant work for. */ host?: string; /** The program that asked, such as Claude, for the activity log. */ app?: string; origin: string; /** A mark for someone reading a published page, new every day. */ visitor?: string }
 export const methods: Record<string, (c: Ctx, a: any) => any> = {}
 export const def = (m: Record<string, (c: Ctx, a: any) => any>) => { Object.assign(methods, m) }
 
@@ -107,8 +107,8 @@ export async function safeFetch(url: string, o: { method?: string; headers?: Rec
     } else r = await once(u, { method: o.method, headers, body: o.body, max: o.max || 5e6, hard: !!o.max, ms: o.ms || 15000 }, !free)
     if ([301, 302, 303, 307, 308].includes(r.status) && r.headers.get('location') && hop < (o.hops ?? 5)) {
       const to = new URL(r.headers.get('location')!, u)
-      // Keys are meant for the address they were given for, not for wherever it points to.
-      if (to.host !== u.host) o = { ...o, headers: Object.fromEntries(Object.entries(o.headers || {}).filter(([k]) => !/^(authorization|cookie|x-api-key)$/i.test(k))) }
+      // Keys are meant for the address they were given for, not for wherever it points to, whatever header they travel in.
+      if (to.host !== u.host) o = { ...o, headers: Object.fromEntries(Object.entries(o.headers || {}).filter(([k]) => /^(accept|accept-language|content-type|user-agent)$/i.test(k))) }
       u = to
       continue
     }
