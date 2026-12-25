@@ -17,7 +17,7 @@ async function boot(t) {
     const r = await fetch(base + p, { method: m, headers: { cookie: ck, ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body) });
     const c = r.headers.get('set-cookie'); if (c) ck = c.split(';')[0];
     return { s: r.status, ...(await r.json().catch(() => ({}))) }; }; };
-  return { base, client };
+  return { base, client, dir };
 }
 const reg = (email, c = 7) => ({ email, salt: b(16), auth: b(32, c), wrap: b(60), recAuth: b(32, 9), recWrap: b(60, 3), vault: b(64, c) });
 
@@ -35,6 +35,16 @@ test('تسجيل ودخول وحفظ وتعارض ومسح', async (t) => {
   assert.equal((await A('POST', '/api/delete', { auth: b(32, 1) })).s, 403);
   assert.equal((await A('POST', '/api/delete', { auth: b(32) })).s, 200);
   assert.equal((await A2('GET', '/api/vault')).s, 401);
+});
+test('مسح الحساب بيشيل البيانات من ملفات القاعدة نفسها', async (t) => {
+  const { client, dir } = await boot(t), A = client();
+  const old = Buffer.from('old-vault-'.repeat(8)).toString('base64'), last = Buffer.from('last-vault'.repeat(8)).toString('base64');
+  const onDisk = (x) => fs.readdirSync(dir).some((f) => fs.readFileSync(path.join(dir, f)).includes(x));
+  await A('POST', '/api/register', { ...reg('gone@x.co'), vault: old });
+  await A('PUT', '/api/vault', { vault: last, version: 1 });
+  assert.ok(onDisk(last));
+  assert.equal((await A('POST', '/api/delete', { auth: b(32) })).s, 200);
+  for (const x of [old, last, 'gone@x.co']) assert.equal(onDisk(x), false);
 });
 test('كل مستخدم بيشوف بياناته بس', async (t) => {
   const { client } = await boot(t), A = client(), B = client();

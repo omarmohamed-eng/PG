@@ -195,6 +195,8 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), rates = true, pus
       const u = userOf(req), b = await body(req);
       await checkPassword(req, u, b.auth);
       db.prepare('DELETE FROM users WHERE id=?').run(u.id);
+      // من غير دي النسخة الممسوحة بتفضل في ملف الـWAL
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
       res.setHeader('Set-Cookie', cookie('', 0));
       return { ok: true };
     },
