@@ -379,7 +379,7 @@ function Peek({ id, mode }: { id: string; mode: 'side' | 'center' }) {
   const [w, setW] = useState(() => local('peekw', 0) || Math.round(Math.max(460, Math.min(860, innerWidth * 0.46))))
   const wide = useRef(w)
   const close = () => setQuery({ peek: null, m: null })
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !popOpen() && !winOpen() && !(document.activeElement as HTMLElement)?.closest?.('.ProseMirror,input,textarea,[contenteditable]')) { e.preventDefault(); close() } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k) }, [])
+  useEffect(() => { const k = (e: KeyboardEvent) => { const a = document.activeElement; if (e.key === 'Escape' && !e.defaultPrevented && !popOpen() && !winOpen() && (a?.matches('.in-peek .p-title') || !a?.closest('.ProseMirror,input,textarea,[contenteditable]'))) { e.preventDefault(); close() } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k) }, [])
   const i = peekList.ids.indexOf(id)
   const step = (d: number) => { const n = peekList.ids[i + d]; if (n) setQuery({ peek: n }, true) }
   const size = (e: React.PointerEvent) => { e.preventDefault(); const from = wide.current, s = rtl() ? 1 : -1; drag(e, (dx) => { wide.current = Math.max(400, Math.min(innerWidth - 380, from + dx * s)); setW(wide.current) }, () => setLocal('peekw', wide.current), 1) }

@@ -221,9 +221,15 @@ export function moveRows(db: string, ids: string[], to: { before?: string; after
 
 /* ---------- changing columns ---------- */
 export function putDb(n: DbData) { const d = S.dbs.get(n.id); if (d) { d.db = n; bump('db:' + n.id) } }
-export async function setProp(db: string, id: string, patch: Partial<Prop>, more: any = {}): Promise<Prop | undefined> {
+/** What can be put back by itself. Types, formulas and links change the rows' values too. */
+const PLAIN = new Set(['name', 'icon', 'desc', 'opts', 'num', 'date', 'hideIn'])
+const ids = (l?: Opt[]) => (l || []).map((o) => o.id).sort().join()
+/** Puts a column back as it was, leaving alone the choices added since. */
+const propTo = (db: string, id: string, p: Partial<Prop>) => () => { const now = S.dbs.get(db)?.db.props.find((q) => q.id === id)?.opts || []; return setProp(db, id, p.opts ? { ...p, opts: [...p.opts.filter((o) => now.some((n) => n.id === o.id)), ...now.filter((n) => !p.opts!.some((o) => o.id === n.id))] } : p, {}, true) }
+export async function setProp(db: string, id: string, patch: Partial<Prop>, more: any = {}, quiet = false): Promise<Prop | undefined> {
   const d = S.dbs.get(db)
-  const was = d?.db
+  const was = d?.db, old: any = was?.props.find((p) => p.id === id), keys = Object.keys(patch)
+  if (!quiet && old && !Object.keys(more).length && keys.every((k) => PLAIN.has(k)) && (!patch.opts || ids(patch.opts) === ids(old.opts))) did({ key: 'prop:' + id + keys, undo: propTo(db, id, Object.fromEntries(keys.map((k) => [k, old[k] ?? null]))), redo: propTo(db, id, patch) })
   // Names, options and formats show straight away; a new type waits for its values.
   if (d && !patch.type && !patch.formula && !patch.rollup && !patch.relation) putDb({ ...d.db, props: d.db.props.map((p) => (p.id === id ? { ...p, ...patch } : p)) })
   try { const r = await call('prop.set', { db, id, patch, ...more }); putDb(r.db); return r.prop } catch (e) { if (was) putDb(was); oops(e); return undefined }

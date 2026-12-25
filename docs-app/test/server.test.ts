@@ -56,6 +56,16 @@ test('a link lets people in only at the level it gives', async () => {
   assert.equal((await mona.call('search', { ws: mona.ws, q: 'public words' })).list.length, 0)
 })
 
+test('a new database: a status column has choices from the start, and a column can lose what was added to it', async () => {
+  const id = (await boss.call('page.create', { ws: boss.ws, kind: 'db', title: 'Quick', props: [{ type: 'title', name: 'Name' }, { type: 'status', name: 'State' }] })).id
+  const col = async () => (await boss.call('db.open', { id })).db.props.find((p: any) => p.name === 'State')
+  assert.deepEqual((await col()).opts.map((o: any) => o.group), ['todo', 'doing', 'done'])
+  await boss.call('prop.set', { db: id, id: (await col()).id, patch: { desc: 'where it stands', hideIn: 'empty' } })
+  assert.equal((await col()).desc, 'where it stands')
+  await boss.call('prop.set', { db: id, id: (await col()).id, patch: { desc: null, hideIn: null } })
+  assert.ok(!('desc' in (await col())) && !('hideIn' in (await col())))
+})
+
 let db: any, status: any
 test('databases: rows, options, formulas, relations and rollups', async () => {
   const sp = (await boss.call('boot')).spaces[0].id

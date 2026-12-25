@@ -221,7 +221,16 @@ export const tryIt = async <T>(p: Promise<T>): Promise<T | undefined> => { try {
 /** Steps with the same key that follow each other quickly, such as typing in a filter, are undone together. */
 type Step = { undo: () => any; redo: () => any; key?: string }
 const past: (Step & { at: number; on: string })[] = [], future: typeof past = []
+let batch: Step[] | null = null
+/** Changes that belong together are undone together. */
+export function asOne(f: () => void) {
+  const l: Step[] = [], out = batch
+  batch = l
+  try { f() } finally { batch = out }
+  if (l.length) did({ undo: () => Promise.all([...l].reverse().map((s) => s.undo())), redo: () => Promise.all(l.map((s) => s.redo())) })
+}
 export function did(s: Step) {
+  if (batch) { batch.push(s); return }
   const l = past[past.length - 1], at = Date.now()
   future.length = 0
   if (s.key && l?.key === s.key && at - l.at < 900) { l.redo = s.redo; l.at = at; return }

@@ -3,6 +3,7 @@ import { memo, useRef, useState } from 'react'
 import { ChevronDown, EyeOff, MoreHorizontal, Plus } from 'lucide-react'
 import type { AggFn, Color, Prop, Row } from '../../../shared/types.ts'
 import { aggregate, type Group } from '../../../shared/engine.ts'
+import { asOne } from '../store.ts'
 import { L } from '../i18n.ts'
 import { cx, drag, Ib, menu, touch, type Item } from '../ui.tsx'
 import { addOpt, setProp, useNow, type Vw } from './core.tsx'
@@ -12,7 +13,7 @@ import { aggName } from './types.tsx'
 
 export const Card = memo(function Card({ x, r, props, tint, onDown }: { x: { current: Vw }; r: Row; props: Prop[]; tint?: Color; onDown?: (e: React.PointerEvent, r: Row) => void; look: string }) {
   const v = x.current
-  return <div className={cx('card', tint && 'c-' + tint + ' tinted')} data-r={r.id} role="button" tabIndex={0} onPointerDown={(e) => { if (!touch && !(e.target as Element).closest('a,button,.cp')) onDown?.(e, r) }} onClick={(e) => x.current.open(r.id, e)} onAuxClick={(e) => e.button === 1 && x.current.open(r.id, e)} onContextMenu={(e) => { if (touch) return; e.preventDefault(); rowMenu({ x: e.clientX, y: e.clientY }, x.current, [r.id]) }} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) x.current.open(r.id, e) }}>
+  return <div className={cx('card', tint && 'c-' + tint + ' tinted')} data-r={r.id} role="button" tabIndex={0} onPointerDown={(e) => { if (!touch && !(e.target as Element).closest('a,button')) onDown?.(e, r) }} onClick={(e) => x.current.open(r.id, e)} onAuxClick={(e) => e.button === 1 && x.current.open(r.id, e)} onContextMenu={(e) => { if (touch) return; e.preventDefault(); rowMenu({ x: e.clientX, y: e.clientY }, x.current, [r.id]) }} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) x.current.open(r.id, e) }}>
     <CardCover x={v} r={r} /><div className="card-b"><RowTitle r={r} /><CardProps props={props} r={r} db={v.db} may={v.may} wrap={v.cfg.wrap === true} /></div><CardTools x={v} r={r} /></div>
 })
 export const lookKey = (x: Vw) => JSON.stringify([x.cfg.cover, x.cfg.wrap, x.may])
@@ -28,7 +29,7 @@ export function Board({ x }: { x: Vw }) {
   const look = lookKey(x), size = x.cfg.cover?.size || 'm', step = x.cfg.limit || 50
   const start = (e: React.PointerEvent, r: Row) => { const z = (e.currentTarget as Element).closest('[data-g]') as HTMLElement; dragRows(e, now.current, [r.id], { root: root.current!, sel: '.card', done: (s) => dropInto(now.current, s.ids, s, [[now.current.cfg.group, s.group, z.dataset.g], [sub, s.sub, z.dataset.s]]) }) }
   const add = (k: string, sk: string | undefined, top: boolean, first?: string) => now.current.add({ props: propsFor(x, [[g, k], [sub, sk]]), ...(top && first ? { before: first } : {}), open: true })
-  const moveCol = (e: React.PointerEvent, key: string) => dragColumn(e, root.current!, key, (to, after) => { const o = cols.map((q) => q.key).filter((q) => q !== key); o.splice(o.indexOf(to) + (after ? 1 : 0), 0, key); if (['select', 'multi', 'status'].includes(p.type) && x.mayDb && (g.sort || 'manual') === 'manual' && !g.order?.length) { const at = (id: string) => { const i = o.indexOf(id); return i < 0 ? 999 : i }; setProp(x.db, p.id, { opts: [...p.opts!].sort((a, b) => at(a.id) - at(b.id)) }) } x.set({ group: { ...g, sort: 'manual', order: [...o, ...hid.map((q) => q.key)] } }) })
+  const moveCol = (e: React.PointerEvent, key: string) => dragColumn(e, root.current!, key, (to, after) => { const o = cols.map((q) => q.key).filter((q) => q !== key); o.splice(o.indexOf(to) + (after ? 1 : 0), 0, key); asOne(() => { if (['select', 'multi', 'status'].includes(p.type) && x.mayDb && (g.sort || 'manual') === 'manual' && !g.order?.length) { const at = (id: string) => { const i = o.indexOf(id); return i < 0 ? 999 : i }; setProp(x.db, p.id, { opts: [...p.opts!].sort((a, b) => at(a.id) - at(b.id)) }) } x.set({ group: { ...g, sort: 'manual', order: [...o, ...hid.map((q) => q.key)] } }) }) })
   const calc = x.cfg.groupCalc
   const head = (c: Group) => <div className={cx('bh', 'c-' + groupColor(c))} data-col={c.key} key={c.key}>
     <div className="bh-n" onPointerDown={(e) => x.mayView && !touch && moveCol(e, c.key)}><GroupName g={c} tag={document.documentElement.dataset.look === 'classic'} /></div>

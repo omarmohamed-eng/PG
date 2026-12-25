@@ -3,7 +3,7 @@ import { memo, type CSSProperties, type ReactNode } from 'react'
 import { ArrowUpRight, ChevronRight, Copy, CornerUpRight, EyeOff, Link2, Maximize2, MoreHorizontal, PanelRight, PanelTop, PencilLine, Plus, Settings2, SmilePlus, Star, StarOff, Trash2 } from 'lucide-react'
 import { COLORS, type Color, type GroupBy, type Prop, type Row } from '../../../shared/types.ts'
 import { groupRows, isBlank, leafOk, leafReady, optOf, valueForGroup, type Env, type Group } from '../../../shared/engine.ts'
-import { S, toast, UNTITLED } from '../store.ts'
+import { asOne, S, toast, UNTITLED } from '../store.ts'
 import { look } from '../look.ts'
 import { errText, L } from '../i18n.ts'
 import { copyLink, movePop, star } from '../actions.tsx'
@@ -39,15 +39,16 @@ export const canMoveIn = (x: Pick<Vw, 'props' | 'd'>, g?: GroupBy) => { const p 
 export async function dropInto(x: Vw, ids: string[], to: { before?: string; after?: string }, groups: [GroupBy | undefined, string | undefined, string | undefined][]) {
   // A group that stands for a value nobody may change here takes no new cards.
   if (groups.some(([g, k, from]) => g && k !== undefined && k !== from && x.d.db.fixed?.includes(g.p))) { toast(errText('fixed_column'), { bad: true }); return }
+  let hand = false
   if (x.sorted && (to.before || to.after)) {
     const only = groups.every(([g, k, from]) => !g || k === from)
-    if (only) { if (!(await ask({ title: L('العرض ده مترتب تلقائي', 'This view is sorted'), text: L('عشان ترتب الصفوف بإيدك، نشيل الترتيب؟', 'Remove sorting so you can arrange rows by hand?'), yes: L('شيل الترتيب', 'Remove sorting') }))) return; x.set({ sorts: undefined }) } else to = {}
+    if (only) { if (!(await ask({ title: L('العرض ده مترتب تلقائي', 'This view is sorted'), text: L('عشان ترتب الصفوف بإيدك، نشيل الترتيب؟', 'Remove sorting so you can arrange rows by hand?'), yes: L('شيل الترتيب', 'Remove sorting') }))) return; hand = true } else to = {}
   }
-  moveRows(x.db, ids, to, (r) => {
+  asOne(() => { if (hand) x.set({ sorts: undefined }); moveRows(x.db, ids, to, (r) => {
     const o: Record<string, any> = {}
     for (const [g, k, from] of groups) { const p = g && x.props.find((q) => q.id === g.p); if (!p || k === undefined || k === from || !canMoveIn(x, g)) continue; o[p.id] = k === '' && ['multi', 'person', 'relation'].includes(p.type) ? ((r.props[p.id] as string[]) || []).filter((q) => q !== from) : valueForGroup(p, g!, k, r.props[p.id], from) }
     return o
-  })
+  }) })
 }
 /** What can be done with a whole group. */
 export function groupMenu(a: Anchor, x: Vw, k: 'group' | 'sub', g: Group, more: Item[] = []) {

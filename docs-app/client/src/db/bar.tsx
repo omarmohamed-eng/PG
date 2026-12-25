@@ -13,6 +13,8 @@ import { FilterBar, filterMenu, hasRules, sortMenu } from './filter.tsx'
 import { newView, pickView, ViewIcon, viewName, viewPop } from './settings.tsx'
 import { SyncMark } from '../feedkinds.tsx'
 
+/** A view's settings open beside their own button, so the start of the view stays in sight. */
+const setsAt = (v: View, el: Anchor): Anchor => { const near = el instanceof Element ? el.closest('.dbar') : null, b = (near || document).querySelector<HTMLElement>('[data-vset]'); return b?.offsetParent && (near || b.dataset.vset === v.id) ? b : el }
 /** The views as tabs. The ones that do not fit go into a list at the end. */
 export function Tabs({ x, views, pick }: { x: Vw; views: View[]; pick: (id: string) => void }) {
   const box = useRef<HTMLDivElement>(null)
@@ -34,7 +36,7 @@ export function Tabs({ x, views, pick }: { x: Vw; views: View[]; pick: (id: stri
     return () => o.disconnect()
   }, [views.map((v) => v.id + v.name + v.type).join(), x.v.id, small])
   const items = (v: View, el: Anchor): Item[] => [
-    ...(x.mayView ? [{ text: L('غيّر الاسم', 'Rename'), icon: <PencilLine />, f: async () => { const t = await askText({ title: L('اسم العرض', 'View name'), value: v.name, place: viewName({ type: v.type, name: '' }) }); if (t !== null) tryIt(call('view.set', { id: v.id, name: t.trim() })).then((n) => n && putView(n)) } }, { text: L('إعدادات العرض', 'Edit view'), icon: <SlidersHorizontal />, f: () => { pick(v.id); setTimeout(() => viewPop(el, { ...x, v }), 60) } }] as Item[] : []),
+    ...(x.mayView ? [{ text: L('غيّر الاسم', 'Rename'), icon: <PencilLine />, f: async () => { const t = await askText({ title: L('اسم العرض', 'View name'), value: v.name, place: viewName({ type: v.type, name: '' }) }); if (t !== null) tryIt(call('view.set', { id: v.id, name: t.trim() })).then((n) => n && putView(n)) } }, { text: L('إعدادات العرض', 'Edit view'), icon: <SlidersHorizontal />, f: () => { pick(v.id); setTimeout(() => viewPop(setsAt(v, el), { ...x, v }), 60) } }] as Item[] : []),
     { text: L('انسخ لينك العرض', 'Copy link to view'), icon: <Link2 />, f: () => { copyLink(x.owner === x.db ? x.db : x.page, x.owner === x.db ? { view: v.id } : { block: x.owner }) } },
     ...(x.mayView ? [{ text: L('كرر العرض', 'Duplicate view'), icon: <Copy />, f: async () => { const n = await tryIt(call('view.dup', { id: v.id })); if (n) { putView(n); pick(n.id) } } }, ...(views.length > 1 ? [{ text: L('امسح العرض', 'Delete view'), icon: <Trash2 />, danger: true, f: () => { dropView(v) } }] : [])] as Item[] : []),
   ]
@@ -46,7 +48,7 @@ export function Tabs({ x, views, pick }: { x: Vw; views: View[]; pick: (id: stri
     const rt = getComputedStyle(root).direction === 'rtl'
     drag(e, (_x, _y, ev) => { clear(); to = ''; const q = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.vt') as HTMLElement | null; if (!q || !root.contains(q) || q.dataset.v === v.id) return; const b = q.getBoundingClientRect(); after = ev.clientX > b.left + b.width / 2 !== rt; to = q.dataset.v!; q.classList.add(after ? 'da1' : 'db1') }, (ok) => { clear(); if (ok && to) { const l = views.filter((q) => q.id !== v.id); l.splice(l.findIndex((q) => q.id === to) + (after ? 1 : 0), 0, v); S.views.set(x.owner, l); putView(v); tryIt(call('view.set', { id: v.id, ...(after ? { after: to } : { before: to }) })) } }, 6)
   }
-  const add = (el: Anchor) => newView(el, { owner: x.owner, db: x.db, page: x.page, done: (v) => { pick(v.id); setTimeout(() => { const t = document.querySelector(`.vt[data-v="${v.id}"]`); if (t && !['form', 'dashboard'].includes(v.type)) viewPop(t, { ...x, v }) }, 120) } })
+  const add = (el: Anchor) => newView(el, { owner: x.owner, db: x.db, page: x.page, done: (v) => { pick(v.id); setTimeout(() => { const t = document.querySelector(`.vt[data-v="${v.id}"]`); if (t && !['form', 'dashboard'].includes(v.type)) viewPop(setsAt(v, t), { ...x, v }) }, 120) } })
   // A phone has room for one tab, so the open view is a button that lists the others.
   if (small) return <div className="vtabs"><button className="vt on" onClick={(e) => { const el = e.currentTarget; menu(el, [...views.map((v): Item => ({ id: v.id, text: viewName(v), icon: <ViewIcon v={v} />, on: v.id === x.v.id, f: () => pick(v.id) })), ...(x.mayView ? [{ sep: true } as Item, { text: L('ضيف عرض', 'Add a view'), icon: <Plus />, f: () => add(el) } as Item, { text: L('العرض المفتوح', 'This view'), icon: <MoreHorizontal />, sub: () => <MenuOf items={items(x.v, el)} />, subW: 220 } as Item] : [])], { w: 250, search: views.length > 10 }) }}><ViewIcon v={x.v} /><span className="ell" dir="auto">{viewName(x.v)}</span>{views.length > 1 && <ChevronDown size={14} />}</button></div>
   return <div className="vtabs"><div className="vtabs-in" ref={box}>{views.map((v) => <button key={v.id} data-v={v.id} className={cx('vt', v.id === x.v.id && 'on')} aria-current={v.id === x.v.id} onPointerDown={(e) => move(e, v)} onClick={(e) => (v.id === x.v.id && !touch && x.mayView ? menu(e.currentTarget, items(v, e.currentTarget), { w: 220 }) : pick(v.id))} onContextMenu={(e) => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, items(v, e.currentTarget), { w: 220 }) }}><ViewIcon v={v} s={17} /><span className="ell" dir="auto">{viewName(v)}</span></button>)}</div>
@@ -86,7 +88,7 @@ export function Bar({ x, views, pick, q, setQ, bare }: { x: Vw; views: View[]; p
       {!['chart', 'dashboard'].includes(v.type) && <Ib tip={L('ترتيب', 'Sort')} className={cx(!!cfg.sorts?.length && 'lit')} onClick={(e: any) => { setChips(true); sortMenu(e.currentTarget, x) }}><ArrowUpDown size={17} /></Ib>}</>}
       {x.mayDb && <Ib tip={L('الأتمتة', 'Automations')} className="hide-s" onClick={() => import('./auto.tsx').then((m) => m.autoWin(x.db))}><Zap size={17} /></Ib>}
       {!plain && (find || q ? <span className="dfind"><Search size={15} /><input autoFocus dir="auto" value={q} placeholder={L('ابحث هنا', 'Search here')} onChange={(e) => setQ(e.target.value)} onBlur={() => !q && setFind(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setQ(''); setFind(false) } }} /><button className="ib s" aria-label={L('امسح البحث', 'Clear search')} onClick={() => { setQ(''); setFind(false) }}><X size={14} /></button></span> : <Ib tip={L('ابحث في الجدول', 'Search')} onClick={() => setFind(true)}><Search size={17} /></Ib>)}
-      <Ib tip={L('إعدادات العرض', 'View settings')} onClick={(e: any) => viewPop(e.currentTarget, x)}><SlidersHorizontal size={17} /></Ib>
+      <Ib tip={L('إعدادات العرض', 'View settings')} data-vset={v.id} onClick={(e: any) => viewPop(e.currentTarget, x)}><SlidersHorizontal size={17} /></Ib>
       <NewButton x={x} /></div></div>
     {!plain && !bare && (unsaved(v) || (rules && chips)) && <FilterBar x={x} />}</>
 }

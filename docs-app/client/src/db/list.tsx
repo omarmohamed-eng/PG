@@ -20,7 +20,7 @@ interface LRowP { x: { current: Vw }; l: Line; r: Row; open: boolean; kids: numb
 const LRow = memo(function LRow({ x, r, open, kids, depth, props, nest, tint, down, flip }: LRowP) {
   const v = x.current
   return <div className={cx('lrow', tint && 'c-' + tint + ' tinted')} data-r={r.id} role="button" tabIndex={0} style={depth ? { marginInlineStart: depth * 26 } : undefined}
-    onPointerDown={(e) => { if (!touch && !(e.target as Element).closest('a,button,.cp')) down(e, r) }} onClick={(e) => x.current.open(r.id, e)} onAuxClick={(e) => e.button === 1 && x.current.open(r.id, e)}
+    onPointerDown={(e) => { if (!touch && !(e.target as Element).closest('a,button')) down(e, r) }} onClick={(e) => x.current.open(r.id, e)} onAuxClick={(e) => e.button === 1 && x.current.open(r.id, e)}
     onContextMenu={(e) => { if (touch) return; e.preventDefault(); rowMenu({ x: e.clientX, y: e.clientY }, x.current, [r.id]) }} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) x.current.open(r.id, e) }}>
     {nest && (kids ? <button className={cx('ib s tgl', open && 'open')} aria-expanded={open} aria-label={L('المهام الفرعية', 'Sub-items')} onClick={(e) => { e.stopPropagation(); flip(r.id) }}><ChevronRight size={15} /></button> : <i className="lgap" />)}
     <RowTitle r={r} />{!!kids && <small className="dim num">{kids}</small>}

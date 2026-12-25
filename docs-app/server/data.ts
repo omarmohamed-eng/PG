@@ -26,6 +26,7 @@ onNewDb((p, a) => {
   const given: Prop[] | null = Array.isArray(a.props) ? a.props : null
   const props = given ? given.map(({ sync: _s, ...x }) => ({ ...x, id: x.id || (x.type === 'title' ? 'title' : newId(6)) }) as Prop) : [propNew('title', ar ? 'الاسم' : 'Name'), propNew('multi', ar ? 'وسوم' : 'Tags', { opts: [] })]
   if (!props.some((x) => x.type === 'title')) props.unshift(propNew('title', ar ? 'الاسم' : 'Name'))
+  for (const x of props) if (x.type === 'status' && !x.opts?.length) x.opts = statusOpts(ar)
   saveDb({ id: p.id, props, settings: { inline: !!a.inline, ...(a.settings || {}), sync: undefined }, next: 1 })
   const list = Array.isArray(a.views) && a.views.length ? a.views : [{ type: a.view || 'table' }]
   let pos: string | null = null
@@ -347,6 +348,7 @@ def({
     let stale = false
     if (patch.name !== undefined) { patch.name = String(patch.name).trim().slice(0, 200) || x.name; if (d.props.some((q) => q.id !== x.id && q.name === patch.name)) return bad('same_name') }
     const next: Prop = { ...x, ...patch, id: x.id, type: x.type }
+    for (const k in patch) if ((patch as any)[k] === null) delete (next as any)[k]
     if (a.patch.type && a.patch.type !== x.type) {
       const type = oneOf(a.patch.type as PropType, PROP_TYPES)
       if (x.type === 'title' || type === 'title') return bad('bad_value')

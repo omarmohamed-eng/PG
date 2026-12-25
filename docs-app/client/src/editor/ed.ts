@@ -292,6 +292,8 @@ export class Ed {
   }
 
   /* ----- keyboard ----- */
+  /** Escape lets go of the chosen blocks. In a page opened over another it leaves the text too, and that closes the page. */
+  private letGo() { this.pick(null); if (!this.view.dom.closest('.in-peek')) return true; this.view.dom.blur(); return false }
   private key(e: KeyboardEvent): boolean {
     if (!e.isComposing && this.keyer?.(e)) return true
     if (hooks.key?.(this, e)) return true
@@ -313,11 +315,11 @@ export class Ed {
       if (o[i]) this.el(o[i].node.attrs.id)?.scrollIntoView({ block: 'nearest' })
       return true
     }
-    if (!this.o.edit) { if (e.key === 'ArrowUp') return go(-1); if (e.key === 'ArrowDown') return go(1); if (e.key === 'Escape') { this.pick(null); return true } return false }
+    if (!this.o.edit) { if (e.key === 'ArrowUp') return go(-1); if (e.key === 'ArrowDown') return go(1); if (e.key === 'Escape') return this.letGo(); return false }
     if (mod && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { this.edit((tr) => { const ok = swap(tr, ids, e.key === 'ArrowUp'); if (ok) pickBlocks(tr, ids); return ok }); return true }
     if (e.key === 'ArrowUp' && !mod) return go(-1)
     if (e.key === 'ArrowDown' && !mod) return go(1)
-    if (e.key === 'Escape') { this.pick(null); return true }
+    if (e.key === 'Escape') return this.letGo()
     if (e.key === 'Backspace' || e.key === 'Delete') { this.remove(ids); return true }
     if (e.key === 'Tab') { this.edit((tr) => { const ok = (e.shiftKey ? outdent : indent)(tr, ids); if (ok) pickBlocks(tr, ids); return ok }); return true }
     if (e.key === 'Enter' && !mod) { const f = find(st.doc, ids[ids.length - 1]); if (f) { if (isText(f.node) || f.node.type.name === 'pre') this.edit((tr) => { caretIn(pickBlocks(tr, null), f.node.attrs.id) }); else { const n = newBlk(); this.edit((tr) => { tr.insert(f.pos + f.node.nodeSize, n); caretIn(pickBlocks(tr, null), n.attrs.id) }) } } return true }
