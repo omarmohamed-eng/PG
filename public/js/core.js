@@ -93,7 +93,7 @@ function toast(msg, err) {
 const fail = (e) => toast(e.message, true);
 function formData(form) {
   const o = {};
-  for (const el of form.elements) if (el.name) o[el.name] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value.trim();
+  for (const el of form.elements) if (el.name && !(el.type === 'radio' && !el.checked)) o[el.name] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value.trim();
   return o;
 }
 /* The clinic's country: phone code, local phone shape, time zone and currency. */
