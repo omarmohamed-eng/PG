@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">دربك</string>
+    <string name="title_activity_main">دربك</string>
+    <string name="package_name">co.digitell.darbak</string>
+    <string name="custom_url_scheme">co.digitell.darbak</string>
+</resources>
