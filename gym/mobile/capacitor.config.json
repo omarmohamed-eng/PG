@@ -1,0 +1,17 @@
+{
+  "appId": "co.digitell.gym",
+  "appName": "صالتي",
+  "webDir": "www",
+  "server": {
+    "url": "https://gym.45-87-80-62.sslip.io",
+    "cleartext": false,
+    "androidScheme": "https"
+  },
+  "backgroundColor": "#0c0e0d",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 1500, "launchAutoHide": true, "backgroundColor": "#0c0e0d", "showSpinner": false, "androidScaleType": "CENTER_CROP" },
+    "StatusBar": { "style": "DARK", "backgroundColor": "#0c0e0d", "overlaysWebView": false },
+    "LocalNotifications": { "iconColor": "#ff5a1f" }
+  }
+}
