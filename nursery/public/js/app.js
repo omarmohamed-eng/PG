@@ -1,7 +1,7 @@
 // الدخول والتنقل. آخر ملف يتحمل
 let PUB = {};
 const APP = 'براعم';
-const authPage = (body) => h`<div class="auth"><div class="ph"><h1>الحضانة كلها في مكان واحد</h1><p>المصاريف واضحة، ويوم الطفل عند أهله لحظة بلحظة، وألعاب بتعلمه بجد.</p></div><div class="bx"><div class="row sp" style="margin-bottom:22px"><div class="brand">${ic('flower-2')}${APP}</div><button class="btn s" data-act="lang">${ic('languages')}<span>${raw(LANG === 'ar' ? 'English' : 'العربية')}</span></button></div>${body}</div></div>`;
+const authPage = (body) => h`<div class="auth"><div class="ph"><h1>الحضانة كلها في مكان واحد</h1><p>المصاريف واضحة، ويوم الطفل عند أهله لحظة بلحظة، وألعاب بتعلمه بجد.</p></div><div class="bx"><div class="row sp" style="margin-bottom:22px"><div class="brand">${ic('flower-2')}${APP}</div><button class="btn s" data-act="lang">${ic('languages')}<span translate="no">${raw(LANG === 'ar' ? 'English' : 'العربية')}</span></button></div>${body}</div></div>`;
 const landSeg = () => h`<div class="seg" role="group" aria-label="البلد">${PUB.countries.map((c) => h`<button type="button" data-act="land" data-c="${c.code}" class="${c.code === LAND ? 'on' : ''}" aria-pressed="${c.code === LAND}">${c.name}</button>`)}</div>`;
 const apk = () => PUB.apk && !window.Capacitor && h`<a class="btn mt" href="/download/nursery.apk" download>${ic('smartphone')}تنزيل تطبيق أندرويد</a>`;
 function login(pickN) {
@@ -43,7 +43,7 @@ const home = () => navAll()[0][0];
 function shell() {
   document.documentElement.dataset.c = ME.nursery.color; const link = ([k, i, l]) => h`<a href="#/${k}" data-nav="${k}">${ic(i)}<span>${l}</span></a>`;
   paint($('#app'), h`<div class="shell"><aside class="side"><div class="brand ${ME.nursery.logo ? 'long' : ''}">${ME.nursery.logo ? h`<img src="/api/files/${ME.nursery.logo}" alt=""><span>${ME.nursery.name}</span>` : h`${ic('flower-2')}${APP}`}</div><nav>${navAll().map(link)}</nav><a class="me" href="#/more" data-nav="more">${av(ME)}<div class="f1"><b class="cut" style="display:block">${ME.name}</b><small class="sub">${RN[ME.role]}</small></div></a></aside>
-    <main class="main"><div class="bar-t"><span class="kidsw mut sm cut">${ME.nursery.name}</span>${ME.demo && h`<button class="btn s" data-act="logout">${ic('users')}<span>دور تاني</span></button>`}<button class="btn s" data-act="lang">${raw(LANG === 'ar' ? 'EN' : 'ع')}</button><a class="bell" href="#/notes" aria-label="الإشعارات">${ic('bell')}${ME.unread > 0 && h`<i class="cnt">${ME.unread}</i>`}</a></div><div id="view" class="stack"></div></main></div><nav class="tabs-b">${navTabs().map(([k, i, l]) => link([k, i, k === 'leads' ? 'التقديم' : l]))}<a href="#/more" data-nav="more">${ic('layout-grid')}<span>المزيد</span></a></nav>`);
+    <main class="main"><div class="bar-t"><span class="kidsw mut sm cut">${ME.nursery.name}</span>${ME.demo && h`<button class="btn s" data-act="logout">${ic('users')}<span>دور تاني</span></button>`}<button class="btn s" data-act="lang" translate="no">${raw(LANG === 'ar' ? 'EN' : 'ع')}</button><a class="bell" href="#/notes" aria-label="الإشعارات">${ic('bell')}${ME.unread > 0 && h`<i class="cnt">${ME.unread}</i>`}</a></div><div id="view" class="stack"></div></main></div><nav class="tabs-b">${navTabs().map(([k, i, l]) => link([k, i, k === 'leads' ? 'التقديم' : l]))}<a href="#/more" data-nav="more">${ic('layout-grid')}<span>المزيد</span></a></nav>`);
 }
 let seq = 0, leave = null, timer = null;
 async function route(soft) {

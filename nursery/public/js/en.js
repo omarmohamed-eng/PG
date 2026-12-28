@@ -6,10 +6,24 @@ window.readDict = (text, map, rules) => {
   for (const line of text.split('\n')) {
     const i = line.indexOf('|'); if (i < 1) continue; const k = line.slice(0, i).trim(), v = line.slice(i + 1).trim();
     if (!k.includes('{}')) { map[k] = v; continue; }
-    const re = new RegExp(`^${k.split('{}').map((p) => p.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/#/g, '\\d[\\d,.]*')).join('(.+?)')}$`);
-    list.push([k.replace(/\{\}/g, '').length, [re, (t, ...a) => { let n = 0; return v.replace(/\{(\d?)\}/g, (_, d) => t(a[d ? d - 1 : n++] ?? '')); }]]);
+    // {} أي نص، و# رقم بس. الجملة اللي فيها سؤال ما بتاكلش سؤال تاني معاها
+    const any = k.includes('؟') ? '([^؟]+?)' : '(.+?)', kinds = k.match(/\{\}|#/g), re = new RegExp(`^${k.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\}|#/g, (m) => (m === '#' ? '(\\d[\\d,.]*)' : any))}$`);
+    list.push([k.replace(/\{\}/g, '').length, [re, (t, ...a) => { const w = a.filter((_, x) => kinds[x] === '{}'), d = a.filter((_, x) => kinds[x] === '#'); let n = 0, m = 0; return v.replace(/\{(\d?)\}|#/g, (x, o) => (x === '#' ? d[m++] ?? '' : t(w[o ? o - 1 : n++] ?? ''))); }]]);
   }
   rules.push(...list.sort((a, b) => b[0] - a[0]).map((x) => x[1])); // الأطول أدق
+};
+// بيترجم جملة: الجملة كلها، وبعدها أجزائها حوالين ·، وبعدها القوالب، وبعدها الفواصل
+window.sayWith = (text, en) => {
+  const map = en ? window.EN : window.SA, rules = en ? window.EN_RULES : window.SA_RULES, ar = /[\u0600-\u06FF]/, s = text.trim(), put = (v) => text.replace(s, () => v), t = (x) => (ar.test(x) ? window.sayWith(x, en) : x);
+  // الجزء اللي يفضل عربي (اسم أو فصل) يتعزل اتجاهه جوه الجملة الإنجليزي
+  const parts = (sep, to) => put(s.split(sep).map(t).map((p) => (en && ar.test(p) ? `\u2068${p}\u2069` : p)).join(to));
+  if (map[s]) return put(map[s]);
+  if (s.includes(' · ')) return parts(' · ', ' · ');
+  const nums = [], k = s.replace(/\d[\d,.]*/g, (m) => { nums.push(m); return '#'; });
+  if (map[k]) return put(map[k].replace(/#/g, () => nums.shift() ?? ''));
+  for (const [re, f] of rules) { const m = re.exec(s); if (m) return put(f(t, ...m.slice(1))); }
+  for (const [sep, to] of [[' ← ', ' → '], ['. ', '. '], [': ', ': '], ['، ', ', ']]) if (s.includes(sep)) return parts(sep, en ? to : sep);
+  window.MISS?.add(k); return text;
 };
 readDict(`
 مفيش نت دلوقتي|No internet right now
@@ -666,7 +680,7 @@ readDict(`
 # أكدوا، و# لسه|# confirmed, # to go
 # إعجاب|# likes
 الاشتراك {}|Price {}
-{} و{} كمان|{} and {} more
+{} و# كمان|{} and # more
 لسه ما ردوش: {}|No answer yet: {}
 # موافق|# yes
 # معتذر|# no
@@ -1198,13 +1212,13 @@ readDict(`
 # طفل ومدرسة واحدة|# children and one teacher
 حساسية من أكل النهارده: {}|Allergic to today's food: {}
 حد جديد هيستلم {}|A new person will pick up {}
-# أشخاص جداد للاستلام|# new pickup people
-# تحويل محتاج تأكيد|# transfers to confirm
-# طفل متأخر في المصاريف|# children with late fees
-# نشاط مستني موافقتك|# activities waiting for you
-# طلب دوا مستني|# medicine requests waiting
-# طلب تقديم ميعاده النهارده|# applications to follow up today
-# طلب حذف حساب|# account deletion requests
+# أشخاص جداد للاستلام|New pickup people: #
+# تحويل محتاج تأكيد|Transfers to confirm: #
+# طفل متأخر في المصاريف|Children with late fees: #
+# نشاط مستني موافقتك|Activities waiting for you: #
+# طلب دوا مستني|Medicine requests waiting: #
+# طلب تقديم ميعاده النهارده|Applications to follow up today: #
+# طلب حذف حساب|Account deletion requests: #
 اختار المجال|Choose the area
 اكتب المهارة|Enter the skill
 مهارة جديدة اتعلمها|Learned a new skill
@@ -1313,16 +1327,20 @@ readDict(`
 لعبته اتكسرت|Their toy broke
 صاحبه سافر|Their friend went away
 حد خد لعبته من غير ما يستأذن|Someone took their toy without asking
-# سنة و# شهور|# year and # months
-سنة و# شهور|1 year and # months
-سنة و# شهر|1 year and # months
-سنة وشهر|1 year and 1 month
-سنة وشهرين|1 year and 2 months
-سنتين و# شهور|2 years and # months
-سنتين و# شهر|2 years and # months
-سنتين وشهر|2 years and 1 month
-سنتين وشهرين|2 years and 2 months
+# سنين و# شهور|# years, # months
+# سنين و# شهر|# years, # months
+# سنين وشهر|# years, 1 month
+# سنين وشهرين|# years, 2 months
+سنة و# شهور|1 year, # months
+سنة و# شهر|1 year, # months
+سنة وشهر|1 year, 1 month
+سنة وشهرين|1 year, 2 months
+سنتين و# شهور|2 years, # months
+سنتين و# شهر|2 years, # months
+سنتين وشهر|2 years, 1 month
+سنتين وشهرين|2 years, 2 months
 في {}|in {}
+# و#|# and #
 {}، منهم|{}, of which
 من شهور فاتت|from past months
 # مطالبة، والمتوقع|# fees, expected

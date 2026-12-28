@@ -16,18 +16,7 @@ let LAND = localStorage.getItem('country') === 'SA' ? 'SA' : 'EG';
 const setLand = (c) => { LAND = c; localStorage.setItem('country', c); };
 const plain = () => LANG === 'ar' && LAND !== 'SA';
 const AR = /[\u0600-\u06FF]/;
-function tr(text) {
-  if (plain() || !AR.test(text)) return text;
-  const en = LANG === 'en', map = en ? EN : SA, rules = en ? EN_RULES : SA_RULES, s = text.trim(), put = (v) => text.replace(s, () => v);
-  if (map[s]) return put(map[s]);
-  const nums = []; const k = s.replace(/\d[\d,.]*/g, (m) => { nums.push(m); return '#'; });
-  if (map[k]) return put(map[k].replace(/#/g, () => nums.shift() ?? ''));
-  for (const [re, f] of rules) { const m = re.exec(s); if (m) return put(f(tr, ...m.slice(1))); }
-  // الجزء اللي يفضل عربي (اسم أو فصل) يتعزل اتجاهه جوه الجملة الإنجليزي
-  for (const sep of [' · ', ' ← ', '. ', ': ', '، ']) if (s.includes(sep)) return s.split(sep).map(tr).map((p) => (en && AR.test(p) ? `\u2068${p}\u2069` : p)).join(!en ? sep : sep === ' ← ' ? ' → ' : sep === '، ' ? ', ' : sep);
-  if (window.MISS) MISS.add(k);
-  return text;
-}
+const tr = (text) => (plain() || !AR.test(text) ? text : sayWith(text, LANG === 'en'));
 function localize(el) {
   if (plain()) return;
   const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
