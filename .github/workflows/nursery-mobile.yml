@@ -76,32 +76,3 @@ jobs:
         run: |
           gh release view nursery-android >/dev/null 2>&1 || gh release create nursery-android --target "$GITHUB_SHA" --prerelease --title "Nursery Android app" --notes "Latest Android test build of the nursery app. It opens https://nursery.digi-tell.co."
           gh release upload nursery-android nursery.apk --clobber
-  ios:
-    runs-on: macos-15
-    concurrency:
-      group: nursery-ios-${{ github.ref }}
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: nursery/mobile
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci --no-audit --no-fund && (cd .. && npm ci --no-audit --no-fund)
-      # Capacitor 8 محتاج Xcode 26
-      - run: |
-          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
-          npx cap sync ios && xcodebuild -version && xcrun simctl list runtimes
-      - name: Build
-        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
-      - name: Run it on an iPhone
-        run: bash test/ios.sh
-      - run: bash test/shots-to-log.sh
-        if: always()
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: nursery-ios-shots
-          path: nursery/mobile/shots

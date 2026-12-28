@@ -1,0 +1,39 @@
+name: Nursery iPhone app
+on:
+  push:
+    branches: [claude/project-thread-fczfqi]
+    paths: ['nursery/mobile/**', '.github/workflows/nursery-ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nursery-ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ios:
+    runs-on: macos-15-intel # أجهزة arm64 المجانية ساعات بتبقى زحمة ومحدش بيستلم الشغل
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: nursery/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund && (cd .. && npm ci --no-audit --no-fund)
+      # Capacitor 8 محتاج Xcode 26
+      - run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          npx cap sync ios && xcodebuild -version && xcrun simctl list runtimes
+      - name: Build
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Run it on an iPhone
+        run: bash test/ios.sh
+      - run: bash test/shots-to-log.sh
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nursery-ios-shots
+          path: nursery/mobile/shots

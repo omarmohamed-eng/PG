@@ -12,7 +12,7 @@
 في مكانين لازم يبقوا زي بعض: `server.url` في `capacitor.config.json`، والرابط في `www/index.html` و`www/offline.html`.
 
 ## البناء
-GitHub Actions (`.github/workflows/nursery-mobile.yml`) مع كل تعديل هنا:
+GitHub Actions (`.github/workflows/nursery-mobile.yml و nursery-ios.yml`) مع كل تعديل هنا:
 1. بيبني ملف أندرويد، وبيشغل التطبيق على موبايل أندرويد وهمي قدام سيرفر تجربة (`test/android.mjs`)، وبعدها يرفع الملف في إصدار `nursery-android`.
 2. بيبني تطبيق آيفون ويشغله على iPhone وهمي (`test/ios.sh`).
 

@@ -14,10 +14,10 @@ import json, sys
 p, start = sys.argv[1:]; c = json.load(open(p)); c['server'].update(url='http://localhost:3112', cleartext=True); c['server']['appStartPath'] = start; json.dump(c, open(p, 'w'))
 PY
   xcrun simctl terminate "$UDID" co.digitell.nursery 2>/dev/null || true
-  xcrun simctl install "$UDID" "$APP"; xcrun simctl launch "$UDID" co.digitell.nursery; sleep "${3:-14}"
+  xcrun simctl install "$UDID" "$APP"; xcrun simctl launch "$UDID" co.digitell.nursery; sleep "${3:-25}"
   xcrun simctl io "$UDID" screenshot "shots/$1.png"
 }
-show 1-login "/" 30
+show 1-login "/" 60
 show 2-parent-day "/__as?role=parent&go=day"
 show 3-games "/__as?role=parent&go=play"
 show 4-teacher "/__as?role=teacher&go=room"
