@@ -1,0 +1,17 @@
+{
+  "name": "nursery-system",
+  "version": "0.1.0",
+  "private": true,
+  "description": "براعم: سيستم للحضانات يربط المديرة والمدرسة وولي الأمر والطفل، وفيه التحصيل والألعاب التعليمية",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "demo": "DEMO=1 node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=22.13" },
+  "dependencies": {
+    "express": "^4.21.2",
+    "web-push": "^3.6.7"
+  }
+}
