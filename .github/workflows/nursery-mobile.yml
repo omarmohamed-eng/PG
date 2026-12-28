@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: nursery-mobile-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   android:
     runs-on: ubuntu-latest
+    concurrency:
+      group: nursery-android-${{ github.ref }}
+      cancel-in-progress: true
     timeout-minutes: 45
     permissions:
       contents: write
@@ -48,7 +48,7 @@ jobs:
         run: |
           sed -i 's#https://nursery.digi-tell.co#http://10.0.2.2:3111#; s#"cleartext": false#"cleartext": true#' capacitor.config.json
           npx cap sync android && (cd android && ./gradlew assembleDebug --no-daemon -q) && cp android/app/build/outputs/apk/debug/app-debug.apk test.apk
-          (cd .. && npm ci --no-audit --no-fund) && npm i --no-save --no-audit --no-fund playwright && npx playwright install android
+          (cd .. && npm ci --no-audit --no-fund) && npm i --no-save --no-audit --no-fund playwright
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
@@ -62,7 +62,7 @@ jobs:
           disable-animations: true
           working-directory: nursery/mobile
           script: bash test/android.sh
-      - run: bash test/shots-to-log.sh
+      - run: command -v convert || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick > /dev/null); bash test/shots-to-log.sh
         if: always()
       - uses: actions/upload-artifact@v4
         if: always()
@@ -77,7 +77,9 @@ jobs:
           gh release view nursery-android >/dev/null 2>&1 || gh release create nursery-android --target "$GITHUB_SHA" --prerelease --title "Nursery Android app" --notes "Latest Android test build of the nursery app. It opens https://nursery.digi-tell.co."
           gh release upload nursery-android nursery.apk --clobber
   ios:
-    runs-on: macos-latest
+    runs-on: macos-15
+    concurrency:
+      group: nursery-ios-${{ github.ref }}
     timeout-minutes: 45
     defaults:
       run:
@@ -88,7 +90,10 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --no-audit --no-fund && (cd .. && npm ci --no-audit --no-fund)
-      - run: npx cap sync ios && xcodebuild -version
+      # Capacitor 8 محتاج Xcode 26
+      - run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          npx cap sync ios && xcodebuild -version && xcrun simctl list runtimes
       - name: Build
         run: xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
       - name: Run it on an iPhone

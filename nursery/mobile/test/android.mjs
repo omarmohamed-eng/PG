@@ -40,7 +40,13 @@ await page.evaluate((after) => window.Capacitor.Plugins.Phone.alerts({ on: false
 sh('input', 'keyevent', '3');
 await until('الإشعار يظهر', () => sh('dumpsys', 'notification', '--noredact').includes('بلاغ عن'));
 sh('cmd', 'statusbar', 'expand-notifications'); await wait(2500); await shot('8-notification');
-await phone.tap({ text: new RegExp('بلاغ عن') }).catch((e) => console.log('tap', e.message));
+await until('الإشعار يتداس', () => { // مكان الإشعار من شجرة الشاشة، والضغط باللمس زي المستخدم
+  sh('uiautomator', 'dump', '/sdcard/ui.xml');
+  const nodes = [...sh('cat', '/sdcard/ui.xml').matchAll(/<node [^>]*?text="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)];
+  const n = nodes.find((m) => m[1].replace(/&#(\d+);/g, (_, c) => String.fromCodePoint(+c)).includes('بلاغ عن'));
+  if (!n) { console.log('on screen:', nodes.map((m) => m[1]).filter(Boolean).join(' | ')); return false; }
+  const [x1, y1, x2, y2] = n.slice(2).map(Number); sh('input', 'tap', String((x1 + x2) >> 1), String((y1 + y2) >> 1)); return true;
+});
 await until('الإشعار يفتح يوم الطفل', () => page.evaluate(() => location.hash.startsWith('#/day/'))); await wait(2000); await shot('9-opened-from-notification');
 console.log('notification ok');
 
