@@ -47,6 +47,7 @@ jobs:
       - name: Build the test copy
         run: |
           sed -i 's#https://nursery.digi-tell.co#http://10.0.2.2:3111#; s#"cleartext": false#"cleartext": true#' capacitor.config.json
+          sed -i 's#https://nursery.digi-tell.co#http://10.0.2.2:3111#' www/*.html
           npx cap sync android && (cd android && ./gradlew assembleDebug --no-daemon -q) && cp android/app/build/outputs/apk/debug/app-debug.apk test.apk
           (cd .. && npm ci --no-audit --no-fund) && npm i --no-save --no-audit --no-fund playwright
       - run: |

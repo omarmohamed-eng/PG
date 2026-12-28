@@ -15,7 +15,14 @@ const shot = async (n) => { await wait(900); writeFileSync(`${OUT}/${n}.png`, aw
 sh('am', 'start', '-n', `${PKG}/.MainActivity`);
 const page = await (await phone.webView({ pkg: PKG })).page(); page.setDefaultTimeout(45000);
 const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-await page.waitForSelector('.roles button'); await shot('1-login');
+process.on('uncaughtException', async (e) => { // سبب الفشل: الشاشة وقتها، ومكان الصفحة، وأخطاءها
+  console.log('failed:', e.message, '\nurl', page.url(), '\nerrors', errors, '\ntext', await page.evaluate(() => document.body?.innerText.slice(0, 400)).catch((x) => x.message)); await shot('99-failed').catch(() => {});
+  console.log(sh('logcat', '-d', '-t', '4000').split('\n').filter((l) => /Capacitor|chromium|AndroidRuntime/.test(l)).slice(-60).join('\n')); process.exit(1);
+});
+for (let i = 0; i < 5; i++) { // الموبايل الوهمي ساعات بيبدأ قبل ما شبكته تشتغل: صفحة "مفيش اتصال" تظهر، وزرارها لازم يكمل
+  await page.waitForSelector('.roles button, #again'); if (!(await page.$('#again'))) break; console.log('offline page first'); await shot(`0-offline-${i}`); await page.click('#again').catch(() => {}); await wait(3000);
+}
+await page.waitForSelector('.roles button'); await wait(1500); await shot('1-login');
 
 const plugins = await page.evaluate(() => Object.keys(window.Capacitor.Plugins)); console.log('plugins', plugins.join(' '));
 for (const p of ['Phone', 'TextToSpeech', 'Haptics', 'StatusBar', 'LocalNotifications', 'App']) assert.ok(plugins.includes(p), p);
