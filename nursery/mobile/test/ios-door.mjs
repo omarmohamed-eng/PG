@@ -2,8 +2,11 @@
 import http from 'node:http';
 const UP = { host: '127.0.0.1', port: 3111 };
 const probe = `addEventListener('load', () => setTimeout(() => fetch('/__seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hash: location.hash, title: document.title, native: document.documentElement.className, plugins: Object.keys(window.Capacitor?.Plugins || {}), top: getComputedStyle(document.querySelector('.bar-t') || document.body).paddingTop, voices: speechSynthesis.getVoices().filter((v) => v.lang.startsWith('ar')).map((v) => v.lang) }) }), 4000));`;
+let next = null; // الدور والصفحة اللي التطبيق هيفتح عليهم المرة الجاية
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
+  if (u.pathname === '/__next') { next = u.search; return res.end('ok\n'); }
+  if (u.pathname === '/' && next) { const to = next; next = null; return res.writeHead(302, { Location: `/__as${to}`, 'Cache-Control': 'no-store' }).end(); }
   if (u.pathname === '/__probe.js') return res.setHeader('Content-Type', 'text/javascript').end(probe);
   if (u.pathname === '/__seen') { let b = ''; req.on('data', (c) => { b += c; }).on('end', () => { console.log('SEEN', b); res.end('{}'); }); return; }
   if (u.pathname === '/__as') return fetch(`http://127.0.0.1:3111/api/public`).then((r) => r.json()).then(async (d) => {

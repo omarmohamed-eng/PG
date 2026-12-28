@@ -2,7 +2,7 @@ name: Nursery iPhone app
 on:
   push:
     branches: [claude/project-thread-fczfqi]
-    paths: ['nursery/mobile/**', '.github/workflows/nursery-ios.yml']
+    paths: ['nursery/mobile/**', '!nursery/mobile/android/**', '!nursery/mobile/test/android*', '!nursery/mobile/README.md', '.github/workflows/nursery-ios.yml']
   workflow_dispatch:
 permissions:
   contents: read
