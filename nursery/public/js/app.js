@@ -32,7 +32,7 @@ const MENU = {
   accountant: [['fees', 'wallet', 'التحصيل'], ['expenses', 'banknote', 'المصروفات'], ['money', 'chart-column', 'التقرير'], ['events', 'calendar-heart', 'المناسبات']],
   reception: [['gate', 'shield-check', 'الاستلام'], ['kids', 'baby', 'الأطفال'], ['rooms', 'blocks', 'الفصول'], ['leads', 'user-plus', 'طلبات التقديم'], ['care', 'utensils', 'الأكل والصحة'], ['posts', 'camera', 'الأنشطة والصور'], ['events', 'calendar-heart', 'المناسبات']],
   teacher: [['room', 'sun', 'الفصل'], ['posts', 'camera', 'الصور'], ['chat', 'message-circle', 'الرسايل'], ['learn', 'clipboard-check', 'التقييم'], ['gate', 'shield-check', 'الاستلام'], ['kids', 'baby', 'الأطفال'], ['care', 'utensils', 'الأكل والصحة'], ['events', 'calendar-heart', 'المناسبات']],
-  parent: [['day', 'sun', 'يومه'], ['chat', 'message-circle', 'الرسايل'], ['pay', 'wallet', 'المصاريف'], ['play', 'puzzle', 'الألعاب'], ['grow', 'sparkles', 'التقدم والتقارير'], ['album', 'image', 'ألبوم الصور'], ['kid', 'shield-check', 'الاستلام وبياناته'], ['events', 'calendar-heart', 'المناسبات'], ['food', 'utensils', 'قايمة الأكل']],
+  parent: [['day', 'sun', 'النهارده'], ['chat', 'message-circle', 'الرسايل'], ['pay', 'wallet', 'المصاريف'], ['play', 'puzzle', 'الألعاب'], ['grow', 'sparkles', 'التقدم والتقارير'], ['album', 'image', 'ألبوم الصور'], ['kid', 'shield-check', 'الاستلام والبيانات'], ['events', 'calendar-heart', 'المناسبات'], ['food', 'utensils', 'قايمة الأكل']],
 };
 const OFF = { leads: 'leads', events: 'events', expenses: 'expenses', food: 'menu', reports: 'reports', play: 'games' };
 const EXTRA = { manager: ['room', 'child', 'money', 'report', 'notes', 'more'], accountant: ['notes', 'more'], reception: ['room', 'child', 'notes', 'more'], teacher: ['rooms', 'child', 'report', 'notes', 'more', 'day', 'pay', 'play', 'grow', 'kid', 'album'], parent: ['report', 'notes', 'more'] };
@@ -45,13 +45,13 @@ function shell() {
   paint($('#app'), h`<div class="shell"><aside class="side"><div class="brand ${ME.nursery.logo ? 'long' : ''}">${ME.nursery.logo ? h`<img src="/api/files/${ME.nursery.logo}" alt=""><span>${ME.nursery.name}</span>` : h`${ic('flower-2')}${APP}`}</div><nav>${navAll().map(link)}</nav><a class="me" href="#/more" data-nav="more">${av(ME)}<div class="f1"><b class="cut" style="display:block">${ME.name}</b><small class="sub">${RN[ME.role]}</small></div></a></aside>
     <main class="main"><div class="bar-t"><span class="kidsw mut sm cut">${ME.nursery.name}</span>${ME.demo && h`<button class="btn s" data-act="logout">${ic('users')}<span>دور تاني</span></button>`}<button class="btn s" data-act="lang" translate="no">${raw(LANG === 'ar' ? 'EN' : 'ع')}</button><a class="bell" href="#/notes" aria-label="الإشعارات">${ic('bell')}${ME.unread > 0 && h`<i class="cnt">${ME.unread}</i>`}</a></div><div id="view" class="stack"></div></main></div><nav class="tabs-b">${navTabs().map(([k, i, l]) => link([k, i, k === 'leads' ? 'التقديم' : l]))}<a href="#/more" data-nav="more">${ic('layout-grid')}<span>المزيد</span></a></nav>`);
 }
-let seq = 0, leave = null, timer = null;
+let seq = 0, leave = null, timer = null, WHO = ''; // WHO: الصفحة عن بنت ولا ولد
 async function route(soft) {
   if (!ME) return; const [path, query] = location.hash.replace(/^#\/?/, '').split('?'), seg = path.split('/').map(decodeURIComponent), ok = [...navAll().map(([k]) => k), ...EXTRA[ME.role]]; let k = seg[0]; if (!VIEW[k] || !ok.includes(k)) k = home();
   const my = ++seq, v = $('#view'); if (!v) return; const has = (x) => document.querySelector(`[data-nav="${x}"]`), on = has(k) ? k : PARENT_OF[k];
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === on)); if (!soft) { v.style.opacity = .5; }
   try {
-    const html = await VIEW[k](seg.slice(1), new URLSearchParams(query)); if (my !== seq) return; const y = scrollY; leave?.(); leave = null; paint(v, html); v.style.opacity = ''; scrollTo(0, soft ? y : 0);
+    WHO = ''; const html = await VIEW[k](seg.slice(1), new URLSearchParams(query)); if (my !== seq) return; v.dataset.g = WHO; const y = scrollY; leave?.(); leave = null; paint(v, html); v.style.opacity = ''; scrollTo(0, soft ? y : 0);
     if (html.after) html.after(v).then((off) => { if (typeof off !== 'function') return; if (my !== seq) off(); else leave = off; }).catch((e) => toast(e.message)); document.title = `${$('h1', v)?.textContent || ''} · ${tr(APP)}`;
   } catch (e) { if (my !== seq) return; v.style.opacity = ''; if (e.status === 401) { ME = null; return login(); } if (soft && e.offline) return; if (!e.status && !e.offline) console.error(e); paint(v, h`<section class="card">${empty(e.offline ? 'wifi-off' : 'circle-alert', e.offline || e.status ? e.message : 'حصلت مشكلة، جرّب تاني')}<div class="center"><button class="btn" data-act="retry">جرّب تاني</button></div></section>`); }
 }

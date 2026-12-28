@@ -1,5 +1,5 @@
 // الواجهة والألعاب تفتح من غير نت. البيانات (/api) ما بتتخزنش عشان ما تظهرش أرقام قديمة أو صور أطفال على الجهاز
-const CACHE = 'nursery-v2';
+const CACHE = 'nursery-v3';
 const SHELL = ['/', '/style.css', '/manifest.webmanifest', '/icons/icon-192.png', '/fonts/readex-pro-arabic-wght-normal.woff2', '/fonts/readex-pro-latin-wght-normal.woff2', ...['icons', 'pics', 'en', 'sa', 'core', 'fees', 'day', 'kids', 'talk', 'learn', 'games', 'family', 'setup', 'native', 'app'].map((f) => `/js/${f}.js`)];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

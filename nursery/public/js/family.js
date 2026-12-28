@@ -1,5 +1,5 @@
 // تطبيق ولي الأمر
-const kidId = (id) => { const k = ME.kids.find((x) => x.id === Number(id)) || ME.kids.find((x) => x.id === Number(localStorage.getItem('kid'))) || ME.kids[0]; if (k) localStorage.setItem('kid', k.id); return k; };
+const kidId = (id) => { const k = ME.kids.find((x) => x.id === Number(id)) || ME.kids.find((x) => x.id === Number(localStorage.getItem('kid'))) || ME.kids[0]; if (k) { localStorage.setItem('kid', k.id); WHO = k.gender; } return k; };
 const noKid = () => h`<section class="card">${empty('baby', 'لسه مفيش طفل على حسابك. كلّم الحضانة.')}</section>`;
 const kidTabs = (page, k) => ME.kids.length > 1 && h`<div class="seg">${ME.kids.map((x) => h`<a href="#/${page}/${x.id}" class="${x.id === k.id ? 'on' : ''}">${one(x.name)}</a>`)}</div>`;
 const g2 = (k, m, f) => (k.gender === 'm' ? m : f);

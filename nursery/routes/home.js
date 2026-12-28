@@ -8,7 +8,7 @@ module.exports = (ctx) => {
     const n = req.nursery, l = loc(n), d = l.day, g = ledger(n, l.month, d), late = g.rows.filter((r) => r.late), todo = [], one = (sql, ...a) => q(sql).get(...a).n;
     const add = (k, tone, count, title, note, link, extra = {}) => { if (count) todo.push({ k, tone, count, title, note, link, ...extra }); };
     const hot = q("SELECT c.id, c.name, MAX(CAST(l.value AS REAL)) v, r.name room FROM logs l JOIN children c ON c.id = l.child_id LEFT JOIN rooms r ON r.id = c.room_id JOIN attendance a ON a.child_id = c.id AND a.day = l.day WHERE l.nursery_id = ? AND l.day = ? AND l.kind = 'temp' AND a.status = 'in' GROUP BY c.id HAVING v >= ?").all(n.id, d, cfg(n).fever);
-    for (const h of hot) add('hot', 'r', 1, `${h.name} حرارته ${h.v}`, `فصل ${h.room}، وولي الأمر اتبلغ`, `#/child/${h.id}`, { icon: 'thermometer' });
+    for (const h of hot) add('hot', 'r', 1, `حرارة ${h.name} ${h.v}`, `فصل ${h.room}، وولي الأمر اتبلغ`, `#/child/${h.id}`, { icon: 'thermometer' });
     for (const m of medsDue(req, d).filter((x) => x.late && !x.given)) add('med', 'r', 1, `دوا ${m.child} اتأخر`, `${m.name}، ميعاده ${m.time}`, '#/care', { icon: 'pill' });
     const rooms = q('SELECT * FROM rooms WHERE nursery_id = ? AND active = 1 ORDER BY id').all(n.id).map((r) => ctx.roomView(n, r));
     for (const r of rooms.filter((x) => x.short)) add('short', 'r', 1, `فصل ${r.name} محتاج مدرسة`, `الأطفال: ${r.in}، المدرسات: ${r.here}`, '#/rooms', { icon: 'users' });

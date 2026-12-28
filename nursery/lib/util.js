@@ -54,4 +54,6 @@ const toMin = (t) => { const [a, b] = String(t).split(':').map(Number); return a
 // خانة CSV: علامات الجرد في الأول بتتعطل عشان Excel ما ينفذهاش كمعادلة
 const csvCell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?\d+(\.\d+)?$/.test(s)) s = `'${s}`; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const csv = (rows) => '\ufeff' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
-module.exports = { HttpError, bad, text, need, digits, phone, mobile, countryOf, money, num, isDay, day, isTime, isMonth, pick, ids, hashPassword, checkPassword, sha, now, addDays, addMonths, weekday, ageMonths, local, instant, toMin, csv, crypto };
+// الكلام عن طفل: ولد أو بنت
+const g = (kid, m, f) => (kid.gender === 'f' ? f : m);
+module.exports = { g, HttpError, bad, text, need, digits, phone, mobile, countryOf, money, num, isDay, day, isTime, isMonth, pick, ids, hashPassword, checkPassword, sha, now, addDays, addMonths, weekday, ageMonths, local, instant, toMin, csv, crypto };

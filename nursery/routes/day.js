@@ -21,7 +21,7 @@ module.exports = (ctx) => {
   });
   app.post('/api/att/absent', auth(...FLOOR), (req, res) => {
     const n = req.nursery, d = today(n), reason = text(req.body.reason, 120);
-    tx(() => { for (const c of kids(req, req.body.ids)) { const a = att(c.id, d); if (a && a.status !== 'absent') throw bad(`${c.name} حضر النهارده`); q("INSERT INTO attendance (child_id, day, nursery_id, status, reason, in_by) VALUES (?,?,?,'absent',?,?) ON CONFLICT (child_id, day) DO UPDATE SET reason = CASE WHEN excluded.reason = '' THEN attendance.reason ELSE excluded.reason END").run(c.id, d, n.id, reason, req.user.id); } });
+    tx(() => { for (const c of kids(req, req.body.ids)) { const a = att(c.id, d); if (a && a.status !== 'absent') throw bad(`${c.name} ${U.g(c, 'حضر', 'حضرت')} النهارده`); q("INSERT INTO attendance (child_id, day, nursery_id, status, reason, in_by) VALUES (?,?,?,'absent',?,?) ON CONFLICT (child_id, day) DO UPDATE SET reason = CASE WHEN excluded.reason = '' THEN attendance.reason ELSE excluded.reason END").run(c.id, d, n.id, reason, req.user.id); } });
     res.json({ ok: true });
   });
   app.post('/api/att/undo', auth(...FLOOR), (req, res) => {
@@ -43,7 +43,7 @@ module.exports = (ctx) => {
   }
   app.get('/api/gate', auth(...FLOOR), (req, res) => {
     const n = req.nursery, d = today(n);
-    const list = q("SELECT c.id, c.name, c.photo, c.room_id, r.name room, r.pic, r.color, a.status st, a.in_at, a.out_at, a.out_with, a.reason, a.eta, a.eta_who FROM children c LEFT JOIN rooms r ON r.id = c.room_id LEFT JOIN attendance a ON a.child_id = c.id AND a.day = ? WHERE c.nursery_id = ? AND c.status = 'active' ORDER BY c.name").all(d, n.id).filter((c) => staffSees(req.user, c));
+    const list = q("SELECT c.id, c.name, c.gender, c.photo, c.room_id, r.name room, r.pic, r.color, a.status st, a.in_at, a.out_at, a.out_with, a.reason, a.eta, a.eta_who FROM children c LEFT JOIN rooms r ON r.id = c.room_id LEFT JOIN attendance a ON a.child_id = c.id AND a.day = ? WHERE c.nursery_id = ? AND c.status = 'active' ORDER BY c.name").all(d, n.id).filter((c) => staffSees(req.user, c));
     res.json({ list, inside: ctx.inside(n), close: cfg(n).close, need_code: !!cfg(n).need_code, wait: req.user.role === 'manager' ? q("SELECT p.*, c.name child, u.name who FROM persons p JOIN children c ON c.id = p.child_id JOIN users u ON u.id = p.by_id WHERE p.nursery_id = ? AND p.status = 'pending' ORDER BY p.id").all(n.id) : [] });
   });
   app.get('/api/gate/:id', auth(...FLOOR), (req, res) => { const c = child(req, req.params.id); res.json({ child: { id: c.id, name: c.name, photo: c.photo }, ...pickers(req.nursery, c), att: att(c.id, today(req.nursery)) || null }); });
@@ -57,7 +57,7 @@ module.exports = (ctx) => {
     if (cfg(n).need_code && how !== 'code') throw bad('اكتب كود الاستلام');
     q("UPDATE attendance SET status = 'out', out_at = ?, out_by = ?, out_with = ?, out_how = ?, eta = NULL WHERE child_id = ? AND day = ?").run(iso(), req.user.id, p.name, how, c.id, d);
     q("UPDATE logs SET end_at = ?, value = 'done' WHERE child_id = ? AND kind = 'nap' AND value = 'start'").run(iso(), c.id);
-    tellParents(c, `${c.name} خرج مع ${p.name}`, { body: `الساعة ${loc(n).time}`, link: `#/day/${c.id}`, icon: 'log-out', urgent: true });
+    tellParents(c, `${c.name} ${U.g(c, 'خرج', 'خرجت')} مع ${p.name}`, { body: `الساعة ${loc(n).time}`, link: `#/day/${c.id}`, icon: 'log-out', urgent: true });
     audit(req, 'سلّم طفل', `${c.name} لـ ${p.name} (${how})`); res.json({ ok: true, with: p.name });
   });
   const throttleCode = (req, cid) => ctx.throttle(`code:${req.user.id}:${cid}`, 8);
@@ -68,14 +68,14 @@ module.exports = (ctx) => {
     if (!req.g.can_pickup) throw bad('اسمك مش في قايمة الاستلام');
     q('UPDATE attendance SET eta = ?, eta_who = ? WHERE child_id = ? AND day = ?').run(new Date(clock() + mins * 60e3).toISOString(), req.user.name, c.id, a.day);
     const o = { body: `هيوصل بعد ${mins} دقيقة`, link: '#/gate', icon: 'car', urgent: true };
-    tellTeachers(c, `${req.user.name} جاي يستلم ${c.name}`, o); tellRole(n.id, ['reception'], `${req.user.name} جاي يستلم ${c.name}`, o); res.json({ ok: true });
+    tellTeachers(c, `${req.user.name} في الطريق لاستلام ${c.name}`, o); tellRole(n.id, ['reception'], `${req.user.name} في الطريق لاستلام ${c.name}`, o); res.json({ ok: true });
   });
   app.post('/api/p/absent/:id', auth(), (req, res) => {
     const c = child(req, req.params.id, { parent: true, staff: false }), n = req.nursery, d = U.day(req.body.day) || today(n), t = today(n), to = U.day(req.body.to) || d;
     if (d < t || to < d || to > U.addDays(t, 60)) throw bad('الأيام غير صحيحة');
     const reason = need(req.body.reason, 'اكتب السبب', 120);
-    tx(() => { for (let x = d; x <= to; x = U.addDays(x, 1)) { if (U.countryOf(n.country).weekend.includes(U.weekday(x))) continue; const a = att(c.id, x); if (a && a.status !== 'absent') throw bad(`${c.name} حضر النهارده`); q("INSERT INTO attendance (child_id, day, nursery_id, status, reason, in_by) VALUES (?,?,?,'absent',?,?) ON CONFLICT (child_id, day) DO UPDATE SET reason = excluded.reason").run(c.id, x, n.id, reason, req.user.id); } });
-    tellTeachers(c, `${c.name} مش هيحضر`, { body: `${d}${to !== d ? ` إلى ${to}` : ''}: ${reason}`, link: '#/room', icon: 'calendar-x' }); res.json({ ok: true });
+    tx(() => { for (let x = d; x <= to; x = U.addDays(x, 1)) { if (U.countryOf(n.country).weekend.includes(U.weekday(x))) continue; const a = att(c.id, x); if (a && a.status !== 'absent') throw bad(`${c.name} ${U.g(c, 'حضر', 'حضرت')} النهارده`); q("INSERT INTO attendance (child_id, day, nursery_id, status, reason, in_by) VALUES (?,?,?,'absent',?,?) ON CONFLICT (child_id, day) DO UPDATE SET reason = excluded.reason").run(c.id, x, n.id, reason, req.user.id); } });
+    tellTeachers(c, `${c.name} ${U.g(c, 'مش هيحضر', 'مش هتحضر')}`, { body: `${d}${to !== d ? ` إلى ${to}` : ''}: ${reason}`, link: '#/room', icon: 'calendar-x' }); res.json({ ok: true });
   });
 
   // ---------- تسجيلات اليوم ----------
@@ -130,7 +130,7 @@ module.exports = (ctx) => {
 
   // ---------- الأكل والحساسية ----------
   const menuOf = (n, d) => q('SELECT meal, body, allergens FROM menu WHERE nursery_id = ? AND day = ?').all(n.id, d).map((m) => ({ ...m, allergens: JSON.parse(m.allergens) }));
-  function clashes(n, d, list) { const m = menuOf(n, d); return list.flatMap((k) => m.flatMap((x) => { const hit = x.allergens.filter((a) => (typeof k.allergies === 'string' ? JSON.parse(k.allergies) : k.allergies).includes(a)); return hit.length ? [{ id: k.id, name: k.name, room: k.room, meal: x.meal, body: x.body, hit }] : []; })); }
+  function clashes(n, d, list) { const m = menuOf(n, d); return list.flatMap((k) => m.flatMap((x) => { const hit = x.allergens.filter((a) => (typeof k.allergies === 'string' ? JSON.parse(k.allergies) : k.allergies).includes(a)); return hit.length ? [{ id: k.id, name: k.name, gender: k.gender, room: k.room, meal: x.meal, body: x.body, hit }] : []; })); }
   app.get('/api/menu', auth(), (req, res) => {
     const n = req.nursery, from = ctx.weekOf(U.day(req.query.week) || today(n)), days = Array.from({ length: 7 }, (_, i) => U.addDays(from, i)).filter((d) => !U.countryOf(n.country).weekend.includes(U.weekday(d)));
     const active = req.user.role === 'parent' ? [] : q("SELECT c.id, c.name, c.allergies, r.name room, c.room_id FROM children c LEFT JOIN rooms r ON r.id = c.room_id WHERE c.nursery_id = ? AND c.status = 'active' AND c.allergies != '[]'").all(n.id).filter((c) => staffSees(req.user, c));
@@ -157,7 +157,7 @@ module.exports = (ctx) => {
   app.get('/api/care', auth(...FLOOR), (req, res) => {
     const n = req.nursery, d = today(n), all = q("SELECT c.id, c.name, c.allergies, c.health, c.room_id, r.name room FROM children c LEFT JOIN rooms r ON r.id = c.room_id WHERE c.nursery_id = ? AND c.status = 'active' ORDER BY c.name").all(n.id).filter((c) => staffSees(req.user, c)), see = new Set(all.map((c) => c.id));
     res.json({ due: medsDue(req, d), wait: q("SELECT m.*, c.name child, u.name who FROM meds m JOIN children c ON c.id = m.child_id JOIN users u ON u.id = m.by_id WHERE m.nursery_id = ? AND m.status = 'pending' ORDER BY m.id").all(n.id).filter((m) => see.has(m.child_id)).map((m) => ({ ...m, times: JSON.parse(m.times) })),
-      hot: q("SELECT l.child_id id, c.name, l.value, l.at, r.name room FROM logs l JOIN children c ON c.id = l.child_id LEFT JOIN rooms r ON r.id = c.room_id WHERE l.nursery_id = ? AND l.day = ? AND l.kind = 'temp' AND CAST(l.value AS REAL) >= ? ORDER BY l.at DESC").all(n.id, d, cfg(n).fever).filter((x) => see.has(x.id)),
+      hot: q("SELECT l.child_id id, c.name, c.gender, l.value, l.at, r.name room FROM logs l JOIN children c ON c.id = l.child_id LEFT JOIN rooms r ON r.id = c.room_id WHERE l.nursery_id = ? AND l.day = ? AND l.kind = 'temp' AND CAST(l.value AS REAL) >= ? ORDER BY l.at DESC").all(n.id, d, cfg(n).fever).filter((x) => see.has(x.id)),
       incidents: q('SELECT i.*, c.name child, u.name who FROM incidents i JOIN children c ON c.id = i.child_id JOIN users u ON u.id = i.by_id WHERE i.nursery_id = ? ORDER BY i.id DESC LIMIT 30').all(n.id).filter((x) => see.has(x.child_id)),
       allergic: all.filter((c) => c.allergies !== '[]' || c.health).map((c) => ({ ...c, allergies: JSON.parse(c.allergies) })) });
   });
@@ -174,7 +174,7 @@ module.exports = (ctx) => {
       if (req.user.role === 'parent') throw new HttpError(403, 'مش من صلاحياتك'); const t = U.pick(b.give, JSON.parse(m.times)), d = today(n); if (m.status !== 'approved' || m.from_day > d || m.to_day < d) throw bad('الدوا ده مش سارى النهارده');
       if (att(c.id, d)?.status !== 'in') throw bad(`${c.name} مش في الحضانة دلوقتي`);
       const r = q('INSERT OR IGNORE INTO med_given (med_id, day, time, at, by_id) VALUES (?,?,?,?,?)').run(m.id, d, t, iso(), req.user.id); if (!r.changes) throw new HttpError(409, 'الجرعة دي اتاخدت قبل كده');
-      tellParents(c, `${c.name} أخد ${m.name}`, { body: `${m.dose}، الساعة ${loc(n).time}`, link: `#/day/${c.id}`, icon: 'pill' });
+      tellParents(c, `${c.name} ${U.g(c, 'أخد', 'أخدت')} ${m.name}`, { body: `${m.dose}، الساعة ${loc(n).time}`, link: `#/day/${c.id}`, icon: 'pill' });
     } else {
       const s = U.pick(b.status, ['approved', 'rejected', 'stopped']); if (s === 'stopped' ? !(req.g || req.user.role === 'manager') : req.user.role !== 'manager') throw new HttpError(403, 'المديرة هي اللي بتوافق');
       q('UPDATE meds SET status = ?, decided_by = ? WHERE id = ?').run(s, req.user.id, m.id); if (s !== 'stopped') ctx.notify(n.id, m.by_id, s === 'approved' ? `هندي ${c.name} ${m.name} في ميعاده` : `طلب الدوا لـ ${c.name} ما اتوافقش عليه`, { icon: 'pill', link: `#/kid/${c.id}`, child: c.id });

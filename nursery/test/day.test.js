@@ -13,7 +13,7 @@ test('الطفل ما يخرجش غير مع حد مسموح له', async (t) =>
   assert.equal(p.status, 'pending'); await w.no(out({ who: `p${p.id}` }), 403);
   await w.no(w.c['أبو ليلى'].post(`/api/persons/${p.id}`, { status: 'approved' }), 403); await w.no(w.c['ندى'].post(`/api/persons/${p.id}`, { status: 'approved' }), 403);
   await w.ok(w.boss.post(`/api/persons/${p.id}`, { status: 'approved' })); await w.ok(out({ who: `p${p.id}` }));
-  assert.ok((await w.notes('أبو ليلى')).includes('ليلى خرج مع السواق'));
+  assert.ok((await w.notes('أبو ليلى')).includes('ليلى خرجت مع السواق'));
   await w.no(out({ who: `p${p.id}` }), 400);
 });
 
@@ -58,7 +58,7 @@ test('الدوا: ولي الأمر يطلب، المديرة توافق، وا�
   await enter(w, 'ليلى'); await w.no(give(), 400); await w.no(w.c['هدى'].post(`/api/meds/${id}`, { status: 'approved' }), 403);
   await w.ok(w.boss.post(`/api/meds/${id}`, { status: 'approved' })); await w.ok(give()); await w.no(give(), 409);
   await w.no(w.c['أبو ليلى'].post(`/api/meds/${id}`, { give: '10:00' }), 403);
-  assert.ok((await w.notes('أبو ليلى')).includes('ليلى أخد مضاد'));
+  assert.ok((await w.notes('أبو ليلى')).includes('ليلى أخدت مضاد'));
 });
 
 test('أكل فيه حاجة الطفل عنده حساسية منها بيتنبه عليه', async (t) => {

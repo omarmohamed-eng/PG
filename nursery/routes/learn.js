@@ -29,7 +29,7 @@ module.exports = (ctx) => {
   // تقييم الفصل على مهارة واحدة، أو طفل واحد على كل المهارات
   app.get('/api/assess', auth('manager', 'teacher'), (req, res) => {
     const s = own(req, 'skills', req.query.skill), r = own(req, 'rooms', req.query.room); if (req.user.role === 'teacher' && !roomsOf(req.user).includes(r.id)) throw new HttpError(404, 'الفصل: مش موجود');
-    res.json({ list: q("SELECT c.id, c.name, c.photo, a.level, a.at FROM children c LEFT JOIN assess a ON a.child_id = c.id AND a.skill_id = ? WHERE c.room_id = ? AND c.status = 'active' ORDER BY c.name").all(s.id, r.id) });
+    res.json({ list: q("SELECT c.id, c.name, c.gender, c.photo, a.level, a.at FROM children c LEFT JOIN assess a ON a.child_id = c.id AND a.skill_id = ? WHERE c.room_id = ? AND c.status = 'active' ORDER BY c.name").all(s.id, r.id) });
   });
   app.post('/api/assess', auth('manager', 'teacher'), (req, res) => {
     const c = child(req, req.body.child_id), s = own(req, 'skills', req.body.skill_id), old = q('SELECT level FROM assess WHERE child_id = ? AND skill_id = ?').get(c.id, s.id), lv = U.pick(Number(req.body.level), [0, 1, 2]);
@@ -47,7 +47,7 @@ module.exports = (ctx) => {
   });
   app.get('/api/reports/:id', auth(), (req, res) => {
     const r = own(req, 'reports', req.params.id), c = child(req, r.child_id, { parent: true }); if (req.g && !r.seen_at) q('UPDATE reports SET seen_at = ? WHERE id = ?').run(iso(), r.id);
-    res.json({ ...r, data: JSON.parse(r.data), child: c.name, birth: c.birth, photo: c.photo, room: q('SELECT name FROM rooms WHERE id = ?').get(c.room_id)?.name || '', who: q('SELECT name FROM users WHERE id = ?').get(r.by_id).name, nursery: req.nursery.name });
+    res.json({ ...r, data: JSON.parse(r.data), child: c.name, gender: c.gender, birth: c.birth, photo: c.photo, room: q('SELECT name FROM rooms WHERE id = ?').get(c.room_id)?.name || '', who: q('SELECT name FROM users WHERE id = ?').get(r.by_id).name, nursery: req.nursery.name });
   });
 
   // ---------- خطة الأسبوع ----------
@@ -97,7 +97,7 @@ module.exports = (ctx) => {
   app.get('/api/learn', auth('manager', 'teacher'), (req, res) => {
     const n = req.nursery, d = loc(n).day, from = U.addDays(d, -7), mine = req.user.role === 'teacher' ? roomsOf(req.user) : q('SELECT id FROM rooms WHERE nursery_id = ? AND active = 1').all(n.id).map((r) => r.id);
     res.json({ rooms: mine.map((r) => { const rm = q('SELECT id, name, pic, color FROM rooms WHERE id = ?').get(r), ks = q("SELECT * FROM children WHERE room_id = ? AND status = 'active' ORDER BY name").all(r), w = q('SELECT * FROM weeks WHERE room_id = ? AND week = ?').get(r, ctx.weekOf(d));
-      return { ...rm, week: w ? { ...w, games: JSON.parse(w.games) } : null, kids: ks.map((c) => { const p = progress(c), g = q('SELECT COUNT(*) n, COALESCE(SUM(stars),0) s, COALESCE(SUM(secs),0) t FROM plays WHERE child_id = ? AND day >= ?').get(c.id, from); return { id: c.id, name: c.name, photo: c.photo, areas: p.areas.map(({ k, pct }) => ({ k, pct })), letters: p.letters.known.length, plays: g.n, secs: g.t }; }) }; }), areas: AREAS, voices: q('SELECT COUNT(*) n FROM voices WHERE nursery_id = ?').get(n.id).n });
+      return { ...rm, week: w ? { ...w, games: JSON.parse(w.games) } : null, kids: ks.map((c) => { const p = progress(c), g = q('SELECT COUNT(*) n, COALESCE(SUM(stars),0) s, COALESCE(SUM(secs),0) t FROM plays WHERE child_id = ? AND day >= ?').get(c.id, from); return { id: c.id, name: c.name, gender: c.gender, photo: c.photo, areas: p.areas.map(({ k, pct }) => ({ k, pct })), letters: p.letters.known.length, plays: g.n, secs: g.t }; }) }; }), areas: AREAS, voices: q('SELECT COUNT(*) n FROM voices WHERE nursery_id = ?').get(n.id).n });
   });
   Object.assign(ctx, { progress, playState, GAMES });
 };

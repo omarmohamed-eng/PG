@@ -53,3 +53,11 @@ test('تطبيق أندرويد: الجديد مرة واحدة، والعادي
   w.t = at('2027-01-11', '07:30'); const day = await ask(night.after); assert.ok(day.list.some((x) => x.title.includes('تذكير')));
   assert.equal((await ask(day.after)).list.length, 0); await w.no(w.client().get('/api/notes/new?after=0'), 401);
 });
+
+test('الكلام عن البنت: مصري وسعودي واسم المهارة', () => {
+  const window = {}; new Function('window', require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/js/fem.js'), 'utf8'))(window); const { fem, femSkill, plural } = window;
+  for (const [m, f] of [['يومه', 'يومها'], ['وصل الحضانة', 'وصلت الحضانة'], [' حرارته 37.9، وأهله اتبلغوا', ' حرارتها 37.9، وأهلها اتبلغوا'], ['من تقييم مدرسته ونتايج ألعابه', 'من تقييم مدرستها ونتايج ألعابها'], ['لم يصل بعد', 'لم تصل بعد'], ['20 يوم، وغاب 2', '20 يوم، وغابت 2'], ['أخد نجمة', 'أخدت نجمة']]) assert.equal(fem(m), f);
+  for (const same of ['حضور الشهر', 'المستحق عليك', 'أي شخص جديد لازم المديرة توافق عليه الأول، وبعدها يبقى ليه كود لوحده.', 'المصاريف عند ولي الأمر']) assert.equal(fem(same), same);
+  assert.equal(femSkill('ياكل لوحده'), 'تاكل لوحدها'); assert.equal(femSkill('يغسل يديه'), 'تغسل يديها'); assert.equal(femSkill('10 حروف'), '10 حروف');
+  assert.equal(plural('4 مرة، 10 دقيقة'), '4 مرات، 10 دقايق'); assert.equal(plural('5 يومًا', true), '5 أيام'); for (const same of ['20 دقيقة', '24 يوم', 'الساعة 10:05 دقيقة', '3 نجوم']) assert.equal(plural(same), same);
+});

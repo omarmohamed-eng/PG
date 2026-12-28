@@ -375,7 +375,7 @@ readDict(`
 حرارته {}، وأهله اتبلغوا|has {}°, parents were told
 عنده حساسية {}، و{} النهارده {}|is allergic to {}, and today's {} is {}
 {} الساعة {}|{} at {}
-جاي يستلم {}، {}|is coming for {}, {}
+في الطريق لاستلام {}، {}|is coming for {}, {}
 لسه ما اتسجلوش: {}|Not checked in yet: {}
 {} حاضرين من {}|{} of {} here
 اتسجل. ما اتسجلش لـ {}|Recorded. Not recorded for {}
@@ -400,6 +400,7 @@ readDict(`
 {} هيرجع متسجل جوه الحضانة.|{} will be checked in again.
 مين هيستلم {}؟|Who is picking up {}?
 {} خرج مع {}|{} left with {}
+{} خرجت مع {}|{} left with {}
 حرارته {} الساعة {}، فصل {}|has {}° at {}, {} class
 لحد {}|until {}
 نسخ للأسبوع الجاي|Copy to next week
@@ -1133,18 +1134,23 @@ readDict(`
 {} في الحضانة|{} is in the nursery
 الوصول {}|Arrived {}
 {} حضر النهارده|{} came today
+{} حضرت النهارده|{} came today
 {} مش متسجل جوه الحضانة|{} is not checked in
 الساعة {}|At {}
 {} لـ {} ({})|{} to {} ({})
 {} مش في الحضانة دلوقتي|{} is not in the nursery now
 هيوصل بعد {} دقيقة|Arriving in {} minutes
-{} جاي يستلم {}|{} is coming for {}
+{} في الطريق لاستلام {}|{} is coming for {}
 {} مش هيحضر|{} is not coming
+{} مش هتحضر|{} is not coming
 {} إلى {}|{} to {}
 حرارة {} {}|{} has a temperature of {}
 ملاحظة من الحضانة عن {}|A note from the nursery about {}
 طلب دوا لـ {}|Medicine request for {}
 {} أخد {}|{} had {}
+{} أخدت {}|{} had {}
+الاستلام والبيانات|Pickup and details
+شاطرة!|Well done!
 {}، الساعة {}|{}, at {}
 هندي {} {} في ميعاده|We will give {} {} on time
 طلب الدوا لـ {} ما اتوافقش عليه|The medicine request for {} was not approved

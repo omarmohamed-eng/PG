@@ -18,9 +18,13 @@ const plain = () => LANG === 'ar' && LAND !== 'SA';
 const AR = /[\u0600-\u06FF]/;
 const tr = (text) => (plain() || !AR.test(text) ? text : sayWith(text, LANG === 'en'));
 function localize(el) {
+  const ar = LANG === 'ar', girls = ar && (el.closest('[data-g=f]') || el.querySelector('[data-g=f]')), w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  while (w.nextNode()) {
+    const n = w.currentNode, p = n.parentElement; if (!AR.test(n.data) || p.closest('[translate=no]')) continue; // كلام الناس نفسه (رسايل، ملاحظات) ما بيتغيرش
+    let t = tr(n.data); if (ar) t = plural(t, LAND === 'SA'); if (girls && p.closest('[data-g]')?.dataset.g === 'f') t = p.closest('[data-sk]') ? femSkill(t) : fem(t); // كلام عن بنت
+    if (t !== n.data) n.data = t;
+  }
   if (plain()) return;
-  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  while (w.nextNode()) { const n = w.currentNode; if (AR.test(n.data) && !n.parentElement.closest('[translate=no]')) n.data = tr(n.data); } // كلام الناس نفسه (رسايل، ملاحظات) ما بيتغيرش
   for (const x of el.querySelectorAll('[placeholder],[title],[aria-label]')) for (const a of ['placeholder', 'title', 'aria-label']) if (x.hasAttribute(a)) x.setAttribute(a, tr(x.getAttribute(a)));
 }
 function setLang(l) { LANG = l; localStorage.setItem('lang', l); document.documentElement.lang = l; document.documentElement.dir = l === 'ar' ? 'rtl' : 'ltr'; }
@@ -78,7 +82,7 @@ function toast(msg) {
   el.textContent = tr(msg); el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 3200);
 }
 function modal(title, body, { foot, wide } = {}) {
-  const d = document.createElement('dialog'); if (wide) d.className = 'wide';
+  const d = document.createElement('dialog'); if (wide) d.className = 'wide'; d.dataset.g = $('#view')?.dataset.g || '';
   paint(d, h`<div><header><h2>${title}</h2><button type="button" class="btn ic noprint" data-x aria-label="إغلاق">${ic('x')}</button></header>${body}${foot && h`<footer class="noprint">${foot}</footer>`}</div>`);
   d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-x]')) d.close(); });
   d.addEventListener('close', () => { const t = $('#toast', d); if (t) document.body.append(t); d.remove(); });
