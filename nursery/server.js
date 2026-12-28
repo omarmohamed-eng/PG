@@ -178,7 +178,7 @@ function createApp(db = open(), opts = {}) {
   app.post('/api/push', auth(), (req, res) => {
     const sub = req.body.sub;
     if (!sub?.keys?.p256dh || !sub?.keys?.auth || !N.allowed(sub.endpoint)) throw bad('الجهاز ده مش بيدعم الإشعارات');
-    q('INSERT INTO push_subs (endpoint, user_id, sub) VALUES (?,?,?) ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, sub = excluded.sub').run(sub.endpoint, req.user.id, JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: String(sub.keys.p256dh), auth: String(sub.keys.auth) } }));
+    q('INSERT INTO push_subs (endpoint, user_id, sub) VALUES (?,?,?) ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, sub = excluded.sub').run(sub.endpoint, req.user.id, JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: String(sub.keys.p256dh), auth: String(sub.keys.auth) }, lang: req.body.lang === 'en' || sub.lang === 'en' ? 'en' : 'ar' }));
     res.json({ ok: true });
   });
   app.post('/api/password', auth(), (req, res) => {

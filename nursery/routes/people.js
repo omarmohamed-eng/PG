@@ -20,7 +20,7 @@ module.exports = (ctx) => {
     res.json({ list: q('SELECT * FROM rooms WHERE nursery_id = ? AND active = 1 ORDER BY id').all(n.id).filter((r) => !mine || mine.includes(r.id)).map((r) => roomView(n, r)), inside: ctx.inside(n), noroom: mine ? [] : q("SELECT id, name FROM children WHERE nursery_id = ? AND status = 'active' AND room_id IS NULL").all(n.id) });
   });
   app.post('/api/rooms', auth('manager'), (req, res) => {
-    const n = req.nursery, b = req.body, v = [need(b.name, 'اكتب اسم الفصل', 40), /^[a-z0-9-]{2,40}$/.test(b.pic) ? b.pic : 'honeybee', COLORS.includes(b.color) ? b.color : 'violet', num(b.capacity || 14, { min: 1, max: 60, int: true, name: 'عدد الأماكن' }), b.ratio ? num(b.ratio, { min: 1, max: 40, int: true, name: 'عدد الأطفال لكل مدرسة' }) : null, b.age_from ? num(b.age_from, { max: 84, int: true, name: 'السن' }) : null, b.age_to ? num(b.age_to, { max: 96, int: true, name: 'السن' }) : null];
+    const n = req.nursery, b = req.body, v = [need(b.name, 'اكتب اسم الفصل', 40), /^[a-z0-9-]{2,40}$/.test(b.pic || '') ? b.pic : 'honeybee', COLORS.includes(b.color) ? b.color : 'violet', num(b.capacity || 14, { min: 1, max: 60, int: true, name: 'عدد الأماكن' }), b.ratio ? num(b.ratio, { min: 1, max: 40, int: true, name: 'عدد الأطفال لكل مدرسة' }) : null, b.age_from ? num(b.age_from, { max: 84, int: true, name: 'السن' }) : null, b.age_to ? num(b.age_to, { max: 96, int: true, name: 'السن' }) : null];
     const rid = tx(() => {
       let r = b.id && own(req, 'rooms', b.id).id;
       if (r) q('UPDATE rooms SET name = ?, pic = ?, color = ?, capacity = ?, ratio = ?, age_from = ?, age_to = ? WHERE id = ?').run(...v, r);

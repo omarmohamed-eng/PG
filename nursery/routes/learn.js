@@ -75,7 +75,7 @@ module.exports = (ctx) => {
   });
   app.post('/api/play', auth(), (req, res) => {
     const b = req.body, c = child(req, b.child_id, { parent: true }), n = req.nursery; if (!Object.hasOwn(GAMES, b.game)) throw bad('اللعبة مش موجودة'); ctx.throttle(`play:${req.user.id}`, 300);
-    const total = num(b.total, { min: 1, max: 40, int: true }), good = num(b.good, { max: total, int: true }), secs = Math.min(1800, num(b.secs, { max: 86400, int: true })), key = /^[a-z0-9-]{8,60}$/i.test(b.key) ? `${c.id}:${b.key}` : null;
+    const total = num(b.total, { min: 1, max: 40, int: true }), good = num(b.good, { max: total, int: true }), secs = Math.min(1800, num(b.secs, { max: 86400, int: true })), key = /^[a-z0-9-]{8,60}$/i.test(b.key || '') ? `${c.id}:${b.key}` : null;
     const items = Object.fromEntries(Object.entries(b.items || {}).slice(0, 40).filter(([k, v]) => k.length <= 8 && Array.isArray(v) && v.length === 2 && v.every((x) => Number.isInteger(x) && x >= 0 && x <= 40)));
     const r = good / total, stars = r >= 0.85 ? 3 : r >= 0.6 ? 2 : 1;
     // لعبة اتلعبت من غير نت ممكن توصل مرتين: المفتاح بيمنع التكرار
