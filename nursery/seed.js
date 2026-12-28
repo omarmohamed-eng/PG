@@ -120,7 +120,7 @@ function nursery(q, S, nid, now) {
   // ---------- الصور والرسايل والمناسبات ----------
   const post = (room, title, body, area, files, t, status, list, by = room.t[0]) => { const p = ins('posts', { nursery_id: nid, room_id: room.id, title, body, area, status, by_id: by, ok_by: status === 'live' ? boss : null, at: at(...t) }); for (const k of list) ins('post_kids', { post_id: p, child_id: k.id }); for (const f of files) pic(f, by, 'post', p); return p; };
   const inR = (r) => inn.filter((k) => k.room === r && q('SELECT group_ok g FROM children WHERE id = ?').get(k.id).g);
-  post(rooms[0], 'زرعنا بذور الفول', 'كل طفل زرع بذرته وكتب اسمه على الكوباية.', 'motor', ['teddy'], [work[1], '10:40'], 'live', inR(rooms[0]));
+  post(rooms[0], 'يوم اللعبة المفضلة', 'كل طفل جاب لعبته من البيت وحكى لزمايله عنها.', 'speech', ['teddy'], [work[1], '10:40'], 'live', inR(rooms[0]));
   post(rooms[0], 'بنينا مدينة بالمكعبات', 'اشتغلوا مع بعض وقسموا الشوارع على الفرق.', 'social', ['blocks'], [work[0], '11:10'], 'live', inR(rooms[0]));
   const p1 = post(rooms[0], 'لوّنّا حرف الباء', 'اتعرفنا على حرف الباء، وكل طفل لوّن بطة وباب.', 'letters', ['hands', 'paint'], [D, '10:15'], 'live', inR(rooms[0])); for (const u of [mum, dad]) ins('likes', { post_id: p1, user_id: u });
   post(rooms[1], 'الحروف بالخشب', 'ركّبنا أسامينا بالحروف الخشب والصلصال.', 'letters', ['letters'], [D, '10:35'], nid === 1 ? 'wait' : 'live', inR(rooms[1]));

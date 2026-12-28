@@ -24,6 +24,7 @@ async function invite(token) {
 ACT.demo = async ({ id }) => { await post('/demo-login', { id }); location.hash = ''; await boot(); };
 ACT.logout = async () => { await post('/logout'); ME = null; RM = null; FEE = null; SEL.clear(); location.hash = ''; PUB = await get('/public'); login(); };
 ACT.retry = () => route();
+ACT.reboot = () => location.reload();
 
 // ---------- القوايم حسب الدور ----------
 const MENU = {
@@ -42,7 +43,7 @@ const home = () => navAll()[0][0];
 function shell() {
   document.documentElement.dataset.c = ME.nursery.color; const link = ([k, i, l]) => h`<a href="#/${k}" data-nav="${k}">${ic(i)}<span>${l}</span></a>`;
   paint($('#app'), h`<div class="shell"><aside class="side"><div class="brand ${ME.nursery.logo ? 'long' : ''}">${ME.nursery.logo ? h`<img src="/api/files/${ME.nursery.logo}" alt=""><span>${ME.nursery.name}</span>` : h`${ic('flower-2')}${APP}`}</div><nav>${navAll().map(link)}</nav><a class="me" href="#/more" data-nav="more">${av(ME)}<div class="f1"><b class="cut" style="display:block">${ME.name}</b><small class="sub">${RN[ME.role]}</small></div></a></aside>
-    <main class="main"><div class="bar-t"><span class="kidsw mut sm">${ME.nursery.name}</span>${ME.demo && h`<button class="btn s" data-act="logout">${ic('users')}<span>جرّب دور تاني</span></button>`}<button class="btn s" data-act="lang">${raw(LANG === 'ar' ? 'EN' : 'ع')}</button><a class="bell" href="#/notes" aria-label="الإشعارات">${ic('bell')}${ME.unread > 0 && h`<i class="cnt">${ME.unread}</i>`}</a></div><div id="view" class="stack"></div></main></div><nav class="tabs-b">${navTabs().map(link)}<a href="#/more" data-nav="more">${ic('layout-grid')}<span>المزيد</span></a></nav>`);
+    <main class="main"><div class="bar-t"><span class="kidsw mut sm cut">${ME.nursery.name}</span>${ME.demo && h`<button class="btn s" data-act="logout">${ic('users')}<span>دور تاني</span></button>`}<button class="btn s" data-act="lang">${raw(LANG === 'ar' ? 'EN' : 'ع')}</button><a class="bell" href="#/notes" aria-label="الإشعارات">${ic('bell')}${ME.unread > 0 && h`<i class="cnt">${ME.unread}</i>`}</a></div><div id="view" class="stack"></div></main></div><nav class="tabs-b">${navTabs().map(([k, i, l]) => link([k, i, k === 'leads' ? 'التقديم' : l]))}<a href="#/more" data-nav="more">${ic('layout-grid')}<span>المزيد</span></a></nav>`);
 }
 let seq = 0, leave = null, timer = null;
 async function route(soft) {
@@ -57,7 +58,7 @@ async function route(soft) {
 refresh = () => route(true);
 async function boot() {
   const inv = /^#\/invite\/([\w-]+)/.exec(location.hash)?.[1]; if (inv) return invite(inv);
-  try { PUB = await get('/public'); ME = await get('/me'); setLand(ME.nursery.country); } catch (e) { ME = null; if (e.offline) { paint($('#app'), h`<div class="auth" style="display:block">${empty('wifi-off', 'مفيش نت دلوقتي')}<div class="center"><button class="btn p" onclick="location.reload()">جرّب تاني</button></div></div>`); return; } return location.hash === '#/start' ? start() : login(); }
+  try { PUB = await get('/public'); ME = await get('/me'); setLand(ME.nursery.country); } catch (e) { ME = null; if (e.offline) { paint($('#app'), h`<div class="auth" style="display:block">${empty('wifi-off', 'مفيش نت دلوقتي')}<div class="center"><button class="btn p" data-act="reboot">جرّب تاني</button></div></div>`); return; } return location.hash === '#/start' ? start() : login(); }
   SKEW = ME.now - Date.now(); shell(); await route(); countUnread(); flushPlays().catch(() => {}); clearInterval(timer);
   // تحديث كل نص دقيقة في الشاشات الحية، من غير ما نقاطع حد بيكتب أو بيختار
   timer = setInterval(async () => { if (!ME || document.hidden || P || $('dialog[open]') || SEL.size || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return; const k = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] || home(); try { const m = await get('/me'); if (m.today !== ME.today) return location.reload(); ME = m; const b = $('.bell'); b?.querySelector('.cnt')?.remove(); if (m.unread && k !== 'notes') b?.insertAdjacentHTML('beforeend', `<i class="cnt">${m.unread}</i>`); countUnread(); } catch { return; } if (['today', 'room', 'gate', 'day', 'rooms'].includes(k)) refresh(); }, 30000);

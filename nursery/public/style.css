@@ -29,7 +29,7 @@ svg.pic{width:1em;height:1em;flex:none;display:block}
 .bar-t{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-bottom:6px;min-height:44px}.bar-t .kidsw{margin-inline-end:auto}
 .bell{position:relative;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;color:var(--ink);border:0;background:none;cursor:pointer}.bell:hover{background:var(--fill)}.bell .cnt{position:absolute;top:2px;inset-inline-end:2px}
 .cnt{font-style:normal;background:#d8453a;color:#fff;border-radius:20px;min-width:20px;text-align:center;font-size:12.5px;font-weight:600;padding:0 6px;line-height:20px}
-.top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.top>div:first-child{flex:1;min-width:200px}
+.top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.top>div:first-child,.top>.f1{flex:1;min-width:200px}
 .tabs-b{display:none}
 .stack{display:flex;flex-direction:column;gap:18px}.stack>*{min-width:0}.s8{gap:8px}.s12{gap:12px}
 
@@ -128,3 +128,17 @@ dialog{border:0;border-radius:22px;padding:0;width:min(600px,calc(100vw - 24px))
 @media (prefers-reduced-motion:reduce){.conf{display:none}*{animation:none!important;transition:none!important}}
 #game .btn.y{background:#f7c948}#game .btn:not(.p):not(.y){background:#fff;color:#2b1a38}
 details summary{list-style:none}details summary::-webkit-details-marker{display:none}
+/* ---------- ضبط الموبايل ---------- */
+.dock.idle{position:static;box-shadow:none;padding:10px 14px}
+.quick .btn{flex:1 1 auto;white-space:nowrap}
+.kidsw{min-width:0}.bar-t>*{flex-shrink:0}.bar-t>.kidsw{flex-shrink:1}
+@media (max-width:560px){
+  .line,.kidhead{flex-wrap:wrap}.line>.f1{flex:1 1 55%;min-width:min(170px,55%)}.kidhead>.f1{flex:1 1 60%}
+  .warn{padding:9px 12px;font-size:14px;gap:9px}
+  .quick .btn{padding-inline:10px;gap:6px;font-size:14.5px}
+  .grid.keep3{grid-template-columns:repeat(3,1fr);gap:8px}.keep3 .kpi{padding:10px}.keep3 .kpi .v{font-size:17px!important}
+}
+#game .gtile .strs .pic{font-size:22px}
+#game .gopts:not(.wide){--gp:clamp(66px,18vmin,116px)}#game .gtop{--gp:clamp(88px,25vmin,150px)}#game .gtop .many{--gp:clamp(60px,15vmin,96px)}#game .gtop .seq{--gp:clamp(50px,12vmin,90px)}
+.tabs-b a span{max-width:100%;white-space:nowrap}
+@media (max-width:560px){.line:has(>.btn~.btn:not(.ic))>.f1{flex-basis:calc(100% - 70px)}}

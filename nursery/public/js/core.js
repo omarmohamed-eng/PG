@@ -18,14 +18,13 @@ const plain = () => LANG === 'ar' && LAND !== 'SA';
 const AR = /[\u0600-\u06FF]/;
 function tr(text) {
   if (plain() || !AR.test(text)) return text;
-  if (LANG === 'ar') return sayIt(text);
-  const s = text.trim();
-  if (EN[s]) return text.replace(s, EN[s]);
+  const en = LANG === 'en', map = en ? EN : SA, rules = en ? EN_RULES : SA_RULES, s = text.trim(), put = (v) => text.replace(s, () => v);
+  if (map[s]) return put(map[s]);
   const nums = []; const k = s.replace(/\d[\d,.]*/g, (m) => { nums.push(m); return '#'; });
-  if (EN[k]) return text.replace(s, EN[k].replace(/#/g, () => nums.shift() ?? ''));
-  for (const [re, f] of EN_RULES) { const m = re.exec(s); if (m) return text.replace(s, f(tr, ...m.slice(1))); }
+  if (map[k]) return put(map[k].replace(/#/g, () => nums.shift() ?? ''));
+  for (const [re, f] of rules) { const m = re.exec(s); if (m) return put(f(tr, ...m.slice(1))); }
   // الجزء اللي يفضل عربي (اسم أو فصل) يتعزل اتجاهه جوه الجملة الإنجليزي
-  for (const sep of [' · ', ' ← ', '. ', ': ', '، ']) if (s.includes(sep)) return s.split(sep).map(tr).map((p) => (AR.test(p) ? `\u2068${p}\u2069` : p)).join(sep === ' ← ' ? ' → ' : sep === '، ' ? ', ' : sep);
+  for (const sep of [' · ', ' ← ', '. ', ': ', '، ']) if (s.includes(sep)) return s.split(sep).map(tr).map((p) => (en && AR.test(p) ? `\u2068${p}\u2069` : p)).join(!en ? sep : sep === ' ← ' ? ' → ' : sep === '، ' ? ', ' : sep);
   if (window.MISS) MISS.add(k);
   return text;
 }
@@ -74,6 +73,7 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0), one = (n) => String(n
 const initial = (n) => (String(n || '').trim()[0] || '').replace(/[أإآ]/, 'ا');
 const av = (x, c = '') => h`<span class="av ${c}" aria-hidden="true">${x?.photo ? h`<img src="/api/files/${x.photo}" alt="" loading="lazy">` : initial(typeof x === 'string' ? x : x?.name)}</span>`;
 const bar = (p, c) => h`<div class="bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, p))}%${c ? `;background:${c}` : ''}"></i></div>`;
+const tchs = (n) => (n === 0 ? 'من غير مدرسة' : n === 1 ? 'مدرسة واحدة' : n === 2 ? 'مدرستين' : `${n} مدرسات`);
 const kids = (n) => (n === 1 ? 'طفل واحد' : n === 2 ? 'طفلين' : `${n} ${n > 10 ? 'طفل' : 'أطفال'}`);
 // السن بالسنين والشهور من تاريخ الميلاد
 function age(b) {
@@ -148,6 +148,7 @@ async function record() { // أول ضغطة تبدأ، والتانية توق�
 }
 
 const VIEW = {};
+document.addEventListener('focusin', (e) => { if ('pick' in (e.target.dataset || {})) e.target.select(); });
 // ---------- الأوامر من الأزرار ----------
 const ACT = {}, CHG = {};
 let SKEW = 0; // فرق ساعة السيرفر عن الجهاز

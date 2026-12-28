@@ -56,7 +56,7 @@ async function openGames(cid, room) {
 }
 const leaveGames = () => { quiet(); clearInterval(G?.t); G = null; P = null; $('#game')?.remove(); document.body.classList.remove('playing'); if (/^#\/play/.test(location.hash) && ME.role === 'parent') location.hash = '#/day'; else refresh(); };
 function hub() {
-  G = null; quiet(); const w = P.week?.games || [], off = P.off, list = Object.keys(GAME).filter((g) => !off.includes(g)).sort((a, b) => w.includes(b) - w.includes(a)), over = P.home && P.left <= 0;
+  G = null; quiet(); const w = P.week?.games || [], off = P.off, list = Object.keys(GAME).filter((g) => !off.includes(g) && (g !== 'listen' || canTalk())).sort((a, b) => w.includes(b) - w.includes(a)), over = P.home && P.left <= 0;
   gdraw(h`<header><button class="gx" data-act="gexit" aria-label="خروج">${ic('lock')}</button><div class="f1 center"><b class="gt">${P.child ? h`أهلاً ${one(P.child.name)}` : 'لعبة للفصل'}</b></div>${P.child && h`<button class="gstar" data-act="book" aria-label="دفتر الملصقات">${pic('star')}<b class="num">${P.free}</b></button>`}</header>
     ${over ? h`<div class="gmid"><span style="font-size:120px">${pic('crescent-moon')}</span><h1>وقت اللعب خلص النهارده</h1><p>نكمل بكرة، وشوف دفتر الملصقات بتاعك.</p><button class="btn y big" style="max-width:280px" data-act="book">دفتر الملصقات</button></div>` : h`<div class="ghub">${list.map((g) => h`<button class="room c-${GAME[g][2]} gtile" data-act="gplay" data-g="${g}">${w.includes(g) && h`<span class="gw">لعبة الأسبوع</span>`}<span class="pic">${pic(GAME[g][1])}</span><b>${GAME[g][0]}</b>${P.child && starsRow(P.best[g] || 0)}</button>`)}</div>`}`, 'hub');
 }
