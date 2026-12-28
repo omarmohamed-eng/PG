@@ -1,0 +1,79 @@
+name: Nursery mobile app
+on:
+  push:
+    branches: [claude/project-thread-fczfqi]
+    paths: ['nursery/mobile/**', '!nursery/mobile/ios/**', '!nursery/mobile/test/ios*', '!nursery/mobile/README.md', '.github/workflows/nursery-mobile.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: nursery-android-${{ github.ref }}
+      cancel-in-progress: true
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: nursery/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      # مفتاح التوقيع التجريبي ثابت بين النسخ عشان التحديث يتسطب فوق القديم. نسخة المتجر ليها مفتاح تاني
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: nursery-demo-signing
+      - run: |
+          mkdir -p ~/.android && test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - run: npm ci --no-audit --no-fund
+      - run: npx cap sync android
+      - run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon -q -PversionCode=${{ github.run_number }}
+        working-directory: nursery/mobile/android
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk nursery.apk && ls -la nursery.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nursery-android
+          path: nursery/mobile/nursery.apk
+      # نفس التطبيق بيكلم سيرفر تجربة على جهاز البناء
+      - name: Build the test copy
+        run: |
+          sed -i 's#https://nursery.digi-tell.co#http://10.0.2.2:3111#; s#"cleartext": false#"cleartext": true#' capacitor.config.json
+          sed -i 's#https://nursery.digi-tell.co#http://10.0.2.2:3111#' www/*.html
+          npx cap sync android && (cd android && ./gradlew assembleDebug --no-daemon -q) && cp android/app/build/outputs/apk/debug/app-debug.apk test.apk
+          (cd .. && npm ci --no-audit --no-fund) && npm i --no-save --no-audit --no-fund playwright
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Run it on an Android phone
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          working-directory: nursery/mobile
+          script: bash test/android.sh
+      - run: command -v convert || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick > /dev/null); bash test/shots-to-log.sh
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nursery-android-shots
+          path: nursery/mobile/shots
+      - name: Publish the APK
+        working-directory: nursery/mobile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view nursery-android >/dev/null 2>&1 || gh release create nursery-android --target "$GITHUB_SHA" --prerelease --title "Nursery Android app" --notes "Latest Android test build of the nursery app. It opens https://nursery.digi-tell.co."
+          gh release upload nursery-android nursery.apk --clobber

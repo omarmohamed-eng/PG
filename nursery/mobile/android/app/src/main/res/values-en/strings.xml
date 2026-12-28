@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="channel_news">Child and nursery news</string>
+    <string name="channel_urgent">Urgent: pickup, fever and incidents</string>
+    <string name="downloading">Saving to Downloads</string>
+    <string name="download_failed">The file was not saved. Try again</string>
+</resources>

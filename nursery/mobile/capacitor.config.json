@@ -1,0 +1,18 @@
+{
+  "appId": "co.digitell.nursery",
+  "appName": "براعم",
+  "webDir": "www",
+  "server": {
+    "url": "https://nursery.digi-tell.co",
+    "cleartext": false,
+    "androidScheme": "https",
+    "errorPath": "offline.html"
+  },
+  "backgroundColor": "#2b1a38",
+  "ios": { "contentInset": "never", "allowsLinkPreview": false },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 1200, "launchAutoHide": true, "backgroundColor": "#2b1a38", "showSpinner": false, "androidScaleType": "CENTER_CROP" },
+    "SystemBars": { "insetsHandling": "css", "initialViewportFitValueHint": "cover", "style": "DARK" },
+    "LocalNotifications": { "smallIcon": "ic_note", "iconColor": "#6b2f8a" }
+  }
+}
