@@ -1208,17 +1208,17 @@ readDict(`
 فصل {}، وولي الأمر اتبلغ|{} class, the parent was told
 {}، ميعاده {}|{}, due {}
 فصل {} محتاج مدرسة|{} class needs a teacher
-# طفل و# مدرسة|# children and # teachers
+الأطفال: #، المدرسات: #|Children: #, teachers: #
 # طفل ومدرسة واحدة|# children and one teacher
 حساسية من أكل النهارده: {}|Allergic to today's food: {}
 حد جديد هيستلم {}|A new person will pick up {}
-# أشخاص جداد للاستلام|New pickup people: #
-# تحويل محتاج تأكيد|Transfers to confirm: #
-# طفل متأخر في المصاريف|Children with late fees: #
-# نشاط مستني موافقتك|Activities waiting for you: #
-# طلب دوا مستني|Medicine requests waiting: #
-# طلب تقديم ميعاده النهارده|Applications to follow up today: #
-# طلب حذف حساب|Account deletion requests: #
+أشخاص جداد للاستلام: #|New pickup people: #
+تحويلات محتاجة تأكيد: #|Transfers to confirm: #
+أطفال متأخرين في المصاريف: #|Children with late fees: #
+أنشطة مستنية موافقتك: #|Activities waiting for you: #
+طلبات دوا مستنية: #|Medicine requests waiting: #
+طلبات تقديم ميعادها النهارده: #|Applications to follow up today: #
+طلبات حذف حساب: #|Account deletion requests: #
 اختار المجال|Choose the area
 اكتب المهارة|Enter the skill
 مهارة جديدة اتعلمها|Learned a new skill

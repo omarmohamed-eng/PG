@@ -142,6 +142,8 @@ details summary{list-style:none}details summary::-webkit-details-marker{display:
 #game .gtile .strs .pic{font-size:22px}
 #game .gopts:not(.wide){--gp:clamp(66px,18vmin,116px)}#game .gtop{--gp:clamp(88px,25vmin,150px)}#game .gtop .many{--gp:clamp(60px,15vmin,96px)}#game .gtop .seq{--gp:clamp(50px,12vmin,90px)}
 .tabs-b a span{max-width:100%;white-space:nowrap}
-@media (max-width:560px){.line:has(>.btn~.btn:not(.ic))>.f1{flex-basis:calc(100% - 70px)}}
+@media (max-width:560px){.line:has(>.btn:not(.ic)~.btn:not(.ic))>.f1{flex-basis:calc(100% - 70px)}}
 
 .os-ios [data-act=print]{display:none}
+.pill.wrapped{margin-top:4px;white-space:normal;max-width:100%}.card>h3.mt{margin:18px 0 4px}
+@media (max-width:760px){.line:has(>.btn.ic):not(:has(>.btn:not(.ic)))>.f1{flex:1 1 0;min-width:84px}}

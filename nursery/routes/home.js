@@ -11,18 +11,18 @@ module.exports = (ctx) => {
     for (const h of hot) add('hot', 'r', 1, `${h.name} حرارته ${h.v}`, `فصل ${h.room}، وولي الأمر اتبلغ`, `#/child/${h.id}`, { icon: 'thermometer' });
     for (const m of medsDue(req, d).filter((x) => x.late && !x.given)) add('med', 'r', 1, `دوا ${m.child} اتأخر`, `${m.name}، ميعاده ${m.time}`, '#/care', { icon: 'pill' });
     const rooms = q('SELECT * FROM rooms WHERE nursery_id = ? AND active = 1 ORDER BY id').all(n.id).map((r) => ctx.roomView(n, r));
-    for (const r of rooms.filter((x) => x.short)) add('short', 'r', 1, `فصل ${r.name} محتاج مدرسة`, `${r.in} طفل و${r.here} مدرسة`, '#/rooms', { icon: 'users' });
+    for (const r of rooms.filter((x) => x.short)) add('short', 'r', 1, `فصل ${r.name} محتاج مدرسة`, `الأطفال: ${r.in}، المدرسات: ${r.here}`, '#/rooms', { icon: 'users' });
     const inn = rooms.flatMap((r) => r.kids.filter((k) => k.st === 'in').map((k) => ({ ...k, room: r.name }))), cl = clashes(n, d, inn);
     if (cl.length) add('food', 'r', cl.length, `حساسية من أكل النهارده: ${[...new Set(cl.map((c) => c.name))].slice(0, 3).join('، ')}`, cl[0].body, '#/care', { icon: 'utensils' });
     const ps = q("SELECT p.name, p.relation, c.name child FROM persons p JOIN children c ON c.id = p.child_id WHERE p.nursery_id = ? AND p.status = 'pending' ORDER BY p.id").all(n.id);
-    if (ps.length) add('person', 'y', ps.length, ps.length === 1 ? `حد جديد هيستلم ${ps[0].child}` : `${ps.length} أشخاص جداد للاستلام`, ps.map((p) => p.name).slice(0, 3).join('، '), '#/gate', { icon: 'shield-alert' });
+    if (ps.length) add('person', 'y', ps.length, ps.length === 1 ? `حد جديد هيستلم ${ps[0].child}` : `أشخاص جداد للاستلام: ${ps.length}`, ps.map((p) => p.name).slice(0, 3).join('، '), '#/gate', { icon: 'shield-alert' });
     const cm = q("SELECT COUNT(*) n, COALESCE(SUM(amount),0) s FROM payments WHERE nursery_id = ? AND status = 'claimed'").get(n.id);
-    add('claim', 'y', cm.n, `${cm.n} تحويل محتاج تأكيد`, '', '#/fees', { icon: 'receipt', money: cm.s });
-    add('late', 'y', late.length, `${late.length} طفل متأخر في المصاريف`, '', '#/fees', { icon: 'wallet', money: late.reduce((a, r) => a + r.late, 0), remind: true });
-    const w = one("SELECT COUNT(*) n FROM posts WHERE nursery_id = ? AND status = 'wait'", n.id); add('post', 'y', w, `${w} نشاط مستني موافقتك`, '', '#/posts', { icon: 'camera' });
-    const mw = one("SELECT COUNT(*) n FROM meds WHERE nursery_id = ? AND status = 'pending'", n.id); add('medw', 'y', mw, `${mw} طلب دوا مستني`, '', '#/care', { icon: 'pill' });
-    const ld = one("SELECT COUNT(*) n FROM leads WHERE nursery_id = ? AND stage IN ('new','visit','wait') AND next_day <= ?", n.id, d); add('lead', 'g', ld, `${ld} طلب تقديم ميعاده النهارده`, '', '#/leads', { icon: 'user-plus' });
-    const del = one('SELECT COUNT(*) n FROM users WHERE nursery_id = ? AND delete_asked IS NOT NULL AND active = 1', n.id); add('del', 'g', del, `${del} طلب حذف حساب`, '', '#/settings/people', { icon: 'user-x' });
+    add('claim', 'y', cm.n, `تحويلات محتاجة تأكيد: ${cm.n}`, '', '#/fees', { icon: 'receipt', money: cm.s });
+    add('late', 'y', late.length, `أطفال متأخرين في المصاريف: ${late.length}`, '', '#/fees', { icon: 'wallet', money: late.reduce((a, r) => a + r.late, 0), remind: true });
+    const w = one("SELECT COUNT(*) n FROM posts WHERE nursery_id = ? AND status = 'wait'", n.id); add('post', 'y', w, `أنشطة مستنية موافقتك: ${w}`, '', '#/posts', { icon: 'camera' });
+    const mw = one("SELECT COUNT(*) n FROM meds WHERE nursery_id = ? AND status = 'pending'", n.id); add('medw', 'y', mw, `طلبات دوا مستنية: ${mw}`, '', '#/care', { icon: 'pill' });
+    const ld = one("SELECT COUNT(*) n FROM leads WHERE nursery_id = ? AND stage IN ('new','visit','wait') AND next_day <= ?", n.id, d); add('lead', 'g', ld, `طلبات تقديم ميعادها النهارده: ${ld}`, '', '#/leads', { icon: 'user-plus' });
+    const del = one('SELECT COUNT(*) n FROM users WHERE nursery_id = ? AND delete_asked IS NOT NULL AND active = 1', n.id); add('del', 'g', del, `طلبات حذف حساب: ${del}`, '', '#/settings/people', { icon: 'user-x' });
     res.json({ todo, inside: inside(n), rooms: rooms.map((r) => ({ id: r.id, name: r.name, pic: r.pic, color: r.color, in: r.in, total: r.kids.length, here: r.here, lead: r.staff[0]?.name || '', theme: r.plan?.theme || '', letter: r.plan?.letter || '' })), kpi: totals(g.inv, l.month),
       coming: q("SELECT c.id, c.name, a.eta, a.eta_who FROM attendance a JOIN children c ON c.id = a.child_id WHERE a.nursery_id = ? AND a.day = ? AND a.status = 'in' AND a.eta IS NOT NULL ORDER BY a.eta").all(n.id, d),
       birthdays: q("SELECT id, name, birth FROM children WHERE nursery_id = ? AND status = 'active' AND birth IS NOT NULL").all(n.id).map((c) => ({ ...c, d: [0, 1, 2, 3, 4, 5, 6].find((i) => U.addDays(d, i).slice(5) === c.birth.slice(5)) })).filter((c) => c.d !== undefined).sort((a, b) => a.d - b.d) });
