@@ -36,10 +36,11 @@ ACT.planedit = ({ id }) => { const p = SE.plans.find((x) => x.id === Number(id))
 
 // ---------- الإشعارات ----------
 VIEW.notes = async () => {
-  const l = (await get('/notes')).list; const v = h`<div class="top"><div><h1>الإشعارات</h1></div>${'Notification' in window && Notification.permission === 'default' && ME.vapid && h`<button class="btn p" data-act="push">${ic('bell')}تشغيلها على الجهاز ده</button>`}</div><section class="card">${l.length ? l.map((n) => h`<a class="line" href="${n.link || '#/notes'}" ${raw(n.read_at ? '' : 'style="background:var(--ps);margin:0 -14px;padding:12px 14px;border-radius:14px"')}><span class="tone ${n.urgent ? 't-r' : 't-v'}">${ic(ICONS[n.icon] ? n.icon : 'bell')}</span><div class="f1"><b>${n.title}</b><span class="sub">${n.body}</span></div><span class="mut xs">${dt(n.at)}</span></a>`) : empty('bell', 'مفيش إشعارات')}</section>`;
+  const l = (await get('/notes')).list, off = NP.Phone ? !(await alertsOn()) : 'Notification' in window && Notification.permission === 'default' && ME.vapid; const v = h`<div class="top"><div><h1>الإشعارات</h1></div>${off && h`<button class="btn p" data-act="push">${ic('bell')}تشغيلها على الجهاز ده</button>`}</div><section class="card">${l.length ? l.map((n) => h`<a class="line" href="${n.link || '#/notes'}" ${raw(n.read_at ? '' : 'style="background:var(--ps);margin:0 -14px;padding:12px 14px;border-radius:14px"')}><span class="tone ${n.urgent ? 't-r' : 't-v'}">${ic(ICONS[n.icon] ? n.icon : 'bell')}</span><div class="f1"><b>${n.title}</b><span class="sub">${n.body}</span></div><span class="mut xs">${dt(n.at)}</span></a>`) : empty('bell', 'مفيش إشعارات')}</section>`;
   v.after = async () => { if (ME.unread) { await post('/notes/read'); ME.unread = 0; $('.bell .cnt')?.remove(); } }; return v;
 };
 ACT.push = async () => {
+  if (NP.Phone) { if (!(await alerts(true))) throw new Error('الإشعارات مقفولة من إعدادات الموبايل'); toast('الإشعارات اشتغلت'); return refresh(); }
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error(/iPhone|iPad/.test(navigator.userAgent) ? 'على iPhone ضيف التطبيق للشاشة الرئيسية الأول، وبعدها شغّل الإشعارات' : 'الجهاز ده مش بيدعم الإشعارات');
   if (await Notification.requestPermission() !== 'granted') throw new Error('الإشعارات مقفولة من إعدادات المتصفح');
   const reg = await navigator.serviceWorker.ready, raw64 = atob((ME.vapid + '='.repeat((4 - (ME.vapid.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')), sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw64, (c) => c.charCodeAt(0)) }); await post('/push', { sub: { ...sub.toJSON(), lang: LANG } }); toast('الإشعارات اشتغلت'); refresh();
@@ -61,5 +62,5 @@ ACT.delme = () => confirmBox('طلب حذف الحساب', 'الحضانة هت�
 ACT.lang = async () => { setLang(LANG === 'ar' ? 'en' : 'ar'); if (ME) { shell(); await route(); } else login(); };
 let DARK = localStorage.getItem('dark') === '1';
 const setDark = () => { document.documentElement.toggleAttribute('data-dark', DARK); $('meta[name=theme-color]').content = DARK ? '#1a1220' : '#2b1a38'; };
-ACT.dark = () => { DARK = !DARK; localStorage.setItem('dark', DARK ? '1' : '0'); setDark(); refresh(); };
+ACT.dark = () => { DARK = !DARK; localStorage.setItem('dark', DARK ? '1' : '0'); setDark(); topBar(); refresh(); };
 setDark();

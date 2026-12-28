@@ -63,7 +63,7 @@ ACT.receipt = async ({ id }) => {
     ${[['التاريخ', dd(r.day)], ['الطفل', r.child], ['الفصل', r.room], ['ولي الأمر', r.parent], ['طريقة الدفع', mtd(r.method)], ...(r.ref ? [['رقم العملية', r.ref]] : []), ...r.items.map((i) => [i.kind === 'month' ? `${i.title} ${mName(i.month)}` : i.title, mny(i.amount)])].map(([a, b]) => h`<div class="row sp"><span class="mut">${a}</span><b>${b}</b></div>`)}
     <div class="row sp" style="border:0;font-size:22px"><b>الإجمالي</b><b>${mny(r.amount)}</b></div>${r.vat > 0 && h`<p class="mut xs">المبلغ شامل ضريبة ${r.vat}%: ${mny(Math.round(r.amount - r.amount / (1 + r.vat / 100)))}</p>`}${r.left > 0 && h`<p class="mut sm">باقي عليه ${mny(r.left)}</p>`}<p class="mut xs">سجّله: ${r.by}</p></div>`, { foot: h`<button class="btn p" data-act="print">${ic('printer')}طباعة</button>${ME.role === 'manager' && r.status === 'ok' && h`<button class="btn d" data-act="voidpay" data-id="${id}">إلغاء الدفعة</button>`}` });
 };
-ACT.print = () => window.print();
+ACT.print = () => (NP.Phone ? NP.Phone.print() : window.print());
 ACT.voidpay = ({ id }) => ask({ title: 'إلغاء الدفعة', ok: 'إلغاء الدفعة', danger: 1, intro: h`<p class="mut">المبلغ هيرجع مستحق على الطفل، والإيصال هيفضل محفوظ ومكتوب عليه ملغي.</p>`, fields: [{ k: 'why', l: 'السبب', req: 1, w: 1 }], send: (v) => post(`/fees/void/${id}`, v), done: () => { closeAll(); toast('اتلغت'); refresh(); } });
 
 // ---------- حساب الطفل ----------

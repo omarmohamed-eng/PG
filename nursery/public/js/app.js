@@ -22,7 +22,7 @@ async function invite(token) {
   $('#inv').addEventListener('submit', async (e) => { e.preventDefault(); try { await post(`/invite/${token}`, values(e.target)); history.replaceState(null, '', '/'); await boot(); } catch (x) { const er = $('.err-box'); er.hidden = false; er.textContent = tr(x.message); } });
 }
 ACT.demo = async ({ id }) => { await post('/demo-login', { id }); location.hash = ''; await boot(); };
-ACT.logout = async () => { await post('/logout'); ME = null; RM = null; FEE = null; SEL.clear(); location.hash = ''; PUB = await get('/public'); login(); };
+ACT.logout = async () => { hush(NP.Phone?.alerts({ on: false })); await post('/logout'); ME = null; RM = null; FEE = null; SEL.clear(); location.hash = ''; PUB = await get('/public'); login(); };
 ACT.retry = () => route();
 ACT.reboot = () => location.reload();
 
@@ -59,9 +59,9 @@ refresh = () => route(true);
 async function boot() {
   const inv = /^#\/invite\/([\w-]+)/.exec(location.hash)?.[1]; if (inv) return invite(inv);
   try { PUB = await get('/public'); ME = await get('/me'); setLand(ME.nursery.country); } catch (e) { ME = null; if (e.offline) { paint($('#app'), h`<div class="auth" style="display:block">${empty('wifi-off', 'مفيش نت دلوقتي')}<div class="center"><button class="btn p" data-act="reboot">جرّب تاني</button></div></div>`); return; } return location.hash === '#/start' ? start() : login(); }
-  SKEW = ME.now - Date.now(); shell(); await route(); countUnread(); flushPlays().catch(() => {}); clearInterval(timer);
+  SKEW = ME.now - Date.now(); shell(); await route(); nativeReady(true); countUnread(); flushPlays().catch(() => {}); clearInterval(timer);
   // تحديث كل نص دقيقة في الشاشات الحية، من غير ما نقاطع حد بيكتب أو بيختار
-  timer = setInterval(async () => { if (!ME || document.hidden || P || $('dialog[open]') || SEL.size || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return; const k = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] || home(); try { const m = await get('/me'); if (m.today !== ME.today) return location.reload(); ME = m; const b = $('.bell'); b?.querySelector('.cnt')?.remove(); if (m.unread && k !== 'notes') b?.insertAdjacentHTML('beforeend', `<i class="cnt">${m.unread}</i>`); countUnread(); } catch { return; } if (['today', 'room', 'gate', 'day', 'rooms'].includes(k)) refresh(); }, 30000);
+  timer = setInterval(async () => { if (!ME || document.hidden || P || $('dialog[open]') || SEL.size || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return; const k = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] || home(); try { const m = await get('/me'); if (m.today !== ME.today) return location.reload(); const fresh = m.last_note > ME.last_note && m.unread > ME.unread && k !== 'notes'; ME = m; if (fresh) { toast('عندك إشعار جديد'); buzz(); } nativeReady(); const b = $('.bell'); b?.querySelector('.cnt')?.remove(); if (m.unread && k !== 'notes') b?.insertAdjacentHTML('beforeend', `<i class="cnt">${m.unread}</i>`); countUnread(); } catch { return; } if (['today', 'room', 'gate', 'day', 'rooms'].includes(k)) refresh(); }, 30000);
 }
 document.addEventListener('change', (e) => { CHG[e.target.dataset?.chg]?.(e.target); });
 addEventListener('hashchange', () => { closeAll(); if (P) { $('#game')?.remove(); document.body.classList.remove('playing'); quiet(); P = G = null; } if (/^#\/(invite\/|start$)/.test(location.hash) || (!ME && $('.auth'))) boot(); else route(); });

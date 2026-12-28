@@ -1,0 +1,8 @@
+node_modules
+*.apk
+*.aab
+*.keystore
+*.jks
+build
+shots
+door.txt

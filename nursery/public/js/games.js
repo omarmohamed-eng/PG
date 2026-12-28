@@ -21,14 +21,15 @@ let P = null, G = null; // P حالة الطفل، G اللعبة الشغالة
 // ---------- الصوت ----------
 let AC = null, TALK = null;
 function tone(ok) { try { AC ||= new AudioContext(); const t = AC.currentTime; for (const [i, f] of (ok ? [523, 659, 784] : [300, 240]).entries()) { const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t + i * 0.11); g.gain.exponentialRampToValueAtTime(ok ? 0.16 : 0.08, t + i * 0.11 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.11 + 0.24); o.connect(g).connect(AC.destination); o.start(t + i * 0.11); o.stop(t + i * 0.11 + 0.26); } } catch { /* من غير صوت عادي */ } }
-const quiet = () => { TALK?.pause(); TALK = null; window.speechSynthesis?.cancel(); };
+const quiet = () => { TALK?.pause(); TALK = null; window.speechSynthesis?.cancel(); hush(TTS?.stop()); };
 // صوت المدرسة الأول، ولو مش متسجل صوت الجهاز
 function speak(text, keys = [], lang) {
   quiet(); const f = keys.map((k) => P?.voices?.[k]).find(Boolean); if (f) { TALK = new Audio(`/api/files/${f}`); TALK.play().catch(() => {}); return true; }
-  const S = window.speechSynthesis; if (!S || localStorage.getItem('mute') === '1') return false; const want = lang || ME.speech, all = S.getVoices(), v = all.find((x) => x.lang.replace('_', '-') === want) || all.find((x) => x.lang.startsWith(want.slice(0, 2))); if (!v && all.length) return false;
+  if (localStorage.getItem('mute') === '1') return false; if (TTS) return sayNative(text, lang || ME.speech);
+  const S = window.speechSynthesis; if (!S) return false; const want = lang || ME.speech, all = S.getVoices(), v = all.find((x) => x.lang.replace('_', '-') === want) || all.find((x) => x.lang.startsWith(want.slice(0, 2))); if (!v && all.length) return false;
   const u = new SpeechSynthesisUtterance(text); u.lang = want; if (v) u.voice = v; u.rate = 0.82; S.speak(u); return true;
 }
-const canTalk = () => { const l = window.speechSynthesis?.getVoices() || []; return l.some((v) => v.lang.startsWith('ar')) || Object.keys(P.voices).some((k) => k.startsWith('l:')); };
+const canTalk = () => { const l = window.speechSynthesis?.getVoices() || []; return l.some((v) => v.lang.startsWith('ar')) || VOICES.some((v) => v.startsWith('ar')) || Object.keys(P.voices).some((k) => k.startsWith('l:')); };
 
 // ---------- تجهيز كل سؤال: q الكلام، top الرسمة، opts الاختيارات، ok الإجابة، k الحرف المتقاس ----------
 const letterPool = (lv) => { const all = Object.keys(W), known = P.known.known, w = P.week?.letter, base = lv === 1 ? all.slice(0, 10) : lv === 2 ? all.slice(0, 20) : all; return [...base, ...(w && W[w] ? [w, w, w, w] : []), ...P.known.trying.filter((x) => W[x])].filter((x) => lv > 1 || !known.includes(x) || Math.random() < 0.4); };

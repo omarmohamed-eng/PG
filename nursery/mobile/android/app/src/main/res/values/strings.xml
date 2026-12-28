@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">براعم</string>
+    <string name="title_activity_main">براعم</string>
+    <string name="package_name">co.digitell.nursery</string>
+    <string name="custom_url_scheme">co.digitell.nursery</string>
+    <string name="channel_news">أخبار الطفل والحضانة</string>
+    <string name="channel_urgent">العاجل: الاستلام والحرارة والبلاغات</string>
+    <string name="downloading">الملف بينزل في التنزيلات</string>
+    <string name="download_failed">الملف ما نزلش، جرّب تاني</string>
+</resources>

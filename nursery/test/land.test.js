@@ -42,3 +42,14 @@ test('الترجمة ما بتلمسش أسماء الناس', () => {
   assert.equal(say('أهلاً', { lang: 'ar' }), 'أهلاً');
   const s = say('وليد خرج مع وائل محمد', { lang: 'en' }); assert.ok(s.includes('وليد') && s.includes('وائل محمد'), s);
 });
+
+test('تطبيق أندرويد: الجديد مرة واحدة، والعادي يستنى الصبح من غير ما يضيع', async (t) => {
+  const w = await use(t), me = w.c['أبو ليلى'], ask = (after, lang = 'ar') => w.ok(me.get(`/api/notes/new?after=${after}&lang=${lang}`)), kid = w.kid['ليلى'];
+  const from = (await w.ok(me.get('/api/me'))).last_note; assert.equal((await ask(from)).list.length, 0);
+  w.t = at('2027-01-10', '22:00');
+  await w.ok(w.c['سامي'].post('/api/fees/remind', { ids: [kid] })); // عادي
+  await w.ok(w.c['ندى'].post('/api/att/in', { ids: [kid] })); await w.ok(w.c['ندى'].post('/api/att/out', { id: kid, who: `g${w.id['أبو ليلى']}` })); // عاجل
+  const night = await ask(from, 'en'); assert.deepEqual(night.list.map((x) => x.urgent), [true]); assert.ok(night.after < night.list[0].id);
+  w.t = at('2027-01-11', '07:30'); const day = await ask(night.after); assert.ok(day.list.some((x) => x.title.includes('تذكير')));
+  assert.equal((await ask(day.after)).list.length, 0); await w.no(w.client().get('/api/notes/new?after=0'), 401);
+});

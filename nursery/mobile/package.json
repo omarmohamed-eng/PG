@@ -1,0 +1,27 @@
+{
+  "name": "nursery-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "تطبيق الموبايل (أندرويد وآيفون) لسيستم الحضانات",
+  "scripts": {
+    "test:android": "bash test/android.sh",
+    "test:ios": "bash test/ios.sh",
+    "sync": "cap sync",
+    "android": "cap open android",
+    "ios": "cap open ios"
+  },
+  "dependencies": {
+    "@capacitor-community/text-to-speech": "^8.0.2",
+    "@capacitor/android": "^8.7.2",
+    "@capacitor/app": "^8.1.3",
+    "@capacitor/core": "^8.7.2",
+    "@capacitor/haptics": "^8.0.3",
+    "@capacitor/ios": "^8.7.2",
+    "@capacitor/local-notifications": "^8.3.2",
+    "@capacitor/splash-screen": "^8.0.3",
+    "@capacitor/status-bar": "^8.0.5"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.2"
+  }
+}

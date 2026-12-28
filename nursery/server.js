@@ -4,11 +4,13 @@ const fs = require('node:fs');
 const { open } = require('./db');
 const U = require('./lib/util');
 const notifier = require('./lib/notify');
+const say = require('./lib/say');
 const S = require('./lib/settings');
 const { COUNTRIES } = require('./lib/countries');
 const { HttpError, bad, need, phone, mobile, countryOf, crypto } = U;
 
 const SESSION_DAYS = 60;
+const APK = process.env.APK_FILE || path.join(__dirname, 'public', 'download', 'nursery.apk'); // تطبيق أندرويد، ولو مش موجود زرار التنزيل ما يظهرش
 const MIME = [['image/jpeg', (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff], ['image/png', (b) => b.subarray(0, 4).toString('hex') === '89504e47'], ['image/webp', (b) => b.subarray(0, 4).toString() === 'RIFF' && b.subarray(8, 12).toString() === 'WEBP'],
   ['application/pdf', (b) => b.subarray(0, 5).toString() === '%PDF-'], ['audio/webm', (b) => b.subarray(0, 4).toString('hex') === '1a45dfa3'], ['audio/mp4', (b) => b.subarray(4, 8).toString() === 'ftyp'], ['audio/ogg', (b) => b.subarray(0, 4).toString() === 'OggS']];
 
@@ -109,7 +111,7 @@ function createApp(db = open(), opts = {}) {
   // ---------- الدخول ----------
   const ROLES = ['manager', 'accountant', 'reception', 'teacher', 'parent'];
   app.get('/api/public', (req, res) => {
-    const out = { demo, signup: !demo && !!process.env.SIGNUP_CODE, countries: Object.entries(COUNTRIES).map(([code, c]) => ({ code, name: c.name, phone: c.phone, dial: c.dial })) };
+    const out = { demo, apk: fs.existsSync(APK), signup: !demo && !!process.env.SIGNUP_CODE, countries: Object.entries(COUNTRIES).map(([code, c]) => ({ code, name: c.name, phone: c.phone, dial: c.dial })) };
     if (demo) out.nurseries = q('SELECT id, name, country FROM nurseries ORDER BY id').all().map((n) => ({ name: n.name, country: n.country,
       people: ROLES.map((r) => q('SELECT id, name, role, gender FROM users WHERE nursery_id = ? AND role = ? AND active = 1 ORDER BY id LIMIT 1').get(n.id, r)).filter(Boolean) }));
     res.json(out);
@@ -171,9 +173,17 @@ function createApp(db = open(), opts = {}) {
       currency: c.currency, dial: c.dial, phone_ex: c.phone, speech: c.speech, methods: c.methods, hijri: !!c.hijri, now: clock(), today: l.day, month: l.month, min: l.min, tz: tzOf(n), vapid: N.publicKey, allergens: S.ALLERGENS,
       rooms: u.role === 'teacher' ? q('SELECT r.id, r.name, r.pic, r.color, s.lead FROM room_staff s JOIN rooms r ON r.id = s.room_id WHERE s.user_id = ? AND r.active = 1 ORDER BY r.id').all(u.id) : u.role === 'parent' ? [] : q('SELECT id, name, pic, color FROM rooms WHERE nursery_id = ? AND active = 1 ORDER BY id').all(n.id),
       kids: q("SELECT c.id, c.name, c.gender, c.birth, c.photo, c.room_id, r.name room, r.pic, r.color, g.sees_fees FROM guardians g JOIN children c ON c.id = g.child_id LEFT JOIN rooms r ON r.id = c.room_id WHERE g.user_id = ? AND c.status != 'left' ORDER BY c.birth, c.id").all(u.id),
-      unread: q('SELECT COUNT(*) n FROM notes WHERE user_id = ? AND read_at IS NULL').get(u.id).n });
+      unread: q('SELECT COUNT(*) n FROM notes WHERE user_id = ? AND read_at IS NULL').get(u.id).n, last_note: q('SELECT COALESCE(MAX(id), 0) n FROM notes WHERE user_id = ?').get(u.id).n });
   });
   app.get('/api/notes', auth(), (req, res) => res.json({ list: q('SELECT n.id, n.title, n.body, n.link, n.icon, n.urgent, n.at, n.read_at, c.name child FROM notes n LEFT JOIN children c ON c.id = n.child_id WHERE n.user_id = ? ORDER BY n.id DESC LIMIT 80').all(req.user.id) }));
+  // تطبيق أندرويد بيسأل كل ربع ساعة وهو مقفول: الجديد اللي ما اتقراش، والعادي يستنى لبعد وقت الهدوء
+  app.get('/api/notes/new', auth(), (req, res) => {
+    const n = req.nursery, at = { lang: req.query.lang === 'en' ? 'en' : 'ar', country: n.country }, quiet = isQuiet(n.id);
+    const list = q('SELECT id, title, body, link, urgent FROM notes WHERE user_id = ? AND id > ? AND read_at IS NULL ORDER BY id LIMIT 30').all(req.user.id, Number(req.query.after) || 0), wait = quiet ? list.findIndex((x) => !x.urgent) : -1;
+    const now = quiet ? list.filter((x) => x.urgent) : list;
+    // after ما بيعديش إشعار لسه مستني الصبح، والتطبيق بيفتكر اللي عرضه
+    res.json({ after: wait >= 0 ? list[wait].id - 1 : list.at(-1)?.id ?? (Number(req.query.after) || 0), list: now.map((x) => ({ id: x.id, title: say(x.title, at), body: say(x.body, at), link: x.link, urgent: !!x.urgent })) });
+  });
   app.post('/api/notes/read', auth(), (req, res) => { q('UPDATE notes SET read_at = ? WHERE user_id = ? AND read_at IS NULL').run(iso(), req.user.id); res.json({ ok: true }); });
   app.post('/api/push', auth(), (req, res) => {
     const sub = req.body.sub;
@@ -246,6 +256,7 @@ function createApp(db = open(), opts = {}) {
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'غير موجود')));
   app.get('/privacy', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy.html')));
+  app.get('/download/nursery.apk', (_req, res, next) => (fs.existsSync(APK) ? res.set('Content-Type', 'application/vnd.android.package-archive').sendFile(APK) : next()));
   app.use(express.static(path.join(__dirname, 'public'), { setHeaders: (res, f) => res.set('Cache-Control', /fonts|img/.test(f) ? 'public, max-age=604800' : 'no-cache') }));
   app.use((err, req, res, _next) => {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
