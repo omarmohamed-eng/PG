@@ -5,10 +5,11 @@ import http from 'node:http';
 import { dirname, extname, join, normalize } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { makeTeams } from './teams.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
-const DAYS = 30;
+const DAYS = 30, STAFF_DAYS = 7;
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const DEMO_PERSON = { email: 'demo@example.com', name: 'عمر' };
 
@@ -41,6 +42,8 @@ export function makeServer(env = process.env) {
   // Nobody comes in until their email is on the list.
   const allowed = new Set(String(env.ALLOWED_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean));
   const demo = env.DEMO === '1';
+  if (demo) allowed.add(DEMO_PERSON.email);
+  const teams = makeTeams({ db, dataDir, catalog, allowed, titlesUrl: env.TITLES_URL || undefined });
   const secure = String(env.PUBLIC_URL || '').startsWith('https:');
 
   const tries = new Map();
@@ -63,19 +66,22 @@ export function makeServer(env = process.env) {
     const cookie = r.status === 200 && /(?:^|[\s,;])(tid=[\w-]+)/.exec(r.headers.get('set-cookie') || '')?.[1];
     if (!cookie) throw new Error(`unexpected answer ${r.status}`);
     const headers = { cookie };
-    let name = '';
+    let name = '', team = '', known = false;
     try {
-      name = String((await (await ask('/api/boot', { headers })).json()).me?.name || '').trim().slice(0, 80);
+      const me = (await (await ask('/api/boot', { headers })).json()).me;
+      name = String(me?.name || '').trim().slice(0, 80);
+      team = me?.team || '';
+      known = !!me;
     } catch { /* they come in without the name */ }
     ask('/api/logout', { method: 'POST', headers }).catch(() => {}); // the session it opened over there is not needed
-    return { name };
+    return { name, team, known };
   }
 
   const cookieOf = (req) => /(?:^|;\s*)apps_sid=([\w-]+)/.exec(req.headers.cookie || '')?.[1];
   const whoIs = (req) => {
     if (demo) return DEMO_PERSON;
     const c = cookieOf(req), s = c && db.prepare('SELECT * FROM sessions WHERE token_hash=?').get(sha(c));
-    return s && s.expires_at > Date.now() && allowed.has(s.email) ? s : null;
+    return s && s.expires_at > Date.now() && (allowed.has(s.email) || (teams.isStaff(s.email) && teams.teamOf(s.email))) ? s : null;
   };
   const setCookie = (v, age) => `apps_sid=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure ? '; Secure' : ''}`;
 
@@ -92,6 +98,7 @@ export function makeServer(env = process.env) {
       fails.set(a.id, ok ? 0 : (fails.get(a.id) || 0) + 1);
     }));
   }
+  const down = (id) => (fails.get(id) || 0) >= 2;
   let timer;
   if (env.CHECK_APPS !== '0') {
     check();
@@ -136,12 +143,16 @@ export function makeServer(env = process.env) {
         }
         if (who?.wait) return send(res, 429, { error: 'wait' });
         if (!who) return send(res, 401, { error: 'bad_login' });
-        if (!allowed.has(email)) return send(res, 403, { error: 'not_allowed' });
+        const full = allowed.has(email), team = teams.teamFrom(who.team);
+        if (who.known) team ? teams.remember(email, team) : teams.forget(email);
+        // The rest of the company comes in by the team they have in Tasks, and sees the team tools only.
+        if (!full && teams.isStaff(email) && !who.known) return send(res, 503, { error: 'tasks_down' });
+        if (!full && !(teams.isStaff(email) && team)) return send(res, 403, { error: 'not_allowed' });
         tries.delete(`e:${email}`);
         const t = randomBytes(32).toString('base64url');
         db.prepare('DELETE FROM sessions WHERE expires_at<?').run(Date.now());
-        db.prepare('INSERT INTO sessions VALUES(?,?,?,?)').run(sha(t), email, who.name, Date.now() + DAYS * 864e5);
-        return send(res, 200, { ok: true }, { 'set-cookie': setCookie(t, DAYS * 86400) });
+        db.prepare('INSERT INTO sessions VALUES(?,?,?,?)').run(sha(t), email, who.name, Date.now() + (full ? DAYS : STAFF_DAYS) * 864e5);
+        return send(res, 200, { ok: true }, { 'set-cookie': setCookie(t, (full ? DAYS : STAFF_DAYS) * 86400) });
       }
       const me = whoIs(req);
       if (!me) return send(res, 401, { error: 'sign_in' });
@@ -149,11 +160,24 @@ export function makeServer(env = process.env) {
         db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha(cookieOf(req) || ''));
         return send(res, 200, { ok: true }, { 'set-cookie': setCookie('', 0) });
       }
+      if (path === '/api/teams' && get) return send(res, 200, teams.list(me, { cover: (id) => !!coverOf(id), down }));
+      if (path.startsWith('/api/tools') && req.method === 'POST') {
+        const b = await readBody(req);
+        try {
+          if (path === '/api/tools') return send(res, 200, teams.save(me, b));
+          if (path === '/api/tools/remove') return send(res, 200, teams.remove(me, b));
+          if (path === '/api/tools/look') return tooMany(`look:${me.email}`, 60) ? send(res, 429, { error: 'wait' }) : send(res, 200, await teams.look(me, b));
+        } catch (e) {
+          if (!e.public) throw e;
+          return send(res, e.status, { error: e.public });
+        }
+      }
+      if (!allowed.has(me.email)) return send(res, 403, { error: 'not_allowed' });
       if (path === '/api/apps' && get)
         return send(res, 200, {
           me: { name: me.name, email: me.email },
           groups: catalog.groups,
-          apps: catalog.apps.map((a) => ({ ...a, cover: !!coverOf(a.id), logo: !!logoOf(a), down: (fails.get(a.id) || 0) >= 2 })),
+          apps: catalog.apps.map((a) => ({ ...a, cover: !!coverOf(a.id), logo: !!logoOf(a), down: down(a.id) })),
           recent: db.prepare('SELECT app FROM opens WHERE email=? ORDER BY at DESC').all(me.email).map((x) => x.app).filter((x) => ids.has(x)),
           pins: db.prepare('SELECT app FROM pins WHERE email=? ORDER BY at').all(me.email).map((x) => x.app).filter((x) => ids.has(x)),
         });
@@ -169,14 +193,17 @@ export function makeServer(env = process.env) {
     }
     if (!get) return send(res, 405, { error: 'method' });
     if (path.startsWith('/like/')) {
-      if (!whoIs(req)) return send(res, 401, { error: 'sign_in' });
+      const me = whoIs(req);
+      if (!me || !allowed.has(me.email)) return send(res, me ? 403 : 401, { error: me ? 'not_allowed' : 'sign_in' });
       const a = catalog.apps.find((x) => x.like && path === `/like/${x.like.toLowerCase()}.svg`), f = a && logoOf(a);
       return f ? file(req, res, f, 'private, no-cache') : send(res, 404, { error: 'not_found' });
     }
     const cover = /^\/covers\/([a-z]+)\.jpg$/.exec(path);
     if (path.startsWith('/covers')) {
       // Pictures show what is inside the apps, so they need a sign-in too.
-      if (!whoIs(req)) return send(res, 401, { error: 'sign_in' });
+      const me = whoIs(req);
+      if (!me) return send(res, 401, { error: 'sign_in' });
+      if (cover && !allowed.has(me.email) && !teams.seesCover(me, cover[1])) return send(res, 403, { error: 'not_allowed' });
       const f = cover && ids.has(cover[1]) && coverOf(cover[1]);
       return f ? file(req, res, f, 'private, no-cache') : send(res, 404, { error: 'not_found' });
     }

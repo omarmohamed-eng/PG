@@ -1,4 +1,5 @@
 import { icons } from './icons.js';
+import { teamsView } from './teams.js';
 const root = document.getElementById('root'), $ = (s) => root.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const api = async (path, body) => {
@@ -7,25 +8,32 @@ const api = async (path, body) => {
   if (!r.ok) throw Object.assign(new Error(d.error), { status: r.status });
   return d;
 };
-const toast = (t) => {
+const toast = (t, act) => {
   const e = document.getElementById('toast');
   e.textContent = t;
+  if (act) {
+    const b = document.createElement('button');
+    b.textContent = act.label;
+    b.onclick = () => { e.classList.remove('on'); act.run(); };
+    e.append(b);
+  }
   e.classList.add('on');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => e.classList.remove('on'), 2200);
+  toast.t = setTimeout(() => e.classList.remove('on'), act ? 7000 : 2200);
 };
 const logo = '<img class="logo l" src="/logo-light.png" alt="DigiTell"><img class="logo d" src="/logo-dark.png" alt="DigiTell">';
-let D, tab = localStorage.tab || 'all', q = '', menu = false;
+let D, tab = localStorage.tab || 'all', q = '', menu = false, view = localStorage.view || 'teams';
 
 // Arabic is typed in many ways: one form for alef, yeh and teh marbuta, and no marks.
 const norm = (s) => s.toLowerCase().replace(/[\u064b-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/(^|\s)ال(?=\S{3})/g, '$1').replace(/ة/g, 'ه');
+const T = teamsView({ api, toast, esc, norm, $, redraw: () => draw(), signedOut: () => signIn() });
 const groupName = (a) => D.groups.find((g) => g.id === a.group).name;
 const pic = (a) => (a.cover ? `--pic:url(/covers/${a.id}.jpg);` : '');
 
 function signIn(msg = '') {
   const wall = ['circle-check-big', 'stethoscope', 'truck', 'dumbbell', 'school', 'wallet', 'headset', 'calendar-check', 'send'],
     c = ['#c9531f', '#1d6b7c', '#14705a', '#5f7d12', '#8e2f2a', '#5b4bb5', '#17617f', '#27406b', '#a3406a'];
-  root.innerHTML = `<div class="in"><form>${logo}<div><h1>كل الأبلكيشنز</h1><p>ادخل بحساب DigiTell Tasks</p></div>
+  root.innerHTML = `<div class="in"><form>${logo}<div><h1>أدوات وأبلكيشنز DigiTell</h1><p>ادخل بحساب DigiTell Tasks</p></div>
     <label>الإيميل<input name="email" type="email" autocomplete="username" required></label><label>الباسورد<input name="password" type="password" autocomplete="current-password" required></label>
     <button class="go">دخول</button><p class="err" role="alert">${esc(msg)}</p></form><div class="wall" aria-hidden="true">${wall.map((n, i) => `<div class="ti" style="--c:${c[i]}">${icons[n]}</div>`).join('')}</div></div>`;
   $('form').onsubmit = async (e) => {
@@ -69,23 +77,32 @@ function list() {
   }
   return out;
 }
-const draw = () => ($('main').innerHTML = list());
+const draw = () => ($('main').innerHTML = view === 'teams' ? T.html(q) : list());
 const drawMenu = () => {
   const dark = document.documentElement.dataset.theme === 'dark';
   $('.av').setAttribute('aria-expanded', menu);
   $('.slot').innerHTML = menu ? `<div class="pop"><p><b>${esc(D.me.name)}</b><small dir="ltr">${esc(D.me.email)}</small></p><button data-theme-flip>${icons[dark ? 'sun' : 'moon']}${dark ? 'الشكل الفاتح' : 'الشكل الغامق'}</button><button data-out>${icons['log-out']}خروج</button></div>` : '';
 };
 function page() {
-  if (tab !== 'all' && !D.groups.some((g) => g.id === tab)) tab = 'all';
-  root.innerHTML = `<header>${logo}<nav class="tabs" aria-label="الأقسام">${[{ id: 'all', name: 'الكل' }, ...D.groups].map((g) => `<button data-tab="${g.id}" aria-pressed="${g.id === tab}">${esc(g.name)}</button>`).join('')}</nav>
-    <label class="find">${icons.search}<input type="search" placeholder="دور على أبلكيشن" aria-label="دور على أبلكيشن"></label><div class="menu"><button class="av" aria-label="حسابي">${esc([...(D.me.name || D.me.email)][0].toUpperCase())}</button><div class="slot"></div></div></header><main></main>`;
+  const both = T.on() && D.groups;
+  if (!T.on()) view = 'apps';
+  else if (!D.groups) view = 'teams';
+  if (D.groups && tab !== 'all' && !D.groups.some((g) => g.id === tab)) tab = 'all';
+  const find = view === 'teams' ? 'دور على شيت أو أداة' : 'دور على أبلكيشن';
+  root.innerHTML = `<header>${logo}${both ? `<nav class="views" aria-label="الصفحات">${[['teams', 'أدوات الفرق'], ['apps', 'الأبلكيشنز']].map(([id, n]) => `<button data-view="${id}" aria-pressed="${id === view}">${n}</button>`).join('')}</nav>` : ''}
+    ${view === 'apps' ? `<nav class="tabs" aria-label="الأقسام">${[{ id: 'all', name: 'الكل' }, ...D.groups].map((g) => `<button data-tab="${g.id}" aria-pressed="${g.id === tab}">${esc(g.name)}</button>`).join('')}</nav>` : ''}
+    <label class="find">${icons.search}<input type="search" placeholder="${find}" aria-label="${find}"></label><div class="menu"><button class="av" aria-label="حسابي">${esc([...(D.me.name || D.me.email)][0].toUpperCase())}</button><div class="slot"></div></div></header><main></main>`;
   $('.find input').value = q;
   $('.find input').oninput = (e) => { q = e.target.value; draw(); };
-  $('.find input').onkeydown = (e) => { if (e.key === 'Enter' && q.trim()) $('main [data-open]')?.click(); };
+  $('.find input').onkeydown = (e) => { if (e.key === 'Enter' && q.trim()) $('main [data-open], main [data-tool]')?.click(); };
   draw();
 }
 async function load() {
-  try { D = await api('/api/apps'); } catch (e) { return signIn(e.status === 401 ? '' : 'مفيش اتصال. جرب تاني.'); }
+  try {
+    const t = await api('/api/teams');
+    T.set(t);
+    D = t.me.full ? await api('/api/apps') : { me: t.me };
+  } catch (e) { return signIn(e.status === 401 ? '' : 'مفيش اتصال. جرب تاني.'); }
   D.me.name ||= D.me.email.split('@')[0];
   page();
 }
@@ -101,6 +118,14 @@ document.addEventListener('click', async (e) => {
     return setTimeout(draw, 300); // after the browser has followed the link
   }
   if (!b) return;
+  if (b.dataset.view) {
+    view = localStorage.view = b.dataset.view;
+    q = '';
+    menu = false;
+    page();
+    return $(`[data-view=${view}]`)?.focus();
+  }
+  if (await T.click(b, () => { q = $('.find input').value = ''; })) return;
   if (b.dataset.tab) {
     tab = localStorage.tab = b.dataset.tab;
     root.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-pressed', x === b));
@@ -121,6 +146,6 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('keydown', (e) => {
   if (!D) return;
   if (e.key === 'Escape' && menu) { menu = false; drawMenu(); $('.av').focus(); }
-  if (e.key === '/' && !/INPUT/.test(document.activeElement.tagName)) { e.preventDefault(); $('.find input').focus(); }
+  if (e.key === '/' && !/INPUT|SELECT/.test(document.activeElement.tagName) && !document.querySelector('dialog[open]')) { e.preventDefault(); $('.find input').focus(); }
 });
 load();
